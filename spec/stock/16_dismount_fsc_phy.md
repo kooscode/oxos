@@ -55,14 +55,23 @@ memory) and XDVDFS read every directory entry and partial sector from the drive.
 - **MII registers:** control +0x190 (`register | 0x20` for PHY 1; 0x400 = write; 0x8000 = busy), data +0x194. Busy waits are 50 µs steps up to 8 ms.
 - **Link state:** 1 link up (status register bit 2), 2 = 100 Mbit, 4 = 10 Mbit (advertised & partner 0x180 / 0x60), 8 = full duplex, 0x10 = half duplex (0x140 /
   0xA0).
-- **PhyInitialize(forceReset, …):**
+- **PhyInitialize(forceReset, …)** (5838 0x8002DBB3, 4627 0x8002D718; the same steps in both; the second argument is not read; re-studied 2026-11-27):
   1. A call already in progress → 0x800700AA.
-  2. If already initialized and not forced: refresh the link state.
-  3. Otherwise reset (control 0x8000) and wait for it to clear (1000 × 500 µs).
-  4. Wait for auto-negotiation to complete (status 0x20, 6000 × 500 µs).
-  5. With auto-negotiation: wait for link and compute the state. Without it: force 100/10 Mbit from the status abilities.
-  6. Failure → 0x801F0001.
-  The reference also clears bit 8 of vendor register 0x18 except on one hardware revision (not done).
+  2. Already initialized and not forced: refresh the link state (registers 4, 5, 1) and return 0, read failures included. No reset, no waits.
+  3. Forced: clear the initialized flag and the link state, write control ← 0x8000 (reset) and wait for bit 15 to clear (1000 × 500 µs; a failed read or a
+     timeout → failure). **Not forced and not initialized** (a title's first `PhyInitialize(FALSE)`): no reset, straight to 4.
+  4. Wait for auto-negotiation to complete (status bit 5, 6000 × 500 µs, about 3 s). A failed read → failure; a timeout carries on.
+  5. **Vendor register 0x18, bit 8 cleared**, when the MCPX revision (`XboxHardwareInfo` +5, PCI 0:1:0 byte 0x08, read at cold boot) is not 0xA1: read
+     register 0x18, and only if that read worked, write it back with bit 8 clear; the write's result is not checked, no delay around it (5838 0x8002DC80,
+     4627 0x8002D7E5). Every retail console (MCPX 0xB2, 0xD4, 0xD5) and the known debug kits get it; 0xA1 is no shipped part.
+  6. Read control; a failed read → failure. Control bit 9 (0x200) clear: wait for link (status bit 2, 1000 × 500 µs, result ignored) and compute the link
+     state from registers 4, 5 and 1. Bit 9 set: force 100 or 10 Mbit half duplex from the status abilities kept from step 4, write control back, wait for
+     link.
+  7. Initialized ← 1 (kept across quick reboots: a later title's `PhyInitialize(FALSE)` only refreshes), return 0. Failure → 0x801F0001.
+- **Elsewhere:** the kernel never calls `PhyInitialize` or `PhyGetLinkState` itself (titles do), and touches the NIC only through the MII registers and the
+  cold-boot PCI set-up of device 0:4 (spec 23 §3.1): no NIC or MAC reset, power or clock change, and nothing at title launch, quick reboot or power-off.
+- **OXOS:** `kernel/src/hardware/ethernet/phy.cpp` follows these steps; step 5 was added 2026-11-27, after the Xcalibur 1.6 sometimes got no network address
+  after a netboot (9 of 10 boots got one without it, 20 of 20 with it).
 - **PhyGetLinkState(verify):** refresh when unknown or asked to verify, then return the state.
 
 ## FSCTL_DISMOUNT_VOLUME (0x90020) (0x8002859c FATX, 0x8002aef5 RAW/XDVDFS; milestone 10)

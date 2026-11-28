@@ -101,6 +101,13 @@ XBAPI NTSTATUS NTAPI PhyInitialize(BOOLEAN ForceReset, PVOID Parameter2) {
         if (!ReadPhy(1, &status))
             goto done;
     }
+    // The PHY's vendor register 0x18, bit 8 cleared, on every MCPX but revision 0xA1 (spec/stock/16): after the auto-negotiation wait, timed out or
+    // not, before the link wait; a failed read leaves it alone.
+    if (XboxHardwareInfo.McpRevision != 0xA1) {
+        ULONG vendor;
+        if (ReadPhy(0x18, &vendor))
+            WritePhy(0x18, vendor & ~0x100u);
+    }
     if (!ReadPhy(0, &control))
         goto done;
     if (!(control & 0x200)) {

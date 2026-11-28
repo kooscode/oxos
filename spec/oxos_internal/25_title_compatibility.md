@@ -175,8 +175,24 @@ the network itself, if it ever does. The stock kernel does not do this: it never
   front end (skipping the intro, or its end), formats its cache drive and shows its "dirty disc" screen. xemu, where nothing sends the console frames, never
   showed it.
 - **Code:** `kernel/src/hardware/chipset/smbus.cpp` `KiQuickRebootQuiesce`: NvTxControl (0x084) ← 0, NvRxControl (0x094) ← 0, then up to 100000 reads of
-  NvRxStatus (0x098) until bit 0 (a frame being received) is clear. The rings and TxRxControl are left alone: a full reset there left the NIC in a state a
-  title's network start-up waited on forever (XBMC4Gamers started by EvoX's dashboard, 2026-10-29). The next title that uses the network programs its own
-  rings and turns the receiver on again.
+  NvRxStatus (0x098) until bit 0 (a frame being received) is clear; then the descriptor engine reset of §7.1. The next title that uses the network programs
+  its own rings and turns the receiver on again.
 - **Checked:** the Modxo console (dev kit, exFAT disk), that title started by the FTP server: before, the dirty-disc screen on every run; with the receiver off,
   the copy carries on and the front end comes up.
+
+### 7.1 The descriptor engine's ring positions (2026-11-28)
+The NIC's descriptor engine keeps its place in each ring (the next receive entry, NIC register 0x120, and transmit entry) across a title switch, and a title
+driver's own reset does not move it back: TxRxControl (0x144) ← 0x10 (reset) alone leaves 0x120 where it was; only 0x10 together with bit 2 (0x14), then
+bit 2 alone (0x04), puts both positions back to each ring's first entry (written to the console and read back, 2026-11-28). The cold boot gets that reset
+from the 2BL's netboot shut-down or from power-on.
+- **Seen with:** a title using an nxdk-style NIC driver (reset 0x10, rings from entry 0) started by the OXOS FTP server on the Xcalibur 1.6: no DHCP answer.
+  The card received the replies into the entries after the place the FTP server's driver had reached (21 and 22 of 64), the title's driver waited at entry 0,
+  and its interrupt service ran thousands of times a second on the receive cause with nothing to take. The same title started first after a cold boot got
+  an address every time.
+- **Code:** after the receiver stop of §7, TxRxControl ← 0x14, a read back, 10 µs, TxRxControl ← 0x04; receive and transmit ring addresses (0x104, 0x100),
+  AdapterControl (0x188) and the interrupt mask (0x004) ← 0; interrupt status (0x000) ← 0x1FF (every pending cause acknowledged): the state the 2BL leaves
+  (`hardware/ethernet/nic.h` `ResetCard`). This supersedes the 2026-10-29 decision to leave TxRxControl and the rings alone (a full reset there was suspected,
+  from one run, of a title's network start-up waiting forever; that reset did not set bit 2 and did not clear the adapter control).
+- **Checked:** the 1.6, FTP server → that title (`SITE LAUNCH`), each from a cold boot: before, 0 of 9 runs got an address (another build of the same test
+  title passed 6 of 6: whether it fails depends on the entry the FTP server's driver had reached); with the reset 5 of 5, and 4 of 4 in a chain FTP server →
+  title → FTP server; FTP server → FTP server 5 of 5; `test`, `test_extensions`, `test_upload`, `test_controller`, `test_gdb_extension`, `test_memory`.

@@ -251,14 +251,25 @@ extern "C" void KiQuickRebootQuiesce() {
     *(volatile UCHAR *)0xFEC0011B = 0;  // PCM out: stopped
     *(volatile UCHAR *)0xFEC0017B = 0;  // S/PDIF out: stopped
     *(volatile ULONG *)0xFD000140 = 0; // NV2A interrupts off
-    // NIC: transmitter and receiver off (spec/oxos_internal/25 §7). A receiver left on writes every frame the network sends into the receive buffers of the
-    // title that just ended, memory the next title is given. Resetting the whole NIC here (TxRxControl, rings: tried 2026-10-29) left it in a state the next
-    // title's network start-up waited on forever (XBMC4Gamers started by EvoX's dashboard).
-    *(volatile ULONG *)0xFEF00084 = 0; // NvTxControl
-    *(volatile ULONG *)0xFEF00094 = 0; // NvRxControl
-    for (int i = 0; i < 100000 && (*(volatile ULONG *)0xFEF00098 & 1); i++) {
+    // NIC (spec/oxos_internal/25 §7): transmitter and receiver off, then the descriptor engine reset and the card left as the 2BL leaves it at a cold boot
+    // (hardware/ethernet/nic.h ResetCard). A receiver left on writes every frame the network sends into the receive buffers of the title that just ended,
+    // memory the next title is given. The engine's place in each ring survives a title driver's own reset (TxRxControl 0x10 alone): the next title starts
+    // its ring at entry 0 while the card fills entry N, and its network never sees a frame (2026-11-28, spec 25 §7.1).
+    auto nic = [](ULONG offset) -> volatile ULONG & { return *(volatile ULONG *)(0xFEF00000 + offset); };
+    nic(0x084) = 0; // NvTxControl
+    nic(0x094) = 0; // NvRxControl
+    for (int i = 0; i < 100000 && (nic(0x098) & 1); i++) {
         // Wait for a frame being received to finish (NvRxStatus busy; bounded).
     }
+    nic(0x144) = 0x14; // NvTxRxControl: reset, with bit 2 (the ring positions go back to entry 0 only with it)
+    (void)nic(0x144);
+    KeStallExecutionProcessor(10);
+    nic(0x144) = 0x04;
+    nic(0x104) = 0;     // NvRxRing
+    nic(0x100) = 0;     // NvTxRing
+    nic(0x188) = 0;     // NvAdapterControl
+    nic(0x004) = 0;     // NvIrqMask
+    nic(0x000) = 0x1FF; // NvIrqStatus: every pending cause acknowledged
 }
 
 // A power cycle through the SMC (register 0x02 = 0x40, the SMC's power-cycle command, xboxdevwiki "PIC"), so the next boot is a cold one: the in-game
