@@ -91,6 +91,8 @@ port      = 2159           ; the TCP port gdb connects to
 - **The stack:** the kernel's own (`shared/network/`, moved there from `kernel/src/network/` for this): ARP, IPv4, ICMP echo, UDP (DHCP with the debug name as
   host name, mDNS), TCP (two connection slots: a new connection from gdb replaces the old one, for a gdb started again on the PC). No fragmentation, no IP
   options, no idle time-out on gdb's connection.
+- **gdb's end** (2026-11-29): gdb's FIN (it detached, quit or was killed) closes the debugger's side as soon as everything gdb sent has been read, so no
+  connection stays half open, and the debugger's ATTACHED bit (spec 51 §3.5) clears at once.
 
 ### 4.2 The stop model: all-stop, polled
 gdb stops the whole console, as over serial (spec 51 §4: a transport works with interrupts off, at any IRQL, from a trap). The transport drives the card
@@ -106,6 +108,24 @@ packet is not one segment per byte.
 The bug check path calls the debugger's `WaitAfterBugCheck` with interrupts off (spec 51 §2.2). The polled transport keeps working there: gdb can connect to a
 crashed console over the network and read its memory, threads and registers. (The reference's network dies with a bug check; only its serial debugger
 survives one.)
+
+### 4.5 Discovery: UDP 2161 (2026-11-29)
+For PCs that cannot resolve `NAME.local` (no mDNS on the PC) and for tools that list consoles (XODK's VS Code extension), the debugger answers a query:
+- **Query:** the datagram `OXOS-GDB?` (a trailing CR or LF is allowed) to UDP 2161, to 255.255.255.255 or to the debug address. The same port as the FTP
+  server's and XODK Dash's discovery (`OXOS?`, `XODK?`): each answers only its own query from its own address, so one broadcast per query to one port
+  finds them all.
+- **Answer:** one line of ASCII to the sender's address and port, from port 2161:
+  `oxos_gdb name=NAME ip=A.B.C.D mac=XX:XX:XX:XX:XX:XX port=2159 transport=network|both attached=0|1 waiting=0|1 kernel=VERSION title_id=4D530064
+  title_name=Halo%202 title=PATH`.
+  `mac` is the debugger's (the console's with bit 0 of its last byte set), `attached` the ATTACHED bit and `waiting` the WAIT_FOR_GDB bit of spec 51 §3.5,
+  `kernel` `oxos_kernel_version()`. `title_id` (8 hex digits) and `title_name` come from the running title's XBE certificate (the title-loaded event; the
+  name as plain text, a character outside ASCII as `?`), both empty before this launch's title is loaded; `title_name` is percent-encoded (a space, `%` and
+  anything outside printable ASCII as `%XX`, so `Halo 2` reads `Halo%202`) (2026-11-29, for XODK's console list). `title` comes last and runs to the end of the line, spaces included: the XBE gdb debugs as the kernel loaded it, empty
+  before the first.
+- **Only while the network transport runs** (`transport = network` or `both`, the card set up, an address). Serial only, or a title that took the card
+  (§6.3): no answer. Answered from the network's DPC, as mDNS is: nothing else polls, and a title's frames on the shared card are untouched.
+- **Later:** a DNS-SD service (`_oxos-gdb._tcp`, these facts as TXT records) for tools that browse mDNS.
+- **Checked by** `test_gdb_network` (through xemu's UDP port forward: the answer's name, port, transport and kernel).
 
 ### 4.4 The log
 The kernel's log lines and the title's debug text go to gdb as console output (`O` packets) while gdb is attached, as the serial bridge does today. Without gdb:

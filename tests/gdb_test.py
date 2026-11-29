@@ -39,6 +39,7 @@ import mkxiso  # noqa: E402
 from qcow2 import Qcow2  # noqa: E402
 from fatx import FATXWriter  # noqa: E402
 import gdb_bridge  # noqa: E402  (RspSplitter: the serial stream's log text and packets)
+from controller_test import xemu_env  # noqa: E402  (no window: SDL's offscreen driver)
 
 KERNEL_BASE = 0x80000000  # the kernel's image is at 0x80010000 and up; at boot the low addresses map the same pages
 
@@ -278,6 +279,22 @@ def extension_start_checks(stub, kernel_map, step, report):
     return {insert_dpc: dpc_code}
 
 
+def discover(port):
+    """The debugger's answer to "OXOS-GDB?" through xemu's UDP forward to its discovery port, or "" (spec/oxos_internal/52 §4.5)."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.settimeout(1.0)
+    try:
+        for _ in range(10):
+            s.sendto(b"OXOS-GDB?", ("127.0.0.1", port))
+            try:
+                return s.recvfrom(512)[0].decode("ascii", "replace")
+            except socket.timeout:
+                continue
+    finally:
+        s.close()
+    return ""
+
+
 def write_extension(hdd, extension, network=False):
     """oxos_gdb.xos on the test disk, enabled in C:\\OXOS\\oxos_extensions.ini, with its oxos_gdb.ini: the title from the disc waits for gdb at its start
     (over the network with network: transport = network)."""
@@ -304,21 +321,28 @@ def run(a, work, report):
     if a.extension:
         write_extension(hdd, a.extension, a.network)
     net_port = free_port()  # with --network: the host's end of xemu's port forward to the console's gdb port
+    discovery_port = free_port()  # ... and of the UDP one to its discovery port (2161)
     open(cfg, "w").write(
         "[general]\nshow_welcome = false\nskip_boot_anim = true\n\n"
         "[sys]\nmem_limit = '64'\n\n[sys.files]\n"
         f"bootrom_path = '{os.path.abspath(a.mcpx_rom) if a.mcpx_rom else ''}'\nflashrom_path = '{os.path.abspath(a.bios)}'\n"
         f"eeprom_path = '{os.path.join(work, 'eeprom.bin')}'\ndvd_path = '{iso}'\nhdd_path = '{hdd}'\n"
-        + (f"\n[net]\nenable = true\nbackend = 'nat'\n[net.nat]\nforward_ports = [{{host = {net_port}, guest = 2159, protocol = 'tcp'}}]\n"
+        + (f"\n[net]\nenable = true\nbackend = 'nat'\n[net.nat]\nforward_ports = [{{host = {net_port}, guest = 2159, protocol = 'tcp'}}, "
+           f"{{host = {discovery_port}, guest = 2161, protocol = 'udp'}}]\n"
            if a.network else ""))
     port = free_port()
     log = open(os.path.join(work, "xemu.log"), "w")
     serial = f"file:{os.path.join(work, 'serial.log')}" if a.network else f"tcp:127.0.0.1:{port},server=on,wait=on,nodelay=on"
-    proc = subprocess.Popen([a.xemu, "-config_path", cfg, "-device", "lpc47m157", "-serial", serial], stdout=log, stderr=subprocess.STDOUT)
+    proc = subprocess.Popen([a.xemu, "-config_path", cfg, "-device", "lpc47m157", "-serial", serial], stdout=log, stderr=subprocess.STDOUT,
+                            env=xemu_env())
     stub = bridge = None
     try:
         if a.network:  # gdb straight to the console over xemu's network
             stub = Stub(net_port, network=True)
+            answer = discover(discovery_port)
+            report("discovery: 'OXOS-GDB?' on UDP 2161 answers the name, port, transport and kernel (spec/oxos_internal/52 §4.5)",
+                   answer.startswith("oxos_gdb name=oxos-gdb ip=") and " port=2159 transport=network " in answer and " kernel=" in answer and
+                   " title_id=" in answer and " title_name=" in answer, answer)
         elif a.bridge:  # gdb's side as on the Modxo rig: gdb_bridge.py between gdb and the serial port
             gdb_port, bridge_log = free_port(), os.path.join(work, "bridge.log")
             bridge = subprocess.Popen([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "gdb_bridge.py"),

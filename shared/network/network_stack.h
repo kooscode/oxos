@@ -40,6 +40,10 @@ struct NETWORK_SETTINGS {
     // TitleFrame alone, broadcast and multicast frames to TitleFrame and the stack, frames to Mac to the stack alone, others nowhere.
     uint8_t TitleMac[6];
     void (*TitleFrame)(const uint8_t *Frame, uint32_t Length, bool Group); // a whole frame (header included); Group: broadcast or multicast
+    // A query on UDP QueryPort (sent to our address or to 255.255.255.255): AnswerQuery writes the answer into Answer (up to Size bytes) and returns its
+    // length, 0 for none; the answer goes back to the sender's address and port (oxos_gdb's discovery, spec/oxos_internal/52 §4.5). Null: no queries.
+    uint16_t QueryPort;
+    uint32_t (*AnswerQuery)(const uint8_t *Query, uint32_t Length, uint8_t *Answer, uint32_t Size);
 };
 
 // The bytes NETWORK_SETTINGS::Tcp needs for Connections connections: TCP_CONNECTION_SIZE each, a fixed size so callers can keep them in a structure of

@@ -142,6 +142,58 @@ static void RequestService() {
     KeInsertQueueDpc((PKDPC)ServiceDpcStorage, nullptr, nullptr);
 }
 
+// Discovery (spec/oxos_internal/52 §4.5): "OXOS-GDB?" to UDP 2161 (a broadcast, the port XODK Dash and oxos_ftp answer too) gets one line of facts back,
+// for PCs that cannot resolve NAME.local. From the network's DPC.
+constexpr USHORT DISCOVERY_PORT = 2161;
+static UCHAR DebugMac[6];      // the debugger's MAC address
+static bool BothTransports;    // transport = both (else network alone)
+static ULONG TitleId;          // this launch's title, from its certificate (the title-loaded event); 0 before it is loaded
+static char TitleName[41];     // its name as plain text ('?' for a character outside ASCII), "" before
+
+// The title's ID and name, for discovery's answer.
+static void RememberTitle(const OXOS_TITLE_LOADED *Title, void *UserData) {
+    TitleId = Title->TitleId;
+    strlcpy(TitleName, Title->TitleName ? Title->TitleName : "", sizeof(TitleName));
+}
+
+// Text with every space, '%' and character outside printable ASCII as %XX, into Out (OutSize with its zero): a value with no spaces in a key=value line.
+static void PercentEncode(const char *Text, char *Out, size_t OutSize) {
+    static const char hex[] = "0123456789ABCDEF";
+    size_t n = 0;
+    for (; *Text && n + 4 <= OutSize; Text++) {
+        auto c = (unsigned char)*Text;
+        if (c > ' ' && c < 0x7F && c != '%') {
+            Out[n++] = (char)c;
+        } else {
+            Out[n++] = '%';
+            Out[n++] = hex[c >> 4];
+            Out[n++] = hex[c & 15];
+        }
+    }
+    Out[n] = 0;
+}
+
+static uint32_t AnswerDiscovery(const uint8_t *Query, uint32_t Length, uint8_t *Answer, uint32_t Size) {
+    while (Length && (Query[Length - 1] == '\n' || Query[Length - 1] == '\r'))
+        Length--;
+    if (Length != 9 || memcmp(Query, "OXOS-GDB?", 9) != 0)
+        return 0;
+    char address[16];
+    gdb_stub::network_transport::AddressText(address, sizeof(address));
+    const auto &session = static_cast<GDB_STATE *>(oxos_state())->Session;
+    char titleId[9] = "", titleName[3 * sizeof(TitleName)];
+    if (TitleId)
+        snprintf(titleId, sizeof(titleId), "%08lX", TitleId);
+    PercentEncode(TitleName, titleName, sizeof(titleName));
+    int n = snprintf((char *)Answer, Size,
+                     "oxos_gdb name=%s ip=%s mac=%02X:%02X:%02X:%02X:%02X:%02X port=%u transport=%s attached=%d waiting=%d kernel=%s title_id=%s "
+                     "title_name=%s title=%s",
+                     HostName, address, DebugMac[0], DebugMac[1], DebugMac[2], DebugMac[3], DebugMac[4], DebugMac[5], TcpPort,
+                     BothTransports ? "both" : "network", gdb_stub::IsClientAttached() ? 1 : 0, session.WaitAtTitle ? 1 : 0, oxos_kernel_version(),
+                     titleId, titleName, session.TitlePath);
+    return n > 0 && (uint32_t)n < Size ? (uint32_t)n : 0;
+}
+
 // The network transport (`transport = network` or `both`): the card set up with the debug MAC address (the console's own with bit 0 of its last byte set,
 // as a debug kit's debug monitor: the title keeps the other one), DHCP under the debug name or the static address, gdb's TCP port. False without memory or
 // the card; the reason is logged.
@@ -154,6 +206,9 @@ static bool StartNetwork(GDB_STATE &State, const OXOS_DEBUG_TRANSPORT &Registere
     s.TitleMac[5] &= ~1; // the title's: the card's station address
     s.Mac[5] |= 1;       // the debugger's (the stack takes the frames sent to it)
     s.TitleFrame = title_network::FrameForTitle;
+    memcpy(DebugMac, s.Mac, 6);
+    s.QueryPort = DISCOVERY_PORT;
+    s.AnswerQuery = AnswerDiscovery;
     // The debug name: `name` without a ".local" the user may have written (mDNS adds it), or oxos-gdb.
     const char *name = oxos_setting("name");
     strlcpy(HostName, name && name[0] ? name : "oxos-gdb", sizeof(HostName));
@@ -227,6 +282,8 @@ static BOOLEAN ExtensionStart(void) {
     bool network = !serialOnly;
     gdb_stub::serial_transport::Start();
     gdb_stub::Start(session, *Port, gdb_stub::serial_transport::Transport());
+    BothTransports = both;
+    oxos_on_title_loaded(RememberTitle, nullptr);
     if (network)
         StartNetwork(state, both ? BOTH_TRANSPORTS : gdb_stub::network_transport::Transport());
     session.WaitAtTitle = IsSettingOn("wait_for_gdb") || session.WaitAsked;

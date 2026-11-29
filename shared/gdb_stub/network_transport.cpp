@@ -32,7 +32,8 @@ void LeaveStack() {
     InStack = false;
 }
 
-// gdb's connection: a newly accepted one replaces the old (gdb started again on the PC: the old connection is closed).
+// gdb's connection: a newly accepted one replaces the old (gdb started again on the PC: the old connection is closed). gdb's FIN (it detached, quit or was
+// killed) closes our side too, once everything gdb sent has been read: the connection ends instead of staying half open, and the host is gone.
 int32_t Connection() {
     int32_t accepted = network::AcceptTcp();
     if (accepted >= 0) {
@@ -40,6 +41,11 @@ int32_t Connection() {
             network::CloseTcp(State->Connection);
         State->Connection = accepted;
         PendingCount = 0; // bytes meant for the old connection
+    }
+    if (State->Connection >= 0 && network::IsTcpOpen(State->Connection) && network::TcpPeerClosed(State->Connection)) {
+        network::CloseTcp(State->Connection);
+        State->Connection = -1;
+        PendingCount = 0;
     }
     if (State->Connection >= 0 && !network::IsTcpOpen(State->Connection))
         State->Connection = -1;

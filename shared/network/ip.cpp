@@ -19,6 +19,21 @@ constexpr uint32_t LINK_CHECK_MS = 2000;
 
 static const uint8_t BroadcastMac[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 static const uint8_t BroadcastIp[4] = {255, 255, 255, 255};
+
+// A query on Settings.QueryPort (Datagram: the UDP header and its data): Settings.AnswerQuery's answer back to the sender, from the same port.
+static void QueryReceived(const uint8_t *SourceMac, const uint8_t *SourceIp, const uint8_t *Datagram, uint32_t Length) {
+    uint8_t *u = IpPayload();
+    if (!u)
+        return;
+    uint32_t n = Settings.AnswerQuery(Datagram + 8, Length - 8, u + 8, NET_IP_PAYLOAD - 8);
+    if (!n)
+        return;
+    StoreBigEndian16(u, Settings.QueryPort);
+    StoreBigEndian16(u + 2, LoadBigEndian16(Datagram));
+    StoreBigEndian16(u + 4, (uint16_t)(8 + n));
+    StoreBigEndian16(u + 6, 0); // no UDP checksum
+    SendIp(SourceMac, SourceIp, NET_UDP, 8 + n);
+}
 NETWORK_SETTINGS Settings;
 uint8_t IpAddress[4];
 static NETWORK_STATE AddressState;
@@ -238,6 +253,8 @@ void FrameReceived(const uint8_t *Frame, uint32_t Length) {
         DhcpReceived(p + 8, length - 8);
     else if (h[9] == NET_UDP && length >= 8 && LoadBigEndian16(p + 2) == 5353 && HasAddress() && (forUs || memcmp(h + 16, mdnsGroup, 4) == 0))
         MdnsReceived(Frame + 6, h + 12, LoadBigEndian16(p), p + 8, length - 8);
+    else if (h[9] == NET_UDP && length >= 8 && Settings.AnswerQuery && LoadBigEndian16(p + 2) == Settings.QueryPort && HasAddress() && (forUs || broadcast))
+        QueryReceived(Frame + 6, h + 12, p, length);
     else if (h[9] == NET_ICMP && forUs)
         IcmpReceived(Frame + 6, h + 12, p, length);
     else if (h[9] == NET_TCP && forUs && !broadcast)
