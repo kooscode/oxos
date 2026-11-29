@@ -4,18 +4,21 @@
 usage: oxos_deploy.py HOST DIR [--name NAME] [--no-wait]
 
 HOST is the console's debug name (NAME.local) or debug IP: oxos_gdb.xos with transport = network (C:\\OXOS\\extensions\\oxos_gdb.ini). DIR is the folder to
-send (an nxdk app's bin/, assets included); it goes to E:\\oxos_dev\\NAME\\ (NAME: DIR's folder name, or its parent's for bin/), replacing what was there.
-  1. the console's FTP server (C:\\OXOS\\apps\\oxos_ftp.xbe) is found by its discovery answer (UDP 2161); when it is not running, the debugger starts it
-     (gdb's `monitor launch`), with `monitor title NAME` and `monitor wait on` so the title then waits for gdb at its start (--no-wait: it does not);
+send (an XODK title's xbox/ folder, data files included); it goes to E:\\oxos_dev\\NAME\\ (NAME: DIR's folder name, or its parent's for xbox/ and bin/),
+replacing what was there.
+  1. the console's FTP server, XODK Dash (C:\\OXOS\\apps\\xodk_dash.xbe), is found by its discovery answer (UDP 2161); when it is not running, the
+     debugger starts it (gdb's `monitor launch`), with `monitor title NAME` and `monitor wait on` so the title then waits for gdb at its start
+     (--no-wait: it does not);
   2. DIR is uploaded over FTP and NAME\\default.xbe started (SITE LAUNCH);
   3. the script returns once the debugger answers again, so gdb attaches straight after (`target extended-remote HOST:2159`).
-The app's symbols for gdb: main.exe next to bin/ converted to .oxos/main.elf (as tools/debug_app.py and tools/debug_console.py write it).
+The app's symbols for gdb: .oxos/main.elf in the app's build folder (an XODK debug build's bin/main.elf, or main.exe converted).
 Python's standard library only.
 """
 import argparse
 import ftplib
 import io
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -132,21 +135,33 @@ def ftp_remove(ftp, path):
     ftp.rmd(path)
 
 
-def title_name(folder):
+def app_folder(folder):
+    """The app's build folder for the sent folder: the parent of an XODK title's xbox/ (or an nxdk app's bin/)."""
     folder = os.path.abspath(folder)
-    base = os.path.basename(folder)
-    return os.path.basename(os.path.dirname(folder)) if base.lower() == "bin" else base
+    return os.path.dirname(folder) if os.path.basename(folder).lower() in ("xbox", "bin") else folder
+
+
+def title_name(folder):
+    """The title's folder name on the console: its app's folder name (the one above an XODK debug build's debug/)."""
+    app = app_folder(folder)
+    return os.path.basename(os.path.dirname(app)) if os.path.basename(app).lower() == "debug" else os.path.basename(app)
 
 
 def write_symbols(folder):
-    """main.exe next to the sent folder (an nxdk app's bin/) as APP/.oxos/main.elf, the file the VS Code configurations give gdb."""
-    app = os.path.dirname(os.path.abspath(folder)) if os.path.basename(os.path.normpath(folder)) == "bin" else os.path.abspath(folder)
-    exe = os.path.join(app, "main.exe")
-    if not os.path.isfile(exe):
-        print(f"warning: no {exe}: no source-level symbols for the app")
-        return
+    """The app's symbols as APP/.oxos/main.elf, the file the VS Code configurations give gdb: an XODK debug build's bin/main.elf as it is, else its
+    bin/main.exe (an nxdk app's main.exe beside bin/) converted."""
+    app = app_folder(folder)
     os.makedirs(os.path.join(app, ".oxos"), exist_ok=True)
-    if subprocess.run(["objcopy", "-O", "elf32-i386", exe, os.path.join(app, ".oxos", "main.elf")]).returncode:
+    out = os.path.join(app, ".oxos", "main.elf")
+    elf = os.path.join(app, "bin", "main.elf")
+    if os.path.isfile(elf):
+        shutil.copyfile(elf, out)
+        return
+    exe = next((e for e in (os.path.join(app, "bin", "main.exe"), os.path.join(app, "main.exe")) if os.path.isfile(e)), None)
+    if not exe:
+        print(f"warning: no main.elf or main.exe in {app}: no source-level symbols for the app")
+        return
+    if subprocess.run(["objcopy", "-O", "elf32-i386", exe, out]).returncode:
         sys.exit(f"converting {exe} for gdb failed")
 
 
@@ -164,7 +179,7 @@ def wait_for_port(host, port, timeout):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
     ap.add_argument("host", help="the console's debug name (NAME.local) or debug IP")
-    ap.add_argument("dir", help="the folder to send (an nxdk app's bin/)")
+    ap.add_argument("dir", help="the folder to send (an XODK title's xbox/)")
     ap.add_argument("--name", help="its folder in E:\\oxos_dev\\ (default: from DIR)")
     ap.add_argument("--no-wait", action="store_true", help="the title does not wait for gdb at its start")
     a = ap.parse_args()
@@ -185,7 +200,7 @@ def main():
         debug_mac = mac_of(debugger.ip)
         debugger.monitor(f"title {name}")
         debugger.monitor("wait off" if a.no_wait else "wait on")
-        answer = debugger.monitor("launch C:\\OXOS\\apps\\oxos_ftp.xbe")
+        answer = debugger.monitor("launch C:\\OXOS\\apps\\xodk_dash.xbe")
         debugger.detach()  # the target runs: the debugger starts the FTP server
         print(f"debugger {debugger.ip}: starting the FTP server ({answer.decode(errors='replace')})")
         end = time.time() + FTP_START_TIMEOUT
@@ -193,7 +208,7 @@ def main():
             servers = discover(2.0)
             ftp_ip = next((ip for mac, ip in servers.items() if same_console(debug_mac, mac)), None)
         if not ftp_ip:
-            sys.exit("the console's FTP server did not answer: is C:\\OXOS\\apps\\oxos_ftp.xbe on the console (it comes with the release zip)? "
+            sys.exit("the console's FTP server did not answer: is C:\\OXOS\\apps\\xodk_dash.xbe on the console (it comes with the release zip)? "
                      "A 1.6 that got no network address: power it off and on.")
 
     start, total, files = time.time(), 0, 0

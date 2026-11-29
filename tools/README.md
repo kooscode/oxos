@@ -1,5 +1,5 @@
 # Tools
-Python scripts for the PC (the `kernel/Makefile` targets call them; details in each one's `--help`) and nxdk console apps (`make -C kernel <name>`).
+Python scripts for the PC (the `kernel/Makefile` targets call them; details in each one's `--help`) and XODK console apps (`make -C kernel <name>`).
 
 ## Running and debugging in xemu
 | Tool | Does |
@@ -7,11 +7,11 @@ Python scripts for the PC (the `kernel/Makefile` targets call them; details in e
 | `run.py` | boots a BIOS in xemu, optionally with a disc (`make run`). Options: `--state`, `--serial`, `--qmp`, `--memory 128`, `--hd`, `--avpack`, `--encoder`, `--trace-map`, `--gdb PORT` |
 | `xemu_screenshot.py` | boots a BIOS, presses buttons, saves 640x480 PNGs, with nobody at the PC: `--steps wait:30,shot,DOWN:3,shot` (held together: `BLACK+WHITE`, `LT+RT+BACK+BLACK@3.5`), `--put`, `--serial FILE`, `--avpack hdtv` |
 | `trace.py` | the title's last kernel calls, from a running xemu (`make print_trace_dump`) or a saved dump (`--load`); `--last`, `--only`, `--hide`, `--all`, `--thread` |
-| `debug_app.py` | an nxdk app (`make DEBUG=y`) in xemu, paused for gdb; `--stop` closes it |
+| `debug_app.py` | an app's debug build (XODK: `make XODK_DEBUG=yes`, its `build/debug`) in xemu, paused for gdb; `--stop` closes it |
 | `debug_console.py` | the same on a console of the Modxo rig: netboot, power cycle, gdb on `localhost:2159`. `--console SERIAL`, `--release` (with `oxos_gdb.xos`), `--remove`, `--mcpx16`, `--stop`, `--check` |
 | `gdb_bridge.py` | gdb to the console's debugger over a serial port (xemu's, or a USB serial adapter); the log in the terminal |
-| `oxos_deploy.py` | F5 over the network: an app's `bin/` to `E:\oxos_dev\NAME\` through the console's FTP server, then started waiting for gdb (spec/oxos_internal/52 §7) |
-| `vscode/` | `launch.json`, `tasks.json`, `settings.json` for an nxdk app's `.vscode/` ([`kernel/README.md`](../kernel/README.md), "Debugging with gdb or VS Code") |
+| `oxos_deploy.py` | F5 over the network: an app's `xbox/` to `E:\oxos_dev\NAME\` through the console's FTP server, then started waiting for gdb (spec/oxos_internal/52 §7) |
+| `vscode/` | `launch.json`, `tasks.json`, `settings.json` for an XODK app's `.vscode/` ([`kernel/README.md`](../kernel/README.md), "Debugging with gdb or VS Code") |
 | `iso_launcher/` | console app: mounts the disc image in its `iso.txt` (or next to it) and starts it; `mount_iso.h` for dashboards (spec/oxos_internal/16) |
 | `oxos_isonator/` | game folders (image + launcher) from disc images or extracted games ([README](oxos_isonator/README.md)) |
 | `sdl_screen/` | the console apps' shared SDL3 text screen, buttons and shutdown before a launch |
@@ -50,7 +50,7 @@ Python scripts for the PC (the `kernel/Makefile` targets call them; details in e
 | `check_kernel_layout.py` | after every link: fails when resident code uses boot-only symbols, or `.data` outgrows its copy (spec/oxos_internal/18 §5) |
 | `mkucode.py` | the Xbox CPU's microcode from Intel's files |
 | `padcal_check.py` | checks the pad calibration against a reference BIOS of your own in Unicorn (spec/stock/21 §3); not part of the build |
-| `nxdk_app.mk` | the build rules every OXOS console app shares |
+| `xodk_app.mk`, `xodk_version.mk` | the build rules every OXOS console app shares, on XODK's pinned release |
 | `unit_tests.sh` | builds and runs the host unit tests (`--coverage`) |
 | `mkxbe.py` | a PE at 0x10000 to an XBE (the kernel test title) |
 

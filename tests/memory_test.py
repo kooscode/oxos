@@ -16,7 +16,8 @@ from controller_test import XEMU_UNATTENDED_DISPLAY, qmp, xemu_env  # noqa: E402
 
 MAGIC = b"XKMEMTST\x01\x00\x00\x00"
 FIELDS = ("Done InitFlags TotalPages AvailablePages HighContiguous Blocks Bytes PagesAbove64MB HighestPhysical "
-          "FailStatus TotalPagesEnd AvailablePagesEnd").split()
+          "FailStatus TotalPagesEnd AvailablePagesEnd VirtualCommitted VirtualReserved CachePages PoolPages StackPages ImagePages").split() + [f"Usage{i}" for i in range(11)]
+USAGES = "unknown stacks title-page-tables system-page-tables pool virtual-memory system-memory images file-cache contiguous debugger".split()
 
 
 def results(sock, work, addr):
@@ -87,6 +88,9 @@ def run(a, xbe, label):
     print(f"  {label}: init flags {r['InitFlags']:#x}")
     print(f"    kernel reports {r['TotalPages']} pages ({r['TotalPages'] * 4096 >> 20} MB), "
           f"{r['AvailablePages']} available ({r['AvailablePages'] * 4096 >> 20} MB)")
+    print(f"    used at the start: pool {r['PoolPages']}, kernel stacks {r['StackPages']}, image {r['ImagePages']}, file cache {r['CachePages']} pages; "
+          f"virtual memory {r['VirtualCommitted'] >> 10} KB committed, {r['VirtualReserved'] >> 10} KB reserved")
+    print("    pages in use by kind: " + ", ".join(f"{name} {r[f'Usage{i}']}" for i, name in enumerate(USAGES)))
     print(f"    contiguous page above 64 MB: {r['HighContiguous']:#x}" + (" (none)" if not r["HighContiguous"] else ""))
     print(f"    title memory: {r['Bytes'] >> 20} MB in {r['Blocks']} blocks, {r['PagesAbove64MB']} pages above 64 MB, "
           f"highest physical {r['HighestPhysical']:#x}; ended by status {r['FailStatus']:#010x}")
@@ -97,7 +101,7 @@ def run(a, xbe, label):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bios", required=True)
-    ap.add_argument("--xbe", required=True, help="the memory test title's default.xbe (build/tests/memory_test_title/bin)")
+    ap.add_argument("--xbe", required=True, help="the memory test title's default.xbe (build/tests/memory_test_title/xbox)")
     ap.add_argument("--memory", choices=["64", "128"], default="64")
     ap.add_argument("--no-limit", action="store_true", help="clear the XBE's 'limit to 64 MB' init flag")
     ap.add_argument("--both", action="store_true", help="run as built, then with the flag cleared")

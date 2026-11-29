@@ -42,7 +42,7 @@
             "problemMatcher": {"base": "$gcc", "fileLocation": ["autoDetect", "${workspaceFolder}/kernel"]}
         },
         {
-            // OXOS's console apps (apps/: the FTP server, the boot video player) into build/apps/<name>. Ctrl+Shift+B offers every build task; errors show in
+            // OXOS's console apps (apps/: the boot video player; XODK Dash) into build/apps/<name>. Ctrl+Shift+B offers every build task; errors show in
             // the Problems panel.
             "label": "oxos: build the apps",
             "type": "shell",
@@ -126,53 +126,10 @@
             "problemMatcher": []
         },
         {
-            // The FTP server's debug build (build/apps/oxos_ftp_debug), nxdk fetched first (make -C kernel nxdk_app_debug).
-            "label": "oxos: build the FTP server (debug)",
-            "type": "shell",
-            "command": "make -C kernel nxdk_app_debug APP=../apps/oxos_ftp",
-            "options": {"cwd": "${workspaceFolder}"},
-            "group": "build",
-            "problemMatcher": ["$gcc"]
-        },
-        {
-            "label": "oxos: start the FTP server in xemu",
-            "type": "shell",
-            "command": "python3",
-            "args": ["-I", "${workspaceFolder}/tools/debug_app.py", "${workspaceFolder}/build/apps/oxos_ftp_debug", "--port", "1234"],
-            "dependsOn": "oxos: build the FTP server (debug)",
-            "isBackground": true,
-            "problemMatcher": {
-                "owner": "oxos",
-                "pattern": {"regexp": "^__never_matches__(.)(.)(.)$", "file": 1, "location": 2, "message": 3},
-                "background": {"activeBegin": true, "beginsPattern": "OXOS debug: starting", "endsPattern": "OXOS debug: (ready|error)"}
-            }
-        },
-        {
-            "label": "oxos: stop the FTP server in xemu",
-            "type": "shell",
-            "command": "python3",
-            "args": ["-I", "${workspaceFolder}/tools/debug_app.py", "${workspaceFolder}/build/apps/oxos_ftp_debug", "--stop"],
-            "problemMatcher": []
-        },
-        {
-            "label": "oxos: start the FTP server on the console",
-            "type": "shell",
-            "command": "python3",
-            "args": ["-I", "${workspaceFolder}/tools/debug_console.py", "${workspaceFolder}/build/apps/oxos_ftp_debug", "--name", "oxos_ftp"],
-            "options": {"env": {"OXOS_CONSOLE": "${config:oxos.console}", "OXOS_CONSOLE_MCPX16": "${config:oxos.consoleMcpx16}"}},
-            "dependsOn": "oxos: build the FTP server (debug)",
-            "isBackground": true,
-            "problemMatcher": {
-                "owner": "oxos",
-                "pattern": {"regexp": "^__never_matches__(.)(.)(.)$", "file": 1, "location": 2, "message": 3},
-                "background": {"activeBegin": true, "beginsPattern": "OXOS debug: starting", "endsPattern": "OXOS debug: (ready|error)"}
-            }
-        },
-        {
-            // The Universal Trainers menu's debug build (build/kernel/extensions/oxos_trainers/app_debug), nxdk fetched first (make -C kernel nxdk_app_debug).
+            // The Universal Trainers menu's debug build (build/kernel/extensions/oxos_trainers/app/debug), XODK fetched first (make -C kernel xodk_app_debug).
             "label": "oxos: build the Universal Trainers menu (debug)",
             "type": "shell",
-            "command": "make -C kernel nxdk_app_debug APP=../kernel/extensions/oxos_trainers/app",
+            "command": "make -C kernel xodk_app_debug APP=../kernel/extensions/oxos_trainers/app",
             "options": {"cwd": "${workspaceFolder}"},
             "group": "build",
             "problemMatcher": ["$gcc"]
@@ -181,7 +138,7 @@
             "label": "oxos: start the Universal Trainers menu in xemu",
             "type": "shell",
             "command": "python3",
-            "args": ["-I", "${workspaceFolder}/tools/debug_app.py", "${workspaceFolder}/build/kernel/extensions/oxos_trainers/app_debug", "--port", "1234"],
+            "args": ["-I", "${workspaceFolder}/tools/debug_app.py", "${workspaceFolder}/build/kernel/extensions/oxos_trainers/app/debug", "--port", "1234"],
             "dependsOn": "oxos: build the Universal Trainers menu (debug)",
             "isBackground": true,
             "problemMatcher": {
@@ -194,14 +151,14 @@
             "label": "oxos: stop the Universal Trainers menu in xemu",
             "type": "shell",
             "command": "python3",
-            "args": ["-I", "${workspaceFolder}/tools/debug_app.py", "${workspaceFolder}/build/kernel/extensions/oxos_trainers/app_debug", "--stop"],
+            "args": ["-I", "${workspaceFolder}/tools/debug_app.py", "${workspaceFolder}/build/kernel/extensions/oxos_trainers/app/debug", "--stop"],
             "problemMatcher": []
         },
         {
             "label": "oxos: start the Universal Trainers menu on the console",
             "type": "shell",
             "command": "python3",
-            "args": ["-I", "${workspaceFolder}/tools/debug_console.py", "${workspaceFolder}/build/kernel/extensions/oxos_trainers/app_debug",
+            "args": ["-I", "${workspaceFolder}/tools/debug_console.py", "${workspaceFolder}/build/kernel/extensions/oxos_trainers/app/debug",
                      "--name", "oxos_trainers"],
             "options": {"env": {"OXOS_CONSOLE": "${config:oxos.console}", "OXOS_CONSOLE_MCPX16": "${config:oxos.consoleMcpx16}"}},
             "dependsOn": "oxos: build the Universal Trainers menu (debug)",

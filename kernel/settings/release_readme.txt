@@ -6,7 +6,7 @@ INSTALL
      1.6       : bios_1.6_v@VERSION@_256k.bin (only this one works on a 1.6)
 2. Copy the whole OXOS folder to C:, so it becomes C:\OXOS (exFAT: /C/OXOS):
      - hold X at boot, open the address shown in a browser, upload OXOS to C:
-     - or start OXOS\apps\oxos_ftp.xbe and copy it with any FTP client.
+     - or start OXOS\apps\xodk_dash.xbe (XODK Dash) and copy it with any FTP client.
 
 UPDATING
 Copy the OXOS folder again, but keep the .ini files you changed:

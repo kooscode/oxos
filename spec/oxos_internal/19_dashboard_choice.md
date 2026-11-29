@@ -17,6 +17,7 @@ starts the first that loads:
    dashboard_2 = E:\evoxdash.xbe
    dashboard_3 = C:\xboxdash.xbe
    dashboard_4 = C:\Dashboard\default.xbe
+   dashboard_5 = C:\OXOS\apps\xodk_dash.xbe
    ```
 
    A path starts with a drive letter, as in the launch redirect file (spec 33 §1: C: E: F: G: X: Y: Z:, D: the DVD drive; `/` may stand for `\`; quotes
@@ -40,10 +41,11 @@ is.
   kernel module it costs nothing (15 960 again).
 
 ## 3. The release's file
-The release zip ships `OXOS\oxos_settings.ini` (from `kernel/settings/oxos_settings.ini`) listing the dashboards OXOS used to try on its own, in the old
-order: `C:\evoxdash.xbe`, `E:\evoxdash.xbe`, `C:\xboxdash.xbe`, `C:\Dashboard\default.xbe` (where the XBL Dashboard installs its loader), and the boot video
-off (spec 38). A console whose owner keeps an older `C:\OXOS` without this file starts only `C:\xboxdash.xbe`: an EvoX or XBL Dashboard console then needs the
-file (or the section) copied.
+The release zip ships `OXOS\oxos_settings.ini` (from `kernel/settings/oxos_settings.ini`) listing the dashboards OXOS used to try on its own, in the old order:
+`C:\evoxdash.xbe`, `E:\evoxdash.xbe`, `C:\xboxdash.xbe`, `C:\Dashboard\default.xbe` (where the XBL Dashboard installs its loader), then
+`C:\OXOS\apps\xodk_dash.xbe`, the XODK debug dash (FTP and the debugger), so a console with no dashboard but `C:\OXOS` copied still starts something to deploy
+from (added 2026-11-29), and the boot video off (spec 38). A console whose owner keeps an older `C:\OXOS` without this file starts only `C:\xboxdash.xbe`: an
+EvoX or XBL Dashboard console then needs the file (or the section) copied.
 
 Until 2026-11-17 that list was fixed in the kernel (EvoX first; the XBL loader added 2026-11-08 as `E:\XBLDashboard\default.xbe`, moved to `C:\Dashboard` the
 same day, where the installer puts it).

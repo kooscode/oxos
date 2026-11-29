@@ -1,18 +1,24 @@
-# oxos_boot_video.xbe, the boot video player (nxdk + SDL3, tools/nxdk_app.mk; spec/oxos_internal/38): `make -C kernel oxos_boot_video`; builds in
-# build/apps/oxos_boot_video. The player is shared/video_player (video_player.mk: libmpeg2 and minimp3), the settings parser shared/ini_file; the boot
-# splash it shows before the video (kernel/splash/oxos_splash.svg) becomes a scene header at build time (tools/svg_splash.py), drawn by
-# shared/graphics/vector_renderer.cpp.
-OXOS_BOOT_VIDEO_DIR := $(dir $(lastword $(MAKEFILE_LIST)))
-XBE_TITLE = OXOS\ boot\ video
-include $(OXOS_BOOT_VIDEO_DIR)../../shared/video_player/video_player.mk
-APP_SOURCES = oxos_boot_video.cpp ini_file.cpp settings_ini.cpp launch_redirect_ini.cpp vector_renderer.cpp $(VIDEO_PLAYER_SOURCES)
-include $(OXOS_BOOT_VIDEO_DIR)../../tools/nxdk_app.mk
-include $(OXOS_BOOT_VIDEO_DIR)../../shared/video_player/video_player.mk
+# oxos_boot_video.xbe, the boot video player (XODK; spec/oxos_internal/38): `make -C kernel oxos_boot_video`, which passes XODK_SDK and builds in
+# build/apps/oxos_boot_video (the player as build/apps/oxos_boot_video/xbox/default.xbe). XODK plays the video (xodk/media/video.hpp); the settings parser is
+# shared/ini_file; the boot splash it shows before the video (kernel/splash/oxos_splash.svg) becomes a scene header at build time (tools/svg_splash.py),
+# drawn by shared/graphics/vector_renderer.cpp.
+OXOS_ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))../..)
+include $(OXOS_ROOT)/tools/xodk_version.mk
+XODK_SDK ?= $(OXOS_ROOT)/third_party/$(XODK_PACKAGE)/xodk
+XODK_BUILD_DIR := $(OXOS_ROOT)/build/apps/oxos_boot_video
+OXOS_BOOT_VIDEO_GENERATED := $(XODK_BUILD_DIR)/generated
 
-ifeq ($(abspath $(CURDIR)),$(NXDK_APP_BUILD))
-vpath %.cpp $(OXOS_ROOT)/shared/ini_file $(OXOS_ROOT)/shared/graphics
-CXXFLAGS += -I$(CURDIR)
-oxos_boot_video.obj: oxos_splash.h
-oxos_splash.h: $(OXOS_ROOT)/kernel/splash/oxos_splash.svg $(OXOS_ROOT)/tools/svg_splash.py
+XODK_TITLE := OXOS boot video
+# The dashboard's ID, as the boot video player had with nxdk: the kernel's title patches and saves see no new title.
+XODK_TITLE_ID := FFFF0002
+XODK_SOURCES := oxos_boot_video.cpp ../../shared/ini_file/ini_file.cpp ../../shared/ini_file/settings_ini.cpp ../../shared/ini_file/launch_redirect_ini.cpp \
+    ../../shared/graphics/vector_renderer.cpp
+XODK_CXXFLAGS_EXTRA := -I$(OXOS_ROOT)/shared -I$(OXOS_BOOT_VIDEO_GENERATED)
+
+include $(XODK_SDK)/xodk.mk
+
+# The splash's scene, made before anything compiles (every object may include it).
+$(OXOS_BOOT_VIDEO_GENERATED)/oxos_splash.h: $(OXOS_ROOT)/kernel/splash/oxos_splash.svg $(OXOS_ROOT)/tools/svg_splash.py
+	mkdir -p $(dir $@)
 	python3 -I $(OXOS_ROOT)/tools/svg_splash.py $< $@
-endif
+$(TITLE_OBJECTS): $(OXOS_BOOT_VIDEO_GENERATED)/oxos_splash.h

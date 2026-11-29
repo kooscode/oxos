@@ -122,6 +122,17 @@ file, per thread or in the pool, to measure with `MmQueryStatistics` per use) ha
 The memory test title's amount (15 960 pages, 63 840 KB) is what `make test_memory` and `make regression` hold OXOS to, so that no change loses more; it is
 not the stock kernel's (63 856 KB).
 
+**Since 2026-11-30 the memory test title is built with XODK** (a 324 KB larger image than the nxdk build, so 81 fewer pages free for any kernel), and the
+title records the kernel's pages in use by kind (`MmQueryStatistics`, and `MmGlobalData`'s count per page usage, the same on the stock kernel). On a 64 MB
+xemu the stock 4627 kernel left it 15 853 free pages and OXOS 15 839: 546 pages in use against 531. Two OXOS costs, both removed (user: "drop the toast
+reserve and fold the thread"):
+- the toast picture's 8 pages, reserved before every title (spec/oxos_internal/36): now taken only while a toast shows;
+- 3 pages of kernel stack: the title's entry thread ends by starting its main thread, and OXOS freed a dead thread's stack only when an older thread was
+  switched back in, so it stayed while the new main thread ran. A new thread now frees them at its first instruction (`KiThreadStartup`), as the stock
+  kernel's next thread does.
+OXOS then leaves 15 849 (kernel stacks 67 as on stock; contiguous memory 86 against 79, the pool 2 against 5): `make test_memory` and `make regression` hold
+OXOS to 15 849, the stock count less the 4-page margin the user allows.
+
 ## 8. Tests
 - `make test_dash`: at least 5 boot-only pages freed, the splash code's page no longer mapped in the page database, the Conexant's tables still mapped.
 - `make test_relaunch`: quick reboots after the pages were freed.

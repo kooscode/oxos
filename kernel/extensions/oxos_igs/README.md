@@ -22,7 +22,7 @@ One `[section]` per shortcut in `oxos_igs.ini` (the file explains each key). As 
 | Shortcut | Buttons | Does |
 |---|---|---|
 | `[dashboard]` | LT + RT + BACK + BLACK | powers the console off and on (`action = coldboot`) |
-| `[ftp]` (commented out) | BLACK + WHITE | starts the FTP server (`action = direct`, `target = C:\OXOS\apps\oxos_ftp.xbe`) |
+| `[ftp]` (commented out) | BLACK + WHITE | starts the FTP server (`action = direct`, `target = C:\OXOS\apps\xodk_dash.xbe`) |
 
 - `action`: `coldboot`, `warmboot` (a reset), `direct` (the `target`, or the dashboard without one, by a quick reboot).
 - `toast_message` shows first, for `toast_timeout` seconds (default 2); the action follows `launch_delay` seconds later (0–5, default 1; 0: at once, no

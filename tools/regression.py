@@ -5,8 +5,8 @@ usage: regression.py [--mcpx-rom ROM] [--pages N] [--only PHASE,...]
 
 `make -C kernel regression` runs it. Each phase's output goes to build/regression/<phase>.log, and the summary (result, checks and time per phase) is printed
 and saved as build/regression/summary.txt. Every phase runs, also after a failure; a phase still running after 30 minutes is stopped (with its xemu) and
-fails. Exit status 1 when a phase fails, or when a title is given fewer free pages than --pages (default 15960: OXOS's count on a 64 MB console, so no change
-loses more; the stock kernel gives 15964, spec/oxos_internal/18 §7).
+fails. Exit status 1 when a phase fails, or when a title is given fewer free pages than --pages (default 15849: OXOS's count on a 64 MB console, so no change
+loses more; the stock kernel gives the XODK-built memory test title 15853, spec/oxos_internal/18 §7).
 
   --mcpx-rom ROM   your MCPX boot ROM dump, for test_mcpx (skipped without one; never committed)
   --pages N        the free pages test_memory must report, at least
@@ -65,7 +65,7 @@ def check_unit_tests(output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--mcpx-rom", help="MCPX boot ROM dump for test_mcpx")
-    parser.add_argument("--pages", type=int, default=15960, help="free pages test_memory must report, at least")
+    parser.add_argument("--pages", type=int, default=15849, help="free pages test_memory must report, at least")
     parser.add_argument("--only", help="comma-separated phases to run")
     args = parser.parse_args()
     only = set(args.only.split(",")) if args.only else None

@@ -1,5 +1,6 @@
-# Controller test title (nxdk + SDL3, tools/nxdk_app.mk): builds in build/tests/controller_test_title.
-XBE_TITLE = OXOS\ controller\ test\ title
-GEN_XISO = controller_test_title.iso
-APP_SOURCES = controller_test_title.cpp
-include $(dir $(lastword $(MAKEFILE_LIST)))../../tools/nxdk_app.mk
+# Controller test title (XODK + SDL3, tools/xodk_app.mk): builds build/tests/controller_test_title/xbox/default.xbe; the kernel Makefile puts it on
+# controller_test_title.iso for make -C kernel test_controller.
+XODK_TITLE := OXOS controller test title
+XODK_TITLE_ID := FFFF0002
+APP_SOURCES := controller_test_title.cpp
+include $(dir $(lastword $(MAKEFILE_LIST)))../../tools/xodk_app.mk

@@ -1,8 +1,7 @@
-// Text screen and controllers for OXOS's nxdk apps, on SDL3 (Ryzee119's nxdk-sdl3, fetched into third_party/nxdk-sdl3 by `make -C kernel nxdk`): a grid of text
+// Text screen and controllers for OXOS's console apps, on XODK's SDL3 (tools/xodk_app.mk builds it into every app): a grid of text
 // drawn by the GPU with SDL's debug font (8x8 pixels, drawn twice as tall: 8x16 characters as in a VGA text mode) inside a margin a TV does not crop, an
 // optional picture under it, the buttons of every connected controller, and the shutdown an app needs before it starts a title.
 //
-// An app's Makefile adds sdl_screen.cpp to SRCS and includes sdl_screen.mk after nxdk's Makefile.
 #pragma once
 
 #include <SDL3/SDL.h>

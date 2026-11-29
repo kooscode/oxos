@@ -79,8 +79,8 @@ endif
 
 # The LLVM tools: from the folder LLVM names (a make option or an environment variable, the same option as the SDK's oxos_extension.mk), by default LLVM
 # 21.1.8 (2026-11-29; Ubuntu 26.04's own clang 21): its release unpacked in /opt/llvm-21.1.8, else Ubuntu's /usr/lib/llvm-21, else (or with LLVM=) the
-# PATH. Not LLVM 20.1.0-20.1.2 (Ubuntu 24.04's clang-20): they emit SSE2 instructions for -march=pentium3, which the nxdk apps use (llvm issue 134607).
-# The folder also goes first on the recipes' PATH, so what they call by name (ld.lld, llvm-nm, nxdk's compiler wrappers) is the same LLVM.
+# PATH. Not LLVM 20.1.0-20.1.2 (Ubuntu 24.04's clang-20): they emit SSE2 instructions for -march=pentium3 (llvm issue 134607).
+# The folder also goes first on the recipes' PATH, so what they call by name (ld.lld, llvm-nm) is the same LLVM.
 LLVM     ?= $(firstword $(wildcard /opt/llvm-21.1.8/bin /usr/lib/llvm-21/bin))
 LLVM_DIR := $(if $(LLVM),$(abspath $(LLVM))/)
 ifneq ($(LLVM),)
@@ -89,7 +89,7 @@ endif
 CXX := $(LLVM_DIR)clang++
 CC  := $(LLVM_DIR)clang
 LD  := $(LLVM_DIR)lld-link
-# The compiler's version (21.1.8), in the nxdk stamp's name: another compiler rebuilds nxdk's libraries and the apps.
+# The compiler's version (21.1.8), in the compiler stamp's name (below): another compiler rebuilds every object.
 CLANG_VERSION := $(shell $(CC) --version 2>/dev/null | sed -n '1s/.*clang version \([0-9][0-9.]*\).*/\1/p')
 
 TARGET  := --target=i386-pc-win32
@@ -123,13 +123,12 @@ LDFLAGS := /DRIVER /NODEFAULTLIB /ENTRY:KernelEntry /SUBSYSTEM:NATIVE /BASE:0x80
 # Release builds leave out the self-tests and the import tracer: their code and buffers would stay resident and take memory titles count on (Halo 2 needs nearly
 # all of it). Every kernel header (each folder of src/ holds its own): a source file is rebuilt when one changes.
 KERNEL_HEADERS := $(wildcard src/*/*.h src/*/*/*.h modules/*.h $(ROOT)/shared/*.h $(ROOT)/shared/*/*.h)
-# The compiler that built this folder's objects, as a file named after its version: another compiler (a new LLVM) rebuilds every object, as the nxdk
-# stamp does for the apps. Every compile rule depends on it (through KERNEL_HEADERS, and named for the assembly and the boot images).
+# The compiler that built this folder's objects, as a file named after its version: another compiler (a new LLVM) rebuilds every object. Every
+# compile rule depends on it (through KERNEL_HEADERS, and named for the assembly and the boot images).
 COMPILER_STAMP := $(BUILD)/.compiler_clang$(CLANG_VERSION)
 KERNEL_HEADERS += $(COMPILER_STAMP)
-# The folders of shared/ the kernel builds (graphics and network boot-only; shared/ini_file goes into the kernel modules, shared/video_player is for apps
-# only); GDB=1 kernels also
-# build the GDB stub (shared/gdb_stub, spec/oxos_internal/51 §5).
+# The folders of shared/ the kernel builds (graphics and network boot-only; shared/ini_file goes into the kernel modules); GDB=1 kernels also build the
+# GDB stub (shared/gdb_stub, spec/oxos_internal/51 §5).
 # src/runtime/c_library_extensions.cpp is not in the kernel: the SDK's library has it (tools/gen_oxos_sdk.py).
 KERNEL_SHARED_DIRS := graphics network $(if $(filter 1,$(GDB)),gdb_stub)
 # shared/gdb_stub/network_transport.cpp is oxos_gdb.xos's only: a GDB=1 kernel's stub talks over the serial port (the kernel's network stack is boot-only).
@@ -313,7 +312,7 @@ bios_256k: $(BUILD)/bios_256k.bin
 
 # A release, in order, stopping at the first failure: every host unit test (tools/unit_tests.sh), the release images (1 MB and 256 KB, no self-tests, no serial
 # log), the dashboard test on them (make test_dash), and a check that the 256 KB image is the 1 MB image's first bank. VERSION=X.Y.Z also packs the release file
-# build/kernel/release/dist/oxos_vX.Y.Z.zip (release_zip, below: the three images, the FTP server, built with nxdk, which `make nxdk` fetches, the title
+# build/kernel/release/dist/oxos_vX.Y.Z.zip (release_zip, below: the three images, OXOS's apps, built with XODK, which `make xodk` fetches, the title
 # patches, the shipped extensions and the trainers, in the C:\OXOS layout, with each kernel's symbols for gdb in OXOS\bios\debugger_symbols\),
 # puts the kernel extension SDK's release file next to it (oxos_sdk_vX.Y.Z.zip, from sdk/Makefile), and prints the SHA-256 of each. SKIP_TESTS=1 skips the
 # unit tests and the dashboard test, for fast iterations; it cannot be combined with VERSION, so files made for publishing are always tested.
@@ -329,15 +328,17 @@ release:
 	$(if $(VERSION),$(MAKE) release_zip VERSION=$(VERSION))
 
 # The release zip, oxos_vVERSION.zip (spec/oxos_disk_layout.md, "The release zip"): OXOS\ as it goes on the console's C:\ (C:\OXOS), with the three BIOS
-# images in OXOS\bios\, OXOS's apps in OXOS\apps\ (the FTP server oxos_ftp.xbe, the boot video player oxos_boot_video.xbe), the settings
+# images in OXOS\bios\, OXOS's apps in OXOS\apps\ (the boot video player oxos_boot_video.xbe, and XODK Dash, the FTP server and debug dashboard,
+# xodk_dash.xbe with its xodk_dash.ini, taken from the pinned XODK download, user 2026-11-30), the settings
 # (oxos_settings.ini with the boot video on, oxos_title_patches.ini), the OXOS boot video in OXOS\boot_videos\ (splash/oxos_boot_video.mpg), the extensions
 # OXOS ships (oxos_extensions.ini listing them: the in-game shortcuts on, the trainers off), the trainer pack in OXOS\trainers\ and the folders the kernel
-# makes; beside it README.txt (how to install: settings/release_readme.txt, the version filled in, Windows line ends) and the third-party notices.
+# makes; beside it README.txt (how to install: settings/release_readme.txt, the version filled in, Windows line ends) and the third-party notices, XODK's
+# among them (XODK_THIRD_PARTY.md and XODK_LICENSES\: what its programs link). XODK itself (the SDK) is not in the zip.
 # The SDK is its own zip. make release VERSION=X.Y.Z builds everything first; then the zip, the SDK's zip and their SHA-256 sums are in
 # build/kernel/release/dist.
 RELEASE_DIST := $(RELEASE_BUILD)/dist
 RELEASE_OXOS := $(RELEASE_DIST)/zip/OXOS
-release_zip:
+release_zip: $(XODK_READY)
 	$(if $(VERSION),,$(error release_zip needs VERSION))
 	rm -rf $(RELEASE_DIST)
 	mkdir -p $(RELEASE_OXOS)/bios/debugger_symbols $(RELEASE_OXOS)/apps $(RELEASE_OXOS)/extensions $(RELEASE_OXOS)/trainers $(RELEASE_OXOS)/log $(RELEASE_OXOS)/cache
@@ -350,14 +351,16 @@ release_zip:
 	set -e; for name in $(SHIPPED_EXTENSIONS); do cp $(SHIPPED_EXTENSIONS_DIR)/$$name/$$name.* \
 	    $(RELEASE_OXOS)/extensions/; done
 	cp $(ROOT)/third_party/xbox_trainers/trainers/*.etm $(RELEASE_OXOS)/trainers/
-	cp $(OXOS_FTP_XBE) $(RELEASE_OXOS)/apps/oxos_ftp.xbe
 	cp $(OXOS_BOOT_VIDEO_XBE) $(RELEASE_OXOS)/apps/oxos_boot_video.xbe
+	cp $(XODK_DASH_SDK)/xodk_dash.xbe $(XODK_DASH_SDK)/xodk_dash.ini $(RELEASE_OXOS)/apps/
 	cp $(ROOT)/THIRD_PARTY_NOTICES.md $(RELEASE_DIST)/zip/
+	cp $(XODK_SDK)/THIRD_PARTY.md $(RELEASE_DIST)/zip/XODK_THIRD_PARTY.md
+	cp -r $(XODK_SDK)/LICENSES $(RELEASE_DIST)/zip/XODK_LICENSES
 	cp $(RELEASE_BUILD)/oxoskrnl.elf $(RELEASE_OXOS)/bios/debugger_symbols/oxoskrnl_v$(VERSION).elf
 	cp $(RELEASE16_BUILD)/oxoskrnl.elf \
 	    $(RELEASE_OXOS)/bios/debugger_symbols/oxoskrnl_1.6_v$(VERSION).elf
 	sed -e 's/@VERSION@/$(VERSION)/g' -e 's/$$/\r/' settings/release_readme.txt > $(RELEASE_DIST)/zip/README.txt
-	cd $(RELEASE_DIST)/zip && zip -q -X -r ../oxos_v$(VERSION).zip README.txt OXOS THIRD_PARTY_NOTICES.md
+	cd $(RELEASE_DIST)/zip && zip -q -X -r ../oxos_v$(VERSION).zip README.txt OXOS THIRD_PARTY_NOTICES.md XODK_THIRD_PARTY.md XODK_LICENSES
 	cp $(abspath $(ROOT)/build/sdk/oxos_sdk_v$(VERSION).zip) $(RELEASE_DIST)/
 	cd $(RELEASE_DIST) && sha256sum oxos_v$(VERSION).zip oxos_sdk_v$(VERSION).zip zip/OXOS/bios/*.bin zip/OXOS/oxos_title_patches.ini zip/OXOS/apps/*.xbe
 
@@ -480,16 +483,16 @@ test_relaunch: $(TEST_TITLE).xbe $(HDD_FETCH)
 	done
 
 # The kernel extensions OXOS ships (kernel/extensions/NAME/, one folder each), built with the extension SDK as it ships, like anyone's extension, into
-# build/kernel/extensions/NAME/; an extension's app (NAME/app/, an nxdk app) is built too and copied there as NAME.xbe, and its settings (NAME/NAME.ini) as
+# build/kernel/extensions/NAME/; an extension's app (NAME/app/, an XODK app) is built too and copied there as NAME.xbe, and its settings (NAME/NAME.ini) as
 # NAME.ini. oxos_trainers (Universal Trainers, spec/oxos_internal/37) gets its oxos_trainers.ini generated from the trainer pack instead.
 SHIPPED_EXTENSIONS := $(notdir $(patsubst %/,%,$(wildcard extensions/*/)))
 SHIPPED_EXTENSIONS_DIR := $(abspath $(ROOT)/build/kernel/extensions)
-extensions: $(NXDK_READY)
+extensions: $(XODK_READY)
 	$(MAKE) -C $(ROOT)/sdk
 	set -e; for name in $(SHIPPED_EXTENSIONS); do mkdir -p $(SHIPPED_EXTENSIONS_DIR)/$$name; \
 	    $(MAKE) -C extensions/$$name OXOS_OUT=$(SHIPPED_EXTENSIONS_DIR)/$$name; \
-	    if [ -d extensions/$$name/app ]; then $(NXDK_ENV) $(MAKE) -C extensions/$$name/app -j8; \
-	        cp $(SHIPPED_EXTENSIONS_DIR)/$$name/app/bin/default.xbe $(SHIPPED_EXTENSIONS_DIR)/$$name/$$name.xbe; fi; \
+	    if [ -d extensions/$$name/app ]; then $(XODK_ENV) $(MAKE) -C extensions/$$name/app -j8; \
+	        cp $(SHIPPED_EXTENSIONS_DIR)/$$name/app/xbox/default.xbe $(SHIPPED_EXTENSIONS_DIR)/$$name/$$name.xbe; fi; \
 	    if [ -f extensions/$$name/$$name.ini ]; then cp extensions/$$name/$$name.ini $(SHIPPED_EXTENSIONS_DIR)/$$name/; fi; done
 	python3 -I $(ROOT)/tools/gen_trainers_ini.py $(ROOT)/third_party/xbox_trainers $(SHIPPED_EXTENSIONS_DIR)/oxos_trainers/oxos_trainers.ini
 
@@ -561,10 +564,10 @@ $(FATX16_HDD): $(XDASH_HDD)
 	rm -f $(FATX16_STATE)/grown.qcow2
 UPLOAD_FATX_TEST = python3 -I $(ROOT)/tests/boot_test.py --bios $(RELEASE_BUILD)/bios.bin \
     $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) --map $(RELEASE_BUILD)/oxoskrnl.map --no-disc --boot-wait 2 \
-    --upload 18080 --upload-xbe $(OXOS_FTP_XBE)
-test_upload: $(OXOS_FTP_XBE) $(XDASH_HDD) $(FATX16_HDD)
+    --upload 18080 --upload-xbe $(XODK_DASH_XBE)
+test_upload: $(XODK_DASH_XBE) $(XDASH_HDD) $(FATX16_HDD)
 	$(MAKE) BUILD=$(RELEASE_BUILD) SELFTEST=0 $(RELEASE_BUILD)/bios.bin
-	$(FORMAT_TEST) --blank-marker 0 --upload 18080 --upload-xbe $(OXOS_FTP_XBE)
+	$(FORMAT_TEST) --blank-marker 0 --upload 18080 --upload-xbe $(XODK_DASH_XBE)
 	$(UPLOAD_FATX_TEST) --hdd $(XDASH_HDD)
 	$(UPLOAD_FATX_TEST) --hdd $(FATX16_HDD)
 
@@ -610,7 +613,7 @@ run_trace_basic: $(PLAY_FETCH)
 	python3 -I $(ROOT)/tools/run.py $(TRACE_BASIC_BUILD)/bios.bin $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) $(if $(STATE),--state $(STATE)) $(RUN_OPTS) --serial
 
 # Source-level debugging: the same as run_trace_basic with the debug kernel (DEBUG=1) and xemu's GDB server on localhost:$(GDB_PORT), paused at power-on. Attach
-# with gdb-multiarch (symbols: $(DEBUG_BUILD)/oxoskrnl.elf, plus an app's own); tools/debug_app.py does the same for an nxdk app, and tools/vscode/ sets it up
+# with gdb-multiarch (symbols: $(DEBUG_BUILD)/oxoskrnl.elf, plus an app's own); tools/debug_app.py does the same for an XODK app, and tools/vscode/ sets it up
 # for VS Code.
 GDB_PORT    ?= 1234
 run_gdb: $(PLAY_FETCH)
@@ -637,70 +640,57 @@ print_trace_dump:
 	python3 -I $(ROOT)/tools/trace.py --qmp $(TRACE_BUILD)/qmp.sock --map $(TRACE_BUILD)/oxoskrnl.map \
 	    --exports exports.tsv $(if $(LAST),--last $(LAST)) $(if $(ONLY),--only $(ONLY)) $(if $(filter 1,$(ALL)),--all)
 
-# nxdk and SDL3 for the console apps (tools/*, tests/*_title except the kernel test title), fetched into third_party/ (not committed) by `make nxdk` or the
-# first app build:
-#   - nxdk: kooscode/nxdk, branch oxos: XboxDev nxdk fafbe41 with pbkit's graphics-context fix (pb_init on a cold boot; XboxDev/nxdk#801), lwIP sockets for
-#     more than one network client (MEMP_NUM_NETCONN 32), and pdclib from kooscode/nxdk-pdclib, branch oxos: setvbuf fixes, faster fread, fwrite and
-#     memcpy/memmove/memset (XboxDev/nxdk-pdclib#63-66); -O2 by default (not with DEBUG=y), for the apps and nxdk's libraries; and hal/audio's fixes
-#     (XboxDev/nxdk#806): no cold reset of a running codec, and the descriptor lists kept within one page; lwIP from kooscode/lwip (branch oxos), which
-#     follows lwip-tcpip/lwip master for its fixes; SDL2 from kooscode/nxdk-sdl (branch oxos); and what the XB Live dashboard added (sound shutdown and
-#     resync, network driver shutdown, pbkit additions; pdclib's malloc returning freed memory to the system, malloc_trim);
-#   - SDL3: kooscode/nxdk-sdl3, branch oxos: Ryzee119's nxdk-sdl3 master (it builds on that nxdk) with the XGU renderer's waits for a buffer flip in
-#     RenderPresent capped at 3 vertical blanks (under xemu a flip can stall for good; Ryzee119/nxdk-sdl3#7), the XGU renderer's vertex caches invalidated
-#     before every draw (a stale vertex drew wedges after render-to-texture), and the XB Live dashboard's audio, joystick and video additions.
-# Every app draws and reads the controllers through SDL3 and the shared text screen in tools/sdl_screen.
-APPS_BUILD       := $(abspath $(ROOT)/build)
-NXDK_DIR         := $(abspath $(ROOT)/third_party/nxdk)
-NXDK_URL         := https://github.com/kooscode/nxdk
-NXDK_COMMIT      := 65c9816753b15036bfd08d4536cd86a9e8e5573d
-NXDK_SDL3_DIR    := $(abspath $(ROOT)/third_party/nxdk-sdl3)
-NXDK_SDL3_URL    := https://github.com/kooscode/nxdk-sdl3
-NXDK_SDL3_COMMIT := 11aeba85bfc0e76873e64d99779f1939803ffd7c
-# nxdk's wrappers call clang, lld-link and llvm-lib by name: LLVM's folder, else the folder of the system's clang (Ubuntu's /usr/lib/llvm-NN/bin, which
-# also has the plain llvm-lib).
-NXDK_LLVM        := $(if $(LLVM),$(abspath $(LLVM)),$(patsubst %/,%,$(dir $(realpath $(shell command -v clang)))))
-NXDK_ENV         := NXDK_DIR=$(NXDK_DIR) PATH=$(NXDK_DIR)/bin:$(NXDK_LLVM):$$PATH
-SDL_SCREEN       := $(addprefix $(ROOT)/tools/sdl_screen/,sdl_screen.cpp sdl_screen.h sdl_screen.mk)
-# Both checkouts at their pinned commits: the stamp's name holds the two commits, the optimisation level (nxdk's default, -O2) and the compiler's
-# version, so a new pin, level or compiler checks out again and rebuilds every library and app.
-NXDK_READY := $(ROOT)/third_party/.nxdk_$(NXDK_COMMIT)_$(NXDK_SDL3_COMMIT)_O2_clang$(CLANG_VERSION)
+# The console apps' build output: build/<their folder> (tools/xodk_app.mk).
+APPS_BUILD := $(abspath $(ROOT)/build)
 
-$(NXDK_READY):
-	set -e; checkout() { \
-	    [ -d $$1/.git ] || git clone -q $$2 $$1; \
-	    git -C $$1 cat-file -e $$3^{commit} 2>/dev/null || git -C $$1 fetch -q $$2 $$3; \
-	    git -C $$1 checkout -q $$3; \
-	    git -C $$1 submodule sync -q --recursive; \
-	    git -C $$1 submodule update -q --init --recursive; \
-	}; \
-	checkout $(NXDK_DIR) $(NXDK_URL) $(NXDK_COMMIT); \
-	checkout $(NXDK_SDL3_DIR) $(NXDK_SDL3_URL) $(NXDK_SDL3_COMMIT)
-	# nxdk rebuilds a library object only when its .c file changes, not when a header does: the objects start over, so every library (and SDL3) is built from the
-	# pinned sources.
-	find $(NXDK_DIR)/lib $(NXDK_SDL3_DIR) -name '*.obj' -delete
-	rm -f $(NXDK_DIR)/lib/*.lib
-	# The apps' own objects too (in build/<folder>, next to main.exe), so every app is built again with the new nxdk and flags.
-	find $(APPS_BUILD) -name main.exe -not -path '*/regression/*' | while read -r exe; do rm -f "$$(dirname "$$exe")"/*.obj "$$exe"; done
-	rm -f $(ROOT)/third_party/.nxdk_*
-	touch $@
-nxdk: $(NXDK_READY)
+# XODK (github.com/kooscode/xodk), the development kit OXOS's console apps are built with: a third-party download at build time, never committed, shipped or
+# put into OXOS's release zip (user, 2026-11-30). Its release SDK zip, pinned by version and sha256, is downloaded into third_party/ (git-ignored) by `make
+# xodk` or the first app build, checked (a zip that does not match is deleted and the build stops) and unpacked. While the repository is private an
+# anonymous download fails, and `gh release download` (the user's GitHub login) takes over. XODK_ZIP=FILE uses a local copy of that zip (checked all the
+# same), XODK_SDK=DIR an SDK unpacked elsewhere (its xodk.mk is included as it is; for working on XODK itself).
+include $(ROOT)/tools/xodk_version.mk
+XODK_URL      := https://github.com/kooscode/xodk/releases/download/v$(XODK_VERSION)/$(XODK_PACKAGE).zip
+XODK_ZIP      ?= $(ROOT)/third_party/$(XODK_PACKAGE).zip
+XODK_UNPACKED := $(abspath $(ROOT)/third_party/$(XODK_PACKAGE))
+XODK_SDK      ?= $(XODK_UNPACKED)/xodk
+XODK_READY    := $(XODK_SDK)/xodk.mk
+# An XODK app: make -C DIR with the SDK and its own build folder under build/ (the apps' Makefiles name XODK_TITLE and XODK_SOURCES and include xodk.mk).
+XODK_ENV      := XODK_SDK=$(XODK_SDK) XODK_LLVM=$(abspath $(LLVM)/..)
+# What every XODK app is built from besides its own folder (tools/xodk_app.mk).
+XODK_APP_FILES := $(addprefix $(ROOT)/tools/,xodk_app.mk xodk_version.mk sdl_screen/sdl_screen.cpp sdl_screen/sdl_screen.h) $(ROOT)/sdk/include/oxos_kernel.h
+
+$(XODK_UNPACKED)/xodk/xodk.mk:
+	set -e; [ -f $(XODK_ZIP) ] || curl -fsSL --connect-timeout 20 --max-time 600 -o $(XODK_ZIP) $(XODK_URL) || \
+	    timeout 600 gh release download v$(XODK_VERSION) --repo kooscode/xodk --pattern $(XODK_PACKAGE).zip --output $(XODK_ZIP)
+	echo "$(XODK_SHA256)  $(XODK_ZIP)" | sha256sum -c --quiet || { rm -f $(XODK_ZIP); echo "$(XODK_ZIP): not XODK v$(XODK_VERSION) (sha256)"; exit 1; }
+	rm -rf $(XODK_UNPACKED)
+	unzip -q -o $(XODK_ZIP) -d $(ROOT)/third_party
+	test -f $@ && touch $@
+xodk: $(XODK_READY)
 
 # Controller input test (tests/controller_test_title): a virtual uinput gamepad presses every input and the title reports what it received.
 # CONTROLLER_BIOS=stock compares with the reference BIOS.
 CONTROLLER_BIOS ?= ours
 CONTROLLER_DIR  := $(ROOT)/tests/controller_test_title
+CONTROLLER_XBE  := $(APPS_BUILD)/tests/controller_test_title/xbox/default.xbe
 CONTROLLER_ISO  := $(APPS_BUILD)/tests/controller_test_title/controller_test_title.iso
 
-$(CONTROLLER_ISO): $(NXDK_READY) $(SDL_SCREEN) $(CONTROLLER_DIR)/controller_test_title.cpp $(CONTROLLER_DIR)/Makefile
-	$(NXDK_ENV) $(MAKE) -C $(CONTROLLER_DIR) -j8
+$(CONTROLLER_XBE): $(XODK_READY) $(XODK_APP_FILES) $(CONTROLLER_DIR)/controller_test_title.cpp $(CONTROLLER_DIR)/Makefile
+	$(XODK_ENV) $(MAKE) -C $(CONTROLLER_DIR) -j8
+$(CONTROLLER_ISO): $(CONTROLLER_XBE) $(ROOT)/tests/mkxiso.py
+	python3 -I $(ROOT)/tests/mkxiso.py $@ --add default.xbe=$<
 
-# Image test title (tests/image_test_title, an nxdk title): a picture decoded on the console, a status panel and the front LED changing once a second: the
-# kernel, a title and video work. make image_test builds its disc image; make run_image_test boots it in xemu with the release BIOS (RUN_OPTS as make run).
+# Image test title (tests/image_test_title, XODK): a picture decoded on the console, a status panel and the front LED changing once a second: the kernel, a
+# title and video work. make image_test builds its disc image (PICTURE=other.jpg for another picture); make run_image_test boots it in xemu with the release
+# BIOS (RUN_OPTS as make run).
 IMAGE_TEST_DIR := $(ROOT)/tests/image_test_title
+IMAGE_TEST_XBE := $(APPS_BUILD)/tests/image_test_title/xbox/default.xbe
 IMAGE_TEST_ISO := $(APPS_BUILD)/tests/image_test_title/image_test.iso
-$(IMAGE_TEST_ISO): $(NXDK_READY) $(SDL_SCREEN) $(IMAGE_TEST_DIR)/image_test.cpp $(IMAGE_TEST_DIR)/Makefile \
-                   $(IMAGE_TEST_DIR)/picture.jpg
-	$(NXDK_ENV) $(MAKE) -C $(IMAGE_TEST_DIR) -j8
+PICTURE        ?= $(IMAGE_TEST_DIR)/picture.jpg
+$(IMAGE_TEST_XBE): $(XODK_READY) $(XODK_APP_FILES) $(IMAGE_TEST_DIR)/image_test.cpp $(IMAGE_TEST_DIR)/Makefile $(IMAGE_TEST_DIR)/picture.jpg
+	$(XODK_ENV) $(MAKE) -C $(IMAGE_TEST_DIR) -j8
+$(IMAGE_TEST_ISO): $(IMAGE_TEST_XBE) $(PICTURE) $(ROOT)/tests/mkxiso.py FORCE
+	python3 -I $(ROOT)/tests/mkxiso.py $@ --add default.xbe=$< --add picture.jpg=$(PICTURE)
 image_test: $(IMAGE_TEST_ISO)
 run_image_test: $(IMAGE_TEST_ISO) $(PLAY_FETCH)
 	$(MAKE) BUILD=$(RELEASE_BUILD) SELFTEST=0 $(RELEASE_BUILD)/bios.bin
@@ -713,18 +703,18 @@ test_controller: $(CONTROLLER_ISO) $(HDD_FETCH)
 		$(if $(filter stock,$(CONTROLLER_BIOS)),--mcpx-rom $(STOCK_MCPX),$(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM))) \
 		--hdd $(HDD_IMAGE) --iso $(CONTROLLER_ISO) $(if $(filter stock,$(CONTROLLER_BIOS)),,--igs $(SHIPPED_EXTENSIONS_DIR)/oxos_igs/oxos_igs.xos)
 
-# Run an XBE from the hard disk, e.g. a homebrew app copied to F: on an exFAT disk: a disc with the XBE launcher (tools/xbe_launcher, nxdk) and launch.txt = XBE
+# Run an XBE from the hard disk, e.g. a homebrew app copied to F: on an exFAT disk: a disc with the XBE launcher (tools/xbe_launcher, XODK) and launch.txt = XBE
 # boots, and the launcher starts that XBE the way a dashboard does (the XBE then runs from the disk, with D: its folder). XBE='F:\apps\demo\default.xbe'
 # (quoted, for the backslashes).
 # The disk: xemu_state/oxos_exfat/hdd.qcow2, an exFAT copy of PLAY_HDD made the first time (mount it on the PC to copy files in; unmount it before running), or
 # STATE=... for another state folder. run_trace_xbe is the same with the trace build (run_trace_full): the debug serial port in this terminal, the kernel call
 # record dumped on a crash.
 LAUNCHER_DIR := $(ROOT)/tools/xbe_launcher
-LAUNCHER_XBE := $(APPS_BUILD)/tools/xbe_launcher/bin/default.xbe
+LAUNCHER_XBE := $(APPS_BUILD)/tools/xbe_launcher/xbox/default.xbe
 XBE_STATE    := $(if $(filter command line,$(origin STATE)),$(STATE),$(ROOT)/xemu_state/oxos_exfat)
 
-$(LAUNCHER_XBE): $(NXDK_READY) $(SDL_SCREEN) $(LAUNCHER_DIR)/xbe_launcher.cpp $(LAUNCHER_DIR)/Makefile
-	$(NXDK_ENV) $(MAKE) -C $(LAUNCHER_DIR) -j8
+$(LAUNCHER_XBE): $(XODK_READY) $(XODK_APP_FILES) $(LAUNCHER_DIR)/xbe_launcher.cpp $(LAUNCHER_DIR)/Makefile
+	$(XODK_ENV) $(MAKE) -C $(LAUNCHER_DIR) -j8
 
 xbe_disc: $(LAUNCHER_XBE) $(PLAY_FETCH)
 	@test -n '$(XBE)' || { printf '%s\n' "usage: make run_xbe (or run_trace_xbe) XBE='F:\\apps\\demo\\default.xbe' [STATE=...]"; exit 1; }
@@ -743,41 +733,44 @@ run_xbe: xbe_disc
 run_trace_xbe: xbe_disc
 	$(MAKE) run_trace_full ISO=$(OUT)/run_xbe/launcher.iso STATE=$(XBE_STATE)
 
-# Disc images (spec/oxos_internal/16_virtual_discs.md): the ISO launcher (tools/iso_launcher, nxdk) mounts an image from the hard disk as the console's disc and
+# Disc images (spec/oxos_internal/16_virtual_discs.md): the ISO launcher (tools/iso_launcher, XODK) mounts an image from the hard disk as the console's disc and
 # starts its game. make test_iso: the release build boots a disc with the launcher; the image (the kernel test title, relaunch variant) is on an exFAT disk's
 # F:\titles, as one .iso, a split .1.iso/.2.iso pair, a .cci and an image over 4 GB; the title runs from it, relaunches itself and ends in the dashboard. make
 # run_iso ISO='F:\titles\Halo 2.iso' boots the launcher in xemu for an image on the run_xbe disk.
 ISO_LAUNCHER_DIR := $(ROOT)/tools/iso_launcher
-ISO_LAUNCHER_XBE := $(APPS_BUILD)/tools/iso_launcher/bin/default.xbe
+ISO_LAUNCHER_XBE := $(APPS_BUILD)/tools/iso_launcher/xbox/default.xbe
 ISO_KINDS ?= plain split cci splitcci large
 
-$(ISO_LAUNCHER_XBE): $(NXDK_READY) $(SDL_SCREEN) $(ISO_LAUNCHER_DIR)/iso_launcher.cpp $(ISO_LAUNCHER_DIR)/mount_iso.h \
+$(ISO_LAUNCHER_XBE): $(XODK_READY) $(XODK_APP_FILES) $(ISO_LAUNCHER_DIR)/iso_launcher.cpp $(ISO_LAUNCHER_DIR)/mount_iso.h \
                      $(ISO_LAUNCHER_DIR)/Makefile
-	$(NXDK_ENV) $(MAKE) -C $(ISO_LAUNCHER_DIR) -j8
+	$(XODK_ENV) $(MAKE) -C $(ISO_LAUNCHER_DIR) -j8
 iso_launcher: $(ISO_LAUNCHER_XBE)
 
-# Title launcher (tools/title_launcher, nxdk): lists F:\games, F:\titles (and game folders) and F:\Applications and starts a disc image (mounted) or an XBE
-# chosen with the controller. make title_launcher builds build/tools/title_launcher/bin/default.xbe and title_launcher.iso.
+# Title launcher (tools/title_launcher, XODK): lists F:\games, F:\titles (and game folders) and F:\Applications and starts a disc image (mounted) or an XBE
+# chosen with the controller. make title_launcher builds build/tools/title_launcher/xbox/default.xbe.
 TITLE_LAUNCHER_DIR := $(ROOT)/tools/title_launcher
-TITLE_LAUNCHER_XBE := $(APPS_BUILD)/tools/title_launcher/bin/default.xbe
-$(TITLE_LAUNCHER_XBE): $(NXDK_READY) $(SDL_SCREEN) $(TITLE_LAUNCHER_DIR)/title_launcher.cpp \
+TITLE_LAUNCHER_XBE := $(APPS_BUILD)/tools/title_launcher/xbox/default.xbe
+$(TITLE_LAUNCHER_XBE): $(XODK_READY) $(XODK_APP_FILES) $(TITLE_LAUNCHER_DIR)/title_launcher.cpp \
                        $(ISO_LAUNCHER_DIR)/mount_iso.h $(TITLE_LAUNCHER_DIR)/Makefile
-	$(NXDK_ENV) $(MAKE) -C $(TITLE_LAUNCHER_DIR) -j8
+	$(XODK_ENV) $(MAKE) -C $(TITLE_LAUNCHER_DIR) -j8
 title_launcher: $(TITLE_LAUNCHER_XBE)
 
-# OXOS's apps (apps/, nxdk; C:\OXOS\apps\ on the console, OXOS\apps\ in the release zip). make apps builds them all.
-# The FTP server (apps/oxos_ftp): the console's disks over the network (copy, move, delete with any FTP client). make oxos_ftp builds
-# build/apps/oxos_ftp/bin/default.xbe and oxos_ftp.iso; netboot.py IMAGE --title build/apps/oxos_ftp/bin --title-name ftp runs it.
-OXOS_FTP_DIR := $(ROOT)/apps/oxos_ftp
-OXOS_FTP_XBE := $(APPS_BUILD)/apps/oxos_ftp/bin/default.xbe
-$(OXOS_FTP_XBE): $(NXDK_READY) $(SDL_SCREEN) $(OXOS_FTP_DIR)/oxos_ftp.cpp $(OXOS_FTP_DIR)/Makefile
-	$(NXDK_ENV) $(MAKE) -C $(OXOS_FTP_DIR) -j8
-oxos_ftp: $(OXOS_FTP_XBE)
-# Any nxdk app's debug build (DEBUG=y, into build/<its folder>_debug), for VS Code's debug configurations: make nxdk_app_debug APP=../apps/oxos_ftp.
-# nxdk fetched first, the same LLVM as every other build; LDFLAGS: a symbol table next to the DWARF, so gdb knows the nxdk library's functions.
-nxdk_app_debug: $(NXDK_READY)
+# OXOS's apps (apps/, XODK; C:\OXOS\apps\ on the console, OXOS\apps\ in the release zip). make apps builds them all.
+# XODK Dash, the FTP server and debug dashboard (C:\OXOS\apps\xodk_dash.xbe, from the pinned XODK download: its tools/xodk_dash/): make xodk_dash puts it
+# and its settings in build/apps/xodk_dash/ as a title folder; netboot.py IMAGE --title build/apps/xodk_dash --title-name xodk_dash runs it.
+XODK_DASH_SDK := $(XODK_SDK)/tools/xodk_dash
+XODK_DASH_DIR := $(APPS_BUILD)/apps/xodk_dash
+XODK_DASH_XBE := $(XODK_DASH_DIR)/default.xbe
+$(XODK_DASH_XBE): $(XODK_READY)
+	mkdir -p $(XODK_DASH_DIR)
+	cp $(XODK_DASH_SDK)/xodk_dash.xbe $@
+	cp $(XODK_DASH_SDK)/xodk_dash.ini $(XODK_DASH_DIR)/
+xodk_dash: $(XODK_DASH_XBE)
+# Any XODK app's debug build (XODK_DEBUG=yes, into build/<its folder>/debug: xbox/default.xbe, bin/main.elf for gdb), for VS Code's debug configurations:
+# make xodk_app_debug APP=../kernel/extensions/oxos_trainers/app.
+xodk_app_debug: $(XODK_READY)
 	$(if $(APP),,$(error APP=path/to/app is missing))
-	$(NXDK_ENV) LDFLAGS=-debug:dwarf $(MAKE) -C $(abspath $(APP)) -j$(shell nproc) DEBUG=y
+	$(XODK_ENV) XODK_DEBUG=yes $(MAKE) -C $(abspath $(APP)) -j$(shell nproc)
 # The boot video player (apps/oxos_boot_video) is below, after the video decoders it needs.
 
 test_iso: $(ISO_LAUNCHER_XBE) $(TEST_TITLE).xbe $(HDD_FETCH)
@@ -797,13 +790,13 @@ iso_disc: $(ISO_LAUNCHER_XBE) $(PLAY_FETCH)
 run_iso: iso_disc
 	$(MAKE) run ISO=$(OUT)/run_iso/launcher.iso STATE=$(XBE_STATE)
 
-# Memory test (tests/memory_test_title, an nxdk title): how much memory a title is given, as built (XBE flag "limit to 64 MB") and with the flag cleared.
+# Memory test (tests/memory_test_title, an XODK title): how much memory a title is given, as built (XBE flag "limit to 64 MB") and with the flag cleared.
 # MEMORY=128 for a 128 MB console; MEMORY_BIOS=... (with MCPX_ROM=...) runs another BIOS instead of the release build, e.g. for comparison.
 MEMORY_DIR  := $(ROOT)/tests/memory_test_title
-MEMORY_XBE  := $(APPS_BUILD)/tests/memory_test_title/bin/default.xbe
+MEMORY_XBE  := $(APPS_BUILD)/tests/memory_test_title/xbox/default.xbe
 
-$(MEMORY_XBE): $(NXDK_READY) $(SDL_SCREEN) $(MEMORY_DIR)/memory_test_title.cpp $(MEMORY_DIR)/Makefile
-	$(NXDK_ENV) $(MAKE) -C $(MEMORY_DIR) -j8
+$(MEMORY_XBE): $(XODK_READY) $(XODK_APP_FILES) $(MEMORY_DIR)/memory_test_title.cpp $(MEMORY_DIR)/Makefile
+	$(XODK_ENV) $(MAKE) -C $(MEMORY_DIR) -j8
 
 test_memory: $(MEMORY_XBE) $(HDD_FETCH)
 	$(if $(MEMORY_BIOS),,$(MAKE) BUILD=$(RELEASE_BUILD) SELFTEST=0 $(RELEASE_BUILD)/bios.bin)
@@ -814,10 +807,10 @@ test_memory: $(MEMORY_XBE) $(HDD_FETCH)
 # clusters up to 1 MB, F: or G: to the disk's end, a stale table at the end), each booted with the partition probe title (tests/partition_probe_title), which
 # reports every partition's place and reads and writes a file on F: and G:.
 PROBE_DIR := $(ROOT)/tests/partition_probe_title
-PROBE_XBE := $(APPS_BUILD)/tests/partition_probe_title/bin/default.xbe
+PROBE_XBE := $(APPS_BUILD)/tests/partition_probe_title/xbox/default.xbe
 
-$(PROBE_XBE): $(NXDK_READY) $(PROBE_DIR)/partition_probe_title.cpp $(PROBE_DIR)/Makefile
-	$(NXDK_ENV) $(MAKE) -C $(PROBE_DIR) -j8
+$(PROBE_XBE): $(XODK_READY) $(XODK_APP_FILES) $(PROBE_DIR)/partition_probe_title.cpp $(PROBE_DIR)/Makefile
+	$(XODK_ENV) $(MAKE) -C $(PROBE_DIR) -j8
 
 test_fatx_layouts: $(PROBE_XBE) $(HDD_FETCH)
 	$(MAKE) BUILD=$(RELEASE_BUILD) SELFTEST=0 $(RELEASE_BUILD)/bios.bin
@@ -828,15 +821,16 @@ test_fatx_layouts: $(PROBE_XBE) $(HDD_FETCH)
 # disc and drives the stub over xemu's serial port as gdb does: the boot stop, Ctrl-C, a title breakpoint set before the title loads, threads, a step, a
 # watchpoint, the title's access violation, attaching after the bug check, and the kernel's code left as it was.
 GDB_BUILD      := $(OUT)/gdb_wait
-GDB_TITLE_DIR  := $(ROOT)/tests/gdb_test_title
-GDB_TITLE_XBE  := $(APPS_BUILD)/tests/gdb_test_title_debug/bin/default.xbe
+GDB_TITLE_DIR   := $(ROOT)/tests/gdb_test_title
+GDB_TITLE_BUILD := $(APPS_BUILD)/tests/gdb_test_title/debug
+GDB_TITLE_XBE   := $(GDB_TITLE_BUILD)/xbox/default.xbe
 
-$(GDB_TITLE_XBE): $(NXDK_READY) $(SDL_SCREEN) $(GDB_TITLE_DIR)/gdb_test_title.cpp $(GDB_TITLE_DIR)/Makefile
-	$(NXDK_ENV) DEBUG=y LDFLAGS=-debug:dwarf $(MAKE) -C $(GDB_TITLE_DIR) -j8
+$(GDB_TITLE_XBE): $(XODK_READY) $(XODK_APP_FILES) $(GDB_TITLE_DIR)/gdb_test_title.cpp $(GDB_TITLE_DIR)/Makefile
+	$(XODK_ENV) XODK_DEBUG=yes $(MAKE) -C $(GDB_TITLE_DIR) -j8
 
 test_gdb: $(GDB_TITLE_XBE) $(HDD_FETCH)
 	$(MAKE) BUILD=$(GDB_BUILD) SELFTEST=0 DEBUG=1 GDB=1 GDB_WAIT=1 $(GDB_BUILD)/bios.bin
-	python3 -I $(ROOT)/tests/gdb_test.py --bios $(GDB_BUILD)/bios.bin --map $(GDB_BUILD)/oxoskrnl.map --title $(APPS_BUILD)/tests/gdb_test_title_debug \
+	python3 -I $(ROOT)/tests/gdb_test.py --bios $(GDB_BUILD)/bios.bin --map $(GDB_BUILD)/oxoskrnl.map --title $(GDB_TITLE_BUILD) \
 	    --hdd $(HDD_IMAGE) $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM))
 
 # The GDB debugger as a kernel extension (oxos_gdb.xos, kernel/extensions/oxos_gdb, spec/oxos_internal/51 §3): the release kernel with oxos_gdb.xos enabled
@@ -850,7 +844,7 @@ test_gdb_extension: $(GDB_TITLE_XBE) $(HDD_FETCH)
 	$(MAKE) -C $(ROOT)/sdk
 	mkdir -p $(SHIPPED_EXTENSIONS_DIR)/oxos_gdb
 	$(MAKE) -C extensions/oxos_gdb OXOS_OUT=$(SHIPPED_EXTENSIONS_DIR)/oxos_gdb
-	python3 -I $(ROOT)/tests/gdb_test.py --bios $(RELEASE_BUILD)/bios.bin --map $(RELEASE_BUILD)/oxoskrnl.map --title $(APPS_BUILD)/tests/gdb_test_title_debug \
+	python3 -I $(ROOT)/tests/gdb_test.py --bios $(RELEASE_BUILD)/bios.bin --map $(RELEASE_BUILD)/oxoskrnl.map --title $(GDB_TITLE_BUILD) \
 	    --hdd $(HDD_IMAGE) --extension $(GDB_EXTENSION) --bridge $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM))
 
 # The same session over the network (spec/oxos_internal/52): oxos_gdb.xos with transport = network, gdb straight to the console through xemu's NAT port
@@ -862,54 +856,18 @@ test_gdb_network: $(GDB_TITLE_XBE) $(HDD_FETCH)
 	$(MAKE) -C $(ROOT)/sdk
 	mkdir -p $(SHIPPED_EXTENSIONS_DIR)/oxos_gdb
 	$(MAKE) -C extensions/oxos_gdb OXOS_OUT=$(SHIPPED_EXTENSIONS_DIR)/oxos_gdb
-	python3 -I $(ROOT)/tests/gdb_test.py --bios $(RELEASE_BUILD)/bios.bin --map $(RELEASE_BUILD)/oxoskrnl.map --title $(APPS_BUILD)/tests/gdb_test_title_debug \
+	python3 -I $(ROOT)/tests/gdb_test.py --bios $(RELEASE_BUILD)/bios.bin --map $(RELEASE_BUILD)/oxoskrnl.map --title $(GDB_TITLE_BUILD) \
 	    --hdd $(HDD_IMAGE) --extension $(GDB_EXTENSION) --network $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM))
 
-# The boot video's decoders (spec/oxos_internal/38 §3.1), fetched into third_party/: libmpeg2 0.5.1 (MPEG-1 and MPEG-2 video, GPL v2 or later), its last
-# release, from Debian's copy and checked against Debian's SHA-256; minimp3 (MP2 and MP3 sound, CC0) at a pinned commit.
-LIBMPEG2_DIR    := $(ROOT)/third_party/libmpeg2
-LIBMPEG2_URL    := https://deb.debian.org/debian/pool/main/m/mpeg2dec/mpeg2dec_0.5.1.orig.tar.gz
-LIBMPEG2_SHA256 := dee22e893cb5fc2b2b6ebd60b88478ab8556cb3b93f9a0d7ce8f3b61851871d4
-MINIMP3_DIR     := $(ROOT)/third_party/minimp3
-MINIMP3_URL     := https://github.com/lieff/minimp3
-MINIMP3_COMMIT  := 03b957e66532db2370e7a5a6ee113063528b1286
-# Both at their pinned versions: the stamp's name holds them, so a new pin fetches again.
-VIDEO_LIBRARIES_READY := $(ROOT)/third_party/.video_libraries_$(LIBMPEG2_SHA256)_$(MINIMP3_COMMIT)
-
-$(VIDEO_LIBRARIES_READY):
-	set -e; rm -rf $(LIBMPEG2_DIR) $(LIBMPEG2_DIR).tar.gz; \
-	curl -sSLf -o $(LIBMPEG2_DIR).tar.gz $(LIBMPEG2_URL); \
-	echo "$(LIBMPEG2_SHA256)  $(LIBMPEG2_DIR).tar.gz" | sha256sum -c --quiet; \
-	mkdir $(LIBMPEG2_DIR); \
-	tar xzf $(LIBMPEG2_DIR).tar.gz -C $(LIBMPEG2_DIR) --strip-components=1; \
-	rm $(LIBMPEG2_DIR).tar.gz; \
-	[ -d $(MINIMP3_DIR)/.git ] || git clone -q $(MINIMP3_URL) $(MINIMP3_DIR); \
-	git -C $(MINIMP3_DIR) cat-file -e $(MINIMP3_COMMIT)^{commit} 2>/dev/null || git -C $(MINIMP3_DIR) fetch -q $(MINIMP3_URL); \
-	git -C $(MINIMP3_DIR) checkout -q $(MINIMP3_COMMIT)
-	rm -f $(ROOT)/third_party/.video_libraries_*
-	touch $@
-video_libraries: $(VIDEO_LIBRARIES_READY)
-
-# Video decode test (tests/video_decode_title, an nxdk title): how fast the console decodes, converts and shows every .mpg file next to it, and decodes its
-# sound; run on a console (results on the debug serial port and in video_decode_results.txt next to it), spec/oxos_internal/38 §5.
-VIDEO_DECODE_DIR := $(ROOT)/tests/video_decode_title
-VIDEO_DECODE_XBE := $(APPS_BUILD)/tests/video_decode_title/bin/default.xbe
-
-VIDEO_PLAYER_FILES := $(wildcard $(ROOT)/shared/video_player/*.cpp $(ROOT)/shared/video_player/*.h $(ROOT)/shared/video_player/*.mk) \
-                      $(ROOT)/shared/video_player/libmpeg2_config/config.h
-$(VIDEO_DECODE_XBE): $(NXDK_READY) $(VIDEO_LIBRARIES_READY) $(SDL_SCREEN) $(VIDEO_DECODE_DIR)/video_decode_title.cpp $(VIDEO_DECODE_DIR)/Makefile \
-                     $(VIDEO_PLAYER_FILES)
-	$(NXDK_ENV) $(MAKE) -C $(VIDEO_DECODE_DIR) -j8
-video_decode_title: $(VIDEO_DECODE_XBE)
 
 # The boot video player (apps/oxos_boot_video, spec/oxos_internal/38): the kernel starts it before the first title when C:\OXOS\oxos_settings.ini asks.
 OXOS_BOOT_VIDEO_DIR := $(ROOT)/apps/oxos_boot_video
-OXOS_BOOT_VIDEO_XBE := $(APPS_BUILD)/apps/oxos_boot_video/bin/default.xbe
-$(OXOS_BOOT_VIDEO_XBE): $(NXDK_READY) $(VIDEO_LIBRARIES_READY) $(SDL_SCREEN) $(OXOS_BOOT_VIDEO_DIR)/oxos_boot_video.cpp $(OXOS_BOOT_VIDEO_DIR)/Makefile \
-                        $(VIDEO_PLAYER_FILES) $(wildcard $(ROOT)/shared/ini_file/*) $(wildcard $(ROOT)/shared/graphics/*) splash/oxos_splash.svg
-	$(NXDK_ENV) $(MAKE) -C $(OXOS_BOOT_VIDEO_DIR) -j8
+OXOS_BOOT_VIDEO_XBE := $(APPS_BUILD)/apps/oxos_boot_video/xbox/default.xbe
+$(OXOS_BOOT_VIDEO_XBE): $(XODK_READY) $(OXOS_BOOT_VIDEO_DIR)/oxos_boot_video.cpp $(OXOS_BOOT_VIDEO_DIR)/Makefile $(wildcard $(ROOT)/shared/ini_file/*) \
+                        $(wildcard $(ROOT)/shared/graphics/*) splash/oxos_splash.svg
+	$(XODK_ENV) $(MAKE) -C $(OXOS_BOOT_VIDEO_DIR) -j8
 oxos_boot_video: $(OXOS_BOOT_VIDEO_XBE)
-apps: oxos_ftp oxos_boot_video
+apps: oxos_boot_video xodk_dash
 
 # The OXOS test video (spec/oxos_internal/38 §6), made from OXOS's own boot splash: its picture (splash/oxos_splash.svg, drawn by tools/vsplash) fading in and
 # out over 8 s with a 440 Hz tone, in the boot video format (16:9 at 848x480 with the 640x480 picture in its middle; MPEG-2 video, MP2 sound at 48 kHz). The
@@ -950,4 +908,4 @@ run_stock: $(PLAY_FETCH)
 clean:
 	rm -rf $(OUT)
 
-.PHONY: all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_memory test_gdb test_gdb_extension test_gdb_network regression extensions release_zip nxdk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher apps oxos_ftp nxdk_app_debug oxos_boot_video oxos_intro_video test_boot_video test_iso iso_disc run_iso video_libraries video_decode_title
+.PHONY: all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_memory test_gdb test_gdb_extension test_gdb_network regression extensions release_zip xodk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher apps xodk_dash oxos_boot_video oxos_intro_video test_boot_video test_iso iso_disc run_iso xodk_app_debug

@@ -21,21 +21,21 @@ tools in [`tools/README.md`](tools/README.md); the specifications in [`spec/`](s
 make -C kernel bios                 # build/kernel/self_tests/bios.bin: the kernel with its boot self-tests (the default build)
 make -C kernel BUILD=../build/kernel/release SELFTEST=0 ../build/kernel/release/bios.bin   # the release image (what make run boots)
 make -C kernel extensions           # the shipped kernel extensions and apps (oxos_trainers.xos, its menu .xbe, its .ini)
-make -C kernel apps                 # OXOS's console apps in apps/ (oxos_ftp, oxos_boot_video; nxdk); one with make -C kernel oxos_ftp
+make -C kernel apps                 # OXOS's console apps (apps/oxos_boot_video, XODK) and XODK Dash, the FTP server (make -C kernel xodk_dash)
 make -C sdk                         # the kernel extension SDK (build/sdk/oxos_sdk/) and its examples
 make -C kernel release SKIP_TESTS=1 # the release images only, quickly
 make -C kernel release VERSION=X.Y.Z # every test, then build/kernel/release/dist/oxos_vX.Y.Z.zip (C:\OXOS as it goes on the console)
 ```
-nxdk apps need an nxdk checkout: `make -C kernel nxdk` fetches one; the boot video player also needs its decoders (`make -C kernel video_libraries`). The
-first build fetches xemu's test disk (`make -C kernel hdd_image`).
+The console apps and test titles are built with XODK (`tools/xodk_app.mk`): `make -C kernel xodk` fetches its pinned release (`tools/xodk_version.mk`),
+as the first app build does. The first build fetches xemu's test disk (`make -C kernel hdd_image`).
 
 ## Test
 - **After every kernel change:** `tools/unit_tests.sh` (host-only unit tests, seconds).
 - **One xemu phase:** `make -C kernel test_dash` (boots to the dashboard), `test_extensions`, `test_relaunch`, `test_iso`, ... (the list: `tests/README.md`).
 - **No windows on the user's desktop:** every test starts xemu with SDL's offscreen video driver (`tests/controller_test.py` `xemu_env()`: no window, still
   the PC's GPU); `OXOS_XEMU_WINDOW=1` shows it. Only what needs pixels opens one (`tools/xemu_screenshot.py`, so `test_boot_video`). Kill xemus by PID.
-- **Free memory for titles:** `make -C kernel test_memory` (about a minute) starts an nxdk title that counts its free pages on a 64 MB xemu; the regression
-  fails below 15 960. See "Resident memory" below.
+- **Free memory for titles:** `make -C kernel test_memory` (about a minute) starts an XODK title that counts its free pages on a 64 MB xemu; the regression
+  fails below 15 849 (the XODK-built title; stock 4627 gives it 15 853). See "Resident memory" below.
 
 ### The full regression
 After a large change (file systems, memory, boot, the title loader, quick reboot, or many files), and before committing it:
@@ -48,7 +48,7 @@ make -C kernel regression ONLY=test_extensions,test_memory                # some
   `test_fatx_layouts`, `test_extensions`, `test_format`, `test_upload`, `test_iso`, `test_encoders`, `test_controller`, `test_boot_video`, `test_gdb`,
   `test_gdb_extension`, `test_gdb_network`, `test_memory`. About 20 minutes.
 - **Result:** one line per phase as it finishes (`test_iso: PASS (N checks, S s)`); `build/regression/summary.txt` and each phase's log
-  (`build/regression/PHASE.log`). It goes on after a failure and fails if any phase fails or `test_memory` reports fewer than 15 960 free pages
+  (`build/regression/PHASE.log`). It goes on after a failure and fails if any phase fails or `test_memory` reports fewer than 15 849 free pages
   (`--pages`). Every phase must pass before the commit.
 - **Run it in the background** and wait for it to finish; it takes the PC's xemu for 20 minutes. It builds kernels from the working tree as it goes, so do
   not edit sources while it runs (a later phase would test a half-done change): stop it first (and `pkill -x xemu`), then start it again afterwards.
@@ -81,7 +81,8 @@ python3 tools/mcpx_dump/mcpx_dump.py receive --bios MY_RETAIL_BIOS.bin    # powe
 - By hand: `tools/xemu_screenshot.py --steps` presses the same buttons by name between screenshots (below).
 
 ## Resident memory: every page counts
-Titles get what the kernel leaves free, and a game that ran on the stock kernel (15 964 free pages) can fail with fewer. OXOS keeps 15 960; a change that costs
+Titles get what the kernel leaves free, and a game that ran on the stock kernel can fail with fewer. With the memory test title (built with XODK) the stock 4627
+kernel leaves 15 853 free pages and OXOS 15 849, the 4-page margin the user allows (2026-11-30); a change that costs
 a page fails the regression. Where a piece of kernel code goes decides what it costs:
 
 | Kind | Where | Costs titles | For |
@@ -124,13 +125,14 @@ OXOS's own files are in `C:\OXOS\` (exFAT disk: `/C/OXOS/`), shipped from `kerne
   changing an export or an `oxos_*` function, regenerate and run `test_extensions`, which loads the test extensions in `tests/extensions/`.
 
 ## Boot video
-- The player is an nxdk app, `apps/oxos_boot_video/` (`C:\OXOS\apps\oxos_boot_video.xbe`), built on the shared player in `shared/video_player/` (libmpeg2 +
-  minimp3, SSE copies, polled AC'97 sound). The kernel starts it in place of the first title and gets the title back after its quick reboot (spec 38 §2).
+- The player is an XODK app, `apps/oxos_boot_video/` (`C:\OXOS\apps\oxos_boot_video.xbe`), playing through XODK's video player (`xodk/media/video.hpp`;
+  `make -C kernel xodk` unpacks XODK's pinned release). The kernel starts it in place of the first title and gets the title back after its quick reboot
+  (spec 38 §2, §4).
 - Video files: `.mpg` (MPEG-1/2 video, MP2/MP3 sound), 16:9 at 848x480 with the middle 640x480 shown; the ffmpeg command is in `docs/boot_video.md`.
 - The release ships OXOS's own boot video, `kernel/splash/oxos_boot_video.mpg` (2.2 MB, the user's), in `OXOS\boot_videos\`, and `oxos_settings.ini` with
   the boot video on.
 - `make -C kernel oxos_intro_video` makes OXOS's own test video from the boot splash picture and a tone (never use another BIOS's video); `make -C kernel
-  test_boot_video` plays it in xemu (plays, skipped, missing file, off, no player); `video_decode_title` measures decoding speed on a console.
+  test_boot_video` plays it in xemu (plays, skipped, missing file, off, no player).
 
 ## Reverse engineering: REA writes the spec, the main agent implements it
 Behaviour of the stock kernel or EvoX is studied with **REA**, the reverse-engineering MCP server (`mcp__rea__*` tools on Ghidra: `open_binary`,
@@ -179,7 +181,7 @@ clean the implementation up, cite the `spec/` spec in its comments (`spec/stock/
   ```sh
   python3 -I tools/xemu_screenshot.py build/kernel/release/bios.bin /tmp/dash --steps wait:40,shot
   python3 -I tools/xemu_screenshot.py build/kernel/release/bios.bin /tmp/menu --iso GAME.iso \
-      --put build/kernel/extensions/oxos_trainers/app/bin/default.xbe='C:\OXOS\extensions\oxos_trainers.xbe' --steps wait:30,shot,DOWN:3,wait:2,shot
+      --put build/kernel/extensions/oxos_trainers/app/xbox/default.xbe='C:\OXOS\extensions\oxos_trainers.xbe' --steps wait:30,shot,DOWN:3,wait:2,shot
   ```
   Steps: `wait:SECONDS`, `shot`, and buttons (`A`, `B`, `X`, `Y`, `BLACK`, `WHITE`, `BACK`, `START`, `LS`, `RS`, `UP`, `DOWN`, `LEFT`, `RIGHT`, `LT`, `RT`,
   with `:N` to repeat); buttons joined by `+` are held together (`BLACK+WHITE`, half a second; `LT+RT+BACK+BLACK@3.5` for 3.5 s).
@@ -202,7 +204,8 @@ clean the implementation up, cite the `spec/` spec in its comments (`spec/stock/
 
 ## Debug
 - **Serial log:** builds with `SERIAL=1` print the kernel's debug log on the serial port; `make -C kernel run_trace_basic` shows it in the terminal.
-- **gdb:** `make -C kernel run_gdb` (xemu paused at power-on, symbols in `build/kernel/debug/oxoskrnl.elf`); `tools/debug_app.py` for an nxdk app.
+- **gdb:** `make -C kernel run_gdb` (xemu paused at power-on, symbols in `build/kernel/debug/oxoskrnl.elf`); `tools/debug_app.py` for an app
+  (its XODK debug build).
 - **gdb on a console:** `oxos_gdb.xos` (`kernel/extensions/oxos_gdb/`, spec/oxos_internal/51) on any release kernel, or a `GDB=1` kernel's own stub; over the
   serial port (the Modxo: `tools/modxo/console.py log SERIAL --gdb 2159`, then `target extended-remote localhost:2159`), or the network (`transport = network`
   in `oxos_gdb.ini`: `target extended-remote ADDRESS:2159`, any modchip; spec/oxos_internal/52). gdb loads the kernel's and extensions' symbols from the
@@ -224,16 +227,16 @@ Each tool's invocation and options are in its README (folders) or its docstring 
 | See what the kernel drew (no window) | `tools/fbshot.py` | reads the scan-out surface from guest memory: right for screens the CPU draws (boot splash, error screens), stale for GPU-rendered apps |
 | Poke a running xemu | `tools/qmphmp.py` | HMP commands over QMP (`xp`, `pmemsave`, `info registers`), with `sleep:N` steps |
 | Why did a title crash / what did it call | `tools/trace.py` (`make -C kernel run_trace_full`, `print_trace_dump`) | the title's last kernel calls with arguments |
-| Step through an nxdk app | `tools/debug_app.py`, `tools/vscode/` | xemu paused, gdb with the app's symbols; F5 in VS Code |
+| Step through an app | `tools/debug_app.py`, `tools/vscode/` (XODK's own VS Code extension too) | xemu paused, gdb with the app's symbols; F5 in VS Code |
 | Put files on a test disk, read what the kernel wrote | `tests/qcow2.py` + `tests/fatx.py` (`FATX`, `FATXWriter`), `tests/exfat.py` | `FATX(Qcow2(path), "C").read_file(r"OXOS\extensions\oxos_trainers.ini")` |
 | Make a disc image | `tests/mkxiso.py` (XISO, any folder), `tests/mkudf.py`, `tools/mkcci/` (CCI) | |
 | Press controller buttons in a test | `tests/virtual_gamepad.py` (`VirtualPad`, `XEMU_PORT1_BINDING`) | needs write access to `/dev/uinput` |
 | Run all tests | `make -C kernel regression` (`tools/regression.py`) | `ONLY=test_a,test_b` for some phases |
 | Run the host unit tests | `tools/unit_tests.sh` | GoogleTest, `tests/unit/` |
-| Build a console app | `tools/nxdk_app.mk` + `tools/sdl_screen/` | nxdk + SDL3; output in `build/<folder>` |
+| Build a console app | `tools/xodk_app.mk` + `tools/sdl_screen/` | XODK + SDL3; output in `build/<folder>` (`xbox/default.xbe`) |
 | Start an XBE in xemu | `make -C kernel run_xbe XBE=...` (`tools/xbe_launcher/`), `run_iso` (`tools/iso_launcher/`) | |
 | Game folders from disc images | `tools/oxos_isonator/` | for OXOS and any BIOS with the NKPatcher virtual disc device |
-| Copy files to and from a console, start an XBE | `apps/oxos_ftp/` (the OXOS FTP server; `SITE LAUNCH /F/path`, `SITE REBOOT`) | Python's `ftplib` in one session is fastest for many files |
+| Copy files to and from a console, start an XBE | XODK Dash, the FTP server (`C:\OXOS\apps\xodk_dash.xbe`; `make -C kernel xodk_dash` for netboot; `SITE LAUNCH /F/path`, `SITE REBOOT`) | Python's `ftplib` in one session is fastest for many files |
 | Boot a new kernel on a console, run an XBE straight away | `tools/netboot/` (`netboot.py IMAGE --title DIR --title-name NAME`) | flash the netboot image once |
 | Power a console on or off, read its COM1 and POST codes | `tools/modxo/` (`console.py` lists the Modxos; `on`, `off`, `cycle`, `state`, `log` + the Pico's serial number) | the Modxo rig; one logger per Pico |
 | See a console's screen | an HDMI capture card with ffmpeg (`-f v4l2 ... -ss 3`) | skip the first 3 s: the card shows colour bars first |

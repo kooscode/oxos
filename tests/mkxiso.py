@@ -40,7 +40,7 @@ def build(path, default_xbe=None, relaunch=False, redirect=False, other_build=Fa
 
 
 def tree_from_dir(path):
-    """name -> bytes or dict for every file under path (e.g. an nxdk app's bin/ folder)."""
+    """name -> bytes or dict for every file under path (e.g. an XODK app's xbox/ folder)."""
     tree = {}
     for name in os.listdir(path):
         full = os.path.join(path, name)

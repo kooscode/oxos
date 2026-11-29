@@ -1,13 +1,13 @@
 # example_title_event: a title event, the state page, and a kernel function
 
 Logs each title's name once it is loaded, the title before it, and the title's greeting from `example_title_event.ini`. For the title its `led_title` setting
-names (here the OXOS FTP server), it turns the front LED orange:
+names (here XODK Dash, the FTP server), it turns the front LED orange:
 
 ```
 [example_title_event] Starting extension example_title_event version 1.0.0.
-[example_title_event] "OXOS FTP server" is starting; the title before it was "Xbox Dashboard".
-[example_title_event] "OXOS FTP server": Ready to copy files.
-[example_title_event] "OXOS FTP server": the LED is orange.
+[example_title_event] "XODK Dash" is starting; the title before it was "Xbox Dashboard".
+[example_title_event] "XODK Dash": Ready to copy files.
+[example_title_event] "XODK Dash": the LED is orange.
 [example_title_event] Terminating extension example_title_event version 1.0.0.
 ```
 

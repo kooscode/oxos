@@ -2,12 +2,12 @@
 // example_title_event.xos: a title event, the state page, a setting and data from its own ini file, and a kernel function called from the run loop. When
 // each title has been loaded, it logs the title's name and the one before it, which it keeps in its state page from one launch to the next, and the title's
 // greeting from its data in C:\OXOS\extensions\example_title_event.ini. When the title is the one its setting "led_title" names (the sample names the
-// OXOS FTP server), it turns the front LED orange a second later:
+// XODK Dash), it turns the front LED orange a second later:
 //
 //   [example_title_event] Starting extension example_title_event version 1.0.0.
-//   [example_title_event] "OXOS FTP server" is starting; the title before it was "Xbox Dashboard".
-//   [example_title_event] "OXOS FTP server": Ready to copy files.
-//   [example_title_event] "OXOS FTP server": the LED is orange.
+//   [example_title_event] "XODK Dash" is starting; the title before it was "Xbox Dashboard".
+//   [example_title_event] "XODK Dash": Ready to copy files.
+//   [example_title_event] "XODK Dash": the LED is orange.
 //   [example_title_event] Terminating extension example_title_event version 1.0.0.
 #include <oxos_sdk.h>
 

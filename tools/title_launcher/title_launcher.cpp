@@ -1,12 +1,11 @@
-// Title launcher (nxdk + SDL3, open source): lists the titles in F:\games and F:\titles (and their game folders) and the applications in F:\Applications (one
+// Title launcher (XODK + SDL3, open source): lists the titles in F:\games and F:\titles (and their game folders) and the applications in F:\Applications (one
 // folder each, e.g. F:\Applications\ftp\ftp.xbe; F:\Tools, the folder's old name, is still read), and starts the one chosen with the controller.
 //   D-pad up / down: move (held: repeats), A: start the selected title.
 // Listed: .iso and .cci disc images (a split image only by its first part, name.1.iso / name.1.cci) and .xbe files. A disc image is mounted as the console's
 // disc (tools/iso_launcher/mount_iso.h) and its default.xbe started; an .xbe is started from where it is. Starting goes through the launch data page and a
 // quick reboot, as a dashboard. The screen and the controllers are SDL3's, through tools/sdl_screen.
-#include <hal/xbox.h>
-#include <windows.h>
-#include <xboxkrnl/xboxkrnl.h>
+#include <oxos_kernel.h>
+#include <xodk.hpp>
 
 #include <algorithm>
 #include <cstdio>
@@ -157,7 +156,7 @@ void Draw(const std::vector<std::string> &list, int selected, int top, const cha
 void Launch(const char *path, const std::vector<std::string> &list, int selected, int top, const char *message) {
     Draw(list, selected, top, message);
     sdl_screen::Close();
-    XLaunchXBE(path);
+    (void)xodk::title::LaunchTitle(path, nullptr);
     sdl_screen::Open(true);
 }
 
@@ -177,7 +176,7 @@ void Launch(const char *path, const std::vector<std::string> &list, int selected
         std::snprintf(message, sizeof(message), "Cannot mount %s: status 0x%08lx", file.c_str(), static_cast<unsigned long>(status));
         Draw(list, selected, top, message);
     }
-    // XLaunchXBE returns only when the launch failed; stay on the message.
+    // LaunchTitle returns only when the launch failed; stay on the message.
     sdl_screen::ShowForever();
 }
 

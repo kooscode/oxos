@@ -1,19 +1,18 @@
-// Image test title (nxdk + SDL3, open source): the simplest title that shows the kernel, a title and video all work. It starts SDL (tools/sdl_screen: video
+// Image test title (XODK + SDL3, open source): the simplest title that shows the kernel, a title and video all work. It starts SDL (tools/sdl_screen: video
 // mode, GPU renderer), loads a JPEG from its disc (D:\picture.jpg) and decodes it on the console with libjpeg (file I/O, memory allocation), shows it as a
 // texture, and then keeps a status panel and the front LED changing once a second, so a frozen console is obvious (README.md in this folder). The same state is
 // kept in XkImageTest for automated runs (found in RAM by its signature).
-#include <hal/video.h>
-extern "C" {
-#include <hal/led.h> // no C++ linkage guard of its own
-}
-#include <windows.h>
-#include <xboxkrnl/xboxkrnl.h>
+#include <oxos_kernel.h>
+#include <xodk/console/front_panel.hpp>
+#include <xodk/console/system.hpp>
+#include <xodk/graphics/video.hpp>
 
 #include <array>
 #include <csetjmp>
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <string>
 
 #include <jpeglib.h> // after <cstdio>: it uses FILE
 
@@ -128,7 +127,7 @@ PictureStatus DecodeJpeg(const unsigned char *data, std::size_t size, unsigned c
 // TV stretches the 640-pixel width over 16:9 instead of 4:3, so every pixel shows 4/3 as wide: the picture is drawn 3/4 as wide to come out right. The texture
 // stays for the title's life.
 PictureStatus ShowPicture(const char *path, bool widescreen) {
-    DWORD start = GetTickCount();
+    const Uint64 start = SDL_GetTicks();
     std::size_t size;
     auto file = LoadWholeFile(path, size);
     if (!file)
@@ -155,7 +154,7 @@ PictureStatus ShowPicture(const char *path, bool widescreen) {
     sdl_screen::SetPicture(picture, where);
     XkImageTest.PictureWidth = w;
     XkImageTest.PictureHeight = h;
-    XkImageTest.PictureMs = GetTickCount() - start;
+    XkImageTest.PictureMs = static_cast<unsigned int>(SDL_GetTicks() - start);
     return PictureStatus::Shown;
 }
 
@@ -165,11 +164,12 @@ unsigned int FreePages() {
     return NT_SUCCESS(MmQueryStatistics(&s)) ? s.AvailablePages : 0;
 }
 
-constexpr std::array<std::array<XLEDColor, 4>, 4> LedPatterns{{
-    {XLED_GREEN, XLED_GREEN, XLED_GREEN, XLED_GREEN},
-    {XLED_ORANGE, XLED_ORANGE, XLED_ORANGE, XLED_ORANGE},
-    {XLED_GREEN, XLED_OFF, XLED_GREEN, XLED_OFF},
-    {XLED_RED, XLED_GREEN, XLED_RED, XLED_GREEN},
+using xodk::console::front_panel::LedColor;
+constexpr std::array<std::array<LedColor, 4>, 4> LedPatterns{{
+    {LedColor::GREEN, LedColor::GREEN, LedColor::GREEN, LedColor::GREEN},
+    {LedColor::ORANGE, LedColor::ORANGE, LedColor::ORANGE, LedColor::ORANGE},
+    {LedColor::GREEN, LedColor::OFF, LedColor::GREEN, LedColor::OFF},
+    {LedColor::RED, LedColor::GREEN, LedColor::RED, LedColor::GREEN},
 }};
 
 } // namespace
@@ -180,28 +180,29 @@ int main() {
         DbgPrint("image test: SDL: %s\n", SDL_GetError());
         return 1;
     }
-    const bool widescreen = XVideoGetEncoderSettings() & VIDEO_WIDESCREEN;
+    const bool widescreen = xodk::graphics::video::GetEncoderSettings() & xodk::graphics::video::ENCODER_WIDESCREEN;
     XkImageTest.Widescreen = widescreen;
     auto status = ShowPicture(PicturePath, widescreen);
     XkImageTest.Status = static_cast<unsigned int>(status);
 
-    const DWORD start = GetTickCount();
-    DWORD lastSecond = static_cast<DWORD>(-1);
+    const Uint64 start = SDL_GetTicks();
+    unsigned int lastSecond = static_cast<unsigned int>(-1);
+    const std::string kernel = xodk::console::system::FormatKernelVersion(xodk::console::system::GetKernelVersion());
     for (;;) {
         sdl_screen::Present();
         XkImageTest.Frames = XkImageTest.Frames + 1;
-        const DWORD seconds = (GetTickCount() - start) / 1000;
+        const unsigned int seconds = static_cast<unsigned int>((SDL_GetTicks() - start) / 1000);
         if (seconds == lastSecond)
             continue;
         lastSecond = seconds;
         XkImageTest.Seconds = seconds;
         XkImageTest.FreePages = FreePages();
         const auto &leds = LedPatterns[seconds % LedPatterns.size()];
-        XSetCustomLED(leds[0], leds[1], leds[2], leds[3]);
+        (void)xodk::console::front_panel::SetLed(leds[0], leds[1], leds[2], leds[3]);
         const unsigned int frames = XkImageTest.Frames;
         using sdl_screen::Print;
         sdl_screen::SetCursor(TextRow);
-        Print("OXOS image test - kernel %u.%u.%u.%u\n", XboxKrnlVersion.Major, XboxKrnlVersion.Minor, XboxKrnlVersion.Build, XboxKrnlVersion.Qfe & 0x7FFF);
+        Print("OXOS image test - kernel %s\n", kernel.c_str());
         Print("Uptime: %u s, %u frames (%u per s)\n", static_cast<unsigned int>(seconds), frames, seconds ? frames / static_cast<unsigned int>(seconds) : 0);
         Print("Free memory %u KB\n", XkImageTest.FreePages * 4);
         if (status == PictureStatus::Shown)

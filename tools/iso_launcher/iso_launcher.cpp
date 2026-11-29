@@ -1,4 +1,4 @@
-// ISO launcher (nxdk + SDL3, open source): mounts an image of an Xbox disc (made from your own disc) from the hard disk as the console's disc and starts the
+// ISO launcher (XODK + SDL3, open source): mounts an image of an Xbox disc (made from your own disc) from the hard disk as the console's disc and starts the
 // title on it, the way a disc in the drive starts (spec/oxos_internal/16_virtual_discs.md).
 //
 // Which image:
@@ -11,9 +11,8 @@
 // is launched through the launch data page and a quick reboot; the mount stays for the title's own reboots until the console is switched off (or the disc tray
 // is opened). The launcher leaves the screen alone, so the title's video mode change is the only one; it starts SDL (tools/sdl_screen) and shows text only when
 // something is wrong.
-#include <hal/xbox.h>
-#include <windows.h>
-#include <xboxkrnl/xboxkrnl.h>
+#include <oxos_kernel.h>
+#include <xodk.hpp>
 
 #include "mount_iso.h"
 #include "sdl_screen.h"
@@ -99,7 +98,7 @@ bool DevicePath(const char *in, char *out) {
 
 // The folder the launcher was started from, as a \Device\ path (D: is linked to it, but only until the reboot).
 void OwnFolder(char *out) {
-    std::snprintf(out, PATH, "%.*s", XeImageFileName->Length, XeImageFileName->Buffer);
+    std::snprintf(out, PATH, "%.*s", XeImageFileName.Length, XeImageFileName.Buffer);
     if (char *slash = std::strrchr(out, '\\'))
         *slash = 0;
 }
@@ -185,23 +184,24 @@ void Heading() {
     sdl_screen::Print("OXOS ISO launcher\n\n");
 }
 
-// Start the mounted disc's title through the launch data page and a quick reboot, as XLaunchXBE does, but with this launcher's own title ID (nxdk's default) in
+// Start the mounted disc's title through the launch data page and a quick reboot, as XLaunchXBE does, but with this launcher's own title ID (0xFFFF0002) in
 // the page. oxos_isonator copies the game's certificate into the launcher, so XLaunchXBE would name the game itself as the launcher: a game then sees a launch
 // "from itself" with no data and may take it as a return from its own relaunch (Prince of Persia goes to the dashboard).
 [[noreturn]] void StartDisc() {
-    constexpr DWORD LauncherTitleId = 0xFFFF0002;
+    constexpr ULONG LauncherTitleId = 0xFFFF0002;
     if (!LaunchDataPage)
-        LaunchDataPage = static_cast<PLAUNCH_DATA_PAGE>(MmAllocateContiguousMemory(0x1000));
+        LaunchDataPage = MmAllocateContiguousMemory(0x1000);
     if (LaunchDataPage) {
         MmPersistContiguousMemory(LaunchDataPage, 0x1000, TRUE);
         std::memset(LaunchDataPage, 0, 0x1000);
-        LaunchDataPage->Header.dwLaunchDataType = LDT_TITLE;
-        LaunchDataPage->Header.dwTitleId = LauncherTitleId;
-        std::strcpy(LaunchDataPage->Header.szLaunchPath, "\\Device\\CdRom0;default.xbe");
+        auto page = static_cast<LAUNCH_DATA_PAGE *>(LaunchDataPage);
+        page->LaunchDataType = LAUNCH_DATA_TITLE;
+        page->TitleId = LauncherTitleId;
+        std::strcpy(page->LaunchPath, "\\Device\\CdRom0;default.xbe");
         HalReturnToFirmware(HalQuickRebootRoutine);
     }
     for (;;)
-        Sleep(1000);
+        SDL_Delay(1000);
 }
 
 } // namespace
@@ -214,9 +214,9 @@ int main() {
         Heading();
         sdl_screen::Print("Unmount: status 0x%08lx. Starting the dashboard...\n", static_cast<unsigned long>(status));
         sdl_screen::Present();
-        Sleep(1000);
+        SDL_Delay(1000);
         sdl_screen::Close();
-        XLaunchXBE(nullptr);
+        xodk::title::LaunchDashboard(xodk::title::DashboardPage::MAIN);
         Heading();
         sdl_screen::Print("The dashboard did not start.\n");
         sdl_screen::ShowForever();

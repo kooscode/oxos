@@ -56,7 +56,7 @@ When it ships, its row moves from "Planned" to "Implemented" and its ⬜ becomes
 | ✅ Debug serial port | the kernel's log on COM1 (serial builds) | [03](oxos_internal/03_debug_serial.md) |
 | ✅ Kernel call tracer | records a title's last kernel calls, to trace a hang or crash | [01](oxos_internal/01_kernel_call_tracer.md) |
 | ✅ Host unit tests and the regression run | the kernel's core tested on a PC; `make regression`: unit tests and every xemu phase | [11](oxos_internal/11_host_unit_tests.md), [tests](../tests/README.md) |
-| ✅ Title memory watched | boot-only code freed before the first title; `make test_memory` and `make regression` hold titles to 15 960 free pages on 64 MB | [18](oxos_internal/18_boot_memory.md) |
+| ✅ Title memory watched | boot-only code freed before the first title; `make test_memory` and `make regression` hold titles to 15 849 free pages on 64 MB (stock: 15 853) | [18](oxos_internal/18_boot_memory.md) |
 | ✅ MCPX boot-ROM dumper | dumps a console's MCPX boot ROM over the network | [12](oxos_internal/12_mcpx_dump.md) |
 
 

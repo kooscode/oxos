@@ -1,6 +1,6 @@
 # OXOS C++ style guide
 
-How OXOS's C++ is written: the kernel, the 2BL, the host tools and the nxdk apps. The rules follow the [C++ Core
+How OXOS's C++ is written: the kernel, the 2BL, the host tools and the console apps. The rules follow the [C++ Core
 Guidelines](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines), the [Google C++ Style Guide](https://google.github.io/styleguide/cppguide.html) and
 the [LLVM Coding Standards](https://llvm.org/docs/CodingStandards.html), adapted to a freestanding kernel whose exported names and structures must match the
 original Xbox kernel's ABI. Where those guides disagree, or where the ABI decides, the choice is stated here.
@@ -63,8 +63,8 @@ state and each constant where the rules say it is, and trust every comment to de
 
 - Plain English, lower case, words joined with underscores, never dashes: `core/`, `storage/disk_layout.cpp`, `spec/oxos_internal/00_boot_splash.md`. Python
   needs underscores for modules, so the whole repo uses them.
-- The same rule covers every name the repo defines: specs, docs, scripts, generated files and build folders (`build/trace_full`, `oxos_ftp.iso`), xemu state
-  folders and make targets (`make test_dash`).
+- The same rule covers every name the repo defines: specs, docs, scripts, generated files and build folders (`build/trace_full`, `image_test.iso`), xemu
+  state folders and make targets (`make test_dash`).
 - A name says what the file holds, not where it came from: `dvd_drive.cpp`, not `cdrom.cpp`; `object_manager.cpp`, not `object.cpp`. No two- or three-letter
   abbreviations.
 - Names the repo does not own stay as they are: vendored files (Intel's microcode, the game trainers), upstream projects and their URLs (`xemu-dashboard`),

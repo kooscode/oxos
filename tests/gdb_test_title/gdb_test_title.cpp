@@ -1,9 +1,8 @@
-// OXOS gdb test title (nxdk): code with known names for tests/gdb_test.py, which drives the kernel's GDB stub (GDB=1 builds, kernel/src/debugger) over
+// OXOS gdb test title (XODK): code with known names for tests/gdb_test.py, which drives the kernel's GDB stub (GDB=1 builds, kernel/src/debugger) over
 // xemu's serial port. A function to break in, a variable to watch, floating-point work, a debug line per round, and an access violation in the fourth
 // round. The names are C
 // names (extern "C"), so the test finds them in the symbol table as _StepGdbTest and _GdbTestCounter.
-#include <windows.h>
-#include <xboxkrnl/xboxkrnl.h>
+#include <oxos_kernel.h>
 
 extern "C" {
 // Written and read by StepGdbTest: the target of the test's watchpoints.
@@ -20,7 +19,7 @@ __attribute__((noinline)) int StepGdbTest(int Value) {
 }
 }
 
-// The running kernel's export Ordinal, found in its export table (0x80010000), or null: OXOS's own exports are not in nxdk's import library.
+// The running kernel's export Ordinal, found in its export table (0x80010000), or null: the title runs under kernels without OXOS's exports too.
 static void *FindKernelExport(ULONG Ordinal) {
     auto base = reinterpret_cast<const UCHAR *>(0x80010000);
     const UCHAR *pe = base + *reinterpret_cast<const ULONG *>(base + 0x3C);
@@ -65,6 +64,8 @@ int main() {
             volatile int *nothing = reinterpret_cast<volatile int *>(0x10);
             *nothing = 1; // an access violation: the stub's exception stop
         }
-        Sleep(100);
+        LARGE_INTEGER wait;
+        wait.QuadPart = -100 * 10000LL; // 100 ms
+        KeDelayExecutionThread(KernelMode, FALSE, &wait);
     }
 }

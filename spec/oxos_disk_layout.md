@@ -31,8 +31,8 @@ C:\OXOS\                                  primary OXOS folder, it's auto created
 ├── oxos_eeprom_backup.bin                ⬜ all 256 EEPROM bytes, saved by OXOS Setup before it changes one (39)
 │
 ├── apps\                                 ✅ OXOS's apps (from the release zip)
-│   ├── oxos_ftp.xbe                      ✅ the OXOS FTP server (apps/oxos_ftp)
 │   ├── oxos_boot_video.xbe               ✅ the boot video player, started by the kernel (38)
+│   ├── xodk_dash.xbe, xodk_dash.ini      ✅ XODK Dash, XODK's FTP server and debug dashboard (the last shipped dashboard, 19 §3)
 │   └── oxos_settings.xbe                 ⬜ OXOS Setup App: hold A at boot (39)
 │
 ├── extensions\                           ✅ made at every cold boot; each extension with its own .ini of the same name
@@ -94,7 +94,7 @@ oxos_vX.Y.Z.zip
 ├── OXOS\
 │   ├── bios\                             bios_vX.Y.Z.bin (1 MB), bios_vX.Y.Z_256k.bin, bios_1.6_vX.Y.Z_256k.bin: to flash, not used from the disk
 │   │   └── debugger_symbols\             oxoskrnl_vX.Y.Z.elf, oxoskrnl_1.6_vX.Y.Z.elf: names for gdb (spec 51 §7.1)
-│   ├── apps\                             oxos_ftp.xbe (the OXOS FTP server), oxos_boot_video.xbe (the boot video player)
+│   ├── apps\                             oxos_boot_video.xbe (the boot video player), xodk_dash.xbe and .ini (XODK Dash, the FTP server)
 │   ├── oxos_settings.ini                 the dashboard order, launch redirects (none), the boot video on (kernel/settings/)
 │   ├── oxos_extensions.ini               the shipped extensions, listed, off (kernel/extensions/oxos_extensions.ini)
 │   ├── oxos_title_patches.ini            per-game fixes (kernel/settings/)

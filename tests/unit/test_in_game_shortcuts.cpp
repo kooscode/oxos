@@ -67,10 +67,10 @@ TEST(InGameShortcuts, ReadsTheShippedShortcuts) {
     EXPECT_STREQ(shortcut.ToastMessage, "IN GAME RESET");
     EXPECT_EQ(shortcut.ToastSeconds, TOAST_TIMEOUT_DEFAULT);
     EXPECT_EQ(shortcut.LaunchDelaySeconds, 1u) << "the default: a second to read the toast";
-    ASSERT_EQ(ReadShortcut("ftp", {"black + white", "direct", "C:\\OXOS\\apps\\oxos_ftp.xbe", nullptr, nullptr, nullptr}, shortcut), nullptr);
+    ASSERT_EQ(ReadShortcut("ftp", {"black + white", "direct", "C:\\OXOS\\apps\\xodk_dash.xbe", nullptr, nullptr, nullptr}, shortcut), nullptr);
     EXPECT_EQ(shortcut.Buttons, (ULONG)(OXOS_PAD_BLACK | OXOS_PAD_WHITE));
     EXPECT_EQ(shortcut.Action, SHORTCUT_ACTION::DIRECT);
-    EXPECT_STREQ(shortcut.Target, "\\Device\\Harddisk0\\Partition2\\OXOS\\apps\\oxos_ftp.xbe");
+    EXPECT_STREQ(shortcut.Target, "\\Device\\Harddisk0\\Partition2\\OXOS\\apps\\xodk_dash.xbe");
     EXPECT_STREQ(shortcut.ToastMessage, "");
     ASSERT_EQ(ReadShortcut("quick", {"a + b", "warmboot", nullptr, "Resetting", "5", "0"}, shortcut), nullptr);
     EXPECT_EQ(shortcut.ToastSeconds, 5u);

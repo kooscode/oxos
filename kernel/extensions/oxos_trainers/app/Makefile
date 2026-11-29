@@ -1,14 +1,14 @@
-# oxos_trainers.xbe: Universal Trainers' menu (nxdk + SDL3, tools/nxdk_app.mk; spec/oxos_internal/37 §5). `make -C kernel extensions` builds it (into
-# build/kernel/extensions/oxos_trainers/app/bin/default.xbe) and copies it next to oxos_trainers.xos as oxos_trainers.xbe. Its logo, oxos_trainers_logo.svg,
-# becomes a scene header at build time (tools/svg_splash.py) that the kernel's vector renderer (shared/graphics/vector_renderer.cpp, built in) draws.
-XBE_TITLE = OXOS\ Trainers
-APP_SOURCES = oxos_trainers_app.cpp vector_renderer.cpp
-include $(dir $(lastword $(MAKEFILE_LIST)))../../../../tools/nxdk_app.mk
+# oxos_trainers.xbe, Universal Trainers' menu (XODK + SDL3, tools/xodk_app.mk; spec/oxos_internal/37 §5): builds
+# build/kernel/extensions/oxos_trainers/app/xbox/default.xbe, which make -C kernel extensions copies beside oxos_trainers.xos. Its logo header is generated from
+# oxos_trainers_logo.svg (tools/svg_splash.py).
+OXOS_TRAINERS_GENERATED := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))../../../../build/kernel/extensions/oxos_trainers/app/generated)
+XODK_TITLE := OXOS Trainers
+XODK_TITLE_ID := FFFF0002
+APP_SOURCES := oxos_trainers_app.cpp ../../../../shared/graphics/vector_renderer.cpp
+XODK_CXXFLAGS_EXTRA := -I$(OXOS_TRAINERS_GENERATED)
+include $(dir $(lastword $(MAKEFILE_LIST)))../../../../tools/xodk_app.mk
 
-ifeq ($(abspath $(CURDIR)),$(NXDK_APP_BUILD))
-vpath %.cpp $(OXOS_ROOT)/shared/graphics
-CXXFLAGS += -std=c++23 -I$(CURDIR) -I$(OXOS_ROOT)/shared
-oxos_trainers_app.obj: oxos_trainers_logo.h
-oxos_trainers_logo.h: $(NXDK_APP_DIR)/oxos_trainers_logo.svg $(OXOS_ROOT)/tools/svg_splash.py
+$(OXOS_TRAINERS_GENERATED)/oxos_trainers_logo.h: $(OXOS_APP_DIR)/oxos_trainers_logo.svg $(OXOS_ROOT)/tools/svg_splash.py
+	mkdir -p $(dir $@)
 	python3 -I $(OXOS_ROOT)/tools/svg_splash.py $< $@
-endif
+$(TITLE_OBJECTS): $(OXOS_TRAINERS_GENERATED)/oxos_trainers_logo.h

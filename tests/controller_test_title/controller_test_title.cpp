@@ -1,7 +1,7 @@
-// Controller test title (nxdk + SDL3, open source): shows every Xbox controller input live, with a checklist of the inputs seen so far, and keeps the same
-// state in XkControllerTest for tests/controller_test.py (found in RAM by its signature). The controllers are read through SDL's gamepad API (nxdk-sdl3's Xbox
+// Controller test title (XODK + SDL3, open source): shows every Xbox controller input live, with a checklist of the inputs seen so far, and keeps the same
+// state in XkControllerTest for tests/controller_test.py (found in RAM by its signature). The controllers are read through SDL's gamepad API (XODK's SDL Xbox
 // driver on the kernel's USB host); each slot keeps the last state as an Xbox controller input report (xid_gamepad_in), the layout the test decodes.
-#include <windows.h>
+#include <oxos_kernel.h>
 
 #include <array>
 #include <cstring>
@@ -33,8 +33,8 @@ namespace {
 
 // --- The input report
 
-// The report's fixed header (bReportId 0, bLength 20) and its type for a game controller (XID_TYPE_GAMECONTROLLER in the high byte, as nxdk's usbh_xid_get_type
-// gives it).
+// The report's fixed header (bReportId 0, bLength 20) and its type for a game controller (XID_TYPE_GAMECONTROLLER in the high
+// byte).
 constexpr unsigned char REPORT_LENGTH = 20;
 constexpr unsigned int GAME_CONTROLLER_TYPE = 0x0100;
 constexpr unsigned char ANALOG_DOWN = 0xFF;

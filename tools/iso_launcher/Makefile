@@ -1,5 +1,6 @@
-# ISO launcher (nxdk + SDL3, tools/nxdk_app.mk): mounts the disc image named in D:\iso.txt (or the one next to it) and starts its title
-# (spec/oxos_internal/16_virtual_discs.md). Builds in build/tools/iso_launcher.
-XBE_TITLE = OXOS\ ISO\ launcher
-APP_SOURCES = iso_launcher.cpp
-include $(dir $(lastword $(MAKEFILE_LIST)))../../tools/nxdk_app.mk
+# ISO launcher (XODK + SDL3, tools/xodk_app.mk): mounts a disc image from the hard disk and starts its title (spec/oxos_internal/16). Builds in
+# build/tools/iso_launcher (xbox/default.xbe). oxos_isonator copies it next to each image.
+XODK_TITLE := OXOS ISO launcher
+XODK_TITLE_ID := FFFF0002
+APP_SOURCES := iso_launcher.cpp
+include $(dir $(lastword $(MAKEFILE_LIST)))../../tools/xodk_app.mk

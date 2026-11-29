@@ -22,7 +22,7 @@ Example: the trainer menu before Halo 2, at its Cloaked cheat (the release's oxo
   xemu_screenshot.py build/kernel/release/bios.bin /tmp/menu --iso xiso/Halo2/halo2-xiso.iso \\
       --put /tmp/extensions.ini=C:\\OXOS\\oxos_extensions.ini \\
       --put build/kernel/extensions/oxos_trainers/oxos_trainers.xos=C:\\OXOS\\extensions\\oxos_trainers.xos \\
-      --put build/kernel/extensions/oxos_trainers/app/bin/default.xbe=C:\\OXOS\\extensions\\oxos_trainers.xbe \\
+      --put build/kernel/extensions/oxos_trainers/app/xbox/default.xbe=C:\\OXOS\\extensions\\oxos_trainers.xbe \\
       --put build/kernel/extensions/oxos_trainers/oxos_trainers.ini=C:\\OXOS\\extensions\\oxos_trainers.ini \\
       "--put=third_party/xbox_trainers/trainers/Halo 2.etm=C:\\OXOS\\trainers\\Halo 2.etm" --steps wait:30,shot,DOWN:10,wait:2,shot
 

@@ -1,30 +1,34 @@
 #!/usr/bin/env python3
-"""Debug the kernel or an nxdk app on a real console at source level: the Modxo rig, gdb over the Modxo's serial port (spec/oxos_internal/51).
+"""Debug the kernel or an app (XODK, or nxdk) on a real console at source level: the Modxo rig, gdb over the Modxo's serial port (spec/oxos_internal/51).
 
 usage: debug_console.py [APP] [--release] [--console SERIAL] [--mcpx16] [--name NAME] [--to ADDRESS]
        debug_console.py --stop | --check [--console SERIAL]
        debug_console.py --remove [--console SERIAL] [--mcpx16] [--to ADDRESS]
 
-APP is the app's folder, built with `make DEBUG=y` (main.exe and bin/); without APP the console boots its dashboard (the kernel alone). Two ways:
-  - a GDB=1 kernel (the default): build/kernel/gdb_wait (GDB=1 GDB_WAIT=1 DEBUG=1) by netboot, with APP/bin as the title; the kernel waits for gdb at boot.
+APP is the app's debug build folder (XODK: build/debug, with xbox/ and bin/; nxdk: main.exe and bin/); without APP the console boots its dashboard (the
+kernel alone). Two ways:
+  - a GDB=1 kernel (the default): build/kernel/gdb_wait (GDB=1 GDB_WAIT=1 DEBUG=1) by netboot, with the app's title folder (xbox/ or bin/) as the title; the
+    kernel waits for gdb at boot.
   - --release: the release kernel by netboot with oxos_gdb.xos, the debugger as a kernel extension, as a developer with a stock OXOS has it. The first time
-    (and whenever oxos_gdb.xos changed) the console boots the OXOS FTP server once: C:\\OXOS\\oxos_extensions.ini is saved here and then gets
+    (and whenever oxos_gdb.xos changed) the console boots XODK Dash (the FTP server) once: C:\\OXOS\\oxos_extensions.ini is saved here and then gets
     [oxos_gdb] enabled = yes, and oxos_gdb.xos and its oxos_gdb.ini (wait_for_gdb = yes, title = NAME) go to C:\\OXOS\\extensions\\. The title waits for
-    gdb at its start. --remove boots the FTP server again and puts the saved oxos_extensions.ini back (oxos_gdb.xos and its ini are deleted).
+    gdb at its start. --remove boots XODK Dash again and puts the saved oxos_extensions.ini back (oxos_gdb.xos and its ini are deleted).
 The console: --console SERIAL (the Modxo's Pico, as `tools/modxo/console.py` lists them), else $OXOS_CONSOLE, else the only one connected. --mcpx16 (or
 $OXOS_CONSOLE_MCPX16=1): a 1.6 console, whose kernels are their own build (MCPX16=1). Only one console may be on at a time (they share the HDMI capture):
 the others must be off. Needs the console's logger running with its gdb bridge:
     python3 -I tools/modxo/console.py log SERIAL --gdb 2159
-Steps: build; APP/.oxos/main.elf (main.exe's debug info in the form gdb reads best) and OUT/console.gdb (what gdb runs once connected: with APP,
+Steps: build; APP/.oxos/main.elf (the app's symbols in the form gdb reads best) and OUT/console.gdb (what gdb runs once connected: with APP,
 `monitor title NAME`, so the title's breakpoints stay out of other XBEs such as the boot video player); serve by netboot; power-cycle the console; wait
 for the debugger ("gdb: stub ready"); print "OXOS debug: ready": gdb attaches to localhost:2159. OUT is APP/.oxos, or build/debug_console for the kernel
 alone. --stop switches the console off and stops the netboot server. --check only says whether the debugger runs on the console (no power cycle).
 """
-import argparse, ftplib, hashlib, io, json, os, re, signal, socket, subprocess, sys, time
+import argparse, ftplib, hashlib, io, json, os, re, shutil, signal, socket, subprocess, sys, time
 
 root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.join(root, "tools", "modxo"))
+sys.path.insert(0, os.path.join(root, "tools"))
 import console  # noqa: E402  (the Modxo rig: the Picos and their loggers)
+import oxos_deploy  # noqa: E402  (discover: the FTP servers' answers on UDP 2161)
 
 kernel = os.path.join(root, "kernel")
 CONSOLE = [sys.executable, "-I", os.path.join(root, "tools/modxo/console.py")]
@@ -152,27 +156,47 @@ def wait_for_debugger(port, seconds):
         time.sleep(0.5)
 
 
+
+def app_files(app):
+    """An app's build folder: (the title's folder, with default.xbe, and its symbols, main.elf or main.exe, or None). An XODK build (xbox/, bin/main.elf in a
+    debug build, else bin/main.exe), or an nxdk app's (bin/, main.exe beside it)."""
+    if os.path.isfile(os.path.join(app, "xbox", "default.xbe")):
+        symbols = [os.path.join(app, "bin", "main.elf"), os.path.join(app, "bin", "main.exe")]
+        return os.path.join(app, "xbox"), next((s for s in symbols if os.path.isfile(s)), None)
+    if os.path.isfile(os.path.join(app, "bin", "default.xbe")):
+        exe = os.path.join(app, "main.exe")
+        return os.path.join(app, "bin"), exe if os.path.isfile(exe) else None
+    fail(f"no xbox/default.xbe (XODK) or bin/default.xbe in {app}: build the app's debug version first (XODK: make XODK_DEBUG=yes)")
+
+
+def write_symbols(source, elf):
+    """The app's symbols as an ELF file gdb reads best: an XODK main.elf copied, a main.exe converted."""
+    if source.endswith(".elf"):
+        shutil.copyfile(source, elf)
+    elif subprocess.run(["objcopy", "-O", "elf32-i386", source, elf]).returncode:
+        fail(f"converting {source} for gdb failed")
+
 # --- The release kernel's debugger (oxos_gdb.xos), installed over FTP
 
 def ftp_session(serial, port, mcpx16, pid_file, out, to):
-    """Boots the console into the OXOS FTP server (a SERIAL=1 kernel: its log has the server's address) and returns a logged-in ftplib.FTP."""
+    """Boots the console into XODK Dash, the FTP server (a SERIAL=1 kernel, for the log), and returns a logged-in ftplib.FTP. The server is found by its
+    discovery answer (UDP 2161): the console that answers once this one is on, and did not before."""
     image = build_kernel("debug_console_serial_1_6" if mcpx16 else "debug_console_serial", "SERIAL=1", *(["MCPX16=1"] if mcpx16 else []))
-    if subprocess.run(["make", "-s", "-C", kernel, "oxos_ftp"]).returncode:
-        fail("building the OXOS FTP server failed")
-    serve(image, [os.path.join(root, "build/apps/oxos_ftp/bin"), "ftp"], pid_file, os.path.join(out, "netboot_ftp.log"), to)
+    if subprocess.run(["make", "-s", "-C", kernel, "xodk_dash"]).returncode:
+        fail("getting XODK Dash (the pinned XODK download) failed")
+    serve(image, [os.path.join(root, "build/apps/xodk_dash"), "xodk_dash"], pid_file, os.path.join(out, "netboot_ftp.log"), to)
     for attempt in range(1, FTP_TRIES + 1):
         switch(serial, "off")
         time.sleep(3)
+        others = oxos_deploy.discover(1.0)  # FTP servers already up on other consoles
         if not switch(serial, "on"):
             fail("the console did not switch on")
         started = time.time()
         while time.time() - started < FTP_UP_WITHIN:
-            line = ask_logger(port, b"Fftp://") or ""
-            stamp = line.split(" ", 1)[0]
-            address = re.search(r"ftp://([0-9.]+)/", line)
-            if address and stamp >= time.strftime("%H:%M:%S", time.localtime(started)):
+            ours = {mac: ip for mac, ip in oxos_deploy.discover(2.0).items() if mac not in others}
+            for ip in ours.values():
                 try:
-                    ftp = ftplib.FTP(address.group(1), timeout=20)
+                    ftp = ftplib.FTP(ip, timeout=20)
                     ftp.login("xbox", "xbox")
                     return ftp
                 except OSError:
@@ -214,7 +238,7 @@ def install_extension(serial, port, mcpx16, name, pid_file, out, to):
     digest = hashlib.sha256(open(xos, "rb").read()).hexdigest()
     if record.get("xos") == digest and record.get("title") == name:
         return
-    say("putting oxos_gdb.xos on the console (through the OXOS FTP server)")
+    say("putting oxos_gdb.xos on the console (through XODK Dash's FTP server)")
     ftp = ftp_session(serial, port, mcpx16, pid_file, out, to)
     saved = os.path.join(STATE_DIR, f"console_{serial}_oxos_extensions.ini")
     ini = read_file(ftp, "/C/OXOS/oxos_extensions.ini").decode("latin-1")
@@ -256,7 +280,7 @@ def remove_extension(serial, port, mcpx16, pid_file, to):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("app", nargs="?", help="the nxdk app's folder (none: the kernel alone, the console boots its dashboard)")
+    ap.add_argument("app", nargs="?", help="the app's debug build folder (none: the kernel alone, the console boots its dashboard)")
     ap.add_argument("--release", action="store_true", help="the release kernel with oxos_gdb.xos (installed over FTP the first time)")
     ap.add_argument("--console", help="the console's Modxo (its Pico's serial number; default $OXOS_CONSOLE, or the only one connected)")
     ap.add_argument("--mcpx16", action="store_true", default=os.environ.get("OXOS_CONSOLE_MCPX16") == "1", help="a 1.6 console (its own kernel build)")
@@ -305,15 +329,15 @@ def main():
     commands = "# the kernel alone: no title filter\n"
     name = None
     if app:
-        bin_dir = os.path.join(app, "bin")
-        if not os.path.isfile(os.path.join(bin_dir, "default.xbe")):
-            fail(f"no {bin_dir}/default.xbe: build the app first (make DEBUG=y)")
-        exe, elf = os.path.join(app, "main.exe"), os.path.join(out, "main.elf")
-        if subprocess.run(["objcopy", "-O", "elf32-i386", exe, elf]).returncode:
-            fail(f"converting {exe} for gdb failed")
-        symbols.insert(0, elf)
-        name = a.name or re.sub(r"[^A-Za-z0-9_-]", "_", os.path.basename(app))[:15]  # netboot: 1-15 characters
-        title = [bin_dir, name]
+        title_dir, source = app_files(app)
+        elf = os.path.join(out, "main.elf")
+        if source:
+            write_symbols(source, elf)
+            symbols.insert(0, elf)
+        # The title's name: the app's folder (the one above an XODK debug build's debug/); netboot takes 1-15 characters.
+        folder = os.path.dirname(app) if os.path.basename(app).lower() == "debug" else app
+        name = a.name or re.sub(r"[^A-Za-z0-9_-]", "_", os.path.basename(folder))[:15]
+        title = [title_dir, name]
         commands = f"monitor title {name}\n"
     elif a.release:
         fail("--release needs an APP: the extension debugs titles")

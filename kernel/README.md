@@ -21,7 +21,7 @@ Tested on Ubuntu 24.04 (LLVM 21.1.8, Python 3.12, xemu 0.8.136).
    ```
 3. **The repository:** `git clone https://github.com/kooscode/oxos.git`. The first build fetches the rest into `../third_party/` at pinned versions
    (internet needed): [Cromwell](https://github.com/XboxDev/cromwell), the [xemu-dashboard](https://github.com/xemu-project/xemu-dashboard) disk, and for
-   console apps [nxdk](https://github.com/kooscode/nxdk) (branch `oxos`) with [SDL3](https://github.com/kooscode/nxdk-sdl3) (`make nxdk`).
+   console apps [XODK](https://github.com/kooscode/xodk)'s release SDK, pinned in `../tools/xodk_version.mk` (`make xodk`).
 4. **Build and boot:** `make bios`, `make test`, `make run`.
 
 No BIOS, boot ROM or disk image is needed. Optional, git-ignored: images of your own discs in `../xiso/`, your own files in `../xbox_files/` (a disk with the
@@ -30,7 +30,7 @@ Microsoft dashboard as `xbox_files/hdd/msdash.qcow2` is what `make run` then use
 | Extra | What to add |
 |---|---|
 | Controller test | `sudo apt install cmake flex bison`; `sudo setfacl -m u:$USER:rw /dev/uinput` |
-| Debugging | `sudo apt install gdb-multiarch binutils`; nxdk apps: `make nxdk` |
+| Debugging | `sudo apt install gdb-multiarch binutils`; apps: `make xodk` |
 | 256 KB flash chips | `make bios_256k` |
 | The 1.6 | `MCPX16=1`, e.g. `make bios_256k MCPX16=1 BUILD=../build/kernel/release_1_6 SELFTEST=0` (spec [oxos/28](../spec/oxos_internal/28_1_6_console.md)) |
 | Your own boot splash | `make bios SPLASH=my-logo.svg` (spec oxos/00) |
@@ -56,7 +56,7 @@ All build output goes to `../build/` (the kinds of build: the Makefile's header)
 | `../tools/unit_tests.sh` | the host unit tests (seconds; after every change) |
 | `make test` | the self-test kernel's boot in xemu |
 | `make test_dash`, `test_relaunch`, `test_iso`, ... | one xemu phase (the list: [`../tests/README.md`](../tests/README.md)) |
-| `make test_memory` | free memory for titles: at least 15 960 pages |
+| `make test_memory` | free memory for titles: at least 15 849 pages (stock: 15 853) |
 | `make regression [MCPX_ROM=...] [ONLY=a,b]` | everything, one summary in `../build/regression/` (about 20 minutes) |
 
 ## Run in xemu
@@ -88,7 +88,7 @@ Options:
 **Disc images** of your own discs: XISO, full dumps, `.cci`, whole or split (`name.1.iso` + `name.2.iso`) (spec
 [oxos/16](../spec/oxos_internal/16_virtual_discs.md)):
 1. Copy the image to the hard disk (`F:\titles\`).
-2. Put the ISO launcher next to it (`make iso_launcher`: `../build/tools/iso_launcher/bin/default.xbe`), or make game folders with
+2. Put the ISO launcher next to it (`make iso_launcher`: `../build/tools/iso_launcher/xbox/default.xbe`), or make game folders with
    [`../tools/oxos_isonator`](../tools/oxos_isonator).
 3. Start the launcher. The image stays in the drive until a power-off or reset.
 
@@ -108,13 +108,15 @@ Breakpoints, steps, watchpoints, threads, memory and memory search in any title 
 Over the serial port instead (a Modxo): run `python3 -I ../tools/modxo/console.py log SERIAL --gdb 2159`, connect to `localhost:2159` ("Any title: attach
 over serial (Modxo)"). A debug kit's or SuperIO's COM1: `python3 -I ../tools/gdb_bridge.py --serial /dev/ttyUSB0`.
 
-### Your nxdk app (F5)
-1. Copy `../tools/vscode/*.json` into the app's `.vscode/`; set `oxos.dir`, `oxos.nxdkDir` and `oxos.consoleAddress` in its `settings.json`.
-2. F5 on one of:
-   - "OXOS: debug on the console over the network": builds, sends `bin/` (assets included) to `E:\oxos_dev\<app>\`, starts it stopped at its start, attaches.
+### Your XODK app (F5)
+XODK's own VS Code extension debugs an XODK app on an OXOS console or in xemu (XODK's `docs/debugging.md`). OXOS's configurations do the same with OXOS's
+scripts, and on the Modxo rig:
+1. Copy `../tools/vscode/*.json` into the app's `.vscode/`; set `oxos.dir` and `oxos.consoleAddress` in its `settings.json`.
+2. F5 on one of (each builds the app's debug version first, `make XODK_DEBUG=yes`, into `build/debug/`):
+   - "OXOS: debug on the console over the network": sends `build/debug/xbox/` (data files included) to `E:\oxos_dev\<app>\`, starts it stopped at its
+     start, attaches.
    - "OXOS: debug in xemu": the same in xemu.
    - "OXOS: debug on the console": over the Modxo rig (`oxos.console`), by netboot.
-3. Add `.oxos/` to the app's `.gitignore`. C++ apps: `CXXFLAGS += -mllvm -dwarf-linkage-names=Abstract` (function names in gdb).
 
 ### The kernel
 - xemu: in the OXOS folder, F5 on "OXOS kernel: Xemu (Run)" (empty disc image: the dashboard). Terminal: `make run_gdb`, then `gdb-multiarch
@@ -186,7 +188,7 @@ Everything OXOS adds to a stock kernel: [`../spec/oxos_features.md`](../spec/oxo
 | `splash/oxos_splash.svg` | the boot splash picture |
 | `settings/` | the `.ini` files the release puts in `C:\OXOS\` |
 | `../shared/` | code shared with apps, extensions and tools: ini files, network, GDB stub, vector renderer, video player |
-| `../apps/` | OXOS's console apps: `oxos_ftp/`, `oxos_boot_video/` |
+| `../apps/` | OXOS's console apps: `oxos_boot_video/` (XODK Dash, the FTP server, comes from the XODK download) |
 | `../sdk/` | the kernel extension SDK |
 | `../tests/` | the tests; `kernel_self_tests/`, the boot self-tests |
 | `../tools/` | host tools ([`../tools/README.md`](../tools/README.md)) |
@@ -251,7 +253,7 @@ Specs: `stock/NN` and `oxos/NN` in `../spec/stock/` and `../spec/oxos_internal/`
 | 49 | Video mode toast; a frozen sound codec recovered | oxos/36, 46 | ✅ xemu, console |
 | 50 | Trainers from dashboards: the title start XBMC4Gamers hooks; the trainer pack | oxos/23 | ✅ console |
 | 51 | MCPX boot ROM dumper (`../tools/mcpx_dump/`) | oxos/12 | ✅ console (1.0, 1.1) |
-| 52 | OXOS FTP server (`../apps/oxos_ftp/`) | – | ✅ console |
+| 52 | FTP server: XODK Dash from XODK (`apps/oxos_ftp/` until v0.5.x) | – | ✅ console |
 | 53 | Universal Trainers (`oxos_trainers.xos`) | oxos/37 | ✅ xemu, console |
 | 54 | Title patches found by watching titles' memory | oxos/44 | ✅ console |
 | 55 | FATX disks from disk formatters | oxos/45 | ✅ xemu (`test_fatx_layouts`) |

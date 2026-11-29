@@ -7,7 +7,7 @@
             "name": "OXOS: debug in xemu",
             "type": "cppdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/.oxos/main.elf",
+            "program": "${workspaceFolder}/build/debug/.oxos/main.elf",
             "cwd": "${workspaceFolder}",
             "MIMode": "gdb",
             "miDebuggerPath": "/usr/bin/gdb-multiarch",
@@ -28,7 +28,7 @@
             "name": "OXOS: debug on the console over the network",
             "type": "cppdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/.oxos/main.elf",
+            "program": "${workspaceFolder}/build/debug/.oxos/main.elf",
             "cwd": "${workspaceFolder}",
             "MIMode": "gdb",
             "miDebuggerPath": "/usr/bin/gdb-multiarch",
@@ -49,7 +49,7 @@
             "name": "OXOS: attach to the console over the network",
             "type": "cppdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/.oxos/main.elf",
+            "program": "${workspaceFolder}/build/debug/.oxos/main.elf",
             "cwd": "${workspaceFolder}",
             "MIMode": "gdb",
             "miDebuggerPath": "/usr/bin/gdb-multiarch",
@@ -73,7 +73,7 @@
             "name": "OXOS: debug on the console",
             "type": "cppdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/.oxos/main.elf",
+            "program": "${workspaceFolder}/build/debug/.oxos/main.elf",
             "cwd": "${workspaceFolder}",
             "MIMode": "gdb",
             "miDebuggerPath": "/usr/bin/gdb-multiarch",
@@ -84,12 +84,12 @@
                 {"text": "set confirm off"},
                 {"text": "set remotetimeout 10"},
                 {"text": "-enable-pretty-printing", "ignoreFailures": true},
-                // The library list's files come from OXOS's build (the debugger offers no file transfer): .oxos/console.gdb, written by
+                // The library list's files come from OXOS's build (the debugger offers no file transfer): build/debug/.oxos/console.gdb, written by
                 // tools/debug_console.py, sets the search path to the release kernel's oxoskrnl.elf (its names) and oxos_gdb.xos.
                 {"text": "set sysroot"}
             ],
             "postRemoteConnectCommands": [
-                {"text": "source ${workspaceFolder}/.oxos/console.gdb", "ignoreFailures": true}
+                {"text": "source ${workspaceFolder}/build/debug/.oxos/console.gdb", "ignoreFailures": true}
             ],
             "preLaunchTask": "oxos: start on console",
             "postDebugTask": "oxos: stop on console"
@@ -100,7 +100,7 @@
             "name": "OXOS: debug on the console (GDB kernel)",
             "type": "cppdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/.oxos/main.elf",
+            "program": "${workspaceFolder}/build/debug/.oxos/main.elf",
             "cwd": "${workspaceFolder}",
             "MIMode": "gdb",
             "miDebuggerPath": "/usr/bin/gdb-multiarch",
@@ -115,7 +115,7 @@
                 {"text": "set solib-search-path ${config:oxos.dir}/build/kernel/gdb_wait:${config:oxos.dir}/build/kernel/extensions/oxos_gdb"}
             ],
             "postRemoteConnectCommands": [
-                {"text": "source ${workspaceFolder}/.oxos/console.gdb", "ignoreFailures": true}
+                {"text": "source ${workspaceFolder}/build/debug/.oxos/console.gdb", "ignoreFailures": true}
             ],
             "preLaunchTask": "oxos: start on console (GDB kernel)",
             "postDebugTask": "oxos: stop on console"

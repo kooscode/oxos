@@ -19,7 +19,7 @@ Sources:
 Images are one file by default: exFAT (OXOS) has no file size limit. --split cuts an image over 4 GB into two parts for a FATX disk,
 named NAME.1.iso and NAME.2.iso.
 
-Python 3.8+, standard library only. The launcher template is build/tools/iso_launcher/bin/default.xbe (make -C kernel iso_launcher), or --launcher.
+Python 3.8+, standard library only. The launcher template is build/tools/iso_launcher/xbox/default.xbe (make -C kernel iso_launcher), or --launcher.
 """
 import argparse
 import hashlib

@@ -183,14 +183,14 @@ Nothing to share: the transport has the card to itself. Most titles.
 - **Files go through the console's FTP server** (user, 2026-11-28; built and tested on a 1.4 the same day): gdb's host I/O packets (`vFile:`, `remote put`)
   cannot be used, because gdb sends them while the target is stopped, and a stopped OXOS console is inside a trap with interrupts off (§4.2), where the disk
   driver cannot run (xbdm can: it never stops the processor, spec/stock/31 §1). `tools/oxos_deploy.py HOST DIR`, the F5 task:
-1. finds the console's FTP server by its discovery answer (UDP 2161, `apps/oxos_ftp/README.md`; the server whose MAC address is the debugger's with bit 0 of
-   the last byte cleared). When none answers, it asks the debugger over gdb's protocol for `monitor title NAME`, `monitor wait on` (spec 51 §6.3) and `monitor
-   launch C:\OXOS\apps\oxos_ftp.xbe`, detaches, and waits for the answer (the FTP server, an nxdk app, takes the card while it runs, §6.3);
+1. finds the console's FTP server, XODK Dash, by its discovery answer (UDP 2161, `oxos_ftp MAC IP`; the server whose MAC address is the debugger's with bit
+   0 of the last byte cleared). When none answers, it asks the debugger over gdb's protocol for `monitor title NAME`, `monitor wait on` (spec 51 §6.3) and
+   `monitor launch C:\OXOS\apps\xodk_dash.xbe`, detaches, and waits for the answer (XODK Dash, `oxos_ftp.xbe` until v0.5.x; it shares the card while it
+   runs, §6.2);
 2. uploads DIR (assets included) to `E:\oxos_dev\NAME\`, the old folder removed first, and starts NAME\`default.xbe` (`SITE LAUNCH`);
 3. returns once the debugger answers again; the title waits for gdb at its start, so breakpoints from the start hold. Measured on a 1.4: 14 s from a running
    title to the debugger answering again, the upload at 5.5 MB/s.
-- **Later:** the debug dashboard (§8) takes the FTP server's place in step 1.
-- **Where:** `E:\oxos_dev\<title>\` (the title's `bin/` folder as built: `default.xbe` and its assets).
+- **Where:** `E:\oxos_dev\<title>\` (the title's `xbox/` folder as XODK builds it: `default.xbe` and its data files).
 - **VS Code** (`tools/vscode/`): `oxos.consoleAddress` in `settings.json` (NAME.local or the debug IP); "OXOS: debug on the console over the network" is F5:
   build (DEBUG=y), the task "oxos: send to the console over the network" (`oxos_deploy.py`), then gdb attaches to `oxos.consoleAddress:2159` with the app's
   symbols and finds it waiting at its start; "OXOS: attach to the console over the network" attaches to whatever runs. The serial configurations (the Modxo
@@ -198,7 +198,7 @@ Nothing to share: the transport has the card to itself. Most titles.
 
 ## 8. The debug dashboard
 OXOS's development dashboard, made `dashboard_1` on a development console (spec 19), grown out of the FTP server app (`apps/oxos_ftp/`: its screen, FTP
-server and launching):
+server and launching); XODK Dash (`C:\OXOS\apps\xodk_dash.xbe`, XODK's) has replaced that app as the FTP server since v0.6.0:
 - **the development titles** in `E:\oxos_dev\`: launch, delete;
 - **the console's identity:** debug name, debug IP (DHCP or static), whether a debugger is connected; changing the name or the static IP writes `oxos_gdb.ini`
   (it applies at the next launch);

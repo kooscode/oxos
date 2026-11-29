@@ -44,8 +44,10 @@ typedef __builtin_va_list va_list;
 #define NULL ((void *)0)
 #endif
 #endif
+#ifndef va_start // a C library's <stdarg.h> may have them already (an XODK app)
 #define va_start(args, last) __builtin_va_start(args, last)
 #define va_end(args) __builtin_va_end(args)
+#endif
 
 #define NT_SUCCESS(s) ((NTSTATUS)(s) >= 0)
 #define STATUS_SUCCESS ((NTSTATUS)0x00000000)
@@ -55,6 +57,11 @@ typedef __builtin_va_list va_list;
 #define STATUS_BUFFER_TOO_SMALL ((NTSTATUS)0xC0000023)
 #define STATUS_OBJECT_NAME_NOT_FOUND ((NTSTATUS)0xC0000034)
 #define STATUS_INSUFFICIENT_RESOURCES ((NTSTATUS)0xC000009A)
+#define STATUS_NO_MORE_FILES ((NTSTATUS)0x80000006)
+#define STATUS_NO_SUCH_FILE ((NTSTATUS)0xC000000F)
+#define STATUS_END_OF_FILE ((NTSTATUS)0xC0000011)
+#define STATUS_OBJECT_NAME_COLLISION ((NTSTATUS)0xC0000035)
+#define STATUS_OBJECT_PATH_NOT_FOUND ((NTSTATUS)0xC000003A)
 
 typedef union _LARGE_INTEGER {
     struct {
@@ -93,10 +100,98 @@ typedef struct _OBJECT_ATTRIBUTES {
     POBJECT_STRING ObjectName;
     ULONG Attributes;
 } OBJECT_ATTRIBUTES, *POBJECT_ATTRIBUTES;
+#define InitializeObjectAttributes(Attributes_, Name_, Flags_, Root_, Security_)                                                                            \
+    ((Attributes_)->RootDirectory = (Root_), (Attributes_)->ObjectName = (Name_), (Attributes_)->Attributes = (Flags_), (void)(Security_))
 typedef struct _FILE_NETWORK_OPEN_INFORMATION {
     LARGE_INTEGER CreationTime, LastAccessTime, LastWriteTime, ChangeTime, AllocationSize, EndOfFile;
     ULONG FileAttributes;
 } FILE_NETWORK_OPEN_INFORMATION, *PFILE_NETWORK_OPEN_INFORMATION;
+
+// NtQueryDirectoryFile with FileDirectoryInformation: one entry per file, NextEntryOffset bytes apart (0 for the last), the name in 8-bit characters.
+typedef struct _FILE_DIRECTORY_INFORMATION {
+    ULONG NextEntryOffset;
+    ULONG FileIndex;
+    LARGE_INTEGER CreationTime, LastAccessTime, LastWriteTime, ChangeTime, EndOfFile, AllocationSize;
+    ULONG FileAttributes;
+    ULONG FileNameLength;
+    CHAR FileName[1];
+} FILE_DIRECTORY_INFORMATION, *PFILE_DIRECTORY_INFORMATION;
+
+// NtQueryInformationFile with FileStandardInformation: the file's size (EndOfFile) and whether it is a directory.
+typedef struct _FILE_STANDARD_INFORMATION {
+    LARGE_INTEGER AllocationSize;
+    LARGE_INTEGER EndOfFile;
+    ULONG NumberOfLinks;
+    BOOLEAN DeletePending;
+    BOOLEAN Directory;
+} FILE_STANDARD_INFORMATION, *PFILE_STANDARD_INFORMATION;
+
+// The kernel's launch data page (LaunchDataPage, one page, kept across a quick reboot): what a launch fills in for the next title. LaunchDataType 0 is a
+// title's launch with LaunchData from the title that started it; LaunchPath is the device and folder, ';', then the file ("\Device\CdRom0;default.xbe");
+// Flags bit 0 is set by the kernel once it has tried the launch.
+typedef struct _LAUNCH_DATA_PAGE {
+    ULONG LaunchDataType;
+    ULONG TitleId;
+    CHAR LaunchPath[520];
+    ULONG Flags;
+    UCHAR Pad[492];
+    ULONG DashboardReason; // +0x400: why a title went to the dashboard
+    ULONG Reserved;
+    ULONG DashboardCode;   // +0x408
+    UCHAR LaunchData[3060];
+} LAUNCH_DATA_PAGE, *PLAUNCH_DATA_PAGE;
+#define LAUNCH_DATA_TITLE 0UL     // LaunchDataType: a title's launch
+#define LAUNCH_DATA_NONE 0xFFFFFFFFUL // LaunchDataType: no launch data (the kernel frees the page as the title starts)
+
+// NtDeviceIoControlFile on \Device\Harddisk0\PartitionN: IOCTL_DISK_GET_DRIVE_GEOMETRY (the disk) and IOCTL_DISK_GET_PARTITION_INFO (the partition).
+typedef struct _DISK_GEOMETRY {
+    LARGE_INTEGER Cylinders;
+    ULONG MediaType;
+    ULONG TracksPerCylinder;
+    ULONG SectorsPerTrack;
+    ULONG BytesPerSector;
+} DISK_GEOMETRY, *PDISK_GEOMETRY;
+typedef struct _PARTITION_INFORMATION {
+    LARGE_INTEGER StartingOffset;
+    LARGE_INTEGER PartitionLength;
+    ULONG HiddenSectors;
+    ULONG PartitionNumber;
+    UCHAR PartitionType;
+    BOOLEAN BootIndicator;
+    BOOLEAN RecognizedPartition;
+    BOOLEAN RewritePartition;
+} PARTITION_INFORMATION, *PPARTITION_INFORMATION;
+#define IOCTL_DISK_GET_DRIVE_GEOMETRY 0x00070000UL
+#define IOCTL_DISK_GET_PARTITION_INFO 0x00074004UL
+
+// The information classes (FILE_INFORMATION_CLASS, passed as a number).
+enum {
+    FileDirectoryInformation = 1, FileFullDirectoryInformation, FileBothDirectoryInformation, FileBasicInformation, FileStandardInformation,
+    FileInternalInformation, FileEaInformation, FileAccessInformation, FileNameInformation, FileRenameInformation, FileLinkInformation,
+    FileNamesInformation, FileDispositionInformation, FilePositionInformation, FileFullEaInformation, FileModeInformation, FileAlignmentInformation,
+    FileAllInformation, FileAllocationInformation, FileEndOfFileInformation, FileAlternateNameInformation, FileStreamInformation,
+    FileNetworkOpenInformation = 34
+};
+
+// MmQueryStatistics: Length is set to the structure's size before the call.
+typedef struct _MM_STATISTICS {
+    ULONG Length;
+    ULONG TotalPhysicalPages;
+    ULONG AvailablePages;
+    ULONG VirtualMemoryBytesCommitted;
+    ULONG VirtualMemoryBytesReserved;
+    ULONG CachePagesCommitted;
+    ULONG PoolPagesCommitted;
+    ULONG StackPagesCommitted;
+    ULONG ImagePagesCommitted;
+} MM_STATISTICS, *PMM_STATISTICS;
+
+// HalReturnToFirmware's routines.
+#define HalHaltRoutine 0UL
+#define HalRebootRoutine 1UL
+#define HalQuickRebootRoutine 2UL
+#define HalKdRebootRoutine 3UL
+#define HalFatalErrorRebootRoutine 4UL
 
 #define OBJ_CASE_INSENSITIVE 0x40UL
 #define GENERIC_READ 0x80000000UL
@@ -104,6 +199,24 @@ typedef struct _FILE_NETWORK_OPEN_INFORMATION {
 #define SYNCHRONIZE 0x00100000UL
 #define DELETE 0x00010000UL
 #define FILE_READ_ATTRIBUTES 0x80UL
+#define PAGE_NOACCESS 0x01UL // memory protections (NtAllocateVirtualMemory, MmAllocateContiguousMemoryEx, ...)
+#define PAGE_READONLY 0x02UL
+#define PAGE_READWRITE 0x04UL
+#define PAGE_EXECUTE 0x10UL
+#define PAGE_EXECUTE_READ 0x20UL
+#define PAGE_EXECUTE_READWRITE 0x40UL
+#define PAGE_NOCACHE 0x200UL
+#define PAGE_WRITECOMBINE 0x400UL
+#define MEM_COMMIT 0x1000UL // allocation kinds (NtAllocateVirtualMemory, NtFreeVirtualMemory)
+#define MEM_RESERVE 0x2000UL
+#define MEM_DECOMMIT 0x4000UL
+#define MEM_RELEASE 0x8000UL
+#define FILE_READ_DATA 0x0001UL
+#define FILE_LIST_DIRECTORY 0x0001UL
+#define FILE_WRITE_DATA 0x0002UL
+#define FILE_TRAVERSE 0x0020UL
+#define FILE_ATTRIBUTE_DIRECTORY 0x10UL
+#define FILE_ATTRIBUTE_NORMAL 0x80UL
 #define FILE_SHARE_READ 1UL
 #define FILE_SHARE_WRITE 2UL
 #define FILE_SHARE_DELETE 4UL
@@ -120,8 +233,12 @@ typedef struct _FILE_NETWORK_OPEN_INFORMATION {
 
 #ifdef __cplusplus
 static_assert(sizeof(LARGE_INTEGER) == 8 && sizeof(STRING) == 8 && sizeof(OBJECT_ATTRIBUTES) == 12, "the kernel's layout");
+static_assert(sizeof(DISK_GEOMETRY) == 0x18 && sizeof(PARTITION_INFORMATION) == 0x20 && sizeof(FILE_STANDARD_INFORMATION) == 0x18, "the kernel's layout");
+static_assert(sizeof(LAUNCH_DATA_PAGE) == 0x1000, "the kernel's layout");
 #else
 _Static_assert(sizeof(LARGE_INTEGER) == 8 && sizeof(STRING) == 8 && sizeof(OBJECT_ATTRIBUTES) == 12, "the kernel's layout");
+_Static_assert(sizeof(DISK_GEOMETRY) == 0x18 && sizeof(PARTITION_INFORMATION) == 0x20 && sizeof(FILE_STANDARD_INFORMATION) == 0x18, "the kernel's layout");
+_Static_assert(sizeof(LAUNCH_DATA_PAGE) == 0x1000, "the kernel's layout");
 #endif
 
 // --- Kernel objects: the functions take and return pointers to them; their contents are the kernel's own
@@ -154,7 +271,6 @@ typedef struct _KTHREAD KTHREAD, *PKTHREAD;
 typedef struct _KTIMER KTIMER, *PKTIMER;
 typedef struct _KWAIT_BLOCK KWAIT_BLOCK, *PKWAIT_BLOCK;
 typedef struct _MEMORY_BASIC_INFORMATION MEMORY_BASIC_INFORMATION, *PMEMORY_BASIC_INFORMATION;
-typedef struct _MM_STATISTICS MM_STATISTICS, *PMM_STATISTICS;
 typedef struct _MUTANT_BASIC_INFORMATION MUTANT_BASIC_INFORMATION;
 typedef struct _OBJECT_TYPE OBJECT_TYPE, *POBJECT_TYPE;
 typedef struct _PS_STATISTICS PS_STATISTICS;
@@ -566,6 +682,9 @@ int vsnprintf(char *Buffer, size_t Size, const char *Format, va_list Args);
 
 // Data: milliseconds since the console started (it counts up by one each millisecond, and wraps after 49 days).
 OXOS_IMPORT extern volatile ULONG KeTickCount;
+// The running title's XBE as the kernel loaded it (\\Device\\...), and the launch data page (null when there is none).
+OXOS_IMPORT extern OBJECT_STRING XeImageFileName;
+OXOS_IMPORT extern PVOID LaunchDataPage;
 
 #ifdef __cplusplus
 }

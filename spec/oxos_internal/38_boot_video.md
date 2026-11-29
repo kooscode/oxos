@@ -1,8 +1,9 @@
 # 38. Boot video: a video of the user's choice before the first title
 
 Status: **implemented 2026-11-17, released in v0.4.13, on by default with the OXOS boot video (§3.2)**. Decided by the user on 2026-11-17: the settings (§1),
-when it plays (§1), that it is separate from the splash (§1.1), the video's shape, 16:9 cut to 4:3 (§3), the player in `apps/` with its code in `shared/` (§2).
-The user leans to MPEG video in a `.mpg` file (§3), which the console plays with time to spare (§4.1). First proposal 2026-11-15 (an extension; replaced, §2).
+when it plays (§1), that it is separate from the splash (§1.1), the video's shape, 16:9 cut to 4:3 (§3), the player in `apps/` (§2; XODK's player since
+2026-11-30). The user leans to MPEG video in a `.mpg` file (§3), which the console plays with time to spare (§4.1). First proposal 2026-11-15 (an
+extension; replaced, §2).
 
 The cold boot shows OXOS's own splash (spec 00), drawn by the kernel. A boot video adds the user's own: a video with sound, played before
 the dashboard or the first title starts.
@@ -56,15 +57,16 @@ Setup.
   - **Resident memory:** the quick reboots' part is all that stays resident (about 200 bytes with the player's path); the parser and the cold boot's part are
     freed with the boot-only pages. On 2026-11-17 a first version with the parser resident cost titles one page (test_memory 15 959 free pages): the resident
     code had pushed the video encoder tables the kernel keeps (spec 18) across one more page boundary.
-- **The app** (`apps/oxos_boot_video/oxos_boot_video.cpp`): mounts the hard disk's drives, reads `boot_video_file` from `oxos_settings.ini`, plays the file
-  with the shared video player (§4), stopping at a button press (SDL3's controllers), then stops SDL and the USB host and quick-reboots
+- **The app** (`apps/oxos_boot_video/oxos_boot_video.cpp`, built with XODK): mounts the hard disk's drives, reads `boot_video_file` from
+  `oxos_settings.ini`, plays the file with XODK's video player (§4), stopping at a button press (SDL3's controllers), then quick-reboots
   (`HalReturnToFirmware(HalQuickRebootRoutine)`). Started from a dashboard it does the same, and the dashboard comes back.
 - **Why an app** (and not the kernel or an extension):
   - In the kernel the decoder would take most of the 60 KB still free in the 256 KB image, could stop a boot with any bug, and would need a flash to update.
   - An extension may not use the FPU, MMX or SSE (spec 34 §9.2: the kernel does not save those registers for extensions), which a video decoder needs, and
     the SDK has no screen or sound interface.
-  - An nxdk app has the C library, the FPU, MMX and SSE, costs titles no memory (the next launch frees it) and is updated by copying a file.
-- **The player's code is shared** (`shared/video_player/`, user 2026-11-17): OXOS Setup will preview boot videos with it.
+  - An app (XODK) has the C library, the FPU, MMX and SSE, costs titles no memory (the next launch frees it) and is updated by copying a file.
+- **The player is XODK's** (`xodk/media/video.hpp`): OXOS Setup will preview boot videos with it. Until 2026-11-30 it was OXOS's own, on nxdk
+  (`shared/video_player/`, user 2026-11-17; §4.1).
 - The disc started after the video: a game with a trainer still gets the trainer menu first (spec 37), as the launch goes through the extensions as usual.
 
 ## 3. The video file
@@ -88,12 +90,9 @@ converted once on a PC or a website, to the format that is easy to make and sure
   animation with the jingle, both removed (spec 00 §2, 17). Made at build time, with no video kept in the repository; the boot video test plays it. The user's
   own boot video (an 8 s OXOS intro, kept outside the repository) is the candidate for shipping (open, §5).
 
-### 3.1 The decoders (open source, credited in `THIRD_PARTY_NOTICES.md`; `make -C kernel video_libraries` fetches them into `third_party/`)
-| Part | Library | Licence |
-|---|---|---|
-| Video: MPEG-1 and MPEG-2, with MMX code | libmpeg2 0.5.1 (Debian's copy of its last release, SHA-256 checked) | GPL v2 or later |
-| Sound: MP2 and MP3 | minimp3 (a pinned commit) | CC0 |
-| The `.mpg` file's packets | OXOS's own (`shared/video_player/mpeg_program_stream.cpp`) | GPL v2 (OXOS) |
+### 3.1 The decoders (open source, credited in XODK's `THIRD_PARTY.md`, shipped as `XODK_THIRD_PARTY.md`)
+XODK's video player decodes MPEG-1 and MPEG-2 video and MP1, MP2 and MP3 sound and reads the `.mpg` program stream itself. Until 2026-11-30 OXOS's nxdk player
+used libmpeg2 0.5.1 (GPL v2 or later) with MMX code for the video, minimp3 (CC0) for the sound and its own program stream reader.
 
 Set aside:
 - **pl_mpeg** (MIT, one header): MPEG-1 only and no SIMD code; online converters often write MPEG-2 into a `.mpg`.
@@ -111,37 +110,28 @@ own OXOS intro (the logo, a glitch, the X building up, the logo again), made by 
 `OXOS\oxos_settings.ini` with `boot_video_enabled = yes` and `boot_video_file = oxos_boot_video.mpg`. Turning it off: `boot_video_enabled = no`; another
 video: put it in `C:\OXOS\boot_videos\` and name it in `boot_video_file`.
 
-## 4. The player (`shared/video_player/`, apps only)
-- **Reading:** the file is read whole and split in place into its first video stream and its first MPEG audio stream (`mpeg_program_stream.cpp`); the video
-  is then decoded by libmpeg2 and turned into 32-bit RGB by its MMX converter.
-- **The screen:** 640x480 at 32 bits (nxdk's `XVideoSetMode`), the picture enabled (`XVideoSetVideoEnable`). Each frame's middle 4:3 is copied into the frame
-  buffer with SSE streaming stores (848x480: as it is; other sizes scaled).
-- **No mode change (2026-11-17):** the player keeps the display mode already set when it is a 640x480 one (the splash's, spec 02 §7: 480p on the HDTV pack
-  when the EEPROM allows it): it draws its first picture into its own frame buffer and calls `AvSetDisplayMode` with the same mode word, which only switches
-  the frame buffer, so a TV or an HDMI adapter keeps its signal. Another mode set (after a title, `boot_video_always`): nxdk's `XVideoSetMode`. The kernel
-  keeps the splash on screen until then (spec 02 §7), and the player's first picture is the splash's last one (`ShowSplash`), so the splash runs straight
-  into the video.
-- **Lead-in:** what is on the screen (the splash, or black) stays at least the time the caller gives (`PlayVideoFile`'s `LeadInMs`) after the screen came
-  on, before the first frame and the sound start: the boot video app asks for 500 ms (user, 2026-11-17: the HDMI adapter "takes a little bit to wake up"
-  after a mode change and missed the start). A button press during it stops the video too.
-- **Time:** frame n is shown at the start + n frame periods (the sequence header's frame period), after the CPU waited for it in 1 ms sleeps; then the player
-  waits for the screen's next frame to begin (the NV2A's raster position, PCRTC at 0xFD600808, falls back to the top) and copies the picture, faster than the
-  raster, so nothing tears. A late frame is shown at once and the next ones catch up. When the raster does not move (xemu), the wait is dropped after three
-  frames without a new screen frame.
-- **Sound:** minimp3 decodes one MP2/MP3 frame at a time, converted to 48 kHz stereo (nearest sample), into a ring of 32 buffer descriptors that both outputs of
-  the AC'97 controller (PCM and S/PDIF) play (spec 17 §2's registers); the player keeps about 0.3 s queued and reads the controller's current descriptor to know
-  how far it has played. **No interrupt is connected:** nxdk's `XAudio` and `XVideoWaitForVBlank` connect interrupts they never disconnect, which would point
-  into freed memory after the player's quick reboot. The codec's cold reset is released only while it is still held (a released codec that is not ready gets a
-  warm reset), and once it is ready its power and both volumes are written (codec 0x26 ← 0, 0x02 ← 0, 0x18 ← 0x0808), never read first.
-- **Skip:** a button press on any controller (SDL3's gamepad events; the player asks between frames and while it waits).
-- **The end:** after the last picture the sound plays out (at most 2 s); the outputs are reset, the screen is cleared.
-- **Log:** `video player: 848x480, 200 frames shown, 0 late, shown at the vertical blank, with sound` and the app's
-  `boot video: C:\OXOS\boot_videos\oxos_boot_video.mpg: played to its end` (`stopped`, `missing, empty, too large or unreadable`, `no MPEG-1 or MPEG-2
-  video in it`) on the debug serial port (DbgPrint).
+## 4. The player
+`apps/oxos_boot_video` is built with XODK (`make -C kernel oxos_boot_video`, which unpacks XODK's pinned release, `make -C kernel xodk`; user, 2026-11-30:
+OXOS's apps move from nxdk to XODK).
+- **The screen:** the splash's last picture (`ShowSplash`, the splash scene drawn with OXOS's vector renderer) goes into the frame buffer of the 640x480 mode
+  (`xodk::graphics::video`). The kernel keeps its splash on screen until then (spec 02 §7), and the mode set keeps it too
+  (`SetMode(..., StartPicture::KEEP)`, XODK 0.1.2): the console already shows 640x480, so only the frame buffer changes, starting as a copy of the picture
+  on screen, and the TV keeps its signal.
+- **Playing:** `xodk::media::video::Play`: the picture decoded on the processor and turned into RGB on the GPU, timed to the sound; `Fit::CROP` shows the
+  middle 640x480 of an 848x480 video. `keepPicture` keeps the splash on screen until the video's first frame; no lead-in.
+  - **Seen with (2026-11-30):** XODK 0.1.1's mode set always changed the mode and started from a black frame buffer, and its player blacked the screen for
+    the 500 ms lead-in the player then asked for (user, 2026-11-17: the HDMI adapter "takes a little bit to wake up" after a mode change): two black
+    flashes, from the kernel's splash to the player's and from that to the video. **Checked:** the 1.6 at 480p over HDMI, captured at 10 frames a second:
+    the splash runs into the video without a black frame or the signal dropping.
+- **Skip:** a button on any controller (SDL3's gamepad events), asked between frames.
+- **The end:** the player quick-reboots with the kernel's `HalReturnToFirmware(2)`, whose shutdown notifications stop XODK's USB host, sound and GPU first.
+- **Log:** `boot video: C:\OXOS\boot_videos\oxos_boot_video.mpg: played to its end` (`stopped`, `missing, empty, too large or unreadable`, `no MPEG-1 or
+  MPEG-2 video in it`) on the debug serial port (DbgPrint); the boot video test checks this wording.
 
-### 4.1 Measured on the console (2026-11-17)
-The test title `tests/video_decode_title` (`make -C kernel video_decode_title`) on the Modxo test console (Pentium III 733 MHz; libmpeg2 finds MMX and the
-SSE integer instructions), netbooted with the FTP server, which copied the files and started it. The clips, all made by OXOS's build or ffmpeg's own
+### 4.1 Measured on the console (2026-11-17, the nxdk player)
+Measured for the nxdk player XODK's replaced (libmpeg2, minimp3, the picture copied into the frame buffer by the processor), with a test title since removed,
+on the Modxo test console (Pentium III 733 MHz; libmpeg2 finds MMX and the SSE integer instructions), netbooted with the FTP server, which copied the files
+and started it. The clips, all made by OXOS's build or ffmpeg's own
 generators, 10 s each (the OXOS boot video 8 s), `-q:v 3`: the OXOS boot video (§3), ffmpeg's moving test pattern (`testsrc2`) and a zoom into the Mandelbrot
 set (`mandelbrot`, full of fine detail: 12 Mbit/s at 848x480, 22 at 1280x720, far more than a converted video needs). Milliseconds per frame, averaged; "shown"
 adds the copy of the middle 640x480 into the frame buffer:
@@ -180,6 +170,5 @@ adds the copy of the middle 640x480 into the frame buffer:
   (the screen shows the video), a button on a virtual pad skips it, a missing file boots straight on, `boot_video_enabled = no` plays nothing, and settings
   without the player on the disk boot straight on.
 - Host unit tests: `oxos_settings.ini`'s parser (`tests/unit/test_settings_ini.cpp`).
-- Console: `tests/video_decode_title` (§4.1) for the decoder's speed after a change to it or to the compiler options; a cold boot with the HDMI capture
-  (picture and sound).
+- Console: a cold boot with the HDMI capture (picture and sound).
 - Not yet tested: `boot_video_always = yes` at a quick reboot (xemu's test disk has no title that returns to the dashboard).

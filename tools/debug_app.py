@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
-"""Debug an nxdk app on OXOS in xemu at source level, with gdb or VS Code (tools/vscode/).
+"""Debug an app (XODK, or nxdk) on OXOS in xemu at source level, with gdb or VS Code (tools/vscode/).
 
 usage: debug_app.py APP [--port 1234] [--hdd HDD.qcow2]
        debug_app.py APP --stop
        debug_app.py [--iso GAME.iso] [--port 1234] [--hdd HDD.qcow2]     (the kernel alone)
        debug_app.py --stop
 
-APP is the app's folder, built with `make DEBUG=y` (main.exe and bin/), or an XISO of it.
+APP is the app's debug build folder (XODK: build/debug, with xbox/ and bin/; nxdk: the app's folder, with main.exe and bin/), or an XISO of it.
 1. Builds the debug kernel (build/kernel/debug, the same as `make run_gdb`) when it is out of date.
-2. Writes APP/.oxos/main.elf (main.exe's debug info in the form gdb reads best) and APP/.oxos/app.iso (bin/ as a disc image; an ISO given as APP is used as it
-   is).
+2. Writes APP/.oxos/main.elf (the app's symbols in the form gdb reads best) and APP/.oxos/app.iso (the title's folder as a disc image; an ISO given as APP is
+   used as it is).
 3. Starts xemu with that disc, the debug serial port printed here, and the GDB server on localhost:PORT, paused at power-on. "OXOS debug: ready" is printed once
    a debugger can attach; the kernel boots the disc's default.xbe when the debugger continues. Symbols: APP/.oxos/main.elf and build/kernel/debug/oxoskrnl.elf.
 --stop closes the xemu this script started for APP (VS Code's postDebugTask). Without APP it debugs the kernel alone (the repository's .vscode/ uses this): the
 same debug kernel, booting --iso if given, otherwise the hard disk's dashboard; the state is kept in build/kernel/debug/.
 """
-import argparse, importlib.util, os, signal, subprocess, sys, time
+import argparse, importlib.util, os, shutil, signal, subprocess, sys, time
 
 root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 kernel = os.path.join(root, "kernel")
@@ -28,6 +28,26 @@ def say(text):
 def fail(text):
     say(f"error: {text}")
     sys.exit(1)
+
+
+def app_files(app):
+    """An app's build folder: (the title's folder, with default.xbe, and its symbols, main.elf or main.exe, or None). An XODK build (xbox/, bin/main.elf in a
+    debug build, else bin/main.exe), or an nxdk app's (bin/, main.exe beside it)."""
+    if os.path.isfile(os.path.join(app, "xbox", "default.xbe")):
+        symbols = [os.path.join(app, "bin", "main.elf"), os.path.join(app, "bin", "main.exe")]
+        return os.path.join(app, "xbox"), next((s for s in symbols if os.path.isfile(s)), None)
+    if os.path.isfile(os.path.join(app, "bin", "default.xbe")):
+        exe = os.path.join(app, "main.exe")
+        return os.path.join(app, "bin"), exe if os.path.isfile(exe) else None
+    fail(f"no xbox/default.xbe (XODK) or bin/default.xbe in {app}: build the app's debug version first (XODK: make XODK_DEBUG=yes)")
+
+
+def write_symbols(source, elf):
+    """The app's symbols as an ELF file gdb reads best: an XODK main.elf copied, a main.exe converted."""
+    if source.endswith(".elf"):
+        shutil.copyfile(source, elf)
+    elif subprocess.run(["objcopy", "-O", "elf32-i386", source, elf]).returncode:
+        fail(f"converting {source} for gdb failed")
 
 
 def listening(port):
@@ -55,23 +75,22 @@ def prepare(app, out):
     """The disc image to boot and the app's symbol file (or None)."""
     os.makedirs(out, exist_ok=True)
     if app.lower().endswith(".iso"):
-        iso, folder = app, os.path.dirname(app)
+        # The symbols beside the ISO: XODK's bin/ (its `make iso` puts the ISO next to it), or an nxdk app's main.exe.
+        folder = os.path.dirname(app)
+        candidates = [os.path.join(folder, "bin", "main.elf"), os.path.join(folder, "bin", "main.exe"), os.path.join(folder, "main.exe")]
+        iso, source = app, next((c for c in candidates if os.path.isfile(c)), None)
     else:
-        folder, bin_dir = app, os.path.join(app, "bin")
-        if not os.path.isfile(os.path.join(bin_dir, "default.xbe")):
-            fail(f"no {bin_dir}/default.xbe: build the app first (make DEBUG=y)")
+        title_dir, source = app_files(app)
         spec = importlib.util.spec_from_file_location("mkxiso", os.path.join(root, "tests/mkxiso.py"))
         mkxiso = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mkxiso)
         iso = os.path.join(out, "app.iso")
-        mkxiso.write_image(iso, mkxiso.tree_from_dir(bin_dir))
-    exe, elf = os.path.join(folder, "main.exe"), os.path.join(out, "main.elf")
-    if not os.path.isfile(exe):
-        say(f"warning: no {exe}: no source-level symbols for the app")
+        mkxiso.write_image(iso, mkxiso.tree_from_dir(title_dir))
+    elf = os.path.join(out, "main.elf")
+    if not source:
+        say(f"warning: no main.elf or main.exe in {app}: no source-level symbols for the app")
         return iso, None
-    r = subprocess.run(["objcopy", "-O", "elf32-i386", exe, elf])
-    if r.returncode:
-        fail(f"converting {exe} for gdb failed")
+    write_symbols(source, elf)
     return iso, elf
 
 
@@ -95,7 +114,7 @@ def stop(pid_file):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("app", nargs="?", help="the nxdk app's folder (or an XISO); none: the kernel alone")
+    ap.add_argument("app", nargs="?", help="the app's debug build folder (or an XISO); none: the kernel alone")
     ap.add_argument("--iso", help="without APP: a disc image to boot (default: none, the dashboard)")
     ap.add_argument("--port", type=int, default=1234, help="GDB server port (default 1234)")
     ap.add_argument("--hdd", help="hard disk image (default: tools/run.py's)")

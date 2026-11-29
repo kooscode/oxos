@@ -28,7 +28,7 @@ Checks, in order (the boot stop's checks 1-3 only with a GDB_WAIT=1 kernel; the 
   9. the kernel's code is unchanged at the end: KeInsertQueueDpc (and, with a GDB_WAIT=1 kernel, the kernel page under the title's breakpoint address)
 
 usage: gdb_test.py --bios BIOS --map oxoskrnl.map --title DIR --hdd HDD [--extension oxos_gdb.xos] [--bridge] [--mcpx-rom MCPX] [--xemu PATH]
-DIR is the gdb test title's build folder: bin/default.xbe and main.exe (linked with -debug:dwarf, which keeps a symbol table). --bridge goes through
+DIR is the gdb test title's XODK debug build folder: xbox/default.xbe and bin/main.exe (with its symbol table). --bridge goes through
 tools/gdb_bridge.py, as gdb on the Modxo rig does (console.py log --gdb): the bridge passes gdb's bytes on only once the stub has said it is ready.
 """
 import argparse, os, re, shutil, socket, subprocess, sys, tempfile, time
@@ -311,12 +311,12 @@ def write_extension(hdd, extension, network=False):
 def run(a, work, report):
     kernel_map = a.map
     wait_after = None if a.extension else map_symbol(kernel_map, "?WaitAfterBugCheck@?A0x*")
-    title = title_symbols(os.path.join(a.title, "main.exe"), work)
+    title = title_symbols(os.path.join(a.title, "bin", "main.exe"), work)
     step, counter, main_at = title["StepGdbTest"], title["GdbTestCounter"], title["main"]
-    text_start = first_section(os.path.join(a.title, "main.exe"))
+    text_start = first_section(os.path.join(a.title, "bin", "main.exe"))
 
     iso, cfg, hdd = (os.path.join(work, n) for n in ("test.iso", "xemu.toml", "hdd.qcow2"))
-    mkxiso.write_image(iso, {"default.xbe": open(os.path.join(a.title, "bin", "default.xbe"), "rb").read()})
+    mkxiso.write_image(iso, {"default.xbe": open(os.path.join(a.title, "xbox", "default.xbe"), "rb").read()})
     shutil.copyfile(a.hdd, hdd)
     if a.extension:
         write_extension(hdd, a.extension, a.network)

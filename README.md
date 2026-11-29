@@ -37,7 +37,7 @@ consoles, from a **fully open BIOS image**: no Microsoft code or boot-ROM dump i
    [xemu-dashboard](https://github.com/xemu-project/xemu-dashboard) or your own.
 3. **Console:** flash the image for your revision (below), then copy the zip's whole `OXOS` folder to `C:\` (exFAT: `/C/`):
    - hold **X** at boot and upload it from a browser ([OXOS File Manager](#oxos-file-manager)), or
-   - start `OXOS/apps/oxos_ftp.xbe` and copy it with any FTP client.
+   - start `OXOS/apps/xodk_dash.xbe` (XODK Dash) and copy it with any FTP client.
 4. **Updating:** the same, but keep your own `.ini` files.
 
 | Console | Image (`OXOS/bios/`) |
@@ -76,8 +76,8 @@ Press **X** at the boot logo or on "No Dashboard Found", then open the web addre
 No log-in: anyone on the network can use it while it is on screen. Built into the kernel, freed when a title starts
 ([details](spec/oxos_internal/32_file_manager_button.md)).
 
-**Whole disks:** the OXOS FTP server, `OXOS/apps/oxos_ftp.xbe` ([`apps/oxos_ftp`](apps/oxos_ftp)): start it, then any FTP client (FileZilla, WinSCP, lftp),
-several at once, about 8 – 10 MB/s.
+**Whole disks:** XODK Dash, `OXOS/apps/xodk_dash.xbe` (the FTP server and debug dashboard from [XODK](https://github.com/kooscode/xodk)): start it, then any
+FTP client (FileZilla, WinSCP, lftp), several at once.
 
 ## Universal Trainers
 
@@ -129,8 +129,8 @@ OXOS is GPL-2.0 ([`LICENSE`](LICENSE)). It uses [XboxDev/cromwell](https://githu
 virtual DVD drive from NKPatcher (GPL-2.0), Paul Bartholomew's (oz_paulb) LBA48 patch and partition table (GPL), Team Resurgent's
 [Hermes](https://github.com/Team-Resurgent/Hermes) mount request (GPL-3.0) and libCCI's CCI format (GPL-2.0), EvoX M8+ as the reference studied for
 large disks and the in-game reset, Intel's Pentium III microcode,
-[xemu-dashboard](https://github.com/xemu-project/xemu-dashboard) (MIT), and for its console apps [nxdk](https://github.com/XboxDev/nxdk) with
-[SDL3](https://www.libsdl.org) (zlib) through Ryzee119's [nxdk-sdl3](https://github.com/Ryzee119/nxdk-sdl3) (MIT). Full notices:
+[xemu-dashboard](https://github.com/xemu-project/xemu-dashboard) (MIT), and for its console apps [XODK](https://github.com/kooscode/xodk) (MIT), downloaded at
+build time, with SDL3 and the libraries its notices list. Full notices:
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 ## Legal

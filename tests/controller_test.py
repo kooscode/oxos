@@ -2,7 +2,7 @@
 """Controller input test: boot a BIOS with the controller test title's disc, press every input of a virtual gamepad and check which Xbox controller input the
 title receives for each.
 
-The title (tests/controller_test_title) is built with nxdk and keeps its state in a block with the signature "XKCTLTST"; this script finds it in a RAM dump (QMP
+The title (tests/controller_test_title) is built with XODK and keeps its state in a block with the signature "XKCTLTST"; this script finds it in a RAM dump (QMP
 pmemsave) and then reads it through its virtual address after each press.
 
 With --igs (oxos_igs.xos, a FATX --hdd), also the in-game shortcuts (spec/oxos_internal/48) on the same pad: the disk gets the extension with one shortcut,

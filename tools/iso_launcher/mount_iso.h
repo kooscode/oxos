@@ -1,14 +1,14 @@
-// Mount an Xbox disc image as the console's disc (OXOS virtual discs, spec/oxos_internal/16_virtual_discs.md). Header-only, for nxdk titles such as dashboards:
+// Mount an Xbox disc image as the console's disc (OXOS virtual discs, spec/oxos_internal/16_virtual_discs.md). Header-only, for XODK titles such as dashboards:
 //
 //     #include "mount_iso.h"
 //     if (NT_SUCCESS(MountISO("F:\\titles\\Halo 2.iso")))
-//         XLaunchXBE("\\Device\\CdRom0\\default.xbe");
+//         (void)xodk::title::LaunchTitle("\\Device\\CdRom0\\default.xbe", nullptr);
 //
 // MountISO takes a drive path (C E F G X Y Z) or a \Device\ path to an .iso (XISO or full dump) or .cci image. For a split image, pass the first part
 // (name.1.iso): name.2.iso is added. A mount replaces the one before it and stays through quick reboots until the console is switched off or UnmountISO is
 // called. The device interface is rmenhal's (NKPatcher), with Team Resurgent's Hermes's request layout, so this works on any BIOS that offers it.
 #pragma once
-#include <xboxkrnl/xboxkrnl.h>
+#include <oxos_kernel.h>
 
 #include <cstdio>
 #include <cstring>

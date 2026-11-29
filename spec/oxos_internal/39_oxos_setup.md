@@ -73,7 +73,7 @@ section checksum (factory or user settings reset, wrong video standard or region
 | Updating it | a BIOS flash | copy a file |
 
 The XBE is the likely choice, with the kernel's part kept small: read A at boot, start `C:\OXOS\apps\oxos_settings.xbe`, and fall back to the File Manager when it is
-missing. The release zip would ship it in `OXOS\apps\`, next to the FTP server (`oxos_ftp.xbe`).
+missing. The release zip would ship it in `OXOS\apps\`, next to the FTP server (`xodk_dash.xbe`).
 
 ## 3. Kernel changes it needs
 - A at boot (`kernel/src/gamepad/gamepad.cpp`, as X and B).

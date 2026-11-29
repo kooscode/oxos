@@ -1,7 +1,6 @@
-// Text screen and controllers for OXOS's nxdk apps, on SDL3 (sdl_screen.h).
+// Text screen and controllers for OXOS's console apps, on XODK's SDL3 (sdl_screen.h).
 #include "sdl_screen.h"
 
-#include <usbh_lib.h>
 
 #include <cstdarg>
 #include <cstdio>
@@ -195,10 +194,8 @@ void Close() {
     ScreenPicture = nullptr;
     ScreenRenderer = nullptr;
     ScreenWindow = nullptr;
-    // SDL_Quit destroys the renderer (pb_kill) and the window; SDL leaves the USB host running (other code might use it), so it is stopped here.
+    // SDL_Quit destroys the renderer and the window and stops XODK's USB host.
     SDL_Quit();
-    if (ScreenGamepads)
-        usbh_core_deinit();
     ScreenGamepads = false;
 }
 

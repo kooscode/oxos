@@ -68,7 +68,8 @@ read while a title reset the codec, and a read of a frozen codec), and reading t
 timed out on it). Only the controller's bus-master registers are used.
 
 ## 4. The boot video player's sound start
-`shared/video_player/sound_output.cpp` (spec 38) starts the codec as the XDK sound library does (spec/stock/25 §3), without a reset pulse:
+Until 2026-11-30 OXOS's nxdk boot video player (`shared/video_player/sound_output.cpp`, removed with nxdk; the player is XODK's since, spec 38 §4) started the
+codec as the XDK sound library does (spec/stock/25 §3), without a reset pulse:
 1. GLOB_CNT bit 1 clear → set it (release). Bit 1 set and bit 8 clear (released, not ready) → a warm reset: bit 2 set for 10 µs, bits 2 and 3 cleared.
 2. Wait for bit 8, at most 500 ms (1 ms steps); not ready → no sound.
 3. Through the semaphore: codec 0x26 ← 0x0000, 0x02 ← 0x0000, 0x18 ← 0x0808, always (they were read first and written only when muted: right after a reset of
@@ -79,8 +80,8 @@ The fix of §1's `XAudioInit` (release only a held reset, a warm reset for a rel
 once the codec is ready) is proposed upstream as XboxDev/nxdk#806, together with a second fix in the same file: the descriptor lists live in the global
 `ac97Device`, which could straddle a page boundary, and the bus-master engines read them by physical address, so past the boundary they read unrelated
 memory and ran past the last valid descriptor (no sound, or a looping buffer, on some boots only); `ac97Device` is now page-aligned. Titles built with an
-nxdk without the first fix start correctly on OXOS because of §2; the second is not something the kernel can make up for. OXOS's console apps build with
-kooscode/nxdk (branch oxos), which has both.
+nxdk without the first fix start correctly on OXOS because of §2; the second is not something the kernel can make up for. OXOS's console apps were built with
+kooscode/nxdk (branch oxos), which has both, until 2026-11-30; they are built with XODK since.
 
 ## 6. Checked
 - 2026-11-21 (the hold, since dropped): debug kit (Conexant, MCPX X2), netboot: five runs of boot video → nxdk dashboard → ISO launcher → trainer menu → the
@@ -94,4 +95,4 @@ kooscode/nxdk (branch oxos), which has both.
 - `kernel/src/hardware/chipset/smbus.cpp` `KiQuickRebootQuiesce`: §2.
 - `kernel/modules/sound_recovery.cpp`, its hooks in `kernel/src/titles/title_loader.cpp` (`TitleThread`, `LaunchAtColdBoot`), `toasts::ShowNotice` and
   `toasts::QueueKernelToast` (`kernel/src/toasts/`), `storage::CopyVirtualDiscMounts` / `RestoreVirtualDiscMountsFrom`: §3.
-- `shared/video_player/sound_output.cpp` `StartCodec`: §4.
+- §4: `shared/video_player/sound_output.cpp` `StartCodec`, removed 2026-11-30 with nxdk.

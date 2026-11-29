@@ -31,7 +31,6 @@ static_assert(sizeof(GDB_STATE) <= 4096, "the session and the connection live in
 constexpr ULONG RECEIVE_BUFFERS = 16, TRANSMIT_BUFFERS = 8, FEWER_RECEIVE_BUFFERS = 8, FEWER_TRANSMIT_BUFFERS = 4;
 constexpr ULONG TCP_RECEIVE = 4096, TCP_SEND = 8192;
 constexpr ULONG TCP_BUFFERS_SIZE = gdb_stub::network_transport::CONNECTIONS * (TCP_RECEIVE + TCP_SEND);
-constexpr ULONG PAGE_NOCACHE = 0x200; // MmAllocateContiguousMemoryEx's Protect: uncached
 constexpr USHORT DEFAULT_PORT = 2159;
 
 static const OXOS_DEBUG_PORT *Port; // the kernel's debug port, from this launch's start
@@ -142,7 +141,7 @@ static void RequestService() {
     KeInsertQueueDpc((PKDPC)ServiceDpcStorage, nullptr, nullptr);
 }
 
-// Discovery (spec/oxos_internal/52 §4.5): "OXOS-GDB?" to UDP 2161 (a broadcast, the port XODK Dash and oxos_ftp answer too) gets one line of facts back,
+// Discovery (spec/oxos_internal/52 §4.5): "OXOS-GDB?" to UDP 2161 (a broadcast, the port XODK Dash answers too) gets one line of facts back,
 // for PCs that cannot resolve NAME.local. From the network's DPC.
 constexpr USHORT DISCOVERY_PORT = 2161;
 static UCHAR DebugMac[6];      // the debugger's MAC address

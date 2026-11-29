@@ -20,21 +20,21 @@ Each phase boots xemu on a copy of the default hard disk (the xemu-dashboard ima
 | `make test_upload` | the File Manager: page, listings, upload, folders, launching an XBE |
 | `make test_iso` | the ISO launcher: plain, split, CCI, split CCI, over 4 GB (spec oxos_internal/16) |
 | `make test_encoders` | the encoder tables up to date; probe, flags and mode sets on Conexant, Focus and Xcalibur |
-| `make test_controller` | every input of a virtual pad reaches an nxdk title; in-game shortcuts and the reset combination (spec oxos_internal/48) |
+| `make test_controller` | every input of a virtual pad reaches an XODK title; in-game shortcuts and the reset combination (spec oxos_internal/48) |
 | `make test_boot_video` | the boot video plays, is skipped, a missing file or player, switched off (spec oxos_internal/38) |
 | `make test_gdb` | a `GDB=1` kernel's stub driven as gdb does: breakpoints, Ctrl-C, threads, steps, watchpoints, `vRun`, a crash, a bug check (about 10 s) |
 | `make test_gdb_extension` | the same with `oxos_gdb.xos` on the release kernel, through `tools/gdb_bridge.py` (spec oxos_internal/51 §3; about 15 s) |
 | `make test_gdb_network` | the same over xemu's network, no bridge (spec oxos_internal/52; about 15 s) |
-| `make test_memory` | free memory for a title, with and without the "limit to 64 MB" flag; `MEMORY=128`, `MEMORY_BIOS=...` |
+| `make test_memory` | the memory the kernel gives a title (its free pages and its own), with and without the "limit to 64 MB" flag; `MEMORY=128`, `MEMORY_BIOS=...` |
 | `make image_test` / `run_image_test` | the image test title ([`image_test_title/`](image_test_title/README.md)); not in the regression |
 
-Needs: `test_format`, `test_upload`, `test_controller` and `test_boot_video` write access to `/dev/uinput`; `test_controller` and `test_memory` nxdk (and
-cmake, flex, bison); `test_boot_video` ffmpeg and the PC's X display.
+Needs: `test_format`, `test_upload`, `test_controller` and `test_boot_video` write access to `/dev/uinput`; `test_controller` and `test_memory` XODK (`make -C
+kernel xodk`) and cmake, flex, bison; `test_boot_video` ffmpeg and the PC's X display.
 
 ## Regression run
 `make regression` (in `kernel/`): the host unit tests, then every phase above (about 20 minutes).
 - Goes on after a failure; one summary (result, checks, time per phase) and each phase's log in `build/regression/`.
-- Fails when any phase fails or `test_memory` reports fewer than 15 960 free pages on 64 MB (stock: 15 964, spec oxos_internal/18 §7).
+- Fails when any phase fails or `test_memory` reports fewer than 15 849 free pages on 64 MB (stock: 15 853 with the XODK-built memory test title, spec oxos_internal/18 §7).
 - `MCPX_ROM=...` adds `test_mcpx`; `ONLY=test_exfat,test_iso` runs some phases.
 - `make release` runs only the unit tests and `test_dash`.
 - Run it on request and after a large change (file systems, memory, boot, the title loader, quick reboot, many files).
@@ -51,11 +51,10 @@ again.
 | `unit/` | the host unit tests ([`unit/README.md`](unit/README.md), spec oxos_internal/11) |
 | `extensions/` | the test extensions for `test_extensions` (hook chain, failing load, wrong version, slow run loop, plain C) |
 | `kernel_test_title/` | the kernel test title: loading, clock, pool, disc reads, threads, drive letters, sections, SHA-1, relaunch |
-| `controller_test_title/` | shows every controller input and records what arrived (nxdk, SDL3) |
-| `memory_test_title/` | counts the memory a title gets (nxdk, SDL3) |
+| `controller_test_title/` | shows every controller input and records what arrived (XODK, SDL3) |
+| `memory_test_title/` | counts the memory a title gets (XODK, SDL3) |
 | `gdb_test_title/`, `gdb_test.py` | the title and the driver of the `test_gdb*` phases |
 | `partition_probe_title/`, `fatx_layout_test.py` | the title and the checks of `test_fatx_layouts` |
-| `video_decode_title/` | times video decoding on a console (`make -C kernel video_decode_title`; spec oxos_internal/38 §4.1) |
 | `boot_video_test.py` | `test_boot_video` |
 | `memory_test.py` | `test_memory` |
 | `controller_test.py` | `test_controller` (`--igs`: the shortcuts) |

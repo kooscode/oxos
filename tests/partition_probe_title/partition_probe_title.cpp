@@ -3,9 +3,7 @@
 // (gdb on xemu's GDB server, or tests/fatx_layout_test.py) reads them. On partitions 6-14 it also reads oxos_probe.txt, and where that file is there (a test
 // disk), writes oxos_probe_write.bin over several clusters and reads it back (spec 45 §9). Elsewhere it changes nothing on the disk; it works under any
 // kernel.
-#include <hal/xbox.h>
-#include <windows.h>
-#include <xboxkrnl/xboxkrnl.h>
+#include <oxos_kernel.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -154,6 +152,8 @@ int main() {
     std::memcpy(PartitionProbe.Magic, "OXOSPRB1", 8);
     FinishProbe();
     for (;;) {
-        Sleep(1000);
+        LARGE_INTEGER wait;
+        wait.QuadPart = -1000 * 10000LL; // 1 s
+        KeDelayExecutionThread(KernelMode, FALSE, &wait);
     }
 }

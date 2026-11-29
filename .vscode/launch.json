@@ -5,7 +5,7 @@
         // - Xemu: builds and starts xemu paused; nothing else needed.
         // - Any title: a console with oxos_gdb.xos on (any modchip over the network; settings.json: oxos.consoleAddress, oxos.consoleKernel).
         // - Modxo: a console with a Modxo and its logger (`tools/modxo/console.py log SERIAL --gdb 2159`; settings.json: oxos.console), netbooted and
-        //   power-cycled. Your own nxdk apps: tools/vscode/.
+        //   power-cycled. Your own apps: tools/vscode/.
         {
             // Builds the debug kernel (build/kernel/debug) and starts xemu paused at power-on, then attaches and runs to the first breakpoint. Asks for a disc
             // image (empty: the dashboard).
@@ -131,57 +131,11 @@
             "presentation": {"group": "2 Any title on a console", "order": 2}
         },
         {
-            // Builds the FTP server and starts xemu paused at power-on, then attaches and runs to the first breakpoint.
-            "name": "OXOS FTP server: Xemu (Run)",
-            "type": "cppdbg",
-            "request": "launch",
-            "program": "${workspaceFolder}/build/apps/oxos_ftp_debug/.oxos/main.elf",
-            "cwd": "${workspaceFolder}/apps/oxos_ftp",
-            "MIMode": "gdb",
-            "miDebuggerPath": "/usr/bin/gdb-multiarch",
-            "miDebuggerServerAddress": "localhost:1234",
-            "stopAtEntry": false,
-            "setupCommands": [
-                {"text": "set confirm off"},
-                {"text": "-enable-pretty-printing", "ignoreFailures": true},
-                {"text": "add-symbol-file ${workspaceFolder}/build/kernel/debug/oxoskrnl.elf", "ignoreFailures": true}
-            ],
-            "preLaunchTask": "oxos: start the FTP server in xemu",
-            "postDebugTask": "oxos: stop the FTP server in xemu",
-            "presentation": {"group": "3 OXOS FTP server", "order": 1}
-        },
-        {
-            // Builds the FTP server's debug build, netboots it as the title with the GDB kernel, power-cycles the console and attaches; breakpoints wait until
-            // it is loaded. Stopping the session switches the console off.
-            "name": "OXOS FTP server: Console (Run, Modxo)",
-            "type": "cppdbg",
-            "request": "launch",
-            "program": "${workspaceFolder}/build/apps/oxos_ftp_debug/.oxos/main.elf",
-            "cwd": "${workspaceFolder}/apps/oxos_ftp",
-            "MIMode": "gdb",
-            "miDebuggerPath": "/usr/bin/gdb-multiarch",
-            "miDebuggerServerAddress": "localhost:2159",
-            "stopAtEntry": false,
-            "setupCommands": [
-                {"text": "set confirm off"},
-                {"text": "set remotetimeout 10"},
-                {"text": "-enable-pretty-printing", "ignoreFailures": true},
-                {"text": "set sysroot"},
-                {"text": "set solib-search-path ${workspaceFolder}/build/kernel/gdb_wait:${workspaceFolder}/build/kernel/extensions/oxos_gdb"}
-            ],
-            "postRemoteConnectCommands": [
-                {"text": "source ${workspaceFolder}/build/apps/oxos_ftp_debug/.oxos/console.gdb", "ignoreFailures": true}
-            ],
-            "preLaunchTask": "oxos: start the FTP server on the console",
-            "postDebugTask": "oxos: stop the console",
-            "presentation": {"group": "3 OXOS FTP server", "order": 2}
-        },
-        {
             // Builds the Universal Trainers menu and starts xemu paused at power-on, then attaches and runs to the first breakpoint.
             "name": "OXOS Universal Trainers menu: Xemu (Run)",
             "type": "cppdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/build/kernel/extensions/oxos_trainers/app_debug/.oxos/main.elf",
+            "program": "${workspaceFolder}/build/kernel/extensions/oxos_trainers/app/debug/.oxos/main.elf",
             "cwd": "${workspaceFolder}/kernel/extensions/oxos_trainers/app",
             "MIMode": "gdb",
             "miDebuggerPath": "/usr/bin/gdb-multiarch",
@@ -194,7 +148,7 @@
             ],
             "preLaunchTask": "oxos: start the Universal Trainers menu in xemu",
             "postDebugTask": "oxos: stop the Universal Trainers menu in xemu",
-            "presentation": {"group": "4 OXOS Universal Trainers menu", "order": 1}
+            "presentation": {"group": "3 OXOS Universal Trainers menu", "order": 1}
         },
         {
             // Builds the Universal Trainers menu's debug build, netboots it as the title with the GDB kernel, power-cycles the console and attaches;
@@ -202,7 +156,7 @@
             "name": "OXOS Universal Trainers menu: Console (Run, Modxo)",
             "type": "cppdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/build/kernel/extensions/oxos_trainers/app_debug/.oxos/main.elf",
+            "program": "${workspaceFolder}/build/kernel/extensions/oxos_trainers/app/debug/.oxos/main.elf",
             "cwd": "${workspaceFolder}/kernel/extensions/oxos_trainers/app",
             "MIMode": "gdb",
             "miDebuggerPath": "/usr/bin/gdb-multiarch",
@@ -216,11 +170,11 @@
                 {"text": "set solib-search-path ${workspaceFolder}/build/kernel/gdb_wait:${workspaceFolder}/build/kernel/extensions/oxos_gdb"}
             ],
             "postRemoteConnectCommands": [
-                {"text": "source ${workspaceFolder}/build/kernel/extensions/oxos_trainers/app_debug/.oxos/console.gdb", "ignoreFailures": true}
+                {"text": "source ${workspaceFolder}/build/kernel/extensions/oxos_trainers/app/debug/.oxos/console.gdb", "ignoreFailures": true}
             ],
             "preLaunchTask": "oxos: start the Universal Trainers menu on the console",
             "postDebugTask": "oxos: stop the console",
-            "presentation": {"group": "4 OXOS Universal Trainers menu", "order": 2}
+            "presentation": {"group": "3 OXOS Universal Trainers menu", "order": 2}
         }
     ]
 }

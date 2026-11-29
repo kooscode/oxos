@@ -1,4 +1,4 @@
-// oxos_trainers.xbe: Universal Trainers' menu (nxdk + SDL3, spec/oxos_internal/37 §5). oxos_trainers.xos starts it in place of a game that has a trainer
+// oxos_trainers.xbe: Universal Trainers' menu (XODK + SDL3, spec/oxos_internal/37 §5). oxos_trainers.xos starts it in place of a game that has a trainer
 // (oxos_title_redirect), with the launch data page the game was started with. It shows the game (its title image and name), its trainer, and a switch for the
 // trainer and for each cheat, with the buttons of the cheats switched during the game (their "N keys" lines). Start Game is selected at the start, so A starts
 // the game with the settings as they are. Changed switches are written to the game's section of C:\OXOS\extensions\oxos_trainers.ini first; then the page is
@@ -6,9 +6,8 @@
 //
 // The logo is oxos_trainers_logo.svg, drawn by the kernel's vector renderer (shared/graphics/vector_renderer.cpp); everything else is drawn with SDL's
 // renderer every frame, text in SDL's debug font.
-#include <hal/xbox.h>
-#include <windows.h>
-#include <xboxkrnl/xboxkrnl.h>
+#include <oxos_kernel.h>
+#include <xodk/title/title.hpp>
 
 #include "../trainer_file.h"
 #include "oxos_trainers_logo.h" // generated from oxos_trainers_logo.svg (Makefile)
@@ -107,23 +106,24 @@ bool SameText(const std::string &a, const char *b) {
 constexpr char OWN_NAME[] = "\\oxos_trainers.xbe";
 
 LAUNCH_DATA_PAGE SavedPage; // the page as the game's launcher wrote it, put back to start the game
-char GamePath[sizeof(SavedPage.Header.szLaunchPath)];
+char GamePath[sizeof(SavedPage.LaunchPath)];
 
 // The game this menu was started for, from the launch data page's path ("\Device\...\folder;name.xbe"). Without a page, the disc: oxos_trainers.xos starts
 // the menu in its place when the console starts it with no page (at power-on, a disc loaded in xemu), and the page made for it here has type 0xFFFFFFFF, which
 // the kernel frees as it starts the disc, so the game still gets no launch data. False when the menu was started on its own (a page that names nothing,
 // or the menu).
 bool ReadLaunchPage() {
-    if (!LaunchDataPage) {
+    auto page = static_cast<const LAUNCH_DATA_PAGE *>(LaunchDataPage);
+    if (!page) {
         std::memset(&SavedPage, 0, sizeof(SavedPage));
-        SavedPage.Header.dwLaunchDataType = 0xFFFFFFFF;
-        std::snprintf(SavedPage.Header.szLaunchPath, sizeof(SavedPage.Header.szLaunchPath), "\\Device\\CdRom0;default.xbe");
-    } else if (LaunchDataPage->Header.szLaunchPath[0]) {
-        std::memcpy(&SavedPage, LaunchDataPage, sizeof(SavedPage));
+        SavedPage.LaunchDataType = LAUNCH_DATA_NONE;
+        std::snprintf(SavedPage.LaunchPath, sizeof(SavedPage.LaunchPath), "\\Device\\CdRom0;default.xbe");
+    } else if (page->LaunchPath[0]) {
+        std::memcpy(&SavedPage, page, sizeof(SavedPage));
     } else {
         return false;
     }
-    std::snprintf(GamePath, sizeof(GamePath), "%s", SavedPage.Header.szLaunchPath);
+    std::snprintf(GamePath, sizeof(GamePath), "%s", SavedPage.LaunchPath);
     char *folderEnd = std::strchr(GamePath, ';');
     if (folderEnd)
         *folderEnd = '\\';
@@ -135,14 +135,12 @@ bool ReadLaunchPage() {
 // reboot, as a dashboard starts a title. Without a game, the dashboard.
 [[noreturn]] void StartGame(bool haveGame) {
     sdl_screen::Close();
-    if (!haveGame) {
-        XLaunchXBE(nullptr);
-        HalReturnToFirmware(HalRebootRoutine);
-    }
+    if (!haveGame)
+        xodk::title::LaunchDashboard(xodk::title::DashboardPage::MAIN);
     if (!LaunchDataPage)
-        LaunchDataPage = static_cast<PLAUNCH_DATA_PAGE>(MmAllocateContiguousMemory(sizeof(LAUNCH_DATA_PAGE)));
+        LaunchDataPage = MmAllocateContiguousMemory(sizeof(LAUNCH_DATA_PAGE));
     std::memcpy(LaunchDataPage, &SavedPage, sizeof(SavedPage));
-    LaunchDataPage->Header.dwFlags = 0;
+    static_cast<LAUNCH_DATA_PAGE *>(LaunchDataPage)->Flags = 0;
     MmPersistContiguousMemory(LaunchDataPage, sizeof(LAUNCH_DATA_PAGE), TRUE);
     HalReturnToFirmware(HalQuickRebootRoutine);
     for (;;) {
@@ -1045,9 +1043,9 @@ bool RechooseTrainers(const std::vector<std::string> &sections) {
 // The scan: false only when the ini could not be written. With more than NEW_TRAINERS_SHOWN new trainers, showProgress (when given) is called before each
 // is read and once at the end, with how many are done of how many.
 bool ScanTrainers(void (*showProgress)(std::size_t done, std::size_t total)) {
-    ULONGLONG frequency = KeQueryPerformanceFrequency();
+    ULONGLONG frequency = static_cast<ULONGLONG>(KeQueryPerformanceFrequency().QuadPart);
     auto now = [&]() {
-        return KeQueryPerformanceCounter();
+        return static_cast<ULONGLONG>(KeQueryPerformanceCounter().QuadPart);
     };
     // Milliseconds with one decimal ("12.3"), without floating point in the formatting.
     auto milliseconds = [&](ULONGLONG from, ULONGLONG to) {

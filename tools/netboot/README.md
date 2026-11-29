@@ -55,7 +55,7 @@ python3 tools/run.py build/kernel/netboot/bios.bin --net-udp 9130
 ## 5. A test title
 ```sh
 make -C kernel image_test
-python3 tools/netboot/netboot.py build/kernel/serial/bios_256k.bin --title build/tests/image_test_title/bin
+python3 tools/netboot/netboot.py build/kernel/serial/bios_256k.bin --title build/tests/image_test_title/xbox
 ```
 The console installs it as `E:\imgtest\imgtest.xbe` (D: is that folder) and runs it.
 

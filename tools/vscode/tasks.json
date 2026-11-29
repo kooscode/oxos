@@ -4,30 +4,20 @@
         {
             "label": "oxos: build (debug)",
             "type": "shell",
-            // LLVM 21's folder on the PATH (/opt/llvm-21.1.8, else Ubuntu 26.04's /usr/lib/llvm-21, else the PATH's clang's): nxdk calls clang, lld-link and
-            // llvm-lib by name.
-            "command": "PATH=\"$(for d in /opt/llvm-21.1.8/bin /usr/lib/llvm-21/bin; do [ -d $d ] && echo $d && break; done; [ -d /opt/llvm-21.1.8/bin ] || [ -d /usr/lib/llvm-21/bin ] || dirname \"$(readlink -f \"$(command -v clang)\")\"):$PATH\" make -j$(nproc) DEBUG=y",
-            "options": {
-                // LDFLAGS: a symbol table next to the DWARF, so gdb knows the nxdk library's functions (built without -g) and `next` steps over them.
-                // CXXFLAGS: gdb names C++ functions from the debug information (it cannot demangle Microsoft-style names). Environment variables, so an
-                // app's own LDFLAGS += ... and CXXFLAGS += ... still apply.
-                "env": {
-                    "LDFLAGS": "-debug:dwarf",
-                    "CXXFLAGS": "-mllvm -dwarf-linkage-names=Abstract",
-                    "NXDK_DIR": "${config:oxos.nxdkDir}",
-                    "PATH": "${config:oxos.nxdkDir}/bin:${env:PATH}"
-                }
-            },
+            // The app's XODK debug build (its Makefile includes XODK's xodk.mk, which finds LLVM 21 itself): build/debug/xbox/ (default.xbe and the data
+            // files) and build/debug/bin/main.elf (the symbols for gdb).
+            "command": "make -j$(nproc) XODK_DEBUG=yes",
+            "options": {"cwd": "${workspaceFolder}"},
             "group": "build",
             "problemMatcher": ["$gcc"]
         },
         {
-            // Builds OXOS's debug kernel if needed, packs bin/ as a disc and starts xemu paused, with the GDB server on localhost:1234 and the kernel's debug
+            // Builds OXOS's debug kernel if needed, packs build/debug/xbox/ as a disc and starts xemu paused, with the GDB server on localhost:1234 and the kernel's debug
             // serial output in this terminal.
             "label": "oxos: start xemu",
             "type": "shell",
             "command": "python3",
-            "args": ["-I", "${config:oxos.dir}/tools/debug_app.py", "${workspaceFolder}", "--port", "1234"],
+            "args": ["-I", "${config:oxos.dir}/tools/debug_app.py", "${workspaceFolder}/build/debug", "--port", "1234"],
             "dependsOn": "oxos: build (debug)",
             "isBackground": true,
             "problemMatcher": {
@@ -43,18 +33,18 @@
             "label": "oxos: send to the console over the network",
             "type": "shell",
             "command": "python3",
-            "args": ["-I", "${config:oxos.dir}/tools/oxos_deploy.py", "${config:oxos.consoleAddress}", "${workspaceFolder}/bin"],
+            "args": ["-I", "${config:oxos.dir}/tools/oxos_deploy.py", "${config:oxos.consoleAddress}", "${workspaceFolder}/build/debug/xbox"],
             "dependsOn": "oxos: build (debug)",
             "problemMatcher": []
         },
         {
-            // The console: the release kernel, oxos_gdb.xos and bin/ as the title by netboot, the console power-cycled through the Modxo rig. The first
+            // The console: the release kernel, oxos_gdb.xos and build/debug/xbox/ as the title by netboot, the console power-cycled through the Modxo rig. The first
             // time (and when oxos_gdb.xos changed) it boots the console's FTP server once to put oxos_gdb.xos on C: (the task "oxos: remove the debugger
             // from the console" takes it off again).
             "label": "oxos: start on console",
             "type": "shell",
             "command": "python3",
-            "args": ["-I", "${config:oxos.dir}/tools/debug_console.py", "${workspaceFolder}", "--release"],
+            "args": ["-I", "${config:oxos.dir}/tools/debug_console.py", "${workspaceFolder}/build/debug", "--release"],
             "options": {"env": {"OXOS_CONSOLE": "${config:oxos.console}", "OXOS_CONSOLE_MCPX16": "${config:oxos.consoleMcpx16}"}},
             "dependsOn": "oxos: build (debug)",
             "isBackground": true,
@@ -69,7 +59,7 @@
             "label": "oxos: start on console (GDB kernel)",
             "type": "shell",
             "command": "python3",
-            "args": ["-I", "${config:oxos.dir}/tools/debug_console.py", "${workspaceFolder}"],
+            "args": ["-I", "${config:oxos.dir}/tools/debug_console.py", "${workspaceFolder}/build/debug"],
             "options": {"env": {"OXOS_CONSOLE": "${config:oxos.console}", "OXOS_CONSOLE_MCPX16": "${config:oxos.consoleMcpx16}"}},
             "dependsOn": "oxos: build (debug)",
             "isBackground": true,
@@ -100,7 +90,7 @@
             "label": "oxos: stop xemu",
             "type": "shell",
             "command": "python3",
-            "args": ["-I", "${config:oxos.dir}/tools/debug_app.py", "${workspaceFolder}", "--stop"],
+            "args": ["-I", "${config:oxos.dir}/tools/debug_app.py", "${workspaceFolder}/build/debug", "--stop"],
             "problemMatcher": []
         }
     ]
