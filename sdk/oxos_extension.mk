@@ -25,9 +25,10 @@ OXOS_CFLAGS := $(OXOS_TARGET_FLAGS) -std=c17 $(EXTRA_OXOS_CFLAGS)
 OXOS_CXXFLAGS := $(OXOS_TARGET_FLAGS) -std=c++23 -fno-exceptions -fno-rtti -fno-threadsafe-statics \
                  $(EXTRA_OXOS_CXXFLAGS)
 # A kernel-mode image (/DRIVER), its sections packed at 32 bytes, as the kernel links itself: a loaded image takes the pages its bytes need, not one per
-# section.
+# section. /DEBUG:SYMTAB: a COFF symbol table after the sections, gdb's names for the extension's functions and variables (spec/oxos_internal/51 §6.1); the
+# loader maps only the sections, so it costs titles nothing. /OPT:REF,ICF as without it.
 OXOS_LDFLAGS := /DLL /DRIVER /NOENTRY /NODEFAULTLIB /SUBSYSTEM:NATIVE /MACHINE:X86 /BASE:0x10000000 /SAFESEH:NO \
-                /Brepro /DEBUG:NONE /ALIGN:0x20 /FILEALIGN:0x20 /NOIMPLIB
+                /Brepro /DEBUG:SYMTAB /OPT:REF /OPT:ICF /ALIGN:0x20 /FILEALIGN:0x20 /NOIMPLIB
 
 # The SDK's one library: the kernel's import library, prebuilt in lib/ (the helpers are inline in oxos_sdk.h). The SDK's source has no lib/: extensions are
 # built with the SDK as it ships (in the OXOS repository, make -C sdk makes it in build/sdk/oxos_sdk/).
@@ -48,8 +49,8 @@ $(OXOS_OUT)/$(1)_%.obj: %.c $(OXOS_HEADERS)
 $(OXOS_OUT)/$(1)_%.obj: %.cpp $(OXOS_HEADERS)
 	$(OXOS_CC) $(OXOS_CXXFLAGS) -c $$< -o $$@
 
-$(OXOS_OUT)/$(1).xos: $(patsubst %,$(OXOS_OUT)/$(1)_%.obj,$(basename $(2))) $(OXOS_LIBRARIES)
-	$(OXOS_LD) $(OXOS_LDFLAGS) /OUT:$$@ $$^
+$(OXOS_OUT)/$(1).xos: $(patsubst %,$(OXOS_OUT)/$(1)_%.obj,$(basename $(2))) $(OXOS_LIBRARIES) $(OXOS_SDK)/oxos_extension.mk
+	$(OXOS_LD) $(OXOS_LDFLAGS) /OUT:$$@ $$(filter-out %.mk,$$^)
 endef
 
 ifdef NAME

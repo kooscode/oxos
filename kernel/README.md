@@ -98,7 +98,8 @@ Breakpoints, steps, watchpoints, threads, memory and memory search in any title 
 2. In `C:\OXOS\oxos_extensions.ini`, under `[oxos_gdb]`: `enabled = yes`.
 3. Start any title. The console answers as `oxos-gdb.local` (settings: `C:\OXOS\extensions\oxos_gdb.ini`).
 4. Connect:
-   - gdb: `gdb-multiarch symbols/oxoskrnl.elf -ex 'target extended-remote oxos-gdb.local:2159'` (`symbols/1.6/` for a 1.6)
+   - gdb: `gdb-multiarch OXOS/bios/debugger_symbols/oxoskrnl_vX.Y.Z.elf -ex 'target extended-remote oxos-gdb.local:2159'` (`oxoskrnl_1.6_vX.Y.Z.elf`
+     for a 1.6; `set solib-search-path OXOS/extensions` adds the extensions' names)
    - VS Code, in the OXOS folder: set `oxos.consoleAddress` and `oxos.consoleKernel` in `.vscode/settings.json`, F5 on "Any title: attach over the network".
 
 Over the serial port instead (a Modxo): run `python3 -I ../tools/modxo/console.py log SERIAL --gdb 2159`, connect to `localhost:2159` ("Any title: attach

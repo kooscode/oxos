@@ -37,8 +37,11 @@ gdb on a PC debugs titles and the kernel (OXOS\extensions\oxos_gdb.xos).
 The debugger's IP: C:\OXOS\log\extensions.log (logging_enabled = yes).
 
 In gdb: Ctrl-C stops the title, "continue" resumes it, "monitor launch PATH"
-starts an XBE. symbols\oxoskrnl.elf (symbols\1.6\ for the 1.6 image) names
-the kernel's functions: gdb-multiarch symbols\oxoskrnl.elf -ex "target ...".
+starts an XBE. The kernel's names: OXOS\bios\debugger_symbols\, one file per
+BIOS image (oxoskrnl_1.6_v@VERSION@.elf for the 1.6 one):
+  gdb-multiarch OXOS/bios/debugger_symbols/oxoskrnl_v@VERSION@.elf -ex "..."
+The extensions' names come from their .xos files: in gdb,
+  set solib-search-path OXOS/extensions
 VS Code and more: kernel/README.md, "Debugging with gdb or VS Code".
 
 EXFAT DISKS

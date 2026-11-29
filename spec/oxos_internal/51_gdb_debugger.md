@@ -183,9 +183,9 @@ file by its first segment.
 
 | Library | FILE | Address |
 |---|---|---|
-| the kernel | `oxoskrnl.elf`, next to `oxoskrnl.exe` in every build (release kernels included, §7.1); the release zip ships it in `symbols/` (`symbols/1.6/` for the 1.6 image) | 0x80010000, its image base: the ELF's first segment starts there |
+| the kernel | `oxoskrnl.elf`, next to `oxoskrnl.exe` in every build (release kernels included, §7.1); the release zip ships it as `OXOS/bios/debugger_symbols/oxoskrnl_vX.Y.Z.elf` (`oxoskrnl_1.6_vX.Y.Z.elf` for the 1.6 image): named so, gdb does not find it by this FILE, so a release user gives it to gdb as its program | 0x80010000, its image base: the ELF's first segment starts there |
 | the kernel modules, while mapped (during a launch) | `kernel_modules.exe` | their image's lowest section (0xB0000000 and up) |
-| each loaded extension | its `oxos_extensions.ini` section + `.xos` | its image's lowest section, wherever the loader put it this launch |
+| each loaded extension | its `oxos_extensions.ini` section + `.xos`; the SDK links every `.xos` with a COFF symbol table (`/DEBUG:SYMTAB`, 2026-11-29), which gdb reads for its names | its image's lowest section, wherever the loader put it this launch |
 | the title, when `title_symbols` / `monitor symbols FILE` names its file | that FILE (e.g. `main.exe`) | the XBE's lowest section (main.exe's .text, 0x11000 for nxdk) |
 
 Names keep letters, digits and `._-`; `<>&"$#}*` become `_`. The title is left out by default because gdb usually has it as its own program (`gdb
@@ -249,7 +249,9 @@ to `oxoskrnl.exe`:
 - Every other build (release included): `tools/make_kernel_symbols.py` converts the kernel file itself to ELF and adds a symbol for each name in the linker's
   map (`oxoskrnl.map`) at its address; C names also in their plain form (`_NtCreateFile@36` as `NtCreateFile`). The kernel is built and linked exactly as
   without it: compiling with `-g` or linking with `/DEBUG:SYMTAB` both changed the release kernel's code (layout, identical-code folding), so neither is used.
-- `make release VERSION=X.Y.Z` puts both release kernels' files in the zip's `symbols/` folder (beside `OXOS/`, not copied to the console).
+- `make release VERSION=X.Y.Z` puts both release kernels' files in the zip as `OXOS/bios/debugger_symbols/oxoskrnl_vX.Y.Z.elf` and
+  `oxoskrnl_1.6_vX.Y.Z.elf`, next to the images they belong to (user, 2026-11-29: not at the zip's root, where non-developers met them). They go to the
+  console with the OXOS folder; nothing reads them there.
 - `tools/debug_console.py` points gdb at the served kernel's `oxoskrnl.elf` (`.oxos/console.gdb`: `set solib-search-path`, `sharedlibrary`).
 ## 8. Tests
 - `make -C kernel test_gdb` (`tests/gdb_test.py`, the gdb test title `tests/gdb_test_title`): a `GDB_WAIT=1` kernel in xemu, its serial port a TCP socket,

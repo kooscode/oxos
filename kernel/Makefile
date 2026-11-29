@@ -305,7 +305,7 @@ bios_256k: $(BUILD)/bios_256k.bin
 # A release, in order, stopping at the first failure: every host unit test (tools/unit_tests.sh), the release images (1 MB and 256 KB, no self-tests, no serial
 # log), the dashboard test on them (make test_dash), and a check that the 256 KB image is the 1 MB image's first bank. VERSION=X.Y.Z also packs the release file
 # build/kernel/release/dist/oxos_vX.Y.Z.zip (release_zip, below: the three images, the FTP server, built with nxdk, which `make nxdk` fetches, the title
-# patches, the shipped extensions and the trainers, in the C:\OXOS layout; beside it symbols/, each kernel's oxoskrnl.elf for gdb, not for the console),
+# patches, the shipped extensions and the trainers, in the C:\OXOS layout, with each kernel's symbols for gdb in OXOS\bios\debugger_symbols\),
 # puts the kernel extension SDK's release file next to it (oxos_sdk_vX.Y.Z.zip, from sdk/Makefile), and prints the SHA-256 of each. SKIP_TESTS=1 skips the
 # unit tests and the dashboard test, for fast iterations; it cannot be combined with VERSION, so files made for publishing are always tested.
 release:
@@ -331,7 +331,7 @@ RELEASE_OXOS := $(RELEASE_DIST)/zip/OXOS
 release_zip:
 	$(if $(VERSION),,$(error release_zip needs VERSION))
 	rm -rf $(RELEASE_DIST)
-	mkdir -p $(RELEASE_OXOS)/bios $(RELEASE_OXOS)/apps $(RELEASE_OXOS)/extensions $(RELEASE_OXOS)/trainers $(RELEASE_OXOS)/log $(RELEASE_OXOS)/cache
+	mkdir -p $(RELEASE_OXOS)/bios/debugger_symbols $(RELEASE_OXOS)/apps $(RELEASE_OXOS)/extensions $(RELEASE_OXOS)/trainers $(RELEASE_OXOS)/log $(RELEASE_OXOS)/cache
 	cp $(RELEASE_BUILD)/bios.bin $(RELEASE_OXOS)/bios/bios_v$(VERSION).bin
 	cp $(RELEASE_BUILD)/bios_256k.bin $(RELEASE_OXOS)/bios/bios_v$(VERSION)_256k.bin
 	cp $(RELEASE16_BUILD)/bios_256k.bin $(RELEASE_OXOS)/bios/bios_1.6_v$(VERSION)_256k.bin
@@ -344,11 +344,11 @@ release_zip:
 	cp $(OXOS_FTP_XBE) $(RELEASE_OXOS)/apps/oxos_ftp.xbe
 	cp $(OXOS_BOOT_VIDEO_XBE) $(RELEASE_OXOS)/apps/oxos_boot_video.xbe
 	cp $(ROOT)/THIRD_PARTY_NOTICES.md $(RELEASE_DIST)/zip/
-	mkdir -p $(RELEASE_DIST)/zip/symbols/1.6
-	cp $(RELEASE_BUILD)/oxoskrnl.elf $(RELEASE_DIST)/zip/symbols/
-	cp $(RELEASE16_BUILD)/oxoskrnl.elf $(RELEASE_DIST)/zip/symbols/1.6/
+	cp $(RELEASE_BUILD)/oxoskrnl.elf $(RELEASE_OXOS)/bios/debugger_symbols/oxoskrnl_v$(VERSION).elf
+	cp $(RELEASE16_BUILD)/oxoskrnl.elf \
+	    $(RELEASE_OXOS)/bios/debugger_symbols/oxoskrnl_1.6_v$(VERSION).elf
 	sed -e 's/@VERSION@/$(VERSION)/g' -e 's/$$/\r/' settings/release_readme.txt > $(RELEASE_DIST)/zip/README.txt
-	cd $(RELEASE_DIST)/zip && zip -q -X -r ../oxos_v$(VERSION).zip README.txt OXOS symbols THIRD_PARTY_NOTICES.md
+	cd $(RELEASE_DIST)/zip && zip -q -X -r ../oxos_v$(VERSION).zip README.txt OXOS THIRD_PARTY_NOTICES.md
 	cp $(abspath $(ROOT)/build/sdk/oxos_sdk_v$(VERSION).zip) $(RELEASE_DIST)/
 	cd $(RELEASE_DIST) && sha256sum oxos_v$(VERSION).zip oxos_sdk_v$(VERSION).zip zip/OXOS/bios/*.bin zip/OXOS/oxos_title_patches.ini zip/OXOS/apps/*.xbe
 
