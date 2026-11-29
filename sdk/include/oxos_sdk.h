@@ -398,13 +398,47 @@ typedef struct OXOS_DEBUG_PORT {
 // The kernel's debug port (kernels after 0.5.9; an older one has no such export and does not load the extension).
 const OXOS_DEBUG_PORT *oxos_debug_port(void);
 
+// Exports 440-442: the extensions this launch knows of (spec/oxos_internal/34 §4.5), for titles (by ordinal) and extensions: each section of
+// C:\OXOS\oxos_extensions.ini in its order, then each .xos in C:\OXOS\extensions\ that no section names. Empty in safe mode and without the list file.
+// State: the low 16 bits are the kernel's, the same for every extension; the high 16 bits are the extension's own, which it sets while it runs
+// (oxos_extension_set_state) and documents in its spec (oxos_gdb: OXOS_GDB_* in spec/oxos_internal/51 §3.5).
+#define OXOS_EXTENSION_INSTALLED 0x0001 // its file is in the extensions folder
+#define OXOS_EXTENSION_LISTED 0x0002    // a section of oxos_extensions.ini names it
+#define OXOS_EXTENSION_ENABLED 0x0004   // its section says enabled = yes
+#define OXOS_EXTENSION_LOADED 0x0008    // running for this title
+#define OXOS_EXTENSION_FAILED 0x0010    // enabled but not loaded: Reason, Status
+#define OXOS_EXTENSION_KERNEL_BITS 0x0000FFFFUL // the kernel's bits (the others are reserved)
+#define OXOS_EXTENSION_OWN_BITS 0xFFFF0000UL    // the extension's own bits
+#define OXOS_EXTENSION_FAILED_NOT_READ 1      // its file could not be read (Status)
+#define OXOS_EXTENSION_FAILED_BAD_IMAGE 2     // not a valid .xos image, or no oxos_extension descriptor, or a damaged one
+#define OXOS_EXTENSION_FAILED_NO_MEMORY 3     // no memory for its image or state page
+#define OXOS_EXTENSION_FAILED_TOO_LARGE 4     // the loaded images together would pass 512 KB
+#define OXOS_EXTENSION_FAILED_API_VERSION 5   // built for another kernel API version (a newer SDK: the kernel is too old)
+#define OXOS_EXTENSION_FAILED_START_FALSE 6   // its Start returned FALSE (it declined: its log says why)
+typedef struct OXOS_EXTENSION_INFO {
+    ULONG Size;        // the caller sets sizeof(OXOS_EXTENSION_INFO); the kernel fills that much
+    char Name[32];     // its section in oxos_extensions.ini ("oxos_gdb"); a NOT_LISTED one: its file name without .xos
+    char File[64];     // its file in C:\OXOS\extensions\ ("oxos_gdb.xos")
+    char Version[24];  // its descriptor's version when it was mapped ("1.1.0"), else empty
+    ULONG State;       // OXOS_EXTENSION_* bits (low 16) and the extension's own (high 16)
+    ULONG Reason;      // FAILED: OXOS_EXTENSION_FAILED_*; else 0
+    NTSTATUS Status;   // FAILED with NOT_READ: the read's status; else 0
+    PVOID Base;        // LOADED: where its image is; else null
+    ULONG ImageSize;   // LOADED: its image's size in bytes; else 0
+} OXOS_EXTENSION_INFO;
+ULONG oxos_extension_count(void);
+// FALSE when Index is not below oxos_extension_count() or Info is null. Any IRQL; cheap enough to call every frame.
+BOOLEAN oxos_extension_info(ULONG Index, OXOS_EXTENSION_INFO *Info);
+typedef struct OXOS_CONTEXT OXOS_CONTEXT; // this launch's context: the kernel fills it, the SDK's functions read it
+// An extension's own state bits: the bits of Mask in its list entry's high 16 bits become those of Bits (atomically; any IRQL). Context: oxos_context.
+void oxos_extension_set_state(const OXOS_CONTEXT *Context, ULONG Mask, ULONG Bits);
+
 // --- How the macros above work: nothing here to use
 
 #define OXOS_EXTENSION_MAGIC 0x58534F58UL         // "XOSX"
 #define OXOS_API_VERSION ((1UL << 16) | 0)         // major << 16 | minor
 #define OXOS_EXTENSION_EXPORT_NAME "oxos_extension" // the descriptor's export
 
-typedef struct OXOS_CONTEXT OXOS_CONTEXT; // this launch's context: the kernel fills it, the SDK's functions read it
 
 typedef struct OXOS_EXTENSION { // the descriptor OXOS_DEFINE_EXTENSION writes and the kernel reads
     ULONG Magic;

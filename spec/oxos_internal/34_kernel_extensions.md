@@ -244,6 +244,51 @@ static void ExtensionTerminate(void) {
 }
 ```
 
+### 4.5 The list of extensions: exports 440-442 (2026-11-29)
+What a title or an extension can learn about this launch's extensions without reading OXOS's files: XODK Dash lists them and shows the debugger's state
+from it (spec/oxos_internal/51 §3.5). Titles find the exports by ordinal; a stock kernel has none, and XODK Dash then reads the ini files itself.
+- **`ULONG oxos_extension_count(void)`** (440) and **`BOOLEAN oxos_extension_info(ULONG Index, OXOS_EXTENSION_INFO *Info)`** (441, `oxos_sdk.h` §9):
+  cdecl, any IRQL, no locks, cheap enough for every frame. The caller sets `Info->Size`; the kernel fills that many bytes (a later struct only adds fields
+  at its end). FALSE for an index past the count or a null `Info`.
+- **`void oxos_extension_set_state(const OXOS_CONTEXT *Context, ULONG Mask, ULONG Bits)`** (442), for extensions (`oxos_context`): the `Mask` bits of
+  the high 16 bits of its own entry (found by its image base) become those of `Bits`, atomically, at any IRQL, from `Start` on. The kernel's bits stay.
+- **The entries**, in this order: each section of `oxos_extensions.ini` the parser accepted (§3.1), then each `.xos` in `C:\OXOS\extensions\` that no
+  section names; up to 32. Empty in safe mode (B at boot) and without `oxos_extensions.ini`. Built before the loads (an extension's `Start` can set its
+  bits), in one pool block of the entries' size (144 bytes each), which the title's quick reboot frees; the folder is listed once per launch.
+
+| `OXOS_EXTENSION_INFO` | |
+|---|---|
+| `Size` | set by the caller |
+| `Name[32]` | its section in `oxos_extensions.ini`; for a file no section names, its file name without `.xos` |
+| `File[64]` | its file in `C:\OXOS\extensions\` |
+| `Version[24]` | its descriptor's version once its image was mapped (LOADED, and FAILED after the mapping), else empty |
+| `State` | the bits below (low 16) and the extension's own (high 16, its spec) |
+| `Reason`, `Status` | FAILED: why (below); `Status` the read's NTSTATUS for NOT_READ |
+| `Base`, `ImageSize` | LOADED: its image |
+
+| Bit (low 16: the kernel's) | Value | Set when |
+|---|---|---|
+| `OXOS_EXTENSION_INSTALLED` | 0x0001 | its file is in the folder |
+| `OXOS_EXTENSION_LISTED` | 0x0002 | a section of `oxos_extensions.ini` names it |
+| `OXOS_EXTENSION_ENABLED` | 0x0004 | that section says `enabled = yes` |
+| `OXOS_EXTENSION_LOADED` | 0x0008 | it runs for this title (`Start` returned TRUE) |
+| `OXOS_EXTENSION_FAILED` | 0x0010 | enabled but not loaded: `Reason` |
+| (reserved) | 0x0020-0x8000 | 0 |
+
+| `Reason` (FAILED) | Why (the loader's log line says the same) |
+|---|---|
+| `NOT_READ` (1) | the file could not be read (`Status`, e.g. not found: then INSTALLED is clear too) |
+| `BAD_IMAGE` (2) | not a valid `.xos` image, no `oxos_extension` descriptor, or a damaged one |
+| `NO_MEMORY` (3) | no memory for its image or its state page |
+| `TOO_LARGE` (4) | the loaded images together would pass 512 KB |
+| `API_VERSION` (5) | built for another kernel API version: an SDK newer than the kernel |
+| `START_FALSE` (6) | its `Start` returned FALSE: it declined (its own log says why); its own bits are cleared |
+
+The high 16 bits belong to each extension, documented in its own spec: `oxos_gdb.xos` in spec/oxos_internal/51 §3.5.
+**Checked by** `make test_extensions` (extension_test's RunLoop: itself LOADED with its version and image, failload's START_FALSE, badversion's
+API_VERSION, the switched-off section LISTED but not ENABLED, unlisted.xos INSTALLED only, a short `Size` filled no further, bad indexes refused, its own
+bits set and kept) and `make test_gdb_extension` / `test_gdb_network` (the test title finds oxos_gdb LOADED with OXOS_GDB_ATTACHED while gdb is attached).
+
 ## 5. The context
 The kernel fills an `OXOS_CONTEXT` for each extension at each launch, in pool memory that stays valid until the title ends, and puts its address in the
 extension's `oxos_context` (through the descriptor, §4.1) before `Start`. Extension code never touches it, and `oxos_sdk.h` declares it only as an opaque type:

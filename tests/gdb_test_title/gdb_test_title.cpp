@@ -20,10 +20,47 @@ __attribute__((noinline)) int StepGdbTest(int Value) {
 }
 }
 
+// The running kernel's export Ordinal, found in its export table (0x80010000), or null: OXOS's own exports are not in nxdk's import library.
+static void *FindKernelExport(ULONG Ordinal) {
+    auto base = reinterpret_cast<const UCHAR *>(0x80010000);
+    const UCHAR *pe = base + *reinterpret_cast<const ULONG *>(base + 0x3C);
+    const UCHAR *exports = base + *reinterpret_cast<const ULONG *>(pe + 24 + 96);
+    ULONG first = *reinterpret_cast<const ULONG *>(exports + 16), count = *reinterpret_cast<const ULONG *>(exports + 20);
+    if (Ordinal < first || Ordinal - first >= count)
+        return nullptr;
+    ULONG rva = reinterpret_cast<const ULONG *>(base + *reinterpret_cast<const ULONG *>(exports + 28))[Ordinal - first];
+    return rva ? const_cast<UCHAR *>(base + rva) : nullptr;
+}
+
+// The extension list's entry as exports 440-441 give it (spec/oxos_internal/34 §4.5; the fields this test reads, then the rest).
+struct EXTENSION_INFO {
+    ULONG Size;
+    char Name[32];
+    char File[64];
+    char Version[24];
+    ULONG State;
+    ULONG Reason;
+    LONG Status;
+    PVOID Base;
+    ULONG ImageSize;
+};
+
+// oxos_gdb's State in the extension list (its own bits: spec/oxos_internal/51 §3.5), or 0xFFFFFFFF when the list has no oxos_gdb (a GDB=1 kernel).
+static ULONG DebuggerState() {
+    auto count = reinterpret_cast<ULONG (*)()>(FindKernelExport(440));
+    auto info = reinterpret_cast<BOOLEAN (*)(ULONG, EXTENSION_INFO *)>(FindKernelExport(441));
+    for (ULONG i = 0; count && info && i < count(); i++) {
+        EXTENSION_INFO entry = {sizeof(entry)};
+        if (info(i, &entry) && __builtin_strcmp(entry.Name, "oxos_gdb") == 0)
+            return entry.State;
+    }
+    return 0xFFFFFFFF;
+}
+
 int main() {
     for (int round = 0;; round++) {
         int result = StepGdbTest(round);
-        DbgPrint("gdb test: round %d result %d\n", round, result);
+        DbgPrint("gdb test: round %d result %d debugger %08lx\n", round, result, DebuggerState());
         if (round == 3) {
             volatile int *nothing = reinterpret_cast<volatile int *>(0x10);
             *nothing = 1; // an access violation: the stub's exception stop

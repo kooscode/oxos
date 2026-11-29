@@ -656,7 +656,7 @@ def extension_checks(mon, launches, hdd, other_build=False):
         return [int(w, 16) for line in out.splitlines() for w in line.split(":")[1].split()][:n]
     pages = extension_state_pages(mon)
     count = len(pages)
-    x = words(pages[0], 23) if count >= 1 else [0] * 23
+    x = words(pages[0], 24) if count >= 1 else [0] * 24
     c = words(pages[1], 3) if count >= 2 else [0] * 3
     p = words(pages[2], 6) if count >= 3 else [0] * 6
     t = words(pages[5], 1) if count >= 6 else [0]  # example_title_event: its launches
@@ -685,6 +685,8 @@ def extension_checks(mon, launches, hdd, other_build=False):
         f"state page kept across the quick reboots: {launches} Loads, Generation {launches}": x[1] == launches and x[2] == launches and x[3] == 0 and
             c[1] == launches,
         "RunLoop called while the titles ran, never after Terminate": x[5] > 0 and x[6] == 0,
+        f"oxos_extension_count/info (spec/oxos_internal/34 §4.5): extension_test loaded with its version and image, failload's Start FALSE, badversion's "
+        f"API version, 'switched off' disabled, unlisted.xos not listed, a short Size, bad indexes (result {x[23]})": x[23] == 1,
         # The cold boot's title may end before the 600 ms are up: the kernel then logs the call still running after its 500 ms wait at the title's end.
         "slow_loop's 600 ms RunLoop at the cold boot; the loop went on calling RunLoop in the later launches": s[1] == launches and s[2] <= 1 and s[3] > 2,
         "C:\\OXOS\\log\\extensions.log: 'extension slow_loop delayed extension loop by N ms' for it, once, 500 < N < 2000": len(delays) == 1 and delays[0] and

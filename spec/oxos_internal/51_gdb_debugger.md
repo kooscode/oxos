@@ -105,6 +105,20 @@ The extension's image and buffers (its code, a 4 KB packet buffer and a 4 KB rep
 while enabled. Nothing in the extension runs while no gdb talks to it except one transport poll per millisecond (one port read). The kernel's debug port
 costs about 1 KB of code and 16 bytes of data; `test_memory` keeps 15 968 free pages (2026-11-27, as before it).
 
+
+### 3.5 Its state in the extension list (2026-11-29)
+`oxos_gdb.xos` keeps its own bits of its entry in the extension list (spec/oxos_internal/34 §4.5) up to date: at its start and in every run-loop round
+(about every millisecond while the title runs; while gdb has the console stopped, nothing runs, and the bits stay as they were). A title such as XODK Dash
+reads them with `oxos_extension_info` to show "not installed", "no gdb connected" or "gdb attached" (no INSTALLED or no LOADED bit, LOADED without
+ATTACHED, LOADED with ATTACHED); a probe of gdb's port would take gdb's connection, since the stub keeps the newest one.
+
+| Bit | Value | Set while |
+|---|---|---|
+| `OXOS_GDB_ATTACHED` | 0x00010000 | gdb is attached: it has talked to the stub, not detached (`D`, `k`, `vKill`), and its transport still has its host (a gdb that quit without detaching drops its TCP connection; over the serial port the PC's bridge stays up between gdb sessions, so there only a detach clears it) |
+| `OXOS_GDB_WAIT_FOR_GDB` | 0x00020000 | titles wait for gdb at their start (`wait_for_gdb = yes`, or `monitor wait on`) |
+| `OXOS_GDB_NETWORK` | 0x00040000 | the network transport runs (`transport = network` or `both`, the card set up) |
+| `OXOS_GDB_SERIAL` | 0x00080000 | the serial transport is on (`transport = serial` or `both`) |
+
 ## 4. Debug transports
 `OXOS_DEBUG_TRANSPORT`: `ReadByte` (a byte if one has come, never waits), `WriteByte` (waits, bounded, for room; FALSE when it could not), `IsHostPresent`,
 `Flush` (waits, bounded, until everything has left), and a `Name` for the log. **Every function must work with interrupts off, at any IRQL, from a trap:**

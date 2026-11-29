@@ -17,6 +17,7 @@
 namespace xk::extensions {
 
 XK_EXTENSIONS_STATE *LoadedExtensions;
+XK_EXTENSION_LIST *ExtensionList;
 XK_PERSIST BOOLEAN SafeMode;
 XK_PERSIST PVOID StateIndexPage;
 const char KernelVersionText[] = XK_VERSION_TEXT;
@@ -24,6 +25,7 @@ const char KernelVersionText[] = XK_VERSION_TEXT;
 // --- Loading, through the kernel modules (§8.1)
 
 void LoadExtensions() {
+    ExtensionList = nullptr; // the loader makes this launch's (§4.5); none in safe mode or without the list file
     if (SafeMode) {
         XK_SERIAL("extensions: safe mode (B at boot): none loaded\n");
         return;
@@ -36,6 +38,36 @@ void LoadExtensions() {
         return;
     }
     kernel_modules::Modules->LoadExtensions();
+}
+
+// --- The list of extensions (§4.5)
+
+ULONG GetExtensionCount() {
+    return ExtensionList ? ExtensionList->Count : 0;
+}
+
+BOOLEAN GetExtensionInfo(ULONG Index, OXOS_EXTENSION_INFO *Info) {
+    if (!Info || Index >= GetExtensionCount())
+        return FALSE;
+    ULONG size = Info->Size < sizeof(OXOS_EXTENSION_INFO) ? Info->Size : sizeof(OXOS_EXTENSION_INFO);
+    if (size > sizeof(ULONG))
+        memcpy((PUCHAR)Info + sizeof(ULONG), (PUCHAR)&ExtensionList->Entries[Index] + sizeof(ULONG), size - sizeof(ULONG));
+    return TRUE;
+}
+
+void SetExtensionState(const OXOS_CONTEXT *Context, ULONG Mask, ULONG Bits) {
+    XK_EXTENSION_LIST *list = ExtensionList;
+    Mask &= OXOS_EXTENSION_OWN_BITS;
+    for (ULONG i = 0; Context && list && i < list->Count; i++) {
+        if (list->Entries[i].Base != Context->ImageBase)
+            continue;
+        auto state = (volatile LONG *)&list->Entries[i].State;
+        LONG old;
+        do
+            old = *state;
+        while (InterlockedCompareExchange(state, (LONG)(((ULONG)old & ~Mask) | (Bits & Mask)), old) != old);
+        return;
+    }
 }
 
 // --- Warnings in C:\OXOS\log\extensions.log (§4.3)

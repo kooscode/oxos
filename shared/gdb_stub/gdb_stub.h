@@ -56,6 +56,9 @@ struct SESSION {
 void Start(SESSION &Session, const OXOS_DEBUG_PORT &Port, const OXOS_DEBUG_TRANSPORT &OwnTransport);
 // gdb has the target stopped: the stub serves gdb inside a trap, interrupts off (a transport then polls its hardware itself).
 bool IsStopped();
+// gdb is attached: it has talked to the stub, not detached (D, k, vKill), and its transport still has its host (a gdb that quit without detaching drops
+// its TCP connection; the serial port's bridge stays up between gdb sessions, so there only a detach counts).
+bool IsClientAttached();
 // The stub's functions, for the port's AttachDebugger.
 const OXOS_DEBUGGER &Debugger();
 // Stops here, as at a breakpoint, until gdb resumes the target: a cold boot waiting for gdb (GDB_WAIT=1). Announcement goes to the host as plain text first

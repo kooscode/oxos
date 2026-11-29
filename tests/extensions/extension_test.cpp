@@ -9,6 +9,7 @@ static void ExtensionTerminate(void);
 OXOS_DEFINE_EXTENSION(.Name = "extension_test", .Version = "1.0.0", .Start = ExtensionStart, .RunLoop = ExtensionRunLoop, .Terminate = ExtensionTerminate);
 
 #define SAVED_MAGIC 0x54534F58UL // "XOST"
+#define OWN_STATE 0x00AB0000UL // the bits Start sets in its own entry (spec/oxos_internal/34 §4.5): the high 16 only, the kernel's stay
 #define OWN_FILE "\\Device\\Harddisk0\\Partition2\\OXOS\\extensions\\extension_test.xos"
 
 // The state page as boot_test.py reads it (words, in this order).
@@ -36,6 +37,7 @@ struct SAVED {
     ULONG ToastsShown;        // its toasts' shown events, all launches
     ULONG ToastsHidden;       // their hidden events
     ULONG ToastOthers;        // events with an id that is not this launch's toast (must stay 0: only the extension's own toasts)
+    ULONG ListOk;             // oxos_extension_count/info at every launch (spec/oxos_internal/34 §4.5): 1 passed, else the first step that failed
 };
 
 static SAVED *Saved;
@@ -164,6 +166,8 @@ static BOOLEAN QueueToasts() {
 }
 
 static BOOLEAN ExtensionStart(void) {
+    // Its own state bits, and a try at the kernel's (they must stay): CheckExtensionList reads them back.
+    oxos_extension_set_state(oxos_context, 0xFFFFFFFFUL, OWN_STATE | OXOS_EXTENSION_FAILED);
     Saved = (SAVED *)oxos_state();
     if (!Saved->Launches) { // the first launch: the page is all zero
         Saved->Magic = SAVED_MAGIC;
@@ -197,11 +201,51 @@ static BOOLEAN ExtensionStart(void) {
     return oxos_hook(NtOpenFile, CountNtOpenFile);
 }
 
+// The list entry named Name, copied into *Info; FALSE when there is none.
+static BOOLEAN FindListed(const char *Name, OXOS_EXTENSION_INFO *Info) {
+    for (ULONG i = 0; i < oxos_extension_count(); i++) {
+        Info->Size = sizeof(*Info);
+        if (oxos_extension_info(i, Info) && strcmp(Info->Name, Name) == 0)
+            return TRUE;
+    }
+    return FALSE;
+}
+
+// The extension list as boot_test.py's oxos_extensions.ini and folder make it: 1 when it is right, else the first step that is not.
+static ULONG CheckExtensionList(void) {
+    const ULONG ALL = OXOS_EXTENSION_INSTALLED | OXOS_EXTENSION_LISTED | OXOS_EXTENSION_ENABLED;
+    OXOS_EXTENSION_INFO info;
+    if (!FindListed("extension_test", &info) || info.State != (ALL | OXOS_EXTENSION_LOADED | OWN_STATE) || strcmp(info.Version, "1.0.0") != 0 ||
+        strcmp(info.File, "extension_test.xos") != 0 || !info.Base || !info.ImageSize)
+        return 2;
+    if (!FindListed("failload", &info) || info.State != (ALL | OXOS_EXTENSION_FAILED) || info.Reason != OXOS_EXTENSION_FAILED_START_FALSE || info.Base)
+        return 3;
+    if (!FindListed("badversion", &info) || info.State != (ALL | OXOS_EXTENSION_FAILED) || info.Reason != OXOS_EXTENSION_FAILED_API_VERSION || info.Base)
+        return 4;
+    if (!FindListed("switched off", &info) || info.State != (OXOS_EXTENSION_INSTALLED | OXOS_EXTENSION_LISTED) || strcmp(info.File, "disabled.xos") != 0)
+        return 5;
+    if (!FindListed("unlisted", &info) || info.State != OXOS_EXTENSION_INSTALLED || strcmp(info.File, "unlisted.xos") != 0)
+        return 6;
+    struct {
+        OXOS_EXTENSION_INFO Head; // only Size and the first 4 bytes of Name asked for
+        ULONG Guard;
+    } small;
+    memset(&small, 0xA5, sizeof(small));
+    small.Head.Size = 8;
+    if (!oxos_extension_info(0, &small.Head) || small.Head.Name[4] != (char)0xA5 || small.Guard != 0xA5A5A5A5)
+        return 7;
+    if (oxos_extension_info(oxos_extension_count(), &info) || oxos_extension_info(0, NULL))
+        return 8;
+    return 1;
+}
+
 static void ExtensionRunLoop(void) {
     if (Terminated) {
         Saved->LoopAfterTerminate++;
         return;
     }
+    if (!Saved->RunLoopCalls || Saved->ListOk == 1) // every launch's first round; the first failure stays
+        Saved->ListOk = CheckExtensionList();
     Saved->RunLoopCalls++;
     if (OwnFileOpened)
         return;

@@ -404,3 +404,6 @@ ordinal	name	convention	arg_bytes	kind	kernel_symbol
 436	oxos_toast_enqueue	cdecl		func	?EnqueueToast@toasts@xk@@YAJAAUOXOS_TOAST@@@Z
 437	oxos_toast_enqueue_wait	cdecl		func	?EnqueueToastWait@toasts@xk@@YAJAAUOXOS_TOAST@@K@Z
 438	oxos_debug_port	cdecl		func	?GetDebugPort@debugger@xk@@YAPBUOXOS_DEBUG_PORT@@XZ
+440	oxos_extension_count	cdecl		func	?GetExtensionCount@extensions@xk@@YAKXZ
+441	oxos_extension_info	cdecl		func	?GetExtensionInfo@extensions@xk@@YAEKPAUOXOS_EXTENSION_INFO@@@Z
+442	oxos_extension_set_state	cdecl		func	?SetExtensionState@extensions@xk@@YAXPBUOXOS_CONTEXT@@KK@Z

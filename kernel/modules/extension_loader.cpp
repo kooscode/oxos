@@ -374,7 +374,17 @@ bool IsLoggingEnabled(const OXOS_CONTEXT &Context) {
 
 // Loads the extension Entry names as LoadedExtensions->Extensions[Count] and calls its Load; true when it stays. *ImagesBytes counts the loaded images' sizes
 // against IMAGES_MAX_BYTES.
-static bool LoadExtension(const INI_EXTENSION_ENTRY &Entry, IMPORT_SLOTS *Slots, ULONG *ImagesBytes) {
+// Text (Length bytes, or up to its zero) into Out (OutSize with its zero), cut to fit.
+static void CopyText(char *Out, ULONG OutSize, const char *Text, ULONG Length) {
+    ULONG n = 0;
+    for (; Text && n < Length && n + 1 < OutSize && Text[n]; n++)
+        Out[n] = Text[n];
+    Out[n] = 0;
+}
+
+// Loads one enabled extension; *Info (its list entry, §4.5) says how it went.
+static bool LoadExtension(const INI_EXTENSION_ENTRY &Entry, IMPORT_SLOTS *Slots, ULONG *ImagesBytes, OXOS_EXTENSION_INFO &Info) {
+    Info.State |= OXOS_EXTENSION_FAILED; // until it is loaded
     XK_EXTENSIONS_STATE *state = LoadedExtensions;
     char *section = PoolText(Entry.Section);
     const char *name = section ? section : "?";
@@ -388,6 +398,8 @@ static bool LoadExtension(const INI_EXTENSION_ENTRY &Entry, IMPORT_SLOTS *Slots,
     auto file = (PUCHAR)titles::ReadOXOSFile(path, FILE_MAX_BYTES, POOL_TAG, &size, &status);
     if (!file) {
         XK_SERIAL("extensions: [%s] %s not read (%#lx)\n", name, path, status);
+        Info.Reason = OXOS_EXTENSION_FAILED_NOT_READ;
+        Info.Status = status;
         return false;
     }
     ULONG imageSize = 0;
@@ -395,6 +407,7 @@ static bool LoadExtension(const INI_EXTENSION_ENTRY &Entry, IMPORT_SLOTS *Slots,
     if (error == XK_PE_ERROR::NONE && *ImagesBytes + imageSize > IMAGES_MAX_BYTES) {
         XK_SERIAL("extensions: [%s] skipped: the loaded images would pass %lu KB\n", name, IMAGES_MAX_BYTES / 1024);
         ExFreePool(file);
+        Info.Reason = OXOS_EXTENSION_FAILED_TOO_LARGE;
         return false;
     }
     // The code window (§8.2): pages a title's contiguous request moves away, as the stock kernel's pool pages, never in its way; a quick reboot frees them.
@@ -418,15 +431,23 @@ static bool LoadExtension(const INI_EXTENSION_ENTRY &Entry, IMPORT_SLOTS *Slots,
                                   (descriptor->ApiVersion & 0xFFFF) > (OXOS_API_VERSION & 0xFFFF) ? "built for another kernel API version" : nullptr;
     if (refused) {
         XK_SERIAL("extensions: [%s] %s refused: %s (%lu)\n", name, path, refused, (ULONG)error);
+        bool apiVersion = error == XK_PE_ERROR::NONE && image && descriptor && descriptor->Magic == OXOS_EXTENSION_MAGIC && descriptor->Start &&
+                          InImage(descriptor->Context, image, imageSize);
+        Info.Reason = apiVersion ? OXOS_EXTENSION_FAILED_API_VERSION : error == XK_PE_ERROR::NONE && !image ? OXOS_EXTENSION_FAILED_NO_MEMORY
+                                                                                                             : OXOS_EXTENSION_FAILED_BAD_IMAGE;
         Slots->Count = firstSlot;
         if (image)
             memory::FreeCodePages(image, imageSize);
         return false;
     }
+    auto version = (PUCHAR)descriptor->Version;
+    if (version >= image && version < image + imageSize)
+        CopyText(Info.Version, sizeof(Info.Version), descriptor->Version, sizeof(Info.Version));
     // Every extension has its state page, so oxos_state never returns null.
     PVOID statePage = StatePageFor(descriptor->Name ? descriptor->Name : name, descriptor->Version ? descriptor->Version : "");
     if (!statePage) {
         XK_SERIAL("extensions: [%s] skipped: no memory for its state page\n", name);
+        Info.Reason = OXOS_EXTENSION_FAILED_NO_MEMORY;
         Slots->Count = firstSlot;
         memory::FreeCodePages(image, imageSize);
         return false;
@@ -449,9 +470,15 @@ static bool LoadExtension(const INI_EXTENSION_ENTRY &Entry, IMPORT_SLOTS *Slots,
     context.Kernel = &state->Kernel;
     context.LogTarget = IsLoggingEnabled(context) ? OXOS_LOG_SERIAL | OXOS_LOG_FILE : 0;
 
+    Info.Base = image; // already in Start, so it can set its own state bits (§4.5)
+    Info.ImageSize = imageSize;
     *descriptor->Context = &context; // the SDK's oxos_context: its functions read this launch's context from there
     if (!descriptor->Start()) {
         XK_SERIAL("extensions: [%s] Start returned FALSE: unloaded\n", name);
+        Info.Reason = OXOS_EXTENSION_FAILED_START_FALSE;
+        Info.State &= OXOS_EXTENSION_KERNEL_BITS;
+        Info.Base = nullptr;
+        Info.ImageSize = 0;
         DropRegistrations(state->Count);
         toasts::ForgetToastOwner(state->Count); // the next extension takes this index
         ReleaseStatePage(context.State);
@@ -461,9 +488,74 @@ static bool LoadExtension(const INI_EXTENSION_ENTRY &Entry, IMPORT_SLOTS *Slots,
     }
     *ImagesBytes += imageSize;
     state->Count++;
+    Info.State = (Info.State & ~OXOS_EXTENSION_FAILED) | OXOS_EXTENSION_LOADED;
     XK_SERIAL("extensions: [%s] %s %s at %p, %lu KB\n", name, descriptor->Name ? descriptor->Name : "?", descriptor->Version ? descriptor->Version : "?", image,
               imageSize / 1024);
     return true;
+}
+
+// --- The list of extensions (§4.5, exports 440-441)
+
+// The section of the list that names File (a name without its folder), or Count when none does.
+static ULONG ListedAt(const char *File, ULONG Length, const INI_EXTENSION_ENTRY *Entries, ULONG Count) {
+    INI_TEXT name = {File, Length};
+    ULONG i = 0;
+    while (i < Count && !oxos::ini_file::SameText(Entries[i].File, name))
+        i++;
+    return i;
+}
+
+// This launch's list: the Count sections of the list in their order (LISTED, ENABLED, INSTALLED when the folder has the file), then each .xos in the
+// folder that no section names (INSTALLED), in one pool block of their own size. The loads fill in LOADED or FAILED. Null without memory.
+static XK_EXTENSION_LIST *MakeExtensionList(const INI_EXTENSION_ENTRY *Entries, ULONG Count) {
+    auto infos = (OXOS_EXTENSION_INFO *)ExAllocatePoolWithTag(XK_EXTENSION_LIST_MAX * sizeof(OXOS_EXTENSION_INFO), POOL_TAG);
+    if (!infos)
+        return nullptr;
+    ULONG listed = Count < XK_EXTENSION_LIST_MAX ? Count : XK_EXTENSION_LIST_MAX, total = listed;
+    memset(infos, 0, XK_EXTENSION_LIST_MAX * sizeof(OXOS_EXTENSION_INFO));
+    for (ULONG i = 0; i < listed; i++) {
+        infos[i].Size = sizeof(OXOS_EXTENSION_INFO);
+        CopyText(infos[i].Name, sizeof(infos[i].Name), Entries[i].Section.Text, Entries[i].Section.Length);
+        CopyText(infos[i].File, sizeof(infos[i].File), Entries[i].File.Text, Entries[i].File.Length);
+        infos[i].State = OXOS_EXTENSION_LISTED | (Entries[i].Enabled ? OXOS_EXTENSION_ENABLED : 0);
+    }
+    HANDLE folder;
+    if (NT_SUCCESS(io::OpenFile(FOLDER, GENERIC_READ | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT,
+                                &folder))) {
+        UCHAR buffer[1024];
+        for (bool first = true;; first = false) {
+            IO_STATUS_BLOCK iosb;
+            if (!NT_SUCCESS(NtQueryDirectoryFile(folder, nullptr, nullptr, nullptr, &iosb, buffer, sizeof(buffer), FileDirectoryInformation, nullptr, first)))
+                break;
+            // FILE_DIRECTORY_INFORMATION: next entry at 0, attributes at 0x38, name length at 0x3C, the name at 0x40.
+            for (PUCHAR e = buffer;; e += *(PULONG)e) {
+                auto name = (const char *)(e + 0x40);
+                ULONG length = *(PULONG)(e + 0x3C);
+                if (length > 4 && strncasecmp(name + length - 4, ".xos", 4) == 0 && !(*(PULONG)(e + 0x38) & FILE_ATTRIBUTE_DIRECTORY)) {
+                    ULONG at = ListedAt(name, length, Entries, listed);
+                    if (at < listed) {
+                        infos[at].State |= OXOS_EXTENSION_INSTALLED;
+                    } else if (total < XK_EXTENSION_LIST_MAX) {
+                        OXOS_EXTENSION_INFO &info = infos[total++];
+                        info.Size = sizeof(info);
+                        CopyText(info.Name, sizeof(info.Name), name, length - 4);
+                        CopyText(info.File, sizeof(info.File), name, length);
+                        info.State = OXOS_EXTENSION_INSTALLED;
+                    }
+                }
+                if (!*(PULONG)e)
+                    break;
+            }
+        }
+        NtClose(folder);
+    }
+    auto list = total ? (XK_EXTENSION_LIST *)ExAllocatePoolWithTag(sizeof(ULONG) + total * sizeof(OXOS_EXTENSION_INFO), POOL_TAG) : nullptr;
+    if (list) {
+        list->Count = total;
+        memcpy(list->Entries, infos, total * sizeof(OXOS_EXTENSION_INFO));
+    }
+    ExFreePool(infos);
+    return list;
 }
 
 // --- After every Load (§4.3 step 3)
@@ -528,9 +620,11 @@ void LoadListedExtensions() {
             XK_SERIAL("extensions: oxos_extensions.ini: %u lines not understood\n", errors);
         CheckStateIndex();
         ULONG imagesBytes = 0;
+        ExtensionList = MakeExtensionList(entries, count); // before the loads: an extension's Start may set its own bits (§4.5)
+        OXOS_EXTENSION_INFO ignored;
         for (ULONG i = 0; i < count; i++) {
             if (entries[i].Enabled)
-                LoadExtension(entries[i], slots, &imagesBytes);
+                LoadExtension(entries[i], slots, &imagesBytes, ExtensionList ? ExtensionList->Entries[i] : ignored);
         }
         TidyStateIndex();
         LinkChains(slots);

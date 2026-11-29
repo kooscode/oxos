@@ -57,8 +57,23 @@ struct XK_EXTENSIONS_STATE {
     volatile ULONG LoopCallStart; // KeTickCount when that RunLoop was called
     PKTHREAD LoopThreadObject;    // the run loop's thread: a launch it asks for (a pad callback) must not wait for it to end
 };
+// The extensions this launch knows of (§4.5, exports 440-441): pool memory the loader fills, Count entries; a quick reboot clears it.
+struct XK_EXTENSION_LIST {
+    ULONG Count;
+    OXOS_EXTENSION_INFO Entries[1]; // Count of them
+};
+constexpr ULONG XK_EXTENSION_LIST_MAX = 32; // listed sections and unlisted files together
+// The layout titles read (spec/oxos_internal/34 §4.5): 144 bytes, State at 124.
+static_assert(sizeof(OXOS_EXTENSION_INFO) == 144 && __builtin_offsetof(OXOS_EXTENSION_INFO, State) == 124);
+
 namespace xk::extensions {
 extern XK_EXTENSIONS_STATE *LoadedExtensions; // null when no extension is loaded
+extern XK_EXTENSION_LIST *ExtensionList;      // null when none is known (safe mode, no list file)
+// Exports 440 and 441: the list's length, and entry Index copied into *Info (up to Info->Size bytes).
+ULONG GetExtensionCount();
+BOOLEAN GetExtensionInfo(ULONG Index, OXOS_EXTENSION_INFO *Info);
+// Export 442: the calling extension's own bits (the high 16) in its list entry, found by its image base.
+void SetExtensionState(const OXOS_CONTEXT *Context, ULONG Mask, ULONG Bits);
 } // namespace xk::extensions
 
 // --- Resident state and code the loader uses (extension_runtime.cpp)

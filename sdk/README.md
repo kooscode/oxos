@@ -111,6 +111,7 @@ Each part is explained where `include/oxos_sdk.h` declares it.
 | Toasts | `oxos_toast_enqueue` (any IRQL, hooks too; never waits), `oxos_toast_enqueue_wait`, `oxos_toast("...")`, `oxos_on_toast` (C++; `examples/example_toast`) |
 | Pads, launches, resets | `oxos_on_pad_changed`, `oxos_pad_state`; `oxos_title_launch` (an XBE or the dashboard), `oxos_console_reset` (C++; used by `oxos_igs`) |
 | Debuggers | `oxos_debug_port()`: attach a debugger to the kernel's traps, or register a debug transport for `oxos_gdb.xos`; polled, interrupts off (`oxos_sdk.h` §9) |
+| Extension list | `oxos_extension_count()`, `oxos_extension_info()`: every extension of this launch with its state bits; `oxos_extension_set_state()` sets your own (high 16) bits |
 | The C library | `strlen`, `strcmp`, `strcasecmp`, `strchr`, `strstr`, `strlcpy`, `snprintf`, `strtoul`, `memcpy`, `memset`, `toupper`, `isdigit`, ... |
 | The kernel | every Xbox kernel function by name, as `include/oxos_kernel.h` declares it (`NtReadFile`, `KeTickCount`, `HalWriteSMBusValue`, ...) |
 

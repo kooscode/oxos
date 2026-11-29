@@ -47,6 +47,26 @@ static bool TrafficLogged;          // ... and that its frames go both ways
 static char HostName[64];           // the debug name (DHCP host name)
 static USHORT TcpPort;              // gdb's port
 static bool SerialActive;           // transport = both: gdb last talked over the serial port (else the network)
+static bool SerialUsed;             // the serial transport is on (transport = serial or both)
+static ULONG OwnState;              // the own state bits last given to the extension list
+
+// The debugger's own bits in the extension list's State (spec/oxos_internal/51 §3.5; oxos_extension_set_state), for titles such as XODK Dash.
+constexpr ULONG OXOS_GDB_ATTACHED = 0x00010000;  // gdb is attached
+constexpr ULONG OXOS_GDB_WAIT_FOR_GDB = 0x00020000; // titles wait for gdb at their start (wait_for_gdb, or `monitor wait on`)
+constexpr ULONG OXOS_GDB_NETWORK = 0x00040000;    // the network transport runs
+constexpr ULONG OXOS_GDB_SERIAL = 0x00080000;     // the serial transport is on
+constexpr ULONG OXOS_GDB_BITS = OXOS_GDB_ATTACHED | OXOS_GDB_WAIT_FOR_GDB | OXOS_GDB_NETWORK | OXOS_GDB_SERIAL;
+
+// The own bits as they are now, into the list when they changed.
+static void UpdateOwnState() {
+    const auto &session = static_cast<GDB_STATE *>(oxos_state())->Session;
+    ULONG state = (gdb_stub::IsClientAttached() ? OXOS_GDB_ATTACHED : 0) | (session.WaitAtTitle ? OXOS_GDB_WAIT_FOR_GDB : 0) |
+                  (NetworkRunning ? OXOS_GDB_NETWORK : 0) | (SerialUsed ? OXOS_GDB_SERIAL : 0);
+    if (state != OwnState) {
+        OwnState = state;
+        oxos_extension_set_state(oxos_context, OXOS_GDB_BITS, state);
+    }
+}
 
 // transport = both: gdb on whichever of the two it talks on; the stub's replies go back the same way.
 static BOOLEAN ReadEitherByte(UCHAR *Byte) {
@@ -222,6 +242,9 @@ static BOOLEAN ExtensionStart(void) {
         return FALSE;
     }
     gdb_stub::AnnounceReady();
+    SerialUsed = !networkOnly;
+    OwnState = ~0UL;
+    UpdateOwnState();
     const OXOS_DEBUG_TRANSPORT *transport = Port->Transport();
     oxos_log("Attached; gdb talks over the %s transport.", transport ? transport->Name : "serial");
     return TRUE;
@@ -229,6 +252,7 @@ static BOOLEAN ExtensionStart(void) {
 
 // While the title runs: the XBE gdb asked for (vRun, `monitor launch`) starts from here, at passive level.
 static void ExtensionRunLoop(void) {
+    UpdateOwnState();
     if (NetworkRunning && !AddressLogged) { // once DHCP has answered: where gdb finds the console
         char address[16];
         gdb_stub::network_transport::AddressText(address, sizeof(address));

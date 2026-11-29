@@ -1534,6 +1534,10 @@ bool IsStopped() {
     return StoppedStackTop != 0;
 }
 
+bool IsClientAttached() {
+    return Session && Session->Attached && Transport().IsHostPresent();
+}
+
 const OXOS_DEBUGGER &Debugger() {
     return GDB_STUB;
 }

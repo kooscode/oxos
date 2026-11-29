@@ -420,6 +420,10 @@ def run(a, work, report):
         report("access violation: SIGSEGV in main", stop.startswith(b"T0b") and eip is not None and main_at <= eip < main_at + 0x200,
                f"{stop[:40]!r}, eip {eip and hex(eip)}")
         report("title's DbgPrint as O packets", any("gdb test: round 2 result 6" in line for line in stub.lines))  # the new launch's rounds
+        if a.extension:  # oxos_gdb's entry in the extension list (spec/oxos_internal/34 §4.5, 51 §3.5): installed, listed, enabled, loaded, gdb attached
+            line = next((line for line in stub.lines if "gdb test: round 2 result 6 debugger" in line), "")
+            state = int(line.split()[-1], 16) if line else 0
+            report("extension list: oxos_gdb loaded with gdb attached (OXOS_GDB_ATTACHED)", state & 0x1000F == 0x1000F, line or "no round 2 line")
         float_checks(stub, "float registers of the FPU's owner (processor)", report)
 
         # 8. Detach: the bug check ends in the stub, which answers a debugger that comes afterwards (a release kernel prints no bug-check line: wait).
