@@ -83,21 +83,32 @@ def free_port():
 class Stub:
     """gdb's side of the remote protocol over xemu's serial port (a TCP server): log lines and O packets are collected, other packets are replies."""
 
-    def __init__(self, port, log_file=None):
-        deadline = time.time() + 30
-        while True:
-            try:
-                self.sock = socket.create_connection(("127.0.0.1", port), timeout=5)
-                break
-            except OSError:
-                if time.time() > deadline:
-                    raise
-                time.sleep(0.2)
-        self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    def __init__(self, port, log_file=None, network=False):
         self.lines = []    # the kernel's log lines, from text and from O packets
         self.log_file = log_file  # through gdb_bridge.py: the bridge's log (it keeps the serial port's text lines to itself)
         self.replies = []  # packet bodies from the stub, other than O packets
         self.splitter = gdb_bridge.RspSplitter(self.lines.append, self._packet, lambda ack: None)
+        self.network = network
+        # Over the network, xemu's port forward accepts at once and closes again while nothing listens on the console: connect until a connection stays.
+        deadline = time.time() + (120 if network else 30)
+        while True:
+            try:
+                self.sock = socket.create_connection(("127.0.0.1", port), timeout=5)
+                if network:
+                    self.sock.settimeout(1)
+                    try:
+                        data = self.sock.recv(65536)
+                        if not data:
+                            raise ConnectionError("not listening yet")
+                        self.splitter.feed(data)
+                    except socket.timeout:
+                        pass
+                break
+            except OSError:
+                if time.time() > deadline:
+                    raise
+                time.sleep(0.5)
+        self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
 
     def _packet(self, packet):
         self.sock.sendall(b"+")
@@ -240,8 +251,11 @@ def extension_start_checks(stub, kernel_map, step, report):
     """Check 1x (oxos_gdb.xos with wait_for_gdb = yes): the title's start, Ctrl-C while the title runs, the title breakpoint set. The kernel's code
     (KeInsertQueueDpc), for check 9."""
     insert_dpc = map_symbol(kernel_map, "_KeInsertQueueDpc@12")
-    stub.wait_line("gdb: waiting for gdb at the title's start", 90)
-    stop = stub.command(b"?")
+    if stub.network:  # the announcement went out before gdb connected: ask the stub instead (it answers once the title waits)
+        stop = stub.command(b"?", 90)
+    else:
+        stub.wait_line("gdb: waiting for gdb at the title's start", 90)
+        stop = stub.command(b"?")
     report("the title's start: SIGTRAP", stop.startswith(b"T05") and stop_eip(stop) is not None, stop[:40].decode(errors="replace"))
     supported = stub.command(b"qSupported:swbreak+;hwbreak+")
     report("qSupported", b"PacketSize=" in supported, supported.decode(errors="replace"))
@@ -264,14 +278,15 @@ def extension_start_checks(stub, kernel_map, step, report):
     return {insert_dpc: dpc_code}
 
 
-def write_extension(hdd, extension):
-    """oxos_gdb.xos on the test disk, enabled in C:\\OXOS\\oxos_extensions.ini, with its oxos_gdb.ini: the title from the disc waits for gdb at its start."""
+def write_extension(hdd, extension, network=False):
+    """oxos_gdb.xos on the test disk, enabled in C:\\OXOS\\oxos_extensions.ini, with its oxos_gdb.ini: the title from the disc waits for gdb at its start
+    (over the network with network: transport = network)."""
     q = Qcow2(hdd)
     w = FATXWriter(q, "C")
     w.makedirs("OXOS\\extensions")
     w.write_file("OXOS\\oxos_extensions.ini", b"[oxos_gdb]\r\nextension = oxos_gdb.xos\r\nenabled = yes\r\nlogging_enabled = yes\r\n")
     w.write_file("OXOS\\extensions\\oxos_gdb.xos", open(extension, "rb").read())
-    w.write_file("OXOS\\extensions\\oxos_gdb.ini", b"wait_for_gdb = yes\r\ntitle = CdRom0\r\n")
+    w.write_file("OXOS\\extensions\\oxos_gdb.ini", b"wait_for_gdb = yes\r\ntitle = CdRom0\r\n" + (b"transport = network\r\n" if network else b""))
     q.save(hdd + ".new")
     os.replace(hdd + ".new", hdd)
 
@@ -287,19 +302,24 @@ def run(a, work, report):
     mkxiso.write_image(iso, {"default.xbe": open(os.path.join(a.title, "bin", "default.xbe"), "rb").read()})
     shutil.copyfile(a.hdd, hdd)
     if a.extension:
-        write_extension(hdd, a.extension)
+        write_extension(hdd, a.extension, a.network)
+    net_port = free_port()  # with --network: the host's end of xemu's port forward to the console's gdb port
     open(cfg, "w").write(
         "[general]\nshow_welcome = false\nskip_boot_anim = true\n\n"
         "[sys]\nmem_limit = '64'\n\n[sys.files]\n"
         f"bootrom_path = '{os.path.abspath(a.mcpx_rom) if a.mcpx_rom else ''}'\nflashrom_path = '{os.path.abspath(a.bios)}'\n"
-        f"eeprom_path = '{os.path.join(work, 'eeprom.bin')}'\ndvd_path = '{iso}'\nhdd_path = '{hdd}'\n")
+        f"eeprom_path = '{os.path.join(work, 'eeprom.bin')}'\ndvd_path = '{iso}'\nhdd_path = '{hdd}'\n"
+        + (f"\n[net]\nenable = true\nbackend = 'nat'\n[net.nat]\nforward_ports = [{{host = {net_port}, guest = 2159, protocol = 'tcp'}}]\n"
+           if a.network else ""))
     port = free_port()
     log = open(os.path.join(work, "xemu.log"), "w")
-    proc = subprocess.Popen([a.xemu, "-config_path", cfg, "-device", "lpc47m157",
-                             "-serial", f"tcp:127.0.0.1:{port},server=on,wait=on,nodelay=on"], stdout=log, stderr=subprocess.STDOUT)
+    serial = f"file:{os.path.join(work, 'serial.log')}" if a.network else f"tcp:127.0.0.1:{port},server=on,wait=on,nodelay=on"
+    proc = subprocess.Popen([a.xemu, "-config_path", cfg, "-device", "lpc47m157", "-serial", serial], stdout=log, stderr=subprocess.STDOUT)
     stub = bridge = None
     try:
-        if a.bridge:  # gdb's side as on the Modxo rig: gdb_bridge.py between gdb and the serial port
+        if a.network:  # gdb straight to the console over xemu's network
+            stub = Stub(net_port, network=True)
+        elif a.bridge:  # gdb's side as on the Modxo rig: gdb_bridge.py between gdb and the serial port
             gdb_port, bridge_log = free_port(), os.path.join(work, "bridge.log")
             bridge = subprocess.Popen([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "gdb_bridge.py"),
                                        "--tcp", f"127.0.0.1:{port}", "--port", str(gdb_port), "--out", bridge_log],
@@ -434,7 +454,7 @@ def run(a, work, report):
             proc.kill()
         log.close()
         if stub:
-            open(os.path.join(work, "serial.log"), "w").write("\n".join(stub.lines) + "\n")
+            open(os.path.join(work, "gdb_lines.log" if a.network else "serial.log"), "w").write("\n".join(stub.lines) + "\n")
 
 
 def main():
@@ -445,6 +465,7 @@ def main():
     ap.add_argument("--hdd", required=True, help="a hard disk image with a dashboard (copied; without one the kernel stops at its no-disk error)")
     ap.add_argument("--extension", help="oxos_gdb.xos: put it on the disk, enabled, and debug through it (a release kernel)")
     ap.add_argument("--bridge", action="store_true", help="through tools/gdb_bridge.py, as gdb on the Modxo rig")
+    ap.add_argument("--network", action="store_true", help="with --extension: over the network (transport = network), gdb straight to the console")
     ap.add_argument("--mcpx-rom")
     ap.add_argument("--xemu", default=shutil.which("xemu") or os.path.expanduser("~/.local/bin/xemu"))
     a = ap.parse_args()

@@ -4,7 +4,7 @@ OXOS addition, not reference behaviour. A development aid: a console flashed onc
 user guide in `tools/netboot/README.md`), so testing a build on hardware needs a power-cycle instead of a reflash. Implemented 2026-10-22.
 
 ## 1. Where it runs
-- The network card's registers, bring-up and shut-down are in `kernel/src/hardware/ethernet/nic.h`, shared with the kernel's own network stack
+- The network card's registers, bring-up and shut-down are in `shared/network/network_card.h`, shared with the network stack
   (spec/oxos_internal/31); `netboot.cpp` keeps the rings, the frames and the protocol.
 - In the open image's 2BL (`kernel/boot/netboot.cpp`, linked into the 2BL with `boot/bl.cpp` when built with `NETBOOT=1`), after the SMC challenge and the
   chipset set-up (`BlSetUpChipset`, which enables the NIC: spec/stock/21), before the kernel is unpacked.

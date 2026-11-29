@@ -29,8 +29,13 @@ If a title leaves the sound chip frozen, "Audio Codec Frozen - Restarting"
 shows and the console restarts into the same launch, with sound.
 
 DEBUGGING (developers)
-OXOS\extensions\oxos_gdb.xos lets gdb on a PC debug titles and the kernel over
-the console's serial port; it ships off (oxos_extensions.ini, [oxos_gdb]).
+OXOS\extensions\oxos_gdb.xos lets gdb on a PC debug titles and the kernel; it
+ships off (oxos_extensions.ini, [oxos_gdb]). In its oxos_gdb.ini:
+  transport = network   over the LAN, any modchip. The debugger gets its own
+                        address and name (C:\OXOS\log\extensions.log shows
+                        them): gdb connects to oxos-XXXXXX.local:2159. Titles
+                        that use the network keep it.
+  transport = serial    over the console's serial port (a Modxo), the default.
 symbols\ holds each kernel's symbols for gdb (oxoskrnl.elf; symbols\1.6\ for
 the 1.6 image): not for the console.
 

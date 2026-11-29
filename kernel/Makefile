@@ -123,11 +123,14 @@ LDFLAGS := /DRIVER /NODEFAULTLIB /ENTRY:KernelEntry /SUBSYSTEM:NATIVE /BASE:0x80
 # Release builds leave out the self-tests and the import tracer: their code and buffers would stay resident and take memory titles count on (Halo 2 needs nearly
 # all of it). Every kernel header (each folder of src/ holds its own): a source file is rebuilt when one changes.
 KERNEL_HEADERS := $(wildcard src/*/*.h src/*/*/*.h modules/*.h $(ROOT)/shared/*.h $(ROOT)/shared/*/*.h)
-# The folders of shared/ the resident kernel builds (shared/ini_file goes into the kernel modules, shared/video_player is for apps only); GDB=1 kernels also
+# The folders of shared/ the kernel builds (graphics and network boot-only; shared/ini_file goes into the kernel modules, shared/video_player is for apps
+# only); GDB=1 kernels also
 # build the GDB stub (shared/gdb_stub, spec/oxos_internal/51 §5).
 # src/runtime/c_library_extensions.cpp is not in the kernel: the SDK's library has it (tools/gen_oxos_sdk.py).
-KERNEL_SHARED_DIRS := graphics $(if $(filter 1,$(GDB)),gdb_stub)
-CXX_SRCS := $(filter-out $(if $(filter 0,$(TRACE_IMPORTS)),src/titles/title_tracer.cpp) src/runtime/c_library_extensions.cpp, \
+KERNEL_SHARED_DIRS := graphics network $(if $(filter 1,$(GDB)),gdb_stub)
+# shared/gdb_stub/network_transport.cpp is oxos_gdb.xos's only: a GDB=1 kernel's stub talks over the serial port (the kernel's network stack is boot-only).
+CXX_SRCS := $(filter-out $(if $(filter 0,$(TRACE_IMPORTS)),src/titles/title_tracer.cpp) src/runtime/c_library_extensions.cpp \
+                         $(ROOT)/shared/gdb_stub/network_transport.cpp, \
                          $(wildcard src/*/*.cpp src/*/*/*.cpp $(KERNEL_SHARED_DIRS:%=$(ROOT)/shared/%/*.cpp)))
 # The kernel modules (spec/oxos_internal/43): kernel/modules/ with the shared ini parsers, compiled as the kernel is but linked on their own (below), not into
 # the kernel.
@@ -145,7 +148,7 @@ OBJS := $(call KERNEL_OBJECT,$(CXX_SRCS)) $(ASM_SRCS:src/%.S=$(BUILD)/%.obj) \
 all: $(BUILD)/oxoskrnl.exe
 
 # Boot-only code (spec/oxos_internal/18_boot_memory.md): these files may call one another's boot-only functions.
-BOOT_OBJS := splash.obj,nic.obj,ip.obj,tcp.obj,webserver.obj,webpage.obj
+BOOT_OBJS := splash.obj,card.obj,network.obj,ip.obj,mdns.obj,tcp.obj,webserver.obj,webpage.obj
 BOOT_OBJS := $(BOOT_OBJS),host_controller.obj,devices.obj,gamepad.obj,file_manager_screen.obj,vector_renderer.obj,ac97.obj
 # ... and the boot-only functions kept code calls during a cold boot, before the pages are freed, or that a kept file defines for the boot-only code.
 BOOT_ENTRIES := boot_splash::StartSplash,boot_splash::WaitForSplash,webserver::Start,webserver::Stop
@@ -251,7 +254,7 @@ MCPX16          ?= 0
 OBJCOPY         := $(if $(LLVM),$(LLVM_DIR)llvm-objcopy,$(firstword $(shell command -v llvm-objcopy) $(lastword $(sort $(wildcard /usr/lib/llvm-*/bin/llvm-objcopy)))))  # any LLVM version
 GNU_OBJCOPY     := objcopy
 BOOT_FLAGS := --target=i386-unknown-none-elf -march=pentium -mno-sse -mno-mmx -ffreestanding -fno-exceptions \
-              -fno-rtti -fno-builtin -fno-pic -fno-stack-protector -nostdlib -O2 -Wall -Wextra -Werror -Isrc \
+              -fno-rtti -fno-builtin -fno-pic -fno-stack-protector -nostdlib -O2 -Wall -Wextra -Werror -Isrc -I$(ROOT)/shared \
               $(if $(filter 1,$(MCPX16)),-DMCPXREVD5) -DXK_NETBOOT=$(NETBOOT) -DXK_MCPX_DUMP=$(MCPX_DUMP) -DXK_XCODE_ENTRY_SNAPSHOT=$(SERIAL) \
               -DXK_NETBOOT_IP=$(subst .,$(comma),$(NETBOOT_IP))
 BOOT := $(BUILD)/boot
@@ -287,7 +290,7 @@ $(BOOT)/reset.bin: boot/reset.S
 
 # The 2BL: start.S and bl.cpp, and in NETBOOT=1 images netboot.cpp (the network boot).
 BL_NETBOOT := $(if $(filter 1,$(NETBOOT)),$(BOOT)/netboot.o)
-$(BOOT)/bl.bin: boot/start.S boot/bl.cpp boot/bl.h boot/netboot.cpp boot/bl.ld boot/inflate.h src/hardware/ethernet/nic.h
+$(BOOT)/bl.bin: boot/start.S boot/bl.cpp boot/bl.h boot/netboot.cpp boot/bl.ld boot/inflate.h $(ROOT)/shared/network/network_card.h
 	@mkdir -p $(dir $@)
 	$(CC) $(BOOT_FLAGS) -c boot/start.S -o $(BOOT)/start.o
 	$(CXX) $(BOOT_FLAGS) -std=c++23 -c boot/bl.cpp -o $(BOOT)/bl.o
@@ -836,6 +839,18 @@ test_gdb_extension: $(GDB_TITLE_XBE) $(HDD_FETCH)
 	python3 -I $(ROOT)/tests/gdb_test.py --bios $(RELEASE_BUILD)/bios.bin --map $(RELEASE_BUILD)/oxoskrnl.map --title $(APPS_BUILD)/tests/gdb_test_title_debug \
 	    --hdd $(HDD_IMAGE) --extension $(GDB_EXTENSION) --bridge $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM))
 
+# The same session over the network (spec/oxos_internal/52): oxos_gdb.xos with transport = network, gdb straight to the console through xemu's NAT port
+# forward to its port 2159; the TCP connection carries on through the quick reboot of vRun.
+test_gdb_network: $(GDB_TITLE_XBE) $(HDD_FETCH)
+	$(MAKE) BUILD=$(RELEASE_BUILD) SELFTEST=0 $(RELEASE_BUILD)/bios.bin
+	python3 -I $(ROOT)/tools/gen_oxos_sdk.py exports.tsv src $(ROOT)/sdk/src/oxoskrnl.def $(ROOT)/sdk/include/oxos_kernel.h \
+	    $(ROOT)/sdk/src/kernel_table_check.c $(ROOT)/sdk/src/oxos_c_library.cpp
+	$(MAKE) -C $(ROOT)/sdk
+	mkdir -p $(SHIPPED_EXTENSIONS_DIR)/oxos_gdb
+	$(MAKE) -C extensions/oxos_gdb OXOS_OUT=$(SHIPPED_EXTENSIONS_DIR)/oxos_gdb
+	python3 -I $(ROOT)/tests/gdb_test.py --bios $(RELEASE_BUILD)/bios.bin --map $(RELEASE_BUILD)/oxoskrnl.map --title $(APPS_BUILD)/tests/gdb_test_title_debug \
+	    --hdd $(HDD_IMAGE) --extension $(GDB_EXTENSION) --network $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM))
+
 # The boot video's decoders (spec/oxos_internal/38 §3.1), fetched into third_party/: libmpeg2 0.5.1 (MPEG-1 and MPEG-2 video, GPL v2 or later), its last
 # release, from Debian's copy and checked against Debian's SHA-256; minimp3 (MP2 and MP3 sound, CC0) at a pinned commit.
 LIBMPEG2_DIR    := $(ROOT)/third_party/libmpeg2
@@ -921,4 +936,4 @@ run_stock: $(PLAY_FETCH)
 clean:
 	rm -rf $(OUT)
 
-.PHONY: all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_memory test_gdb test_gdb_extension regression extensions release_zip nxdk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher apps oxos_ftp oxos_boot_video oxos_intro_video test_boot_video test_iso iso_disc run_iso video_libraries video_decode_title
+.PHONY: all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_memory test_gdb test_gdb_extension test_gdb_network regression extensions release_zip nxdk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher apps oxos_ftp oxos_boot_video oxos_intro_video test_boot_video test_iso iso_disc run_iso video_libraries video_decode_title

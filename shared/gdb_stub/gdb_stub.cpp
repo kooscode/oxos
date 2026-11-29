@@ -972,8 +972,11 @@ void HandleMonitorCommand(const char *Hex) {
         message = Session->TitleSymbols[0] ? "the library list names the title by that file\n" : "the title is not in the library list\n";
     } else if (!strncmp(command, "launch", 6)) {
         message = RequestLaunch(argument) ? "starts when the target continues\n" : "no such path: give C:\\..., E:\\... or \\Device\\...\n";
+    } else if (!strncmp(command, "wait", 4)) { // as oxos_gdb.ini's wait_for_gdb: the title (`monitor title`) stops at its start until gdb attaches
+        Session->WaitAsked = Session->WaitAtTitle = strncmp(argument, "off", 3) != 0;
+        message = Session->WaitAtTitle ? "the title waits for gdb at its start (while gdb is not attached)\n" : "titles start without waiting for gdb\n";
     } else {
-        message = "monitor commands: title [NAME], symbols [FILE], launch [PATH]\n";
+        message = "monitor commands: title [NAME], symbols [FILE], launch [PATH], wait [on|off]\n";
     }
     char *out = Reply;
     *out++ = 'O';
@@ -1525,6 +1528,10 @@ void Start(SESSION &SessionStorage, const OXOS_DEBUG_PORT &KernelPort, const OXO
     InsertPendingBreakpoints();
     LoadDebugRegisters(); // the processor set-up may have cleared them
     RestoreFlags(flags);
+}
+
+bool IsStopped() {
+    return StoppedStackTop != 0;
 }
 
 const OXOS_DEBUGGER &Debugger() {

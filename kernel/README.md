@@ -135,7 +135,7 @@ Details: [`../spec/oxos_internal/16_virtual_discs.md`](../spec/oxos_internal/16_
 OXOS can be debugged at source level, kernel and titles in one session (step from your app into a kernel call and back), in two places:
 - **In xemu**, through xemu's GDB server and a debug build of the kernel (`DEBUG=1`: DWARF debug info, `-Og`).
 - **On a real console**, through OXOS's own GDB debugger (spec/oxos_internal/51): the kernel extension `oxos_gdb.xos` on a release kernel (it ships in the
-  release zip, off), or built into a `GDB=1` kernel, talking to gdb over the console's serial port.
+  release zip, off), or built into a `GDB=1` kernel, talking to gdb over the console's serial port or, with any modchip, the network (spec/oxos_internal/52).
 
 You need `gdb-multiarch` and GNU `objcopy` (binutils); for VS Code, the C/C++ extension (`ms-vscode.cpptools`).
 
@@ -169,7 +169,14 @@ and stacks, reading and writing memory and registers, memory search on the conso
 running title, `call`, `DbgPrint` in gdb, and following the console from one title into the next. Any title can be debugged, retail ones too.
 
 **What you need:**
-- The console's serial port on the PC, through a bridge that gdb connects to on `localhost:2159` and that also prints the kernel's log:
+- **Over the network** (any modchip, nothing on the PC but gdb): in `oxos_gdb.ini`, `transport = network` (or `both` for serial as well). The debugger gets
+  its own MAC address (the console's with bit 0 of the last byte set) and its own IP over DHCP (`static_ip = A.B.C.D` for a fixed one), under the debug name
+  `name` (default `oxos-` and the last 3 bytes of the MAC): gdb connects to `NAME.local:2159` (mDNS) or the address `C:\OXOS\log\extensions.log` shows
+  (`logging_enabled = yes`). The connection stays through title switches. XDK titles that use the network (Halo 2 included) share the card with the debugger
+  and keep their own network; a title with its own network driver (an older nxdk app, XBL's dashboard) takes the card for its run, and the debugger is back
+  at the next title. It costs titles 44 pages of memory while on (25 with `transport = serial`).
+- **Or over the serial port:** the console's serial port on the PC, through a bridge that gdb connects to on `localhost:2159` and that also prints the
+  kernel's log:
   - the Modxo rig: `python3 -I ../tools/modxo/console.py log SERIAL --gdb 2159` (it owns the Pico's serial port;
     [`tools/modxo/README.md`](../tools/modxo/README.md)). Use the Modxo firmware's `oxos` branch ([kooscode/modxo](https://github.com/kooscode/modxo)):
     its USB serial port carries gdb's packets reliably and adds the power button and POST codes; the stock firmware's COM1 is untested;
@@ -201,8 +208,14 @@ Stack, right-click the top frame). gdb commands go in the Debug Console with `-e
 To find a value such as the ammo in a game: search for the number the screen shows, change it in the game, search the hits again for the new number
 (`find` again, or read them), until one is left; then `watch` it.
 
+**Over the network in VS Code:** set `oxos.consoleAddress` (e.g. `oxos-9eccb7.local`) in `settings.json`. F5 on "OXOS: debug on the console over the
+network" builds your app, sends its `bin/` (assets included) to `E:\oxos_dev\<app>\` through the console's FTP server (the debugger starts it when another
+title runs; `tools/oxos_deploy.py`), starts it waiting for gdb, and attaches; "OXOS: attach to the console over the network" attaches to whatever runs, as the
+serial "Attach" does. No bridge, no netboot, no power cycle.
+
 **From a terminal:**
 ```sh
+gdb-multiarch ../build/kernel/release/oxoskrnl.elf -ex 'target extended-remote oxos-9eccb7.local:2159'   # over the network
 python3 -I ../tools/debug_console.py path/to/app --release --console SERIAL      # --mcpx16 for a 1.6
 gdb-multiarch path/to/app/.oxos/main.elf -ex 'target extended-remote localhost:2159' -ex 'source path/to/app/.oxos/console.gdb'
 gdb-multiarch ../build/kernel/release/oxoskrnl.elf -ex 'target extended-remote localhost:2159'   # attach to whatever runs
@@ -245,10 +258,10 @@ from which titles derive their save-signature and System Link keys: with it, sav
 | `src/filesystems/` | the file systems, the cache they share and which one mounts a volume (`mount.cpp`): FATX and exFAT (`hddfs/`, the hard-disk file system: one driver for both; `dispatch.cpp`, `volume.cpp` and `open_files.cpp` are shared, `directory_fatx.cpp` / `volume_fatx.cpp` and `directory_exfat.cpp` / `volume_exfat.cpp` hold what only one format does), XDVDFS (Xbox discs), UDF (DVD-video), RAW (whole-volume access) |
 | `src/gamepad/` | the gamepads read during the boot splash, for the X button (the File Manager) and B (safe mode): Xbox pads found on USB (`hardware/usb/`) and their reports (`gamepad.cpp`); boot-only, spec/oxos_internal/32 |
 | `src/graphics/` | what the kernel draws with: the OXOS font and text (`text.cpp`), the screens' frame buffer, rectangles, centred text and large digits (`screen.cpp`), both resident; and the vector renderer the boot splash draws its scene with (`vector_renderer.cpp`, boot-only) |
-| `src/hardware/` | the console's hardware, one subfolder per part, namespace `xk::hardware::<part>`: `chipset/` (PCI set-up and HAL phase 0, PIC, PIT, CMOS clock, ACPI PM, SMBus and the SMC, EEPROM, string port I/O, the debug serial port's UART driver: spec/oxos_internal/03), `video/` (AV pack, encoders and display modes, the NV2A's set-up: spec/stock/17-20, spec/oxos_internal/24), `ide/` (the IDE channel, hard disk with 28- and 48-bit addressing, DVD drive: spec/stock/04), `ethernet/` (the network card and its PHY; `nic.h` is shared with the 2BL's netboot), `usb/` (the first OHCI controller and the devices on its ports and behind hubs: boot-only, spec/oxos_internal/32; `pad_reports.cpp`: the pads' state while titles run, read from both controllers' done lists, resident, spec/oxos_internal/22 §9), |
+| `src/hardware/` | the console's hardware, one subfolder per part, namespace `xk::hardware::<part>`: `chipset/` (PCI set-up and HAL phase 0, PIC, PIT, CMOS clock, ACPI PM, SMBus and the SMC, EEPROM, string port I/O, the debug serial port's UART driver: spec/oxos_internal/03), `video/` (AV pack, encoders and display modes, the NV2A's set-up: spec/stock/17-20, spec/oxos_internal/24), `ide/` (the IDE channel, hard disk with 28- and 48-bit addressing, DVD drive: spec/stock/04), `ethernet/` (the PHY exports titles call; the card's driver is in `shared/network/`, shared with the 2BL's netboot), `usb/` (the first OHCI controller and the devices on its ports and behind hubs: boot-only, spec/oxos_internal/32; `pad_reports.cpp`: the pads' state while titles run, read from both controllers' done lists, resident, spec/oxos_internal/22 §9), |
 | `src/io/` | I/O manager: devices, IRPs, files, completion ports |
 | `src/memory/` | page tables, physical pages, system PTEs, contiguous/system memory, pool, title virtual memory |
-| `src/network/` | the network stack on the card's driver (`hardware/ethernet/`): IPv4 with ARP, ping and DHCP (`ip.cpp`), a small TCP server (`tcp.cpp`); boot-only, for the File Manager (spec/oxos_internal/31) |
+| `src/network/` | the kernel's network stack: `shared/network/` (the card polled, IPv4 with ARP, ping and DHCP, a small TCP server) started with the kernel's memory, MAC address and clock; boot-only, for the File Manager (spec/oxos_internal/31) |
 | `src/objects/` | object manager (handles, namespace, symbolic links) and the objects titles reach through handles: events, mutants, semaphores, timers |
 | `src/runtime/` | runtime library: the C library OXOS's own code and extensions use (`c_library.h`: `strlen`, `strcasecmp`, `snprintf`, `memcpy`, ...; `c_library_extensions.cpp` only in the SDK), the Xbox kernel's `Rtl*` exports for titles, interlocked operations, critical sections, time; `types.h`, the NT-style types of the Xbox kernel's ABI that every folder builds on. Each header is in the folder of the code it declares (`src/storage/storage.h`, included as `<storage/storage.h>`) |
 | `src/storage/` | what sits on the IDE drives (`hardware/ide/`): the hard disk's layout (`disk_layout.cpp`: retail or PARTINFO partitions, or an exFAT disk: GPT, MBR or whole disk), formatting it (`disk_format.cpp`), virtual discs (disc images standing in for the DVD drive, `virtual_disc.cpp`) |

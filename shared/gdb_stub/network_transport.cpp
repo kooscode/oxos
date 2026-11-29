@@ -1,0 +1,203 @@
+// The GDB stub's network transport (network_transport.h, spec/oxos_internal/52 §4). Bytes the stub writes wait in a small buffer and go out as one TCP segment
+// at the next read (the stub reads after every packet: the ack, or the clock tick's break-in poll), so a packet is not one segment per byte. The stack runs
+// only in one caller at a time: a clock tick that arrives while the stub's own code is inside it skips its poll (the next tick does it).
+#include <gdb_stub/network_transport.h>
+#include <network/network_card.h>
+
+namespace oxos::gdb_stub::network_transport {
+
+namespace {
+
+constexpr uint32_t PENDING_SIZE = 512;   // bytes the stub writes before they go to TCP
+constexpr uint32_t ROOM_WAIT_MS = 2000;  // how long a write waits for room in TCP's send buffer before it gives the byte up
+constexpr uint32_t FLUSH_WAIT_MS = 1000; // how long Flush and Stop wait for gdb to acknowledge what was sent
+
+STATE *State;                    // the caller's, from Start
+volatile bool InStack;           // the stack is in use (a clock tick that finds it so leaves it alone)
+volatile bool Servicing;         // Service is running (its DPC)
+void (*ServiceRequest)();        // SetServiceRequest's: polling is deferred to the caller's DPC while the target runs
+uint8_t Pending[PENDING_SIZE];   // written, not yet handed to TCP
+uint32_t PendingCount;           // bytes in Pending
+uint32_t ClockLast, ClockTicks;  // the PM timer's last reading, and its ticks counted since Start (24-bit timer, extended)
+
+// Holds the stack for the caller, or tells it the stack is busy (a clock tick inside the stub's own use of it).
+bool EnterStack() {
+    if (InStack)
+        return false;
+    InStack = true;
+    return true;
+}
+
+void LeaveStack() {
+    InStack = false;
+}
+
+// gdb's connection: a newly accepted one replaces the old (gdb started again on the PC: the old connection is closed).
+int32_t Connection() {
+    int32_t accepted = network::AcceptTcp();
+    if (accepted >= 0) {
+        if (State->Connection >= 0 && State->Connection != accepted)
+            network::CloseTcp(State->Connection);
+        State->Connection = accepted;
+        PendingCount = 0; // bytes meant for the old connection
+    }
+    if (State->Connection >= 0 && !network::IsTcpOpen(State->Connection))
+        State->Connection = -1;
+    return State->Connection;
+}
+
+// Pending bytes to TCP, as far as its send buffer takes them; true when all went.
+bool PushPending() {
+    int32_t connection = Connection();
+    if (connection < 0) {
+        PendingCount = 0;
+        return true;
+    }
+    uint32_t sent = network::SendTcp(connection, Pending, PendingCount);
+    memmove(Pending, Pending + sent, PendingCount - sent);
+    PendingCount -= sent;
+    return PendingCount == 0;
+}
+
+BOOLEAN ReadByte(UCHAR *Byte) {
+    bool deferred = ServiceRequest && !IsStopped();
+    if (deferred)
+        ServiceRequest(); // the DPC polls the card; here only what TCP already holds
+    if (!State || !EnterStack())
+        return FALSE;
+    if (!deferred) {
+        PushPending();
+        network::PollNetwork();
+    }
+    int32_t connection = Connection();
+    bool got = connection >= 0 && network::ReceiveTcp(connection, Byte, 1) == 1;
+    LeaveStack();
+    return got;
+}
+
+BOOLEAN WriteByte(UCHAR Byte) {
+    if (!State || !EnterStack())
+        return FALSE;
+    bool queued = false;
+    if (Connection() >= 0) {
+        // Full: hand what is there to TCP, waiting (polling the stack, for gdb's acknowledgements) until its send buffer has room.
+        for (uint32_t start = Milliseconds(); PendingCount == PENDING_SIZE && Milliseconds() - start < ROOM_WAIT_MS && Connection() >= 0;) {
+            if (!PushPending())
+                network::PollNetwork();
+        }
+        if (PendingCount < PENDING_SIZE && Connection() >= 0) {
+            Pending[PendingCount++] = Byte;
+            queued = true;
+        }
+    }
+    LeaveStack();
+    return queued;
+}
+
+BOOLEAN IsHostPresent() {
+    return State && State->Connection >= 0;
+}
+
+// Everything written handed to TCP and acknowledged by gdb, within FLUSH_WAIT_MS.
+void SendAll() {
+    for (uint32_t start = Milliseconds(); Milliseconds() - start < FLUSH_WAIT_MS;) {
+        bool pushed = PushPending();
+        network::PollNetwork();
+        if (pushed && (State->Connection < 0 || network::TcpAllSent(State->Connection)))
+            return;
+    }
+}
+
+void Flush() {
+    if (!State || !EnterStack())
+        return;
+    SendAll();
+    LeaveStack();
+}
+
+const OXOS_DEBUG_TRANSPORT NETWORK_TRANSPORT = {sizeof(OXOS_DEBUG_TRANSPORT), "network", ReadByte, WriteByte, IsHostPresent, Flush};
+
+} // namespace
+
+uint32_t Milliseconds() {
+    uint32_t now = network::CardTicks() & 0xFFFFFF;
+    ClockTicks += (now - ClockLast) & 0xFFFFFF;
+    ClockLast = now;
+    return ClockTicks / 3375; // 3.375 MHz
+}
+
+bool Start(STATE &NewState, network::NETWORK_SETTINGS &Settings) {
+    bool resume = NewState.Magic == STATE_MAGIC;
+    if (!resume) {
+        memset(&NewState, 0, sizeof(NewState));
+        NewState.Connection = -1;
+    }
+    ClockLast = network::CardTicks() & 0xFFFFFF;
+    ClockTicks = 0;
+    PendingCount = 0;
+    Settings.Milliseconds = Milliseconds;
+    Settings.Tcp = NewState.Tcp;
+    Settings.TcpConnections = CONNECTIONS;
+    Settings.TcpIdleMs = 0; // gdb may stay quiet for as long as the title runs
+    Settings.Resume = resume;
+    static const uint8_t none[4] = {};
+    if (resume && memcmp(Settings.KnownIp, none, 4) == 0)
+        memcpy(Settings.KnownIp, NewState.Ip, 4); // the last launch's address (from DHCP): no new request
+    if (!network::StartNetwork(Settings))
+        return false;
+    NewState.Magic = STATE_MAGIC;
+    State = &NewState;
+    return true;
+}
+
+void Stop() {
+    if (!State)
+        return;
+    InStack = true;
+    SendAll();
+    network::GetIpAddress(State->Ip);
+    network::StopNetwork();
+    State = nullptr;
+    InStack = false;
+}
+
+const OXOS_DEBUG_TRANSPORT &Transport() {
+    return NETWORK_TRANSPORT;
+}
+
+void SetServiceRequest(void (*Request)()) {
+    ServiceRequest = Request;
+}
+
+void Service(void (*Inside)()) {
+    if (!State || !EnterStack())
+        return; // the stack is someone else's this moment: the next request does it
+    Servicing = true;
+    PushPending();
+    network::PollNetwork();
+    if (Inside)
+        Inside();
+    Servicing = false;
+    LeaveStack();
+}
+
+bool InService() {
+    return Servicing;
+}
+
+bool LockStack() {
+    return State && EnterStack();
+}
+
+void UnlockStack() {
+    LeaveStack();
+}
+
+void AddressText(char *Text, size_t Size) {
+    if (State)
+        network::IpAddressText(Text, Size);
+    else if (Size)
+        Text[0] = 0;
+}
+
+} // namespace oxos::gdb_stub::network_transport

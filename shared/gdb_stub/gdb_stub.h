@@ -13,7 +13,7 @@
 namespace oxos::gdb_stub {
 
 constexpr uint32_t MAX_BREAKPOINTS = 64;       // software breakpoints gdb can have set at once
-constexpr uint32_t SESSION_MAGIC = 0x32424447; // "GDB2": SESSION::Magic of a session that has started (with this layout)
+constexpr uint32_t SESSION_MAGIC = 0x33424447; // "GDB3": SESSION::Magic of a session that has started (with this layout)
 constexpr uint32_t PATH_LENGTH = 360;          // an XBE's \Device\ path, as the title loader takes it
 
 // A software breakpoint: an int3 in place of the byte at Address.
@@ -41,6 +41,7 @@ struct SESSION {
     bool WaitingForStop;  // gdb resumed the target and waits for a stop reply
     bool Stepping;        // the last resume was a single step: the next single-step trap ends it
     bool WaitAtTitle;     // TitleLoaded stops (as at a breakpoint) until gdb has attached: the title's first instruction can be debugged
+    bool WaitAsked;       // `monitor wait on`: WaitAtTitle for every launch until `monitor wait off`, whatever the settings say
     bool LaunchRequested; // gdb asked for LaunchPath to start (vRun, `monitor launch`): TakeLaunchRequest hands it on once the target runs
     BREAKPOINT Breakpoints[MAX_BREAKPOINTS];
     WATCHPOINT Watchpoints[4];
@@ -53,6 +54,8 @@ struct SESSION {
 // Starts the stub on Session, with the kernel's Port; OwnTransport carries the bytes while no transport is registered with the port. Breakpoints in titles
 // wait for the next title (TitleLoaded); the others and the debug registers go in now. Call it before attaching Debugger().
 void Start(SESSION &Session, const OXOS_DEBUG_PORT &Port, const OXOS_DEBUG_TRANSPORT &OwnTransport);
+// gdb has the target stopped: the stub serves gdb inside a trap, interrupts off (a transport then polls its hardware itself).
+bool IsStopped();
 // The stub's functions, for the port's AttachDebugger.
 const OXOS_DEBUGGER &Debugger();
 // Stops here, as at a breakpoint, until gdb resumes the target: a cold boot waiting for gdb (GDB_WAIT=1). Announcement goes to the host as plain text first

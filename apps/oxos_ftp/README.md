@@ -37,6 +37,8 @@ debug serial port. Log in with any user name and password.
   console. PATH is an `.xbe`, or a folder whose `default.xbe` is started (an ISO's folder holding the ISO launcher as `default.xbe` starts the ISO); absolute,
   or relative to the current folder. The server answers `200 Launching ...` and then stops, with the title: `curl ftp://ADDR/ -Q 'SITE LAUNCH
   /F/Applications/demo'`.
+- **Discovery** (2026-11-28): a datagram `OXOS?` to UDP port 2161 (a broadcast) gets `oxos_ftp MAC IP` back, so a PC finds the FTP server of a console it
+  knows by its network debugger's MAC address (the console's with bit 0 of the last byte set): `tools/oxos_deploy.py` (spec/oxos_internal/52 §7).
 - **SITE FORMAT-EXFAT YES** (OXOS only) turns the hard disk into one exFAT volume with the folders C E F X Y Z (and C\OXOS), erasing everything on it (FATX,
   NTFS, anything). The server keeps its own XBE and starts again from the new disk, so you can start copying right away: `curl ftp://ADDR/ -Q 'SITE FORMAT-EXFAT
   YES'`. Without `YES` it only says what it would do. ([`spec/oxos_internal/30`](../../spec/oxos_internal/30_disk_format.md))

@@ -4,12 +4,12 @@
 // boots as usual.
 //
 // Runs with paging off (physical addresses), interrupts off, polled. The card's registers, bring-up and shut-down are shared with the kernel's network stack
-// (hardware/ethernet/nic.h); here: the rings, the frames and the protocol.
+// (shared/network/network_card.h); here: the rings, the frames and the protocol.
 
 #include "bl.h"
-#include <hardware/ethernet/nic.h>
+#include <network/network_card.h>
 
-using namespace xk::hardware::ethernet; // the card helpers the kernel's driver shares (hardware/ethernet/nic.h)
+using namespace oxos::network; // the card helpers the network stack shares (shared/network/network_card.h)
 
 namespace netboot {
 
@@ -139,7 +139,7 @@ static const Message *Receive(ULONG Session, const UCHAR **Data) {
     return nullptr;
 }
 
-// --- NIC bring-up and shut-down (hardware/ethernet/nic.h): the rings at RING, then the card, waiting up to 4 s for the
+// --- NIC bring-up and shut-down (shared/network/network_card.h): the rings at RING, then the card, waiting up to 4 s for the
 // link.
 static bool Start() {
     for (ULONG i = 0; i < RX_COUNT; i++)

@@ -1,7 +1,8 @@
 # 31. The upload server: a dashboard from a browser (OXOS's own)
 
-Status: implemented 2026-11-08. Code: `kernel/src/network/` (the network card and a small IPv4 stack), `kernel/src/webserver/` (the HTTP server and its page),
-`kernel/src/user_interface/file_manager_screen.cpp` (its screen), `kernel/src/hardware/ethernet/nic.h` (the network card's registers and bring-up, shared with
+Status: implemented 2026-11-08. Code: `shared/network/` (the network card and a small IPv4 stack; in shared/ since 2026-11-28), started by
+`kernel/src/network/` with the kernel's memory, MAC address and clock, `kernel/src/webserver/` (the HTTP server and its page),
+`kernel/src/user_interface/file_manager_screen.cpp` (its screen), `shared/network/network_card.h` (the network card's registers and bring-up, shared with
 the 2BL's netboot), `kernel/src/titles/title_loader.cpp` (when it runs).
 
 The OXOS File Manager: the kernel serves a web page on the local network, and any browser uploads files and folders to the disk, creates and deletes folders and
@@ -13,7 +14,7 @@ card does not start (no PCI device), the title is chosen as usual. Until 2026-11
 that screen now waits for X.
 
 ## 2. The network
-- **The card:** the MCPX's NVIDIA Ethernet controller, polled (no interrupts), with the same bring-up as the 2BL's netboot (`hardware/ethernet/nic.h`). 64
+- **The card:** the MCPX's NVIDIA Ethernet controller, polled (no interrupts), with the same bring-up as the 2BL's netboot (`shared/network/network_card.h`). 64
   receive and 32 transmit descriptors in one uncached page (the card and the processor both change them); the frame buffers in ordinary cached memory (the
   MCPX's DMA keeps the cache coherent; with uncached buffers every byte the stack read went to RAM, and uploads ran at 2.7 MB/s instead of 11.8). Its MAC
   address is the console's, EEPROM factory setting 0x101, so the server gets the address the console's titles get from DHCP.

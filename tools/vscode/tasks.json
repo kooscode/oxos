@@ -38,6 +38,17 @@
             }
         },
         {
+            // A console on the network (any modchip, oxos_gdb.xos with transport = network, settings.json's oxos.consoleAddress): bin/ (assets included) to
+            // E:\oxos_dev\<app>\ through the console's FTP server, which the debugger starts when it is not running; then the app starts and waits for gdb
+            // at its start (tools/oxos_deploy.py). No netboot, no power cycle.
+            "label": "oxos: send to the console over the network",
+            "type": "shell",
+            "command": "python3",
+            "args": ["-I", "${config:oxos.dir}/tools/oxos_deploy.py", "${config:oxos.consoleAddress}", "${workspaceFolder}/bin"],
+            "dependsOn": "oxos: build (debug)",
+            "problemMatcher": []
+        },
+        {
             // The console: the release kernel, oxos_gdb.xos and bin/ as the title by netboot, the console power-cycled through the Modxo rig. The first
             // time (and when oxos_gdb.xos changed) it boots the console's FTP server once to put oxos_gdb.xos on C: (the task "oxos: remove the debugger
             // from the console" takes it off again).

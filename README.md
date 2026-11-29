@@ -26,8 +26,10 @@ consoles, from a **fully open BIOS image**: no Microsoft code or boot-ROM dump i
   updater instead of the old one ([how to use it](docs/launch_redirect.md)).
 - **Kernel extensions + SDK:** SDK for Kernel intercepting ALL Kernel functions and Title events (like Title Launch/Exit)
 - **GDB debugger:** Debug your homebrew, any running title and the kernel on a real console from gdb or VS Code: breakpoints, steps, watchpoints, threads,
-  crashes and memory search, over the console's serial port (`oxos_gdb.xos`, shipped off; kernel symbols in the release zip;
-  [how](kernel/README.md#debugging-with-gdb-or-vs-code)).
+  crashes and memory search (`oxos_gdb.xos`, shipped off; kernel symbols in the release zip; [how](kernel/README.md#debugging-with-gdb-or-vs-code)).
+  **Over the LAN with any modchip** (`transport = network`): the debugger gets its own address and mDNS name (`oxos-XXXXXX.local:2159`), titles that use the
+  network keep it (Halo 2 debugged while online), and F5 in VS Code sends your app with its assets and stops it at its start. Or over the serial port
+  (a Modxo).
 - **In-Game Shortcuts (IGS):** The standard In Game Reset we are used to (LT + RT + BACK + BLACK), plus your own button combinations to start any XBE,
   in every title, with a toast on screen first (`C:\OXOS\extensions\oxos_igs.ini`).
 - **Video mode toast:** Each title's video mode shows briefly ("Video Mode: 720p"); `show_video_mode = no` under `[toasts]` in
@@ -142,7 +144,6 @@ unattended on a [hardware-in-the-loop rig](docs/hwitl.md).
 ## Not yet
 - One image for every revision (the 1.6 still needs its own).
 - Retail 1.0 – 1.3 consoles are untested (the Conexant encoder is tested on a 1.0 debug kit).
-- Debugging over the network (the debugger uses the serial port for now).
 
 What OXOS adds to a stock kernel, and what is planned next: [`spec/oxos_features.md`](spec/oxos_features.md).
 

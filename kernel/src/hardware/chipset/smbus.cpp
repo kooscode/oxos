@@ -252,7 +252,7 @@ extern "C" void KiQuickRebootQuiesce() {
     *(volatile UCHAR *)0xFEC0017B = 0;  // S/PDIF out: stopped
     *(volatile ULONG *)0xFD000140 = 0; // NV2A interrupts off
     // NIC (spec/oxos_internal/25 §7): transmitter and receiver off, then the descriptor engine reset and the card left as the 2BL leaves it at a cold boot
-    // (hardware/ethernet/nic.h ResetCard). A receiver left on writes every frame the network sends into the receive buffers of the title that just ended,
+    // (shared/network/network_card.h ResetCard). A receiver left on writes every frame the network sends into the receive buffers of the title that just ended,
     // memory the next title is given. The engine's place in each ring survives a title driver's own reset (TxRxControl 0x10 alone): the next title starts
     // its ring at entry 0 while the card fills entry N, and its network never sees a frame (2026-11-28, spec 25 §7.1).
     auto nic = [](ULONG offset) -> volatile ULONG & { return *(volatile ULONG *)(0xFEF00000 + offset); };

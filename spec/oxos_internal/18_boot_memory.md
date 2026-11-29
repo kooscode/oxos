@@ -14,11 +14,11 @@ The kernel is compiled with `-Oz`. `-O2` stays where speed shows: the hashes and
 ## 2. Boot-only sections
 Code and data used only during a cold boot go in two sections of their own, which the kernel frees before the first title starts:
 - `.xkb`, code: the splash (`src/boot_splash/splash.cpp`, except `boot_splash::EndSplash`, which every title start calls), its vector renderer
-  (`shared/graphics/vector_renderer.cpp`), the network stack
-  (`src/network/`) and the upload server (`src/webserver/`, spec/oxos_internal/31), and the disk checks of a cold boot (recognising a blank disk, naming what a
-  foreign one holds: `src/storage/disk_format.cpp`, and the countdown and checks in `src/storage/disk_layout.cpp`, spec/oxos_internal/30 §4), the cold boot's
-  launch choice (`titles::LaunchAtColdBoot` in `src/titles/title_loader.cpp`: the pre-launch checks, the SMC boot flags, X for the File Manager and B for safe
-  mode, 2026-11-13), the netboot title's installation (`src/titles/title_netboot.cpp`) and the kernel modules' cache file
+  (`shared/graphics/vector_renderer.cpp`), the network stack (`shared/network/`, started by `src/network/`) and the upload server (`src/webserver/`,
+  spec/oxos_internal/31), and the disk checks of a cold boot (recognising a blank disk, naming what a foreign one holds: `src/storage/disk_format.cpp`,
+  and the countdown and checks in `src/storage/disk_layout.cpp`, spec/oxos_internal/30 §4),
+  the cold boot's launch choice (`titles::LaunchAtColdBoot` in `src/titles/title_loader.cpp`: the pre-launch checks, the SMC boot flags, X for the File
+  Manager and B for safe mode, 2026-11-13), the netboot title's installation (`src/titles/title_netboot.cpp`) and the kernel modules' cache file
   (`kernel_modules::WriteKernelModulesCache`, spec/oxos_internal/43). The kernel modules' image itself is appended to the image after these sections, so its
   pages are boot-only too. The files, or those parts of them, say `#pragma code_seg(".xkb")`.
 - Code that can also run after the pages are freed asks `memory::BootPagesPresent()` before it calls boot-only code: the layout detection runs on every boot,

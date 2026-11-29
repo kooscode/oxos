@@ -191,7 +191,7 @@ from the 2BL's netboot shut-down or from power-on.
   an address every time.
 - **Code:** after the receiver stop of §7, TxRxControl ← 0x14, a read back, 10 µs, TxRxControl ← 0x04; receive and transmit ring addresses (0x104, 0x100),
   AdapterControl (0x188) and the interrupt mask (0x004) ← 0; interrupt status (0x000) ← 0x1FF (every pending cause acknowledged): the state the 2BL leaves
-  (`hardware/ethernet/nic.h` `ResetCard`). This supersedes the 2026-10-29 decision to leave TxRxControl and the rings alone (a full reset there was suspected,
+  (`shared/network/network_card.h` `ResetCard`). This supersedes the 2026-10-29 decision to leave TxRxControl and the rings alone (a full reset there was suspected,
   from one run, of a title's network start-up waiting forever; that reset did not set bit 2 and did not clear the adapter control).
 - **Checked:** the 1.6, FTP server → that title (`SITE LAUNCH`), each from a cold boot: before, 0 of 9 runs got an address (another build of the same test
   title passed 6 of 6: whether it fails depends on the entry the FTP server's driver had reached); with the reset 5 of 5, and 4 of 4 in a chain FTP server →

@@ -1,9 +1,13 @@
 // oxos_gdb.xos: the GDB debugger as a kernel extension (spec/oxos_internal/51 §3): gdb on a PC debugs the running title, and the kernel under it, on any
 // OXOS kernel with the debug port. The GDB stub (shared/gdb_stub, the one GDB=1 kernels build in) attaches to the kernel's debug port before every title and
-// talks over the transport another extension registered with the port (a network one), else over the console's serial port. Its session (gdb attached,
-// breakpoints, watchpoints) is in the state page, so gdb follows the console from one title into the next; its run loop starts the XBEs gdb asks for.
+// talks over the console's serial port or the network (`transport` in oxos_gdb.ini; spec/oxos_internal/52). Its session (gdb attached, breakpoints,
+// watchpoints) and the network connection are in the state page, so gdb follows the console from one title into the next; its run loop starts the XBEs gdb
+// asks for.
 #include <oxos_sdk.h>
 #include <gdb_stub/gdb_stub.h>
+#include <gdb_stub/network_transport.h>
+#include <network/network_card.h>
+#include "title_network.h"
 #include <gdb_stub/serial_transport.h>
 
 using namespace oxos;
@@ -12,16 +16,179 @@ static BOOLEAN ExtensionStart(void);
 static void ExtensionRunLoop(void);
 static void ExtensionTerminate(void);
 
-OXOS_DEFINE_EXTENSION(.Name = "oxos_gdb", .Version = "1.0.0", .Start = ExtensionStart, .RunLoop = ExtensionRunLoop, .Terminate = ExtensionTerminate);
+OXOS_DEFINE_EXTENSION(.Name = "oxos_gdb", .Version = "1.1.0", .Start = ExtensionStart, .RunLoop = ExtensionRunLoop, .Terminate = ExtensionTerminate);
 
-static_assert(sizeof(gdb_stub::SESSION) <= 4096, "the session lives in the state page");
+// The state page: what outlives a launch.
+struct GDB_STATE {
+    gdb_stub::SESSION Session;                   // gdb's session: attached, breakpoints, watchpoints, the title
+    gdb_stub::network_transport::STATE Network; // the network connection and address
+};
+static_assert(sizeof(GDB_STATE) <= 4096, "the session and the connection live in the state page");
+
+// The network's memory: the card's descriptors and frame buffers where the hardware can reach them (contiguous, low: oxos_sdk.h §2), the TCP buffers in
+// ordinary kept memory. The frame buffers carry a title's traffic too (title_network.h): 16 to receive and 8 to send, or 8 and 4 when the low memory is
+// short.
+constexpr ULONG RECEIVE_BUFFERS = 16, TRANSMIT_BUFFERS = 8, FEWER_RECEIVE_BUFFERS = 8, FEWER_TRANSMIT_BUFFERS = 4;
+constexpr ULONG TCP_RECEIVE = 4096, TCP_SEND = 8192;
+constexpr ULONG TCP_BUFFERS_SIZE = gdb_stub::network_transport::CONNECTIONS * (TCP_RECEIVE + TCP_SEND);
+constexpr ULONG PAGE_NOCACHE = 0x200; // MmAllocateContiguousMemoryEx's Protect: uncached
+constexpr USHORT DEFAULT_PORT = 2159;
 
 static const OXOS_DEBUG_PORT *Port; // the kernel's debug port, from this launch's start
+static PUCHAR Descriptors;          // the card's descriptors (one uncached page), while the network runs
+static PUCHAR Frames;               // its frame buffers
+static ULONG FramesSize;            // their size
+alignas(4) static UCHAR ServiceDpcStorage[0x1C]; // a KDPC (the SDK declares the type only): the network's DPC while the title runs
+static PUCHAR TcpBuffers;           // the TCP connections' buffers
+static bool NetworkRunning;         // the network transport runs (registered with the port, alone or in BOTH_TRANSPORTS)
+static bool AddressLogged;          // this launch has logged the debug address
+static bool SharingLogged;          // this launch has logged that the title shares the card
+static bool TrafficLogged;          // ... and that its frames go both ways
+static char HostName[64];           // the debug name (DHCP host name)
+static USHORT TcpPort;              // gdb's port
+static bool SerialActive;           // transport = both: gdb last talked over the serial port (else the network)
+
+// transport = both: gdb on whichever of the two it talks on; the stub's replies go back the same way.
+static BOOLEAN ReadEitherByte(UCHAR *Byte) {
+    if (gdb_stub::network_transport::Transport().ReadByte(Byte)) {
+        SerialActive = false;
+        return TRUE;
+    }
+    if (gdb_stub::serial_transport::Transport().ReadByte(Byte)) {
+        SerialActive = true;
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static const OXOS_DEBUG_TRANSPORT &ActiveTransport() {
+    bool network = gdb_stub::network_transport::Transport().IsHostPresent();
+    return network && !SerialActive ? gdb_stub::network_transport::Transport() : gdb_stub::serial_transport::Transport();
+}
+
+static BOOLEAN WriteEitherByte(UCHAR Byte) {
+    return ActiveTransport().WriteByte(Byte);
+}
+
+static BOOLEAN IsEitherHostPresent() {
+    return gdb_stub::network_transport::Transport().IsHostPresent() || gdb_stub::serial_transport::Transport().IsHostPresent();
+}
+
+static void FlushEither() {
+    gdb_stub::network_transport::Transport().Flush();
+    gdb_stub::serial_transport::Transport().Flush();
+}
+
+static const OXOS_DEBUG_TRANSPORT BOTH_TRANSPORTS = {sizeof(OXOS_DEBUG_TRANSPORT), "serial and network", ReadEitherByte, WriteEitherByte,
+                                                     IsEitherHostPresent, FlushEither};
 
 // Whether the setting Key says yes.
 static bool IsSettingOn(const char *Key) {
     const char *value = oxos_setting(Key);
     return value && strcasecmp(value, "yes") == 0;
+}
+
+// The network transport's memory freed (the card is stopped first).
+static void FreeNetworkMemory() {
+    if (Descriptors)
+        MmFreeContiguousMemory(Descriptors);
+    if (Frames)
+        MmFreeContiguousMemory(Frames);
+    FramesSize = 0;
+    if (TcpBuffers)
+        MmFreeSystemMemory(TcpBuffers, TCP_BUFFERS_SIZE);
+    Descriptors = Frames = TcpBuffers = nullptr;
+}
+
+// "A.B.C.D" into Ip; false when Text is not an address.
+static bool ParseIp(const char *Text, UCHAR Ip[4]) {
+    for (int i = 0; i < 4; i++) {
+        ULONG value = 0, digits = 0;
+        for (; *Text >= '0' && *Text <= '9' && digits < 3; Text++, digits++)
+            value = value * 10 + (ULONG)(*Text - '0');
+        if (!digits || value > 255 || (i < 3 && *Text++ != '.'))
+            return false;
+        Ip[i] = (UCHAR)value;
+    }
+    return true;
+}
+
+// The network's DPC: the card polled at DISPATCH_LEVEL, the title's frames and completions handed over.
+static void NTAPI ServiceNetwork(PKDPC Dpc, PVOID Context, PVOID Argument1, PVOID Argument2) {
+    gdb_stub::network_transport::Service(title_network::AfterPoll);
+}
+
+static void RequestService() {
+    KeInsertQueueDpc((PKDPC)ServiceDpcStorage, nullptr, nullptr);
+}
+
+// The network transport (`transport = network` or `both`): the card set up with the debug MAC address (the console's own with bit 0 of its last byte set,
+// as a debug kit's debug monitor: the title keeps the other one), DHCP under the debug name or the static address, gdb's TCP port. False without memory or
+// the card; the reason is logged.
+static bool StartNetwork(GDB_STATE &State, const OXOS_DEBUG_TRANSPORT &Registered) {
+    oxos::network::NETWORK_SETTINGS s = {};
+    ULONG type, length;
+    if (!NT_SUCCESS(ExQueryNonVolatileSetting(0x101, &type, s.Mac, sizeof(s.Mac), &length)) || !(s.Mac[0] | s.Mac[1] | s.Mac[2] | s.Mac[3] | s.Mac[4]))
+        memcpy(s.Mac, "\x02\x58\x42\x4F\x58\x30", 6); // locally administered, when the EEPROM has none
+    UCHAR factoryLast = s.Mac[5];
+    memcpy(s.TitleMac, s.Mac, 6);
+    s.TitleMac[5] &= ~1; // the title's: the card's station address
+    s.Mac[5] |= 1;       // the debugger's (the stack takes the frames sent to it)
+    s.TitleFrame = title_network::FrameForTitle;
+    const char *name = oxos_setting("name");
+    if (name && name[0])
+        strlcpy(HostName, name, sizeof(HostName));
+    else
+        snprintf(HostName, sizeof(HostName), "oxos-%02x%02x%02x", s.Mac[3], s.Mac[4], factoryLast);
+    s.HostName = HostName;
+    const char *port = oxos_setting("port");
+    s.TcpPort = TcpPort = port && port[0] ? (USHORT)strtoul(port, nullptr, 10) : DEFAULT_PORT;
+    const char *staticIp = oxos_setting("static_ip");
+    if (staticIp && staticIp[0] && !ParseIp(staticIp, s.KnownIp))
+        oxos_log("static_ip = %s is not an address: DHCP instead.", staticIp);
+    s.FixedIp[0] = 169; // no DHCP answer within 30 s: a link-local address
+    s.FixedIp[1] = 254;
+    s.FixedIp[2] = s.Mac[4];
+    s.FixedIp[3] = s.Mac[5];
+    Descriptors = (PUCHAR)MmAllocateContiguousMemoryEx(4096, 0, OXOS_KEPT_MEMORY_HIGHEST, 4096, PAGE_READWRITE | PAGE_NOCACHE);
+    ULONG receive = RECEIVE_BUFFERS, transmit = TRANSMIT_BUFFERS;
+    FramesSize = (receive + transmit) * NIC_BUFFER;
+    Frames = (PUCHAR)MmAllocateContiguousMemoryEx(FramesSize, 0, OXOS_KEPT_MEMORY_HIGHEST, 4096, PAGE_READWRITE);
+    if (!Frames) {
+        receive = FEWER_RECEIVE_BUFFERS;
+        transmit = FEWER_TRANSMIT_BUFFERS;
+        FramesSize = (receive + transmit) * NIC_BUFFER;
+        Frames = (PUCHAR)MmAllocateContiguousMemoryEx(FramesSize, 0, OXOS_KEPT_MEMORY_HIGHEST, 4096, PAGE_READWRITE);
+    }
+    TcpBuffers = (PUCHAR)MmAllocateSystemMemory(TCP_BUFFERS_SIZE, PAGE_READWRITE);
+    if (!Descriptors || !Frames || !TcpBuffers) {
+        oxos_log("No memory for the network transport.");
+        FreeNetworkMemory();
+        return false;
+    }
+    s.Descriptors = Descriptors;
+    s.DescriptorsPhysical = MmGetPhysicalAddress(Descriptors);
+    s.Frames = Frames;
+    s.FramesPhysical = MmGetPhysicalAddress(Frames);
+    s.ReceiveCount = receive;
+    s.TransmitCount = transmit;
+    s.TcpBuffers = TcpBuffers;
+    s.TcpReceiveSize = TCP_RECEIVE;
+    s.TcpSendSize = TCP_SEND;
+    PhyInitialize(FALSE, nullptr); // the PHY set up as the stock kernel does (a title sharing the card never calls it; a no-op once done)
+    if (!gdb_stub::network_transport::Start(State.Network, s) || !NT_SUCCESS(Port->RegisterTransport(&Registered))) {
+        oxos_log("The network transport did not start.");
+        gdb_stub::network_transport::Stop();
+        FreeNetworkMemory();
+        return false;
+    }
+    NetworkRunning = true;
+    KeInitializeDpc((PKDPC)ServiceDpcStorage, ServiceNetwork, nullptr);
+    gdb_stub::network_transport::SetServiceRequest(RequestService);
+    title_network::Publish(s.TitleMac);
+    oxos_log("Network: gdb on %s port %u (debug MAC %02x:%02x:%02x:%02x:%02x:%02x).", HostName, s.TcpPort, s.Mac[0], s.Mac[1], s.Mac[2], s.Mac[3],
+             s.Mac[4], s.Mac[5]);
+    return true;
 }
 
 static BOOLEAN ExtensionStart(void) {
@@ -30,10 +197,16 @@ static BOOLEAN ExtensionStart(void) {
         oxos_log("This kernel's debug port is too old.");
         return FALSE;
     }
-    auto &session = *static_cast<gdb_stub::SESSION *>(oxos_state());
+    auto &state = *static_cast<GDB_STATE *>(oxos_state());
+    auto &session = state.Session;
+    const char *transportSetting = oxos_setting("transport");
+    bool both = transportSetting && strcasecmp(transportSetting, "both") == 0;
+    bool network = both || (transportSetting && strcasecmp(transportSetting, "network") == 0);
     gdb_stub::serial_transport::Start();
     gdb_stub::Start(session, *Port, gdb_stub::serial_transport::Transport());
-    session.WaitAtTitle = IsSettingOn("wait_for_gdb");
+    if (network)
+        StartNetwork(state, both ? BOTH_TRANSPORTS : gdb_stub::network_transport::Transport());
+    session.WaitAtTitle = IsSettingOn("wait_for_gdb") || session.WaitAsked;
     const char *title = oxos_setting("title");
     if (title && title[0] && !session.TitleFilter[0])
         strlcpy(session.TitleFilter, title, sizeof(session.TitleFilter));
@@ -53,6 +226,25 @@ static BOOLEAN ExtensionStart(void) {
 
 // While the title runs: the XBE gdb asked for (vRun, `monitor launch`) starts from here, at passive level.
 static void ExtensionRunLoop(void) {
+    if (NetworkRunning && !AddressLogged) { // once DHCP has answered: where gdb finds the console
+        char address[16];
+        gdb_stub::network_transport::AddressText(address, sizeof(address));
+        if (address[0]) {
+            oxos_log("Network: gdb at %s:%u (%s).", address, TcpPort, HostName);
+            AddressLogged = true;
+        }
+    }
+    if (NetworkRunning && !TrafficLogged) { // a title sharing the card (title_network.h): once when it attaches, once its frames go both ways
+        title_network::USE use = title_network::Use();
+        if (use.Attached && !SharingLogged) {
+            oxos_log("Network: the title shares the card.");
+            SharingLogged = true;
+        }
+        if (use.FramesIn && use.FramesOut) {
+            oxos_log("Network: the title's frames go both ways (%lu to it, %lu from it so far).", use.FramesIn, use.FramesOut);
+            TrafficLogged = true;
+        }
+    }
     const char *path = gdb_stub::TakeLaunchRequest();
     if (path) {
         NTSTATUS status = oxos_title_launch(path); // returns only when the launch failed
@@ -64,4 +256,18 @@ static void ExtensionRunLoop(void) {
 static void ExtensionTerminate(void) {
     Port->DetachDebugger(&gdb_stub::Debugger());
     gdb_stub::PrepareForUnload();
+    if (NetworkRunning) {
+        title_network::Withdraw(); // before the title's shutdown routines, which call its drain method (spec/oxos_internal/34 §4.3)
+        title_network::USE use = title_network::Use();
+        if (title_network::CardReleased())
+            oxos_log("Network: the title took the network card back (an early XDK title): no network debugging during it.");
+        else if (use.Attached)
+            oxos_log("Network: the title shared the card: %lu frames to it, %lu from it.", use.FramesIn, use.FramesOut);
+        gdb_stub::network_transport::SetServiceRequest(nullptr);
+        KeRemoveQueueDpc((PKDPC)ServiceDpcStorage);
+        Port->UnregisterTransport(Port->Transport());
+        gdb_stub::network_transport::Stop();
+        FreeNetworkMemory();
+        NetworkRunning = false;
+    }
 }

@@ -124,10 +124,10 @@ is there), bit 5 (room), bit 6 (all sent), RBR, THR; nothing else is read.
   so a stopped stub never sees it and cannot hold it back.
 - A byte that finds no room within about 200 000 LSR polls (about 0.2 s) is dropped (`WriteByte` FALSE).
 
-### 4.2 A network transport (later)
-A future extension (for titles that do not use the network) drives the network card polled, carries the protocol's bytes in UDP or TCP, and registers its
-`OXOS_DEBUG_TRANSPORT` in its `ExtensionStart`; `oxos_gdb.xos` then talks over it from that moment, in that launch and every later one the extension
-registers in. Its rules are §4's.
+### 4.2 A network transport
+A transport that drives the network card polled and carries the protocol's bytes over TCP registers its `OXOS_DEBUG_TRANSPORT` with the port; the stub then
+talks over it from that moment, in that launch and every later one it registers in. Its rules are §4's. `oxos_gdb.xos` has one built in (`transport = network`
+in `oxos_gdb.ini`, 2026-11-28).
 
 ## 5. A `GDB=1` kernel's own stub
 `make -C kernel GDB=1 [GDB_WAIT=1]` builds `shared/gdb_stub` into the kernel (only then: release kernels carry the port, not the stub). After the processor
@@ -193,6 +193,8 @@ again in the next launch's `ExtensionStart`.
   again (the path `TitleLoaded` gave). The reply is a stop where the target is now; the launch follows when gdb resumes it (gdb's `run` does at once), and
   §6.2's library stop comes with the new title.
 - **`monitor launch [PATH]`**: the same, started when gdb continues.
+- **`monitor wait on|off`** (2026-11-28): `wait_for_gdb` for the session, kept across launches until `off` whatever `oxos_gdb.ini` says: the title (`monitor
+  title`) stops at its start until gdb attaches (spec/oxos_internal/52 §7 uses it for F5).
 - PATH is a `\Device\...` path, or a drive letter as the title loader's users write it (C: Partition2, D: the disc, E: Partition1, F: Partition6, G:
   Partition7, X:/Y:/Z: Partition3-5); `/` stands for `\`. A launch is started at passive level by `oxos_gdb.xos`'s run loop or a `GDB=1` kernel's launcher
   thread (§5), through the title launcher (`SwitchTitle`: the title's threads suspended, the launch data page, the quick reboot).

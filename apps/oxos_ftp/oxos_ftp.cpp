@@ -68,6 +68,9 @@ constexpr SERVER_NAME ServerNameText = MakeServerName();
 constexpr const char *ServerName = ServerNameText.Text;
 
 constexpr unsigned short ControlPort = 21;
+// Discovery (spec/oxos_internal/52 §7): a datagram "OXOS?" to this UDP port (a broadcast) gets "oxos_ftp MAC IP" back, so a PC finds the FTP server of the
+// console whose debugger it knows (the debugger's MAC address is the console's with bit 0 of the last byte set).
+constexpr unsigned short DiscoveryPort = 2161;
 constexpr int MaxSessions = 8;
 constexpr SIZE_T SessionStack = 64 * 1024; // each client's thread, and the network's
 constexpr NTSTATUS STATUS_NOT_SAME_DEVICE = (NTSTATUS)0xC00000D4;
@@ -1289,6 +1292,32 @@ DWORD WINAPI SessionThread(LPVOID parameter) {
 // --- The network --------------------------------------------------------------------------------------------------
 
 // Starts the network (DHCP, else the fixed address), then accepts clients, each in a thread of its own.
+// Answers discovery datagrams (DiscoveryPort) for as long as the server runs.
+DWORD WINAPI DiscoveryThread(LPVOID) {
+    int s = lwip_socket(AF_INET, SOCK_DGRAM, 0);
+    sockaddr_in a = {};
+    a.sin_family = AF_INET;
+    a.sin_port = htons(DiscoveryPort);
+    a.sin_addr.s_addr = INADDR_ANY;
+    if (s < 0 || lwip_bind(s, reinterpret_cast<sockaddr *>(&a), sizeof(a)) != 0) {
+        Log("discovery: cannot listen on UDP port %u", DiscoveryPort);
+        return 0;
+    }
+    for (;;) {
+        char question[16];
+        sockaddr_in from = {};
+        socklen_t length = sizeof(from);
+        int n = lwip_recvfrom(s, question, sizeof(question), 0, reinterpret_cast<sockaddr *>(&from), &length);
+        if (n < 5 || std::memcmp(question, "OXOS?", 5) != 0)
+            continue;
+        const u8_t *mac = g_pnetif->hwaddr;
+        char answer[64];
+        int size = std::snprintf(answer, sizeof(answer), "oxos_ftp %02x:%02x:%02x:%02x:%02x:%02x %s", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5],
+                                 ip4addr_ntoa(netif_ip4_addr(g_pnetif)));
+        lwip_sendto(s, answer, size, 0, reinterpret_cast<sockaddr *>(&from), length);
+    }
+}
+
 DWORD WINAPI ServerThread(LPVOID) {
     nx_net_parameters_t dhcp = {};
     dhcp.ipv4_mode = NX_NET_DHCP;
@@ -1314,6 +1343,8 @@ DWORD WINAPI ServerThread(LPVOID) {
         return 1;
     }
     Log("ftp://%s/  (any user name and password)", ip4addr_ntoa(netif_ip4_addr(g_pnetif)));
+    if (HANDLE discovery = CreateThread(nullptr, SessionStack, DiscoveryThread, nullptr, 0, nullptr))
+        CloseHandle(discovery);
 
     int listener = lwip_socket(AF_INET, SOCK_STREAM, 0);
     sockaddr_in a = {};

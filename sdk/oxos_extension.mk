@@ -36,7 +36,8 @@ ifeq ($(wildcard $(OXOS_LIBRARIES)),)
 $(OXOS_LIBRARIES):
 	$(error $(OXOS_LIBRARIES) is missing: build extensions with the SDK as it ships (make -C sdk: build/sdk/oxos_sdk/))
 endif
-OXOS_HEADERS := $(wildcard $(OXOS_SDK)/include/*.h)
+# The headers every object depends on: the SDK's, and any an extension lists in EXTRA_OXOS_HEADERS (its own, shared code's).
+OXOS_HEADERS := $(wildcard $(OXOS_SDK)/include/*.h) $(EXTRA_OXOS_HEADERS)
 
 # --- One extension: $(1) its name, $(2) its sources
 

@@ -92,8 +92,8 @@ static void StatusPath(const char *Prefix, const char *Path) {
 static void UpdateScreen() {
     char address[20];
     network::IpAddressText(address, sizeof(address));
-    const char *network = network::NetworkState() == NetNoLink   ? "Connect a network cable."
-                          : network::NetworkState() == NetAsking ? "Asking the network for an address..." : nullptr;
+    const char *network = network::NetworkState() == network::NetNoLink   ? "Connect a network cable."
+                          : network::NetworkState() == network::NetAsking ? "Asking the network for an address..." : nullptr;
     const char *status = Server->Status[0] ? Server->Status : network;
     char shown[sizeof(Server->Shown)];
     snprintf(shown, sizeof(shown), "%s|%s", address, status ? status : "Waiting for a browser.");
