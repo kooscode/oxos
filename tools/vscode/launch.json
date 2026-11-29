@@ -23,9 +23,8 @@
             "postDebugTask": "oxos: stop xemu"
         },
         {
-            // F5 on a console over the network (spec/oxos_internal/52 §7): builds with DEBUG=y, sends bin/ (assets included) to E:\oxos_dev\<app>\ over
-            // the console's FTP server and starts the app, which waits for gdb at its start; gdb then attaches over the network with the app's symbols.
-            // Any modchip; oxos_gdb.xos with transport = network and settings.json's oxos.consoleAddress (NAME.local or the debug IP).
+            // F5 over the network: builds, sends bin/ (assets included) to E:\oxos_dev\<app>\ through the console's FTP server, starts the app waiting
+            // for gdb, and attaches (settings.json: oxos.consoleAddress).
             "name": "OXOS: debug on the console over the network",
             "type": "cppdbg",
             "request": "launch",
@@ -46,10 +45,7 @@
             "preLaunchTask": "oxos: send to the console over the network"
         },
         {
-            // Attach over the network to whatever runs on a console (spec/oxos_internal/52): any modchip, oxos_gdb.xos enabled with transport = network
-            // in C:\OXOS\extensions\oxos_gdb.ini, and settings.json's oxos.consoleAddress (the console's debug name, NAME.local, or its debug IP; the
-            // address is also in C:\OXOS\log\extensions.log). Nothing is built or started: gdb attaches to the running title (also one using the network,
-            // through the card it shares with the debugger), with the release kernel's and the extensions' symbols from the library list.
+            // Attaches over the network to whatever runs on the console (settings.json: oxos.consoleAddress); nothing is built or started.
             "name": "OXOS: attach to the console over the network",
             "type": "cppdbg",
             "request": "launch",

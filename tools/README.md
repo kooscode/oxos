@@ -1,59 +1,57 @@
 # Tools
-
-Python scripts for the build machine (the `kernel/Makefile` targets call them; each script's `--help` and docstring give the details), and nxdk console apps
-(built with `make -C kernel <name>`), which draw and read the controllers through SDL3 and the shared text screen in `sdl_screen/`.
+Python scripts for the PC (the `kernel/Makefile` targets call them; details in each one's `--help`) and nxdk console apps (`make -C kernel <name>`).
 
 ## Running and debugging in xemu
-| Tool | What it does |
+| Tool | Does |
 |---|---|
-| `run.py` | Boots a BIOS in an interactive xemu window with an optional disc image, on a copy of the hard disk (or a persistent one with `--state`). Options: widescreen, window size, render scale; `--serial` (debug serial port), `--qmp`, `--memory 128`, `--hd` (HDTV AV pack), `--avpack`, `--encoder`, `--trace-map` (call record on a crash), `--gdb PORT` (paused for gdb). Used by `make run` and its variants. |
-| `xemu_screenshot.py` | Screenshots without anyone at the PC: boots a BIOS in xemu with an optional disc and files of your own copied onto C:, presses buttons on a virtual controller (`--steps wait:30,shot,DOWN:3,shot`; combinations held together: `BLACK+WHITE`, `LT+RT+BACK+BLACK@3.5`) and saves 640x480 PNGs; `--serial FILE` keeps the debug serial port (a `SERIAL=1` kernel's log, titles' `DbgPrint`); `--avpack hdtv` with an EEPROM that has the HD modes on (`run.py --hd --state DIR`) for 480p, 720p and 1080i. It grabs xemu's own window by its X11 id, which works while the lock screen covers it; the docstring says why other ways fail. |
-| `trace.py` | Prints the kernel call tracer's record: the title's last kernel calls with return values, arguments and file names, read from a running xemu over QMP (`make print_trace_dump`), or decoded from a saved dump (`--load`). Filters: `--last`, `--only`, `--hide`, `--all`, `--thread`. |
-| `debug_app.py` | Debugs an nxdk app built with `make DEBUG=y`: builds the debug kernel when needed, packs the app's `bin/` folder as a disc, converts its symbols for gdb and starts xemu paused with the GDB server, printing when a debugger can attach. `--stop` closes it again. |
-| `debug_console.py` | The same on a real console (the Modxo rig): builds, netboots the kernel with the app as the title, power-cycles the console (`--console SERIAL`; others must be off) and waits until gdb can attach on localhost:2159 through the console's logger. Default a `GDB=1` kernel (waits at boot); `--release`: the release kernel with `oxos_gdb.xos`, put on the console's C: over its FTP server the first time (`--remove` takes it off again, the console's `oxos_extensions.ini` as it was); `--mcpx16` for a 1.6; `--stop`, `--check`. |
-| `gdb_bridge.py` | gdb to the console's GDB stub over a serial port (xemu's as TCP, or a USB serial adapter): RSP packets to gdb, the log to the terminal; gdb's bytes go on only after the stub's `gdb: stub ready`. The Modxo logger does the same inside (`console.py log --gdb PORT`). |
-| `oxos_deploy.py` | F5 over the network (spec/oxos_internal/52 §7): an app's `bin/` (assets included) to `E:\oxos_dev\NAME\` through the console's FTP server, which the network debugger starts when it is not running (found by its discovery answer), then the app started, waiting for gdb at its start; returns once the debugger answers. Standard library only. |
-| `vscode/` | `launch.json`, `tasks.json` and `settings.json` for an nxdk app's `.vscode/` folder: F5 builds the app, starts xemu through `debug_app.py` and attaches gdb; on a console (`oxos.console` in `settings.json`) through `debug_console.py --release`, or a `GDB=1` kernel ([`kernel/README.md`](../kernel/README.md), "Debugging"). |
-| `iso_launcher/` | Console app: mounts the disc image named in its `iso.txt` (or the image next to it) and starts its title; `mount_iso.h` gives dashboards the same `MountISO` / `UnmountISO` ([`spec/oxos_internal/16`](../spec/oxos_internal/16_virtual_discs.md)). `make run_iso ISO='F:\titles\x.iso'` runs it in xemu; `make test_iso` tests it. |
-| `oxos_isonator/` | Makes game folders (disc image + launcher) from disc images or extracted games, for OXOS and any BIOS with the NKPatcher virtual disc device. [`oxos_isonator/README.md`](oxos_isonator/README.md). |
-| `sdl_screen/` | Shared by the console apps: SDL3's start-up, a text screen drawn by the GPU (8x16 characters inside a TV-safe margin, a highlighted row, a picture under the text, a status box at the top right with a progress fill), the controllers' buttons, and the shutdown before a title starts (SDL and the USB host stop first). An app adds `sdl_screen.cpp` to its sources and includes `sdl_screen.mk`. |
-| `title_launcher/` | Console app: lists the disc images, game folders and XBEs in `F:\games`, `F:\titles` and `F:\Applications` (the old `F:\Tools` still works) and starts the one picked (D-pad, A). |
-| `mkcci/` | A host tool that converts a disc image (.iso) to CCI: `make -C tools/mkcci`, then `build/tools/mkcci/mkcci IN.iso OUT [--split]`. It writes `OUT.cci`, or `OUT.1.cci` + `OUT.2.cci` when the CCI would pass 4 GB (or with `--split`, cut at the middle sector). It then decodes every part and compares it with the input. |
-| `vsplash/` | Previews the vector boot splash with the kernel's own renderer (`shared/graphics/vector_renderer.cpp`): `make -C tools/vsplash && build/tools/vsplash/vsplash SCENE.bin OUT` writes the scene's start and end pictures as PPM files (the boot splash shows the end picture; `make -C kernel oxos_intro_video` makes the test video from it). SCENE.bin comes from `tools/svg_splash.py`. |
-| `xbe_launcher/` | An nxdk title that launches the XBE named in its disc's `launch.txt` (e.g. `F:\apps\demo\default.xbe`) the way a dashboard does, or shows why it cannot. `make run_xbe XBE=...` builds it and a disc with it, and boots that disc on an exFAT disk. |
-| `fbshot.py` | Boots a BIOS with no disc, waits, and saves the screen (the NV2A scanout surface) as a PNG; for checking what the kernel or dashboard drew without a window. |
-| `qmphmp.py` | Sends monitor (HMP) commands to a running xemu through its QMP socket, with optional `sleep:N` steps; a small helper for poking at a running console by hand. |
-| `gen_trainers_ini.py` | Writes `oxos_trainers.ini`, Universal Trainers' settings (spec/oxos_internal/37), from the trainer pack: a section per title ID with the game's name, the trainer file, `trainer_enabled = no` and every cheat as `N. name = yes/no`; `make -C kernel extensions` runs it. |
-| `regression.py` | The full regression run behind `make regression`: the host unit tests, then every xemu test phase, with one summary of results, checks and times, and a log per phase in `build/regression/` ([`tests/README.md`](../tests/README.md), "Regression run"). |
-| `fetch.py` | Downloads a file and saves it only if its SHA-256 matches the pinned one; the Makefile uses it to fetch the default hard-disk image (`make hdd_image`). Python standard library only. |
-| `xemu.toml.example` | An example xemu configuration file (boot ROM, BIOS, EEPROM and hard-disk paths), for running xemu by hand. |
+| `run.py` | boots a BIOS in xemu, optionally with a disc (`make run`). Options: `--state`, `--serial`, `--qmp`, `--memory 128`, `--hd`, `--avpack`, `--encoder`, `--trace-map`, `--gdb PORT` |
+| `xemu_screenshot.py` | boots a BIOS, presses buttons, saves 640x480 PNGs, with nobody at the PC: `--steps wait:30,shot,DOWN:3,shot` (held together: `BLACK+WHITE`, `LT+RT+BACK+BLACK@3.5`), `--put`, `--serial FILE`, `--avpack hdtv` |
+| `trace.py` | the title's last kernel calls, from a running xemu (`make print_trace_dump`) or a saved dump (`--load`); `--last`, `--only`, `--hide`, `--all`, `--thread` |
+| `debug_app.py` | an nxdk app (`make DEBUG=y`) in xemu, paused for gdb; `--stop` closes it |
+| `debug_console.py` | the same on a console of the Modxo rig: netboot, power cycle, gdb on `localhost:2159`. `--console SERIAL`, `--release` (with `oxos_gdb.xos`), `--remove`, `--mcpx16`, `--stop`, `--check` |
+| `gdb_bridge.py` | gdb to the console's debugger over a serial port (xemu's, or a USB serial adapter); the log in the terminal |
+| `oxos_deploy.py` | F5 over the network: an app's `bin/` to `E:\oxos_dev\NAME\` through the console's FTP server, then started waiting for gdb (spec/oxos_internal/52 §7) |
+| `vscode/` | `launch.json`, `tasks.json`, `settings.json` for an nxdk app's `.vscode/` ([`kernel/README.md`](../kernel/README.md), "Debugging with gdb or VS Code") |
+| `iso_launcher/` | console app: mounts the disc image in its `iso.txt` (or next to it) and starts it; `mount_iso.h` for dashboards (spec/oxos_internal/16) |
+| `oxos_isonator/` | game folders (image + launcher) from disc images or extracted games ([README](oxos_isonator/README.md)) |
+| `sdl_screen/` | the console apps' shared SDL3 text screen, buttons and shutdown before a launch |
+| `title_launcher/` | console app: lists and starts the images, game folders and XBEs in `F:\games`, `F:\titles`, `F:\Applications` |
+| `mkcci/` | ISO to CCI: `make -C tools/mkcci`, then `build/tools/mkcci/mkcci IN.iso OUT [--split]` (checks what it wrote) |
+| `vsplash/` | previews the boot splash scene: `build/tools/vsplash/vsplash SCENE.bin OUT` |
+| `xbe_launcher/` | starts the XBE in its disc's `launch.txt` as a dashboard does (`make run_xbe XBE=...`) |
+| `fbshot.py` | saves what the kernel drew (the scan-out surface) as a PNG, no window needed |
+| `qmphmp.py` | HMP commands to a running xemu over QMP, with `sleep:N` steps |
+| `gen_trainers_ini.py` | writes `oxos_trainers.ini` from the trainer pack (spec/oxos_internal/37) |
+| `regression.py` | `make regression` ([`tests/README.md`](../tests/README.md), "Regression run") |
+| `fetch.py` | downloads a file and keeps it only if its SHA-256 matches |
+| `xemu.toml.example` | an example xemu configuration, for running xemu by hand |
 
 ## Real consoles
-| Tool | What it does |
+| Tool | Does |
 |---|---|
-| `netboot/` | Boots kernels over the network: flash `make -C kernel netboot` once, then `netboot/netboot.py IMAGE` serves any OXOS image to the console at each power-on (the console boots its own kernel when no PC answers). See `netboot/README.md`. |
-| `modxo/` | The Modxo debug rig's PC side: `console.py` logs COM1, POST codes and the modchip's LPC status, and presses the console's power button (`on`, `off`, `cycle`); `bootrun.py` boots N times and classifies each boot; `flash_uf2.sh` reflashes the Pico over USB. Needs Modxo's `oxos` firmware branch. See `modxo/README.md`. |
-| `statedump/` | A header that prints the CPU, chipset and GPU state a kernel leaves behind, for comparing kernels (`make STATEDUMP=1`). [`statedump/README.md`](statedump/README.md). |
-| `mcpx_dump/` | Dumps a console's MCPX boot ROM (MCPX 1.0 and 1.1) over the network: `mcpx_dump.py build` makes a flash image from your own retail BIOS and `make -C kernel mcpx_dump`'s payload, `mcpx_dump.py receive` saves and checks the dump. See `mcpx_dump/README.md`. |
+| `netboot/` | boots kernels (and a title) served by the PC ([README](netboot/README.md)) |
+| `modxo/` | the Modxo rig: COM1 and POST log, power button, reflashing ([README](modxo/README.md)) |
+| `statedump/` | prints the CPU, chipset and GPU state a kernel leaves (`make STATEDUMP=1`; [README](statedump/README.md)) |
+| `mcpx_dump/` | dumps a console's MCPX boot ROM over the network ([README](mcpx_dump/README.md)) |
 
 ## Building the BIOS and test titles
-| Tool | What it does |
+| Tool | Does |
 |---|---|
-| `mkbios.py` | Packs the kernel into a 1 MB BIOS image: our 2BL, reset code and Cromwell's X-codes (`--open`, the default build), or into your own BIOS's layout (`--base`). Compresses the kernel with `lzx.py` and adds the boot splash: an SVG as a vector scene (`svg_splash.py`). |
-| `harden_xcodes.py` | Adds write checks to the X-code program in the built X-code bank: waits for the GPU to take its first write, and reads back and repeats each memory set-up write once, moving every jump to its original target ([spec 27](../spec/oxos_internal/27_xcode_write_checks.md)). |
-| `svg_splash.py` | Turns an SVG into the vector boot splash's scene (`mkbios.py` calls it for a `--splash` file ending in `.svg`): scaled to the full width, curves flattened, strokes outlined, gradients and blur/glow filters kept; `data-oxos-phase="start"`/`"end"` marks what the animation fades from and to ([spec 00](../spec/oxos_internal/00_boot_splash.md) §1.1). With an output ending in `.h`, a C++ header holding the scene, for an app that draws it with the kernel's vector renderer (the trainer menu's logo). |
-| `lzx.py` | The LZX compressor (and a small decoder for self-checks) for the kernel stream the 2BL unpacks at boot. |
-| `gen_def.py` | Generates the kernel's export `.def` file from `kernel/exports.tsv`: every function and variable at its ordinal (variables as data exports), under the kernel symbol its `kernel_symbol` column names when it has one; the two debugger-only rows are kept in the table but not exported. |
-| `gen_oxos_sdk.py` | Generates the kernel extension SDK's kernel files from the kernel (`make -C kernel test_extensions` runs it): `sdk/include/oxos_kernel.h` (every kernel function and the C library, with their types), `sdk/src/oxoskrnl.def` (the import library's exports), `sdk/src/oxos_c_library.cpp` (the C functions the kernel does not have itself) and `sdk/src/kernel_table_check.c` (a link check of every prototype). |
-| `link_kernel_modules.py` | Links the kernel modules (`kernel/modules/`) into one image at 0xB0000000 against the kernel's addresses (spec/oxos_internal/43); `mkbios.py --kernel-modules` appends it to the kernel image. |
-| `check_c_library_use.py` | Runs after every kernel link: fails when OXOS's own code calls one of the Xbox kernel's `Rtl*` string, memory or formatting functions instead of the C library (`kernel/src/runtime/c_library.h`). |
-| `gen_av_tables.py` | Writes the video encoder tables (`kernel/src/hardware/video/video_modes.inc`) from the encoder specs `spec/stock/18_conexant_encoder.md`, `19_focus_encoder.md` and `20_xcalibur_encoder.md` (their register maps), with the NV2A timing of each SD row derived from the encoder's own settings (`spec/oxos_internal/02_display_modes.md` §1). `--out FILE` writes the tables; `--check FILE` fails if FILE is stale. |
-| `make_kernel_symbols.py` | Runs after every kernel link without `DEBUG=1`: `oxoskrnl.elf`, gdb's symbols for the kernel (the kernel file as ELF plus every name in its linker map), which the release zip ships in `symbols/` ([`spec/oxos_internal/51_gdb_debugger.md`](../spec/oxos_internal/51_gdb_debugger.md) §7.1). |
-| `check_kernel_layout.py` | Runs after every kernel link: fails when kept code uses a symbol of the boot-only sections (`.xka`, `.xkb`; an inline function or constant the linker took from a boot-only file), or when the initialised `.data` outgrows its quick-reboot copy ([`spec/oxos_internal/18_boot_memory.md`](../spec/oxos_internal/18_boot_memory.md) §5). |
-| `mkucode.py` | Picks the Xbox CPU's microcode updates (platform 4) out of Intel's published microcode files into the include file the kernel loads at boot. |
-| `padcal_check.py` | Checks that OXOS's NV2A pad calibration (`kernel/boot/bl.cpp`) makes exactly the writes of a reference routine (spec/stock/21 §3), running both in the Unicorn CPU emulator with the same inputs. Needs your own reference BIOS; not part of the build. |
-| `nxdk_app.mk` | The build rules every OXOS console app shares (nxdk, SDL3 and `sdl_screen/`): an app's Makefile sets its title and sources and includes it; output goes to `build/<its folder>`. |
-| `unit_tests.sh` | Builds and runs the host unit tests (`tests/unit/`), optionally with coverage; `make release` runs it. |
-| `mkxbe.py` | Converts a PE linked at 0x10000 into an XBE (headers, certificate, section digests); used for the kernel test title (`tests/kernel_test_title`) the boot tests run. |
+| `mkbios.py` | packs the kernel and splash into a BIOS image (`--open`, the default; `--base` your own BIOS's layout) |
+| `harden_xcodes.py` | adds write checks to the X-codes (spec/oxos_internal/27) |
+| `svg_splash.py` | an SVG to the splash scene, or to a C++ header for an app (spec/oxos_internal/00 §1.1) |
+| `lzx.py` | the LZX compressor for the kernel stream |
+| `gen_def.py` | the kernel's export `.def` from `kernel/exports.tsv` |
+| `gen_oxos_sdk.py` | the SDK's kernel header, import library and C library from the kernel (`make -C kernel test_extensions` runs it) |
+| `link_kernel_modules.py` | links `kernel/modules/` at 0xB0000000 against the kernel (spec/oxos_internal/43) |
+| `check_c_library_use.py` | after every link: fails when OXOS code calls an `Rtl*` string function instead of the C library |
+| `gen_av_tables.py` | the video encoder tables from the encoder specs; `--out FILE`, `--check FILE` |
+| `make_kernel_symbols.py` | after every link: `oxoskrnl.elf`, the kernel's symbols for gdb (spec/oxos_internal/51 §7.1) |
+| `check_kernel_layout.py` | after every link: fails when resident code uses boot-only symbols, or `.data` outgrows its copy (spec/oxos_internal/18 §5) |
+| `mkucode.py` | the Xbox CPU's microcode from Intel's files |
+| `padcal_check.py` | checks the pad calibration against a reference BIOS of your own in Unicorn (spec/stock/21 §3); not part of the build |
+| `nxdk_app.mk` | the build rules every OXOS console app shares |
+| `unit_tests.sh` | builds and runs the host unit tests (`--coverage`) |
+| `mkxbe.py` | a PE at 0x10000 to an XBE (the kernel test title) |
 
-The tests' own helpers (`tests/boot_test.py`, `tests/mkxiso.py`, `tests/mkudf.py`, `tests/qcow2.py`, ...) live in `tests/`.
+The tests' own helpers (`boot_test.py`, `mkxiso.py`, `qcow2.py`, ...) are in `tests/`.

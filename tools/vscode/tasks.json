@@ -4,8 +4,8 @@
         {
             "label": "oxos: build (debug)",
             "type": "shell",
-            "command": "make",
-            "args": ["-j8", "DEBUG=y"],
+            // clang's folder on the PATH (/opt/llvm-20.1.8 when it is there): nxdk calls clang, lld-link and llvm-lib by name.
+            "command": "PATH=\"$([ -d /opt/llvm-20.1.8/bin ] && echo /opt/llvm-20.1.8/bin || dirname \"$(readlink -f \"$(command -v clang)\")\"):$PATH\" make -j$(nproc) DEBUG=y",
             "options": {
                 // LDFLAGS: a symbol table next to the DWARF, so gdb knows the nxdk library's functions (built without -g) and `next` steps over them.
                 // CXXFLAGS: gdb names C++ functions from the debug information (it cannot demangle Microsoft-style names). Environment variables, so an
@@ -14,7 +14,7 @@
                     "LDFLAGS": "-debug:dwarf",
                     "CXXFLAGS": "-mllvm -dwarf-linkage-names=Abstract",
                     "NXDK_DIR": "${config:oxos.nxdkDir}",
-                    "PATH": "${config:oxos.nxdkDir}/bin:/usr/lib/llvm-18/bin:${env:PATH}"
+                    "PATH": "${config:oxos.nxdkDir}/bin:${env:PATH}"
                 }
             },
             "group": "build",
@@ -38,9 +38,7 @@
             }
         },
         {
-            // A console on the network (any modchip, oxos_gdb.xos with transport = network, settings.json's oxos.consoleAddress): bin/ (assets included) to
-            // E:\oxos_dev\<app>\ through the console's FTP server, which the debugger starts when it is not running; then the app starts and waits for gdb
-            // at its start (tools/oxos_deploy.py). No netboot, no power cycle.
+            // bin/ (assets included) to E:\oxos_dev\<app>\ through the console's FTP server, then the app starts waiting for gdb (tools/oxos_deploy.py).
             "label": "oxos: send to the console over the network",
             "type": "shell",
             "command": "python3",

@@ -4,43 +4,45 @@ INSTALL
 1. Flash the BIOS image for your console from OXOS\bios\ to your modchip:
      1.0 - 1.4 : bios_v@VERSION@_256k.bin (256 KB bank) or bios_v@VERSION@.bin (1 MB bank)
      1.6       : bios_1.6_v@VERSION@_256k.bin (only this one works on a 1.6)
-2. Copy the whole OXOS folder, as it is, with everything in it, to the console's
-   C: drive, so that it becomes C:\OXOS (on an exFAT disk: /C/OXOS).
-     - Easiest: hold X while the console boots, open the web address it shows
-       in a browser, go to C: and upload the entire OXOS folder at once.
-     - Or: start OXOS\apps\oxos_ftp.xbe and copy the folder with any FTP client.
+2. Copy the whole OXOS folder to C:, so it becomes C:\OXOS (exFAT: /C/OXOS):
+     - hold X at boot, open the address shown in a browser, upload OXOS to C:
+     - or start OXOS\apps\oxos_ftp.xbe and copy it with any FTP client.
 
 UPDATING
-Copy the OXOS folder again, but keep your own .ini files if you changed them
-(C:\OXOS\oxos_settings.ini, C:\OXOS\oxos_extensions.ini,
-C:\OXOS\extensions\oxos_trainers.ini, C:\OXOS\extensions\oxos_igs.ini),
-and add the sections that are new in this release's copies to yours.
+Copy the OXOS folder again, but keep the .ini files you changed:
+oxos_settings.ini, oxos_extensions.ini, extensions\oxos_trainers.ini,
+extensions\oxos_igs.ini; add this release's new sections to them.
 
 IN-GAME SHORTCUTS
-LT + RT + BACK + BLACK in any title shows "IN GAME RESET" and resets the console.
-More shortcuts (start any XBE, e.g. the FTP server on BLACK + WHITE):
-C:\OXOS\extensions\oxos_igs.ini. Without the extension (safe mode, B held at
-power on), hold LT + RT + BACK + BLACK for 3 seconds.
+- LT + RT + BACK + BLACK: reset ("IN GAME RESET").
+- Your own shortcuts to start any XBE: C:\OXOS\extensions\oxos_igs.ini.
+- Safe mode (B held at power on): hold LT + RT + BACK + BLACK for 3 seconds.
 
 TOASTS
-Each title's video mode shows for 2 seconds ("Video Mode: 720p"). Off:
-show_video_mode = no under [toasts] in C:\OXOS\oxos_settings.ini.
-If a title leaves the sound chip frozen, "Audio Codec Frozen - Restarting"
-shows and the console restarts into the same launch, with sound.
+- "Video Mode: 720p" for 2 seconds at each title; off: show_video_mode = no
+  under [toasts] in C:\OXOS\oxos_settings.ini.
+- "Audio Codec Frozen - Restarting": a title froze the sound chip; the console
+  restarts into the same launch, with sound.
 
 DEBUGGING (developers)
-OXOS\extensions\oxos_gdb.xos lets gdb on a PC debug titles and the kernel; it
-ships off (oxos_extensions.ini, [oxos_gdb]). In its oxos_gdb.ini:
-  transport = network   over the LAN, any modchip. The debugger gets its own
-                        address and name (C:\OXOS\log\extensions.log shows
-                        them): gdb connects to oxos-XXXXXX.local:2159. Titles
-                        that use the network keep it.
-  transport = serial    over the console's serial port (a Modxo), the default.
-symbols\ holds each kernel's symbols for gdb (oxoskrnl.elf; symbols\1.6\ for
-the 1.6 image): not for the console.
+gdb on a PC debugs titles and the kernel (OXOS\extensions\oxos_gdb.xos).
+1. Turn it on: enabled = yes under [oxos_gdb] in C:\OXOS\oxos_extensions.ini
+   (settings: C:\OXOS\extensions\oxos_gdb.ini).
+2. Start any title.
+3. Connect, over the network (any modchip; titles keep their network):
+     gdb-multiarch -ex "target extended-remote oxos-gdb.local:2159"
+   or over the serial port (a Modxo, its logger running as
+   tools/modxo/console.py log SERIAL --gdb 2159):
+     gdb-multiarch -ex "target extended-remote localhost:2159"
+The debugger's IP: C:\OXOS\log\extensions.log (logging_enabled = yes).
+
+In gdb: Ctrl-C stops the title, "continue" resumes it, "monitor launch PATH"
+starts an XBE. symbols\oxoskrnl.elf (symbols\1.6\ for the 1.6 image) names
+the kernel's functions: gdb-multiarch symbols\oxoskrnl.elf -ex "target ...".
+VS Code and more: kernel/README.md, "Debugging with gdb or VS Code".
 
 EXFAT DISKS
-Titles see an exFAT disk as exFAT. For a title that only accepts FATX:
+Titles see an exFAT disk as exFAT; for one that needs FATX:
 show_exfat_as_fatx = yes under [storage] in C:\OXOS\oxos_settings.ini.
 
 More: https://github.com/kooscode/oxos

@@ -130,16 +130,16 @@ static bool StartNetwork(GDB_STATE &State, const OXOS_DEBUG_TRANSPORT &Registere
     ULONG type, length;
     if (!NT_SUCCESS(ExQueryNonVolatileSetting(0x101, &type, s.Mac, sizeof(s.Mac), &length)) || !(s.Mac[0] | s.Mac[1] | s.Mac[2] | s.Mac[3] | s.Mac[4]))
         memcpy(s.Mac, "\x02\x58\x42\x4F\x58\x30", 6); // locally administered, when the EEPROM has none
-    UCHAR factoryLast = s.Mac[5];
     memcpy(s.TitleMac, s.Mac, 6);
     s.TitleMac[5] &= ~1; // the title's: the card's station address
     s.Mac[5] |= 1;       // the debugger's (the stack takes the frames sent to it)
     s.TitleFrame = title_network::FrameForTitle;
+    // The debug name: `name` without a ".local" the user may have written (mDNS adds it), or oxos-gdb.
     const char *name = oxos_setting("name");
-    if (name && name[0])
-        strlcpy(HostName, name, sizeof(HostName));
-    else
-        snprintf(HostName, sizeof(HostName), "oxos-%02x%02x%02x", s.Mac[3], s.Mac[4], factoryLast);
+    strlcpy(HostName, name && name[0] ? name : "oxos-gdb", sizeof(HostName));
+    size_t nameLength = strlen(HostName);
+    if (nameLength > 6 && strcasecmp(HostName + nameLength - 6, ".local") == 0)
+        HostName[nameLength - 6] = 0;
     s.HostName = HostName;
     const char *port = oxos_setting("port");
     s.TcpPort = TcpPort = port && port[0] ? (USHORT)strtoul(port, nullptr, 10) : DEFAULT_PORT;
@@ -200,8 +200,11 @@ static BOOLEAN ExtensionStart(void) {
     auto &state = *static_cast<GDB_STATE *>(oxos_state());
     auto &session = state.Session;
     const char *transportSetting = oxos_setting("transport");
-    bool both = transportSetting && strcasecmp(transportSetting, "both") == 0;
-    bool network = both || (transportSetting && strcasecmp(transportSetting, "network") == 0);
+    // serial, network, or both (the default: also when the setting is missing or empty).
+    bool serialOnly = transportSetting && strcasecmp(transportSetting, "serial") == 0;
+    bool networkOnly = transportSetting && strcasecmp(transportSetting, "network") == 0;
+    bool both = !serialOnly && !networkOnly;
+    bool network = !serialOnly;
     gdb_stub::serial_transport::Start();
     gdb_stub::Start(session, *Port, gdb_stub::serial_transport::Transport());
     if (network)

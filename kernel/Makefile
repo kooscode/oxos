@@ -764,6 +764,11 @@ OXOS_FTP_XBE := $(APPS_BUILD)/apps/oxos_ftp/bin/default.xbe
 $(OXOS_FTP_XBE): $(NXDK_READY) $(SDL_SCREEN) $(OXOS_FTP_DIR)/oxos_ftp.cpp $(OXOS_FTP_DIR)/Makefile
 	$(NXDK_ENV) $(MAKE) -C $(OXOS_FTP_DIR) -j8
 oxos_ftp: $(OXOS_FTP_XBE)
+# Any nxdk app's debug build (DEBUG=y, into build/<its folder>_debug), for VS Code's debug configurations: make nxdk_app_debug APP=../apps/oxos_ftp.
+# nxdk fetched first, the same LLVM as every other build; LDFLAGS: a symbol table next to the DWARF, so gdb knows the nxdk library's functions.
+nxdk_app_debug: $(NXDK_READY)
+	$(if $(APP),,$(error APP=path/to/app is missing))
+	$(NXDK_ENV) LDFLAGS=-debug:dwarf $(MAKE) -C $(abspath $(APP)) -j$(shell nproc) DEBUG=y
 # The boot video player (apps/oxos_boot_video) is below, after the video decoders it needs.
 
 test_iso: $(ISO_LAUNCHER_XBE) $(TEST_TITLE).xbe $(HDD_FETCH)
@@ -936,4 +941,4 @@ run_stock: $(PLAY_FETCH)
 clean:
 	rm -rf $(OUT)
 
-.PHONY: all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_memory test_gdb test_gdb_extension test_gdb_network regression extensions release_zip nxdk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher apps oxos_ftp oxos_boot_video oxos_intro_video test_boot_video test_iso iso_disc run_iso video_libraries video_decode_title
+.PHONY: all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_memory test_gdb test_gdb_extension test_gdb_network regression extensions release_zip nxdk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher apps oxos_ftp nxdk_app_debug oxos_boot_video oxos_intro_video test_boot_video test_iso iso_disc run_iso video_libraries video_decode_title

@@ -1,5 +1,5 @@
 // Multicast DNS for the network stack (RFC 6762): a question for Settings.HostName + ".local" (A or ANY) gets our IPv4 address, so a PC finds the console by
-// name (gdb's `target extended-remote oxos-9eccb7.local:2159`, spec/oxos_internal/52 §4.1) without a DNS server. Answers only: no probing, no announcements,
+// name (gdb's `target extended-remote oxos-gdb.local:2159`, spec/oxos_internal/52 §4.1) without a DNS server. Answers only: no probing, no announcements,
 // no other record types.
 #include <network/network_internal.h>
 

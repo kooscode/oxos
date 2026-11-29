@@ -2,8 +2,12 @@
     // Start debugging even when the Problems panel lists errors: VS Code counts every error in the workspace (such as IntelliSense's) after the pre-launch
     // task, not just the task's own.
     "debug.onTaskErrors": "debugAnyway",
-    // The console the Console configurations debug on (the Modxo rig): its Pico's serial number, as tools/modxo/console.py lists them (empty: the only
-    // one connected); "1" when it is a 1.6, whose kernels are their own build.
+    // The "Modxo" configurations' console: its Pico's serial number, as tools/modxo/console.py lists them (empty: the only one connected); "1" for a 1.6.
     "oxos.console": "",
-    "oxos.consoleMcpx16": "0"
+    "oxos.consoleMcpx16": "0",
+    // The console's debug name (oxos_gdb.ini's name, with .local) or its debug IP: "Any title: attach over the network" connects to it.
+    "oxos.consoleAddress": "oxos-gdb.local",
+    // The kernel whose symbols the "Any title" configurations load, build/kernel/NAME/oxoskrnl.elf: "release" (1.0 - 1.4) or "release_1_6" (a 1.6),
+    // built with make -C kernel release SKIP_TESTS=1; it must be the build the console runs.
+    "oxos.consoleKernel": "release"
 }

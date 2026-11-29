@@ -68,16 +68,16 @@ survives quick reboots.
 ### 3.3 Settings: `C:\OXOS\extensions\oxos_gdb.ini`
 The debugger's own settings file (spec 51 §3) gets the network:
 ```ini
-transport = network        ; how gdb reaches the console: serial, network, or both (gdb on whichever connects)
-name      = oxos-4f5831    ; the console's debug name on the LAN: NAME.local
+transport = both           ; how gdb reaches the console: both (the default; gdb on whichever connects), network, or serial
+name      = oxos-gdb       ; the console's debug name on the LAN: NAME.local
 static_ip =                ; empty: DHCP. A.B.C.D[/BITS] [gateway G] for a fixed address
 port      = 2159           ; the TCP port gdb connects to
 ```
-- **The default name** is `oxos-` and the last three bytes of the factory MAC in hex: unique per console, the same at every boot, nothing to choose. Any
-  name of letters, digits and `-` (up to 63) replaces it.
+- **The default name** is `oxos-gdb` (user, 2026-11-28; first the MAC address's last 3 bytes, `oxos-9eccb7`): one name for every console, so with several on
+  one network each gets its own `name`. Letters, digits and `-` (up to 63); a trailing `.local` is taken off (mDNS adds it).
 - `transport` decides which transports the debugger uses (spec 51 §4): `serial` is today's behaviour (no network driver loaded, the title keeps the card),
   `network` loads the network transport and leaves the serial port to the log, `both` listens on both and talks over the one gdb connected on. Default:
-  `serial`, so a console without the network set up behaves as today.
+  `both` (user, 2026-11-28; also when the setting is missing).
 - The debug dashboard (§8) shows and changes `transport`, `name` and `static_ip`.
 
 ## 4. The network transport

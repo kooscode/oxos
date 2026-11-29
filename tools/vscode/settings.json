@@ -6,9 +6,8 @@
     // it is a 1.6, whose kernels are their own build.
     "oxos.console": "",
     "oxos.consoleMcpx16": "0",
-    // A console debugged over the network (oxos_gdb.ini: transport = network): its debug name with .local (e.g. "oxos-9eccb7.local", from the
-    // console's log) or its debug IP address.
-    "oxos.consoleAddress": "",
+    // The console's debug name (oxos_gdb.ini's name, with .local) or its debug IP, for the "over the network" configurations.
+    "oxos.consoleAddress": "oxos-gdb.local",
     // Start debugging even when the Problems panel lists errors (VS Code counts every error in the workspace after the pre-launch task, not just the task's
     // own).
     "debug.onTaskErrors": "debugAnyway"

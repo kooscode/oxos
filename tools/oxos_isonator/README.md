@@ -1,60 +1,41 @@
 # oxos_isonator
-
-Makes game folders that dashboards list and start as games, from images of your own discs or from extracted game folders. It runs on any platform with Python
-3.8 or later and uses only the standard library.
-
+Makes game folders that dashboards list and start, from images of your own discs or extracted game folders. Python 3.8+, standard library only.
 ```
 Halo 2/
-    Halo 2.iso       the disc image: an XISO, or Halo 2.1.iso + Halo 2.2.iso with --split
-    default.xbe      the launcher
+    Halo 2.iso       the disc image (Halo 2.1.iso + Halo 2.2.iso with --split)
+    default.xbe      the launcher: OXOS's ISO launcher with the game's title ID, name, regions, ratings and artwork
 ```
-
-The launcher is the OXOS [ISO launcher](../iso_launcher) with the game's identity copied in: title ID, title name, alternate title IDs, region, ratings, disc
-number, version, and the title image (`$$XTIMAGE`). Dashboards such as XBMC4Gamers, EvoX and the OXOS title launcher therefore show the game itself, with its
-name, artwork and save data. Starting it mounts the image in its folder as the console's disc through OXOS's virtual disc device
-(`\Device\CdRom1`, rmenhal's NKPatcher interface, [`spec/oxos_internal/16_virtual_discs.md`](../../spec/oxos_internal/16_virtual_discs.md), with the request
-layout of Team Resurgent's [Hermes](https://github.com/Team-Resurgent/Hermes)). It then starts the game the way a disc in the drive starts. The same folder
-works on any BIOS that offers this device.
+Dashboards show the game itself (name, artwork, saves). Starting it mounts the image as the console's disc through the virtual disc device (`\Device\CdRom1`,
+NKPatcher's interface, request layout of [Hermes](https://github.com/Team-Resurgent/Hermes); spec
+[oxos_internal/16](../../spec/oxos_internal/16_virtual_discs.md)), so the folder works on any BIOS that has that device.
 
 ## Usage
 ```
-make -C kernel iso_launcher                      # once: builds build/tools/iso_launcher/bin/default.xbe, the template
+make -C kernel iso_launcher                                        # once: the launcher template
 
-# An extracted game (default.xbe at its top): build an XISO in OUT/<name>/ and its launcher
-tools/oxos_isonator/oxos_isonator.py "extracted/Halo 2" -o games
-
-# Images you already have: only the launcher, next to each image
-tools/oxos_isonator/oxos_isonator.py "games/Halo 2/Halo 2.iso"
-tools/oxos_isonator/oxos_isonator.py games/                       # every game folder (or every image) in games/
-tools/oxos_isonator/oxos_isonator.py xiso/ --own-folder           # a folder of loose images: one folder each
-
-tools/oxos_isonator/oxos_isonator.py --info xiso/                 # what each image holds
+tools/oxos_isonator/oxos_isonator.py "extracted/Halo 2" -o games     # an extracted game: XISO + launcher in games/Halo 2/
+tools/oxos_isonator/oxos_isonator.py "games/Halo 2/Halo 2.iso"       # an image you have: the launcher next to it
+tools/oxos_isonator/oxos_isonator.py games/                          # every game folder or image in games/
+tools/oxos_isonator/oxos_isonator.py xiso/ --own-folder              # loose images: one folder each
+tools/oxos_isonator/oxos_isonator.py --info xiso/                    # what each image holds
 ```
 
-| Option | What it does |
+| Option | Does |
 |---|---|
-| `-o DIR` | where games built from folders go (default: the current folder) |
-| `--split` | cut an image over 4 GB into `NAME.1.iso` + `NAME.2.iso`, for FATX disks. Without it an image is one file: exFAT (OXOS) has no file size limit. An existing image is split in place: the tail is copied to part 2 and the file is shortened to part 1, so no second copy of the whole image is made. |
-| `--own-folder` | move each image (and its second part) into a folder named after it. The launcher starts the image in its own folder, so every game needs a folder of its own. |
-| `--name NAME` | the folder and image name for a game built from a folder (default: the source folder's name) |
-| `--title TEXT` | the title name dashboards show (default: the game's own) |
-| `--verify` | read a built image back and compare every file with the source |
-| `--force` | replace a `default.xbe` that is not a launcher made by this tool |
-| `--launcher XBE` | another ISO launcher build as the template |
-| `--info` | only print each image's kind, size, title and whether it has a title image |
+| `-o DIR` | where games built from folders go (default: here) |
+| `--split` | cuts an image over 4 GB into `NAME.1.iso` + `NAME.2.iso`, for FATX (in place, no second copy) |
+| `--own-folder` | moves each image into its own folder (every game needs one) |
+| `--name NAME` | folder and image name for a game built from a folder |
+| `--title TEXT` | the name dashboards show |
+| `--verify` | reads a built image back and compares every file |
+| `--force` | replaces a `default.xbe` that is not one of this tool's launchers |
+| `--launcher XBE` | another launcher build as the template |
+| `--info` | prints each image's kind, size, title and artwork only |
 
-## Details
-- **Images read:** XISO, and full disc dumps (the game partition at 0x18300000, Microsoft's disc layout), whole or split. CCI images are read by
-  the consoles, not by this tool; `tools/mkcci` makes them.
-- **Images written:** XDVDFS with the volume descriptor at sector 32. Each directory is a balanced binary tree of entries in case-insensitive name order, with
-  no entry crossing a sector and 0xFF as padding. Files are written after the directories, each starting on a sector. File attributes are as on retail discs
-  (0x80 files, 0x10 folders). Only the files themselves are stored, so an image built from a folder is the smallest XISO of that game.
-- **Folders read:** a folder whose `default.xbe` (any letter case) is the game itself is built as a game, even when it holds `.iso` data files of its own; a
-  folder with no `default.xbe`, or only a launcher, is a folder of images.
-- **Names:** XDVDFS names are 8-bit characters, up to 255 bytes. On FATX the folder and image names must be 42 characters or fewer.
-- **The launcher template** must be a plain ISO launcher with no title image. A `default.xbe` already in a game folder is replaced only when it is an OXOS ISO
-  launcher (any build, so running the tool again updates the launchers), so a game's own `default.xbe` is never overwritten without `--force`.
-- **On start** the launcher mounts the image and starts the game without touching the screen. It shows text only when something is wrong (no image, a failed
-  mount).
-- Repackinator (Team Resurgent) does the same job with its own launcher. This tool is a separate implementation (OXOS is GPL-2.0, Repackinator
-  GPL-3.0), and its launcher is the OXOS one.
+## Notes
+- **Reads:** XISO and full disc dumps, whole or split. CCI: the console reads those; `tools/mkcci` makes them.
+- **Writes:** the smallest XISO of the game (XDVDFS, only its files).
+- **A folder** whose `default.xbe` is the game is built as a game; one without (or with only a launcher) is a folder of images.
+- **Names:** on FATX, folder and image names of 42 characters or fewer.
+- **Safe to run again:** it replaces only its own launchers (any build), never a game's `default.xbe` without `--force`.
+- **The launcher** shows text only when something is wrong (no image, a failed mount).

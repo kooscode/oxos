@@ -52,8 +52,7 @@
             "problemMatcher": "$gcc"
         },
         {
-            // The extensions OXOS ships (kernel/extensions/: Universal Trainers and its menu). Ctrl+Shift+B offers every build task; errors show in the
-            // Problems panel.
+            // The extensions OXOS ships (kernel/extensions/: Universal Trainers and its menu, in-game shortcuts, the GDB debugger).
             "label": "oxos: build the extensions",
             "type": "shell",
             "command": "make -C kernel -j$(nproc) extensions",
@@ -94,7 +93,7 @@
             "problemMatcher": []
         },
         {
-            // The console (prototype): the GDB kernel by netboot, the console power-cycled through the Modxo rig; the kernel waits for gdb at boot.
+            // The console: the GDB kernel by netboot, the console power-cycled through the Modxo rig; the kernel waits for gdb at boot.
             "label": "oxos: start kernel on console",
             "type": "shell",
             "command": "python3",
@@ -127,19 +126,11 @@
             "problemMatcher": []
         },
         {
-            // The FTP server's debug build (build/apps/oxos_ftp_debug, tools/nxdk_app.mk with DEBUG=y). NXDK_DIR: nxdk's compiler wrappers read it. LDFLAGS: a
-            // symbol table next to the DWARF, so gdb knows the nxdk library's functions (built without -g) and `next` steps over them.
+            // The FTP server's debug build (build/apps/oxos_ftp_debug), nxdk fetched first (make -C kernel nxdk_app_debug).
             "label": "oxos: build the FTP server (debug)",
             "type": "shell",
-            "command": "make",
-            "args": ["-C", "${workspaceFolder}/apps/oxos_ftp", "-j8", "DEBUG=y"],
-            "options": {
-                "env": {
-                    "NXDK_DIR": "${workspaceFolder}/third_party/nxdk",
-                    "LDFLAGS": "-debug:dwarf",
-                    "PATH": "${workspaceFolder}/third_party/nxdk/bin:/usr/lib/llvm-18/bin:${env:PATH}"
-                }
-            },
+            "command": "make -C kernel nxdk_app_debug APP=../apps/oxos_ftp",
+            "options": {"cwd": "${workspaceFolder}"},
             "group": "build",
             "problemMatcher": ["$gcc"]
         },
@@ -178,20 +169,11 @@
             }
         },
         {
-            // The Universal Trainers menu's debug build (build/kernel/extensions/oxos_trainers/app_debug, tools/nxdk_app.mk with DEBUG=y). NXDK_DIR: nxdk's
-            // compiler wrappers read it. LDFLAGS: a symbol table next to the DWARF, so gdb knows the nxdk library's functions (built without -g) and `next`
-            // steps over them.
+            // The Universal Trainers menu's debug build (build/kernel/extensions/oxos_trainers/app_debug), nxdk fetched first (make -C kernel nxdk_app_debug).
             "label": "oxos: build the Universal Trainers menu (debug)",
             "type": "shell",
-            "command": "make",
-            "args": ["-C", "${workspaceFolder}/kernel/extensions/oxos_trainers/app", "-j8", "DEBUG=y"],
-            "options": {
-                "env": {
-                    "NXDK_DIR": "${workspaceFolder}/third_party/nxdk",
-                    "LDFLAGS": "-debug:dwarf",
-                    "PATH": "${workspaceFolder}/third_party/nxdk/bin:/usr/lib/llvm-18/bin:${env:PATH}"
-                }
-            },
+            "command": "make -C kernel nxdk_app_debug APP=../kernel/extensions/oxos_trainers/app",
+            "options": {"cwd": "${workspaceFolder}"},
             "group": "build",
             "problemMatcher": ["$gcc"]
         },
