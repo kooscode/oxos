@@ -79,7 +79,7 @@ void Start() {
     WriteSuperIO(0x07, 4); // logical device: serial port 1
     WriteSuperIO(0x60, COM1 >> 8);
     WriteSuperIO(0x61, COM1 & 0xFF);
-    WriteSuperIO(0x70, 4);
+    WriteSuperIO(0x70, 0);       // no interrupt line: polled, and IRQ 4 is the network card's (spec/oxos_internal/03 §2)
     WriteSuperIO(0x30, 1);       // activate
     WritePort(SIO_INDEX, 0xAA); // leave the configuration mode
     WritePort(UART_LCR, 0x80);  // the divisor latch: 115200 baud

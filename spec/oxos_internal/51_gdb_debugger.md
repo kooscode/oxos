@@ -131,7 +131,7 @@ COM1 at 0x3F8, a 16550 subset that the XboxDev serial adapter, a debug kit's por
 is there), bit 5 (room), bit 6 (all sent), RBR, THR; nothing else is read.
 - **Set-up** (`serial_transport::Start`): when LSR answers (not 0xFF), nothing: the port is set up already (a `SERIAL=1` kernel), or it is the Modxo with a PC
   attached, which ignores set-up writes and empties its USB buffers when the SuperIO leaves its configuration mode. Otherwise the SuperIO at 0x2E: 0x55
-  (configuration mode), register 0x26 must read 0x2E (else no SuperIO: 0xAA, done); logical device 4 (serial port 1) at 0x3F8, IRQ 4, activated; 0xAA; then
+  (configuration mode), register 0x26 must read 0x2E (else no SuperIO: 0xAA, done); logical device 4 (serial port 1) at 0x3F8, no interrupt line (spec 03 §2), activated; 0xAA; then
   115 200 baud (divisor 1), 8N1, FIFOs on (FCR 7), MCR 3, no interrupts.
 - **The Modxo** (the debug rig, `tools/modxo/README.md`): RBR is read only after LSR bit 0 (otherwise it returns an undefined byte); LSR 0xFF means no
   host (no PC holds DTR). Its firmware (kooscode/modxo, branch `oxos`) takes the PC's power-button command, 0xFD 'P', out of the stream wherever it is,

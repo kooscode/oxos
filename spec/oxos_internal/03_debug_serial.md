@@ -15,8 +15,10 @@ module), and the standard 16550 UART register set.
 ## 2. Bring-up (hardware::InitSerial, first thing in KiSystemStartup, cold and quick boots)
 1. SuperIO configuration port 0x2E (index) / 0x2F (data): write 0x55 to enter configuration mode.
 2. Presence: global register 0x26 (configuration port address, low byte) must read 0x2E. Otherwise write 0xAA and stop: no serial port.
-3. Logical device 4 (serial port 1): register 0x07 = 4; base address 0x60/0x61 = 0x03F8; interrupt 0x70 = 4 (COM1's usual line; interrupts stay disabled in the
-   UART); activate 0x30 = 1.
+3. Logical device 4 (serial port 1): register 0x07 = 4; base address 0x60/0x61 = 0x03F8; interrupt 0x70 = 0, no line (2026-11-29; it was 4, COM1's usual
+   line); activate 0x30 = 1. The port is polled and needs no interrupt, and IRQ 4 is the network card's: in xemu the UART model drives its line low at every
+   access and xemu does not combine the sources of a shared line, so each log line could drop the card's pending level-triggered interrupt for good (the
+   network stopped receiving during disk work, found by XODK's tests with xemu's traces).
 4. Write 0xAA to leave configuration mode.
 5. UART at 0x3F8: LCR = 0x80 (divisor latch), DLL = 1, DLM = 0 (115200 baud), LCR = 0x03 (8N1), FCR = 0x07 (FIFOs on and cleared), MCR = 0x03 (DTR, RTS), IER =
    0 (polled).

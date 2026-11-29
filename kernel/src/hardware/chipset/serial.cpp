@@ -34,7 +34,7 @@ void InitSerial() {
     WriteSio(0x07, 4); // logical device: serial port 1
     WriteSio(0x60, COM1 >> 8);
     WriteSio(0x61, COM1 & 0xFF);
-    WriteSio(0x70, 4);
+    WriteSio(0x70, 0); // no interrupt line: the port is polled, and IRQ 4 is the network card's (spec/oxos_internal/03 §2)
     WriteSio(0x30, 1);     // activate
     outb(SIO_INDEX, 0xAA); // leave configuration mode
 
