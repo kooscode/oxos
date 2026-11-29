@@ -434,13 +434,34 @@ static void BlPadApply(ULONG A, ULONG B, const volatile UCHAR *Breaks, const vol
 }
 
 // The table that the flash header's 0x7C points at, or nullptr when its breakpoints (five pairs from byte 2) do not increase.
-static const volatile UCHAR *BlPadTable() {
-    auto table = (const volatile UCHAR *)(*(volatile ULONG *)0xFF00007C - 0x1000000);
+// The table, copied into Copy (PAD_TABLE_BYTES: the breakpoints and the three row sets of the table method) before the pads are measured, so the measurement
+// and the writes read no flash (spec/oxos_internal/15 §5). Read from flash while calibrating, the same measurements gave other pads now and then on a 1.6
+// (a Modxo), which hung it right after they were written (POST 0x32); copied first, every boot's were the same. Each byte, and the pointer, is read three
+// times and taken as the value two reads agree on; the bytes that disagreed are counted in the record at 0x2334 ('PADT', count) for the kernel's debug log.
+constexpr ULONG PAD_TABLE_BYTES = 0x130;
+static const UCHAR *BlPadTable(UCHAR *Copy) {
+    auto pointer = (volatile ULONG *)0xFF00007C;
+    ULONG p0 = *pointer, p1 = *pointer, p2 = *pointer, disagreements = p0 == p1 && p0 == p2 ? 0 : 1;
+    ULONG address = p0 == p1 || p0 == p2 ? p0 : p1 == p2 ? p1 : 0;
+    auto record = (volatile ULONG *)0x2334;
+    record[0] = 0x54444150; // 'PADT'
+    if (!address) {
+        record[1] = disagreements;
+        return nullptr;
+    }
+    auto table = (const volatile UCHAR *)(address - 0x1000000);
+    for (ULONG i = 0; i < PAD_TABLE_BYTES; i++) {
+        UCHAR r0 = table[i], r1 = table[i], r2 = table[i];
+        if (r0 != r1 || r0 != r2)
+            disagreements++;
+        Copy[i] = r0 == r1 || r0 == r2 ? r0 : r1 == r2 ? r1 : r0;
+    }
+    record[1] = disagreements;
     for (ULONG i = 2; i < 10; i++) {
-        if (table[i] >= table[i + 2])
+        if (Copy[i] >= Copy[i + 2])
             return nullptr;
     }
-    return table;
+    return Copy;
 }
 
 // The measurements A and B: four groups of four readings in the order A, B, A, B, the steadier group of each pair averaged.
@@ -462,7 +483,8 @@ static void BlPadMeasure(ULONG &A, ULONG &B) {
 // chosen from bits 19:18 directly, with the same outcome.
 [[gnu::noinline]] static void BlPadCalibrate() {
     ((volatile BL_PAD_RESULT *)0x2300)->Magic = PAD_NONE;
-    const volatile UCHAR *table = BlPadTable();
+    UCHAR tableCopy[PAD_TABLE_BYTES];
+    const UCHAR *table = BlPadTable(tableCopy);
     if (!table) {
         BlPost(0x33);
         return;
@@ -503,7 +525,8 @@ static void BlPadMeasure(ULONG &A, ULONG &B) {
 [[gnu::noinline]] static void BlPadCalibrateFromEeprom() {
     constexpr ULONG PAD_ROW = 0x13, PAD_ROWS = 5; // a row's bytes, the rows
     ((volatile BL_PAD_RESULT *)0x2300)->Magic = PAD_NONE;
-    const volatile UCHAR *table = BlPadTable();
+    UCHAR tableCopy[PAD_TABLE_BYTES];
+    const UCHAR *table = BlPadTable(tableCopy);
     if (!table) {
         BlPost(0x33);
         return;

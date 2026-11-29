@@ -107,6 +107,9 @@ extern "C" void KiSystemStartup(ULONG arg0, const UCHAR *bootKeys) {
     memory::InitMemoryManager(quick);
     diagnostics::ReportMachineChecksAtBoot(quick);
     diagnostics::ReportRefresh();
+#if XK_DEBUG_SERIAL
+    diagnostics::ReportPadCalibration();
+#endif
     diagnostics::ReportPreviousBootMarks();
     diagnostics::ReportLastWords();
 #if XK_DEBUG_SERIAL

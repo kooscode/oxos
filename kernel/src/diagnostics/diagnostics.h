@@ -34,6 +34,9 @@ void CheckDramRefresh();
 void TakeBootLoaderRecords(bool Quick);
 void ReportMachineChecksAtBoot(bool Quick);     // the CPU signature, microcode and machine-check banks (cleared at a cold boot)
 void ReportMachineCheckBanks(const char *When); // the banks that hold an error
+#if XK_DEBUG_SERIAL
+void ReportPadCalibration(); // the 2BL's NV2A pad calibration and the pad registers now
+#endif
 void ReportRefresh();                           // DRAM refresh that was off, a GPU clock the 2BL put back
 extern ULONG MachineCheckBanks;                 // the CPU's machine-check banks (0: none)
 

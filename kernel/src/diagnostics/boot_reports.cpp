@@ -16,6 +16,8 @@ static ULONG RefreshFoundOff = 0xFFFFFFFF; // the value found when refresh was o
 #if XK_DEBUG_SERIAL
 static ULONG RefreshBootFix[4]; // start.S's record ('RFS0', value), the 2BL's record ('RFEN', value)
 static ULONG GpuClockRecord[5]; // the 2BL's GPU clock record (boot/bl.cpp, physical 0x23E0)
+static ULONG PadRecord[13];     // the 2BL's pad calibration record (boot/bl.cpp BL_PAD_RESULT, physical 0x2300): magic, A, B, strap, the nine values
+static ULONG PadTableRecord[2]; // the 2BL's flash table read record (physical 0x2334): 'PADT', the bytes its three reads disagreed on
 #endif
 
 void CheckDramRefresh() {
@@ -32,6 +34,10 @@ void TakeBootLoaderRecords([[maybe_unused]] bool Quick) {
         RefreshBootFix[i] = Quick ? 0 : ((volatile ULONG *)0x800023D0)[i < 2 ? i + 2 : i - 2];
     for (int i = 0; i < 5; i++) // boot/bl.cpp's GPU clock record at 0x23E0
         GpuClockRecord[i] = Quick ? 0 : ((volatile ULONG *)0x800023E0)[i];
+    for (int i = 0; i < 13; i++) // boot/bl.cpp's pad calibration record at 0x2300
+        PadRecord[i] = Quick ? 0 : ((volatile ULONG *)0x80002300)[i];
+    for (int i = 0; i < 2; i++) // and its flash table read record at 0x2334
+        PadTableRecord[i] = Quick ? 0 : ((volatile ULONG *)0x80002334)[i];
 #endif
 }
 
@@ -73,6 +79,28 @@ void ReportRefresh() {
     }
 #endif
 }
+
+// The NV2A memory pads (spec/oxos_internal/15): what the 2BL measured and wrote at a cold boot, and what the nine registers hold now (a write the NV2A
+// ignored shows as a difference).
+#if XK_DEBUG_SERIAL
+void ReportPadCalibration() {
+    static const ULONG reg[9] = {0x122C, 0x123C, 0x1230, 0x1240, 0x1234, 0x1244, 0x1238, 0x1248, 0x1214}; // boot/bl.cpp BlPadApply's order
+    if (PadTableRecord[0] == 0x54444150) // 'PADT'
+        XK_SERIAL("pads: flash table read 3 times, %lu bytes disagreed\n", PadTableRecord[1]);
+    if (PadRecord[0] != 0x43444150 && PadRecord[0] != 0x45444150) { // 'PADC', 'PADE'
+        if (PadRecord[0])
+            XK_SERIAL("pads: not calibrated (record %08lx)\n", PadRecord[0]);
+        return;
+    }
+    XK_SERIAL("pads: %s method, A %lu B %lu, strap %08lx\n", PadRecord[0] == 0x45444150 ? "EEPROM" : "table", PadRecord[1], PadRecord[2], PadRecord[3]);
+    for (int i = 0; i < 9; i++) {
+        ULONG now = *(volatile ULONG *)(0xFD000000 + reg[i]);
+        XK_SERIAL("pads: %04lx = %08lx%s\n", reg[i], PadRecord[4 + i], now == PadRecord[4 + i] ? "" : " (now different)");
+        if (now != PadRecord[4 + i])
+            XK_SERIAL("pads: %04lx now %08lx\n", reg[i], now);
+    }
+}
+#endif
 
 void ReportMachineChecksAtBoot(bool Quick) {
     ULONG a, b, c, d;

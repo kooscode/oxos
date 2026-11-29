@@ -31,8 +31,9 @@ Behaviour: spec/stock/21 §3 (§3.7a says what OXOS implements). Code: `BlPadCal
 
 ## 3. Diagnostics and checks
 - The 2BL leaves a record at physical 0x2300: 'PADC' (table method), 'PADE' (EEPROM method) or 'PADN' (not calibrated), A, B, the strap, the nine values. The
-  kernel copies it before the memory manager starts; the debug log prints it ("nv pads: 2BL calibration ...") and the nine registers after the memory manager
-  and at the title launcher.
+  kernel copies it before the memory manager starts, and in serial builds the debug log prints it with the nine registers as they read now ("pads: EEPROM
+  method, A .. B .., strap ..", then each register, "(now different)" when it no longer holds the value written; diagnostics/boot_reports.cpp
+  ReportPadCalibration, 2026-11-29). A second record at 0x2334 ('PADT', the bytes of the flash table whose three reads disagreed, §5) is printed with it.
 - tools/padcal_check.py runs a retail routine and OXOS's in a CPU emulator with the same inputs and compares their NV2A writes: `5713` (the table method,
   random readings and straps as the retail X-codes leave them) and `5838` (the EEPROM method, random readings and EEPROM). 2026-11-20: 2000 cases each, no
   difference.
@@ -47,3 +48,23 @@ Behaviour: spec/stock/21 §3 (§3.7a says what OXOS implements). Code: `BlPadCal
   read back unchanged after the memory manager and at the title launcher.
 - **1.6 console:** the EEPROM method reads all 25 words and calibrates (POST 0x32; spec 28). Unchanged by the 2026-11-20 switch apart from the method now
   being chosen by the image.
+
+## 5. The table is read before the measurement (2026-11-29)
+On the 1.6 (a Modxo) the calibration read the flash table's pointer (0xFF00007C) and its breakpoints straight from the flash, again at every use, while it
+measured and wrote the pads. Some boots then computed other pads from the same measurements (A 105, B 69-70 every boot):
+
+| Register | Usual | Seen on some boots |
+|---|---|---|
+| 0x1234 | 0x87878787 | 0xD7A7A787, 0xFFF7B7B7 |
+| 0x1244 | 0x65656565 | 0x65656575, 0xE5F565F5 |
+| 0x1248 | 0x96969696 | 0x969E9F9E, 0x979E9F9F |
+| 0x1214 | 0x88888888 | 0x87878787, 0xA8C8C8C8 |
+
+and once the table failed its check ('PADN', no calibration). Such boots hung right after the pads were written (POST 0x32), or at the kernel's first heavy
+memory use (zeroing pages for the first title). The EEPROM's 50 bytes were the same at every boot (three reads per word, 0 disagreements in 12 boots), so the
+flash reads were the varying input.
+
+Since then `BlPadTable` copies the first 0x130 bytes of the table (the breakpoints and the table method's three row sets) into RAM before `BlPadMeasure`, its
+pointer and every byte read three times and taken as the value two reads agree on, and the calibration works from the copy: no flash read during the
+measurement and the writes. 12 boots on the 1.6 afterwards: the same nine values every time, the copy's reads never disagreed, no hang at POST 0x32 or in
+the first title's memory.
