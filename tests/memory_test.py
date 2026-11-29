@@ -12,7 +12,7 @@ import argparse, os, shutil, struct, subprocess, sys, tempfile, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mkxiso  # noqa: E402
-from controller_test import XEMU_UNATTENDED_DISPLAY, qmp  # noqa: E402  (fails the test when xemu does not answer: it froze)
+from controller_test import XEMU_UNATTENDED_DISPLAY, qmp, xemu_env  # noqa: E402  (fails the test when xemu does not answer: it froze)
 
 MAGIC = b"XKMEMTST\x01\x00\x00\x00"
 FIELDS = ("Done InitFlags TotalPages AvailablePages HighContiguous Blocks Bytes PagesAbove64MB HighestPhysical "
@@ -56,7 +56,7 @@ def run(a, xbe, label):
         f"eeprom_path = '{os.path.join(work, 'eeprom.bin')}'\ndvd_path = '{iso}'\n"
         + (f"hdd_path = '{hdd}'\n" if a.hdd else ""))
     log = open(os.path.join(work, "xemu.log"), "w")
-    proc = subprocess.Popen([a.xemu, "-config_path", cfg, "-qmp", f"unix:{sock},server,nowait"], stdout=log, stderr=subprocess.STDOUT)
+    proc = subprocess.Popen([a.xemu, "-config_path", cfg, "-qmp", f"unix:{sock},server,nowait"], stdout=log, stderr=subprocess.STDOUT, env=xemu_env())
     r = None
     try:
         for _ in range(100):

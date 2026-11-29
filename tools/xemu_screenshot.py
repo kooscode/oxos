@@ -152,7 +152,7 @@ def main():
     pad = VirtualPad()  # before xemu starts, so xemu binds it to controller port 1
     serial = ["-device", "lpc47m157", "-serial", f"file:{os.path.abspath(a.serial)}"] if a.serial else []
     xemu = subprocess.Popen([a.xemu, "-config_path", cfg, "-qmp", f"unix:{sock},server,nowait"] + serial, stdout=open(os.path.join(work, "xemu.log"), "w"),
-                            stderr=subprocess.STDOUT, env=xemu_env())
+                            stderr=subprocess.STDOUT, env=xemu_env(window=True))
     shots = 0
     try:
         for kind, value in steps:

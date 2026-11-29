@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mkxiso  # noqa: E402
 from qcow2 import Qcow2  # noqa: E402
 from fatx import FATX, format_partition, fatx_time  # noqa: E402
-from controller_test import qmp  # noqa: E402  (fails the test when xemu does not answer: it froze)
+from controller_test import qmp, xemu_env  # noqa: E402  (fails the test when xemu does not answer: it froze)
 
 RETAIL_END, LBA28_END = 0xEE8AB0, 0x0FFFFFFF
 TB4 = 7814037168  # sectors of a 4 TB disk
@@ -143,7 +143,7 @@ def run_case(a, xbe, name, sectors, make, expected_f, expected_g):
         f"bootrom_path = '{os.path.abspath(a.mcpx_rom) if a.mcpx_rom else ''}'\nflashrom_path = '{os.path.abspath(a.bios)}'\n"
         f"eeprom_path = '{os.path.join(work, 'eeprom.bin')}'\ndvd_path = '{iso}'\nhdd_path = '{hdd}'\n")
     log = open(os.path.join(work, "xemu.log"), "w")
-    proc = subprocess.Popen([a.xemu, "-config_path", cfg, "-qmp", f"unix:{sock},server,nowait"], stdout=log, stderr=subprocess.STDOUT)
+    proc = subprocess.Popen([a.xemu, "-config_path", cfg, "-qmp", f"unix:{sock},server,nowait"], stdout=log, stderr=subprocess.STDOUT, env=xemu_env())
     r = None
     try:
         for _ in range(100):

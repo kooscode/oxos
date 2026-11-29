@@ -246,12 +246,14 @@ static void NTAPI AlertThreadBody(PVOID) {
 }
 
 static volatile ULONG CriticalApcRan, CriticalRegionLeft;
+static KEVENT CriticalRegionEntered; // set by CriticalRegionThread inside its critical region: the APC is queued only then
 static void NTAPI CriticalApcNormal(PVOID, PVOID, PVOID) {
     CriticalApcRan = CriticalRegionLeft ? 2 : 1;
 }
 
 static void NTAPI CriticalRegionThread(PVOID) {
     KeEnterCriticalRegion();
+    KeSetEvent(&CriticalRegionEntered, 0, FALSE);
     Sleep(30); // the APC is queued meanwhile and must wait
     CriticalRegionLeft = 1;
     KeLeaveCriticalRegion(); // delivered here
@@ -332,9 +334,11 @@ static void NTAPI ApcControllerThread(PVOID) {
     KeAlertThread(alertThread, KernelMode);
     KeWaitForSingleObject(alertThread, Executive, KernelMode, FALSE, nullptr);
 
-    // Critical region defers a normal kernel APC.
+    // Critical region defers a normal kernel APC. The APC is queued once the thread is inside the region (a fixed 10 ms wait lost the race on a busy PC,
+    // where xemu runs the guest slower).
+    KeInitializeEvent(&CriticalRegionEntered, NotificationEvent, FALSE);
     PKTHREAD crit = core::CreateSystemThread(CriticalRegionThread, nullptr, 0, 8);
-    Sleep(10);
+    KeWaitForSingleObject(&CriticalRegionEntered, Executive, KernelMode, FALSE, nullptr);
     KeInitializeApc(&CriticalApc, crit, ApcKernelRoutine, nullptr, CriticalApcNormal, KernelMode, nullptr);
     KeInsertQueueApc(&CriticalApc, nullptr, nullptr, 0);
     KeWaitForSingleObject(crit, Executive, KernelMode, FALSE, nullptr);

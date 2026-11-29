@@ -32,6 +32,8 @@ first build fetches xemu's test disk (`make -C kernel hdd_image`).
 ## Test
 - **After every kernel change:** `tools/unit_tests.sh` (host-only unit tests, seconds).
 - **One xemu phase:** `make -C kernel test_dash` (boots to the dashboard), `test_extensions`, `test_relaunch`, `test_iso`, ... (the list: `tests/README.md`).
+- **No windows on the user's desktop:** every test starts xemu with SDL's offscreen video driver (`tests/controller_test.py` `xemu_env()`: no window, still
+  the PC's GPU); `OXOS_XEMU_WINDOW=1` shows it. Only what needs pixels opens one (`tools/xemu_screenshot.py`, so `test_boot_video`). Kill xemus by PID.
 - **Free memory for titles:** `make -C kernel test_memory` (about a minute) starts an nxdk title that counts its free pages on a 64 MB xemu; the regression
   fails below 15 960. See "Resident memory" below.
 

@@ -51,9 +51,12 @@ def decode(report):
 XEMU_UNATTENDED_DISPLAY = "[display.window]\nvsync = false\n\n"
 
 
-def xemu_env():
-    """Environment for an xemu that sees only the virtual pad, also while its window is not focused."""
-    return dict(os.environ,
+def xemu_env(window=False):
+    """Environment for an xemu that sees only the virtual pad, also while its window is not focused. Without window, xemu opens no window at all: SDL's
+    offscreen video driver, which still renders on the PC's GPU (an unattended test must not put windows on the user's desktop, 2026-11-29); only what grabs
+    xemu's window for pictures (tools/xemu_screenshot.py) asks for one. OXOS_XEMU_WINDOW=1 in the environment shows the window anyway, to watch a test."""
+    offscreen = {} if window or os.environ.get("OXOS_XEMU_WINDOW") == "1" else {"SDL_VIDEODRIVER": "offscreen"}
+    return dict(os.environ, **offscreen,
                 # SDL ignores gamepads while the app has no focus unless told otherwise: without this, a test fails whenever focus moves elsewhere (e.g. back to
                 # the terminal).
                 SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS="1",
