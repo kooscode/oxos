@@ -9,6 +9,7 @@ send (an nxdk app's bin/, assets included); it goes to E:\\oxos_dev\\NAME\\ (NAM
      (gdb's `monitor launch`), with `monitor title NAME` and `monitor wait on` so the title then waits for gdb at its start (--no-wait: it does not);
   2. DIR is uploaded over FTP and NAME\\default.xbe started (SITE LAUNCH);
   3. the script returns once the debugger answers again, so gdb attaches straight after (`target extended-remote HOST:2159`).
+The app's symbols for gdb: main.exe next to bin/ converted to .oxos/main.elf (as tools/debug_app.py and tools/debug_console.py write it).
 Python's standard library only.
 """
 import argparse
@@ -137,6 +138,18 @@ def title_name(folder):
     return os.path.basename(os.path.dirname(folder)) if base.lower() == "bin" else base
 
 
+def write_symbols(folder):
+    """main.exe next to the sent folder (an nxdk app's bin/) as APP/.oxos/main.elf, the file the VS Code configurations give gdb."""
+    app = os.path.dirname(os.path.abspath(folder)) if os.path.basename(os.path.normpath(folder)) == "bin" else os.path.abspath(folder)
+    exe = os.path.join(app, "main.exe")
+    if not os.path.isfile(exe):
+        print(f"warning: no {exe}: no source-level symbols for the app")
+        return
+    os.makedirs(os.path.join(app, ".oxos"), exist_ok=True)
+    if subprocess.run(["objcopy", "-O", "elf32-i386", exe, os.path.join(app, ".oxos", "main.elf")]).returncode:
+        sys.exit(f"converting {exe} for gdb failed")
+
+
 def wait_for_port(host, port, timeout):
     end = time.time() + timeout
     while time.time() < end:
@@ -158,6 +171,7 @@ def main():
     name = a.name or title_name(a.dir)
     if not os.path.isfile(os.path.join(a.dir, "default.xbe")):
         sys.exit(f"{a.dir} has no default.xbe")
+    write_symbols(a.dir)
 
     debug_ip = debug_mac = None
     try:
