@@ -17,6 +17,8 @@ usage: check_kernel_layout.py --exe OXOSKRNL.exe --map OXOSKRNL.map --boot-objs 
 4. Tables a bus master reads by physical address must not cross a 64 KB boundary: the IDE controller's PRD table (kernel/src/hardware/ide/ide_channel.cpp),
    aligned only to 8 bytes so no alignment padding sits in the resident data. The kernel image is mapped at physical = virtual - 0x80000000, so the boundary is
    the same in the map's addresses.
+5. No static constructors: the kernel never runs them (no C++ start-up code), so a variable the compiler initialises at run time (a .CRT entry) would stay
+   zero. A compiler can make one of an initialiser that calls a function (LLVM 21's -Og build did, for memory/init.cpp's SystemPteRange).
 """
 import argparse, os, re, struct, subprocess, sys
 
@@ -52,6 +54,18 @@ def boot_only_users(map_path, boot, entries, objects):
     bad = [f"  {sym} (boot-only, from {owner}) is used by {obj}" for sym, owner in sorted(boot_syms.items()) for obj in sorted(used.get(sym,
            ())) if os.path.basename(obj) not in (owner, *boot)]
     return len(boot_syms), bad
+
+
+def constructor_bytes(exe):
+    """The size of the image's .CRT section (static constructor and initialiser tables), 0 without one."""
+    pe = open(exe, "rb").read()
+    lfanew = struct.unpack_from("<I", pe, 0x3C)[0]
+    nsec, optsz = struct.unpack_from("<H", pe, lfanew + 6)[0], struct.unpack_from("<H", pe, lfanew + 20)[0]
+    for i in range(nsec):
+        sh = lfanew + 24 + optsz + 40 * i
+        if pe[sh:sh + 8].rstrip(b"\0") == b".CRT":
+            return struct.unpack_from("<I", pe, sh + 8)[0]
+    return 0
 
 
 def data_init_size(exe):
@@ -146,6 +160,10 @@ def main():
     if init > a.data_copy:
         errors.append(f"the initialised .data is {init:#x} bytes, more than the quick-reboot copy holds "
                       f"({a.data_copy:#x}, KI_DATA_COPY_SIZE in src/arch/entry.S)")
+    crt = constructor_bytes(a.exe)
+    if crt:
+        errors.append(f"static constructors ({crt} bytes of .CRT): the kernel never runs them, so those variables would stay zero; initialise them with "
+                      "constants (no function calls)")
     call_errors, calls = title_call_errors(a.exe)
     errors += call_errors + crossing_errors(a.map)
     if errors:

@@ -78,10 +78,10 @@ SERIAL := 1
 endif
 
 # The LLVM tools: from the folder LLVM names (a make option or an environment variable, the same option as the SDK's oxos_extension.mk), by default LLVM
-# 20.1.8's release unpacked in /opt/llvm-20.1.8 when it is there, else (or with LLVM=) from the PATH. LLVM 20.1.0-20.1.2, Ubuntu's clang-20 among them, emit
-# SSE2 instructions for -march=pentium3, which the nxdk apps use (llvm issue 134607). The folder also goes first on the recipes' PATH, so what they call by
-# name (ld.lld, llvm-nm, nxdk's compiler wrappers) is the same LLVM.
-LLVM     ?= $(wildcard /opt/llvm-20.1.8/bin)
+# 21.1.8 (2026-11-29; Ubuntu 26.04's own clang 21): its release unpacked in /opt/llvm-21.1.8, else Ubuntu's /usr/lib/llvm-21, else (or with LLVM=) the
+# PATH. Not LLVM 20.1.0-20.1.2 (Ubuntu 24.04's clang-20): they emit SSE2 instructions for -march=pentium3, which the nxdk apps use (llvm issue 134607).
+# The folder also goes first on the recipes' PATH, so what they call by name (ld.lld, llvm-nm, nxdk's compiler wrappers) is the same LLVM.
+LLVM     ?= $(firstword $(wildcard /opt/llvm-21.1.8/bin /usr/lib/llvm-21/bin))
 LLVM_DIR := $(if $(LLVM),$(abspath $(LLVM))/)
 ifneq ($(LLVM),)
 export PATH := $(abspath $(LLVM)):$(PATH)
@@ -89,7 +89,7 @@ endif
 CXX := $(LLVM_DIR)clang++
 CC  := $(LLVM_DIR)clang
 LD  := $(LLVM_DIR)lld-link
-# The compiler's version (20.1.8), in the nxdk stamp's name: another compiler rebuilds nxdk's libraries and the apps.
+# The compiler's version (21.1.8), in the nxdk stamp's name: another compiler rebuilds nxdk's libraries and the apps.
 CLANG_VERSION := $(shell $(CC) --version 2>/dev/null | sed -n '1s/.*clang version \([0-9][0-9.]*\).*/\1/p')
 
 TARGET  := --target=i386-pc-win32
@@ -123,6 +123,10 @@ LDFLAGS := /DRIVER /NODEFAULTLIB /ENTRY:KernelEntry /SUBSYSTEM:NATIVE /BASE:0x80
 # Release builds leave out the self-tests and the import tracer: their code and buffers would stay resident and take memory titles count on (Halo 2 needs nearly
 # all of it). Every kernel header (each folder of src/ holds its own): a source file is rebuilt when one changes.
 KERNEL_HEADERS := $(wildcard src/*/*.h src/*/*/*.h modules/*.h $(ROOT)/shared/*.h $(ROOT)/shared/*/*.h)
+# The compiler that built this folder's objects, as a file named after its version: another compiler (a new LLVM) rebuilds every object, as the nxdk
+# stamp does for the apps. Every compile rule depends on it (through KERNEL_HEADERS, and named for the assembly and the boot images).
+COMPILER_STAMP := $(BUILD)/.compiler_clang$(CLANG_VERSION)
+KERNEL_HEADERS += $(COMPILER_STAMP)
 # The folders of shared/ the kernel builds (graphics and network boot-only; shared/ini_file goes into the kernel modules, shared/video_player is for apps
 # only); GDB=1 kernels also
 # build the GDB stub (shared/gdb_stub, spec/oxos_internal/51 §5).
@@ -202,9 +206,14 @@ $(BUILD)/kernel_self_tests/%.obj: $(SELF_TESTS_DIR)/%.cpp $(KERNEL_HEADERS) $(wi
 	$(CXX) $(CXXFLAGS) $(FILE_OPT) -MMD -MP -MF $(@:.obj=.d) -c $< -o $@
 -include $(OBJS:.obj=.d) $(KERNEL_MODULES_OBJS:.obj=.d)
 
-$(BUILD)/%.obj: src/%.S
+$(BUILD)/%.obj: src/%.S $(COMPILER_STAMP)
 	@mkdir -p $(dir $@)
 	$(CC) $(ASFLAGS) -c $< -o $@
+
+$(COMPILER_STAMP):
+	@mkdir -p $(dir $@)
+	@rm -f $(BUILD)/.compiler_clang*
+	@touch $@
 
 $(BUILD)/oxoskrnl.def: exports.tsv $(ROOT)/tools/gen_def.py
 	@mkdir -p $(BUILD)
@@ -234,7 +243,7 @@ endif
 TEST_TITLE := $(BUILD)/kernel_test_title
 TEST_TITLE_CXXFLAGS := $(TARGET) $(ARCH) -std=c++23 -ffreestanding -fno-exceptions -fno-rtti -fno-builtin \
                        -fno-stack-protector -nostdlib -O2 -Wall -Werror
-$(TEST_TITLE).obj: $(ROOT)/tests/kernel_test_title/kernel_test_title.cpp
+$(TEST_TITLE).obj: $(ROOT)/tests/kernel_test_title/kernel_test_title.cpp $(COMPILER_STAMP)
 	@mkdir -p $(dir $@)
 	$(CXX) $(TEST_TITLE_CXXFLAGS) -c $< -o $@
 
@@ -277,20 +286,20 @@ $(BUILD)/core/processor.obj: $(BUILD)/ucode.inc
 $(BUILD)/core/processor.obj: CXXFLAGS += -I$(BUILD)
 
 # Cromwell's X-codes, then write checks on the memory set-up (tools/harden_xcodes.py, spec/oxos_internal/27).
-$(BOOT)/xcodes.bin: boot/xcodes.S boot/xcodes_1_6.inc boot/padcal_table.inc $(CROMWELL_DIR)/boot_rom/Xcodes.h $(ROOT)/tools/harden_xcodes.py
+$(BOOT)/xcodes.bin: boot/xcodes.S boot/xcodes_1_6.inc boot/padcal_table.inc $(CROMWELL_DIR)/boot_rom/Xcodes.h $(ROOT)/tools/harden_xcodes.py $(COMPILER_STAMP)
 	@mkdir -p $(dir $@)
 	$(CC) $(BOOT_FLAGS) -I$(CROMWELL_DIR)/boot_rom -Iboot -c $< -o $(BOOT)/xcodes.o
 	$(OBJCOPY) -O binary -j .xcodes $(BOOT)/xcodes.o $(BOOT)/xcodes_cromwell.bin
 	python3 -I $(ROOT)/tools/harden_xcodes.py $(BOOT)/xcodes_cromwell.bin $@
 
-$(BOOT)/reset.bin: boot/reset.S
+$(BOOT)/reset.bin: boot/reset.S $(COMPILER_STAMP)
 	@mkdir -p $(dir $@)
 	$(CC) $(BOOT_FLAGS) -c $< -o $(BOOT)/reset.o
 	$(OBJCOPY) -O binary -j .reset $(BOOT)/reset.o $@
 
 # The 2BL: start.S and bl.cpp, and in NETBOOT=1 images netboot.cpp (the network boot).
 BL_NETBOOT := $(if $(filter 1,$(NETBOOT)),$(BOOT)/netboot.o)
-$(BOOT)/bl.bin: boot/start.S boot/bl.cpp boot/bl.h boot/netboot.cpp boot/bl.ld boot/inflate.h $(ROOT)/shared/network/network_card.h
+$(BOOT)/bl.bin: boot/start.S boot/bl.cpp boot/bl.h boot/netboot.cpp boot/bl.ld boot/inflate.h $(ROOT)/shared/network/network_card.h $(COMPILER_STAMP)
 	@mkdir -p $(dir $@)
 	$(CC) $(BOOT_FLAGS) -c boot/start.S -o $(BOOT)/start.o
 	$(CXX) $(BOOT_FLAGS) -std=c++23 -c boot/bl.cpp -o $(BOOT)/bl.o

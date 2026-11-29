@@ -28,8 +28,13 @@ constexpr ULONG PTE_PRESENT = 0x01, PTE_WRITE = 0x02, PTE_PWT = 0x08, PTE_PCD = 
 
 namespace xk::memory {
 
+// The address of va's PTE as a number: a constant, so tables the kernel fills at build time can use it (static initialisers may not call a function).
+constexpr ULONG PteAddressOf(ULONG va) {
+    return 0xC0000000 + ((va >> 12) << 2);
+}
+
 inline ULONG *PteAddress(ULONG va) {
-    return (ULONG *)(0xC0000000 + ((va >> 12) << 2));
+    return (ULONG *)PteAddressOf(va);
 }
 
 inline ULONG *PdeAddress(ULONG va) {

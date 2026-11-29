@@ -6,10 +6,13 @@ A clean-room C++ reimplementation of the original Xbox kernel, ABI-compatible wi
 - Builds on Linux with clang and lld-link.
 
 ## Setting up
-Tested on Ubuntu 24.04 (LLVM 20.1.8, clang/lld 18, Python 3.12, xemu 0.8.136).
-1. **Build tools:** `sudo apt install git make clang lld llvm`. Best with LLVM 20.1.8
-   ([release](https://github.com/llvm/llvm-project/releases/tag/llvmorg-20.1.8)) unpacked as `/opt/llvm-20.1.8` (or `LLVM=DIR/bin`). Not LLVM 20.1.0–20.1.2
-   (Ubuntu's `clang-20`): they put SSE2 into Pentium III code.
+Tested on Ubuntu 24.04 (LLVM 21.1.8, Python 3.12, xemu 0.8.136).
+1. **Build tools:** `sudo apt install git make clang lld llvm`. The build is checked with LLVM 21.1.8:
+   - Ubuntu 26.04: that is its own clang: nothing more to install (the build finds `/usr/lib/llvm-21`).
+   - Ubuntu 24.04: unpack LLVM 21.1.8's [release](https://github.com/llvm/llvm-project/releases/tag/llvmorg-21.1.8) as `/opt/llvm-21.1.8`, which the build
+     uses by itself.
+   - Elsewhere, `LLVM=DIR/bin` (a make option or environment variable), or the clang on the `PATH`. Not LLVM 20.1.0–20.1.2: they put SSE2 into Pentium III
+     code.
 2. **xemu:** the AppImage from [xemu.app](https://xemu.app) as `~/.local/bin/xemu`:
    ```
    mkdir -p ~/.local/bin

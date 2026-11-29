@@ -6,11 +6,11 @@ Builds kernel extensions (`.xos` files, small DLLs) for the OXOS kernel, in C++ 
 - The full rules: `spec/oxos_internal/34_kernel_extensions.md` in the OXOS repository.
 
 ## 1. What you need
-LLVM's `clang` and `lld-link` (18 or newer) and GNU make. Not nxdk.
+LLVM's `clang` and `lld-link` and GNU make. Not nxdk. OXOS builds and checks the SDK with LLVM 21 (21.1.8, Ubuntu 26.04's own clang); 18 or newer works.
 
 | System | Install |
 |---|---|
-| Linux | `apt install clang lld make` |
+| Linux | `apt install clang lld make` (Ubuntu 26.04: LLVM 21) |
 | macOS | `brew install llvm lld`; `make` from the Xcode command-line tools |
 | Windows | LLVM from its installer; `scoop install make` or `choco install make` |
 

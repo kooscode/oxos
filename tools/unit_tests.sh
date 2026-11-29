@@ -6,13 +6,20 @@
 #   tools/unit_tests.sh -- ARGS         pass ARGS to the test binary (e.g. --gtest_filter='Pool.*')
 #   OXOS_KERNEL_OPT=-O2 tools/unit_tests.sh   the kernel sources at the console build's optimisation (own build dir)
 #   OXOS_STRESS_SECONDS=N               length of each Stress.* test (default 5)
-#   LLVM=DIR tools/unit_tests.sh       clang from DIR (default /opt/llvm-20.1.8/bin when it is there, as for the kernel build); LLVM= for the PATH's
+#   LLVM=DIR tools/unit_tests.sh       clang from DIR (default as for the kernel build: /opt/llvm-21.1.8/bin, else /usr/lib/llvm-21/bin); LLVM= for the PATH's
 #
 # The tests are a 32-bit (i386) build with plain make (tests/unit/Makefile). Without a local multilib toolchain (g++-multilib, googletest sources in
 # /usr/src/googletest) the script builds and runs them in a Docker image (tests/unit/Dockerfile).
 set -eu
 # LLVM=DIR takes clang and the coverage tools from DIR, else from the PATH.
-if [ -z "${LLVM+set}" ] && [ -d /opt/llvm-20.1.8/bin ]; then LLVM=/opt/llvm-20.1.8/bin; fi
+if [ -z "${LLVM+set}" ]; then
+    for candidate in /opt/llvm-21.1.8/bin /usr/lib/llvm-21/bin; do
+        if [ -d "$candidate" ]; then
+            LLVM=$candidate
+            break
+        fi
+    done
+fi
 LLVM_DIR=${LLVM:+${LLVM%/}/}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 COVERAGE=OFF

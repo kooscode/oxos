@@ -5,9 +5,9 @@
 #   SOURCES := my_extension.cpp      # C (.c) or C++ (.cpp), in the Makefile's folder
 #   include path/to/the/sdk/oxos_extension.mk
 #
-# Needs only clang and lld-link (LLVM 18 or newer) on the PATH, or in the folder LLVM names (LLVM=C:/LLVM/bin). The library is prebuilt in lib/. The rules run
-# no other command (no shell utilities), so they work from cmd.exe, PowerShell, bash or zsh alike. OXOS_OUT (default: the current folder) must exist; the object
-# files go there too, named after the extension. Several extensions in one Makefile: define each with $(eval $(call OXOS_EXTENSION_RULES,name,sources)).
+# Needs only clang and lld-link (LLVM 18 or newer; OXOS checks it with 21) on the PATH, or in the folder LLVM names (LLVM=C:/LLVM/bin). The library is
+# prebuilt in lib/. The rules run no other command (no shell utilities), so they work from cmd.exe, PowerShell, bash or zsh alike. OXOS_OUT (default: the
+# current folder) must exist; the object files go there too, named after the extension. Several extensions in one Makefile: define each with $(eval $(call OXOS_EXTENSION_RULES,name,sources)).
 
 OXOS_SDK := $(patsubst %/,%,$(dir $(lastword $(MAKEFILE_LIST))))
 OXOS_OUT ?= .

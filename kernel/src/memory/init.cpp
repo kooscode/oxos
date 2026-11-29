@@ -369,8 +369,10 @@ bool AllocateContiguousPages(ULONG count, ULONG lowPfn, ULONG highPfn, ULONG ali
 constexpr ULONG MM_PTE_LIST_END = 0xFFFFFFFC;
 volatile ULONG PteDoubleFrees; // diagnostics: releases that overlapped free system PTEs (refused)
 volatile ULONG PteListDamaged; // diagnostics: the system PTE free list failed its checks
-MMPTERANGE SystemPteRange = {MM_PTE_LIST_END, PteAddress(MM_SYSTEM_PTE_BASE), PteAddress(MM_SYSTEM_PTE_BASE), PteAddress(MM_SYSTEM_PTE_END), &AvailablePages,
-                               AllocatePage};
+// Filled in at build time, from constants only: the kernel never runs static constructors (tools/check_kernel_layout.py refuses them), and with a function
+// call here LLVM 21's -Og build (DEBUG=1) made one of it, so the range stayed empty and the first pool page failed (bug check 0x5E).
+MMPTERANGE SystemPteRange = {MM_PTE_LIST_END, (ULONG *)PteAddressOf(MM_SYSTEM_PTE_BASE), (ULONG *)PteAddressOf(MM_SYSTEM_PTE_BASE),
+                             (ULONG *)PteAddressOf(MM_SYSTEM_PTE_END), &AvailablePages, AllocatePage};
 
 static inline ULONG RunLength(ULONG *run) {
     return (run[0] & 2) ? 1 : run[1] >> 2;
