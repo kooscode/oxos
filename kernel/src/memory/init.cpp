@@ -503,7 +503,8 @@ void ReleaseSystemPtes(PVOID va, ULONG count) {
 
 volatile ULONG PersistedPages;              // pages re-adopted by the last quick reboot
 volatile ULONG GpuSizeBefore, GpuSizeAfter; // diagnostics: PFB 0x10020C before / after the 64 MB set-up
-// The cold boot's RAM probe, kept for quick reboots: 1 = 64 MB (address bit 26 aliases), 2 = memory above 64 MB (128 MB), 3 = unclear (used as 64 MB).
+// The cold boot's RAM size, kept for quick reboots: 1 = 64 MB (the top of memory says so, or address bit 26 aliases), 2 = memory above 64 MB (128 MB), 3 =
+// unclear (used as 64 MB).
 XK_PERSIST volatile ULONG RamProbe;
 
 static inline void ReloadCr3() {
@@ -517,6 +518,14 @@ static inline void ReloadCr3() {
 // How much RAM answers (cold boot, before the page directory switch: the 2BL's large pages map 0-256 MB at 0 and at 0x80000000): a marker written at 64 MB + x
 // either appears at x (only 64 MB, the address wraps) or not.
 static void ProbeRamSize() {
+    // The boot code's memory test left the size in the host bridge's top of memory (0:0:0 0x84). 64 MB is taken as it is, as the retail kernel takes the size
+    // from there: on a 64 MB console the marker below would leave the RAM (nothing wraps on a 1.6, the write goes out on the LPC bus to the modchip). Only a
+    // 128 MB setting is checked, since an older 2BL could leave it on a 64 MB console.
+    outl(0xCF8, 0x80000084);
+    if (inl(0xCFC) == 0x03FFFFFF) {
+        RamProbe = 1;
+        return;
+    }
     // Through the 2BL's 0x80000000 large pages (the same RAM as its identity mapping at 0).
     auto low = (volatile ULONG *)0x80000FF0, high = (volatile ULONG *)(0x84000000 + 0x0FF0);
     ULONG saved = *low;
