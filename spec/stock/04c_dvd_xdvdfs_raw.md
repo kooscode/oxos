@@ -55,6 +55,30 @@ dispatch (0x80025d9a) and the DEVICE_CONTROL code list (objdump at 0x80026289). 
   and only after the end-of-file test: after a non-cached read of a file's tail the position is the unaligned file size, and the next read must return
   STATUS_END_OF_FILE (Brute Force copies its .tgz archives to Z: until it sees it; an invalid parameter there ended its copy threads and left it on "Loading"
   for ever).
+- **Read completion: which reads return STATUS_PENDING** (4627 XDVDFS read 0x8002b430, CdRom READ 0x80025d9a, completion routine 0x8002ce39; 5838
+  0x8002b941, 0x8002605f, 0x8002b90a; the same in both). The file system never decides to pend. A read that passes the checks above and is **non-cached**
+  (IRP_NOCACHE: NtReadFile sets it for a file object with FO_NO_INTERMEDIATE_BUFFERING, NtReadFileScatter always) or is on the **volume** handle is passed
+  down on the same IRP to `\Device\CdRom0`: the disc offset is the file's first sector × 2048 + the offset, the transfer is the clipped length rounded up to
+  2048, and the dispatch returns what IofCallDriver returns. The CdRom READ dispatch returns **STATUS_PENDING for every non-zero read it accepts**: it marks
+  the IRP pending and queues it on the IDE channel before any data moves, so a later drive error arrives through the completed IRP (status block, event,
+  APC), never as the return value. Cached reads never pend.
+
+  | Read | Returned | Completed |
+  |---|---|---|
+  | dismounted, directory, length 0, at or past the end of the file | the error (success with 0 bytes for length 0) | in the dispatch |
+  | cached (no IRP_NOCACHE), any file object | the copy's status | in the dispatch, through the file system cache (a direct middle part is waited for) |
+  | non-cached or volume, refused by the CdRom (odd buffer, offset not a 2048 multiple, past the media) | STATUS_INVALID_PARAMETER | by the CdRom, at once |
+  | **non-cached or volume, accepted** | **STATUS_PENDING**, synchronous file objects too | by the IDE channel (a synchronous caller waits, spec 04b) |
+
+  - The completion routine is installed only when the length was clipped or the file object has FO_SYNCHRONOUS_IO, and runs on success only: it passes the
+    pending mark up, sets Information to the clipped length and, for FO_SYNCHRONOUS_IO, CurrentByteOffset to offset + clipped length. Without it
+    (asynchronous file object, length not clipped) Information is the CdRom's: the transfer rounded up to 2048.
+  - Titles depend on it: a title copies a disc archive to its Z: cache with asynchronous non-cached reads of 0x20000 bytes and an event, and advances only on
+    a read that returns STATUS_PENDING. A read completed at once with success stalled its copy after the first 1 MB; the cache it had already marked valid then
+    held zeros, and the title restarted itself on every launch.
+  - **Ours:** XDVDFS and UDF reads non-cached data synchronously, then complete the request as a pended one (STATUS_PENDING returned, the result in the
+    IRP) when the file object is asynchronous; a synchronous file object gets the final status, as the I/O manager's wait gives the reference's caller. The
+    virtual disc that stands in for `\Device\CdRom0` (spec/oxos_internal/16) returns STATUS_PENDING for every non-zero read it accepts, as the CdRom.
 - **Mounting (reference 0x800183a3):** CD_ROM devices try **XDVDFS first** (0x8002aca0), then UDF (0x8002c0dc, spec
   04d) only when XDVDFS returns STATUS_UNRECOGNIZED_VOLUME; any other failure, with a whole-device open, mounts
   RAW. (Earlier versions of this spec had the order reversed.)

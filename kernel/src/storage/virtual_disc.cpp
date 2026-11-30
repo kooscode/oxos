@@ -225,12 +225,17 @@ NTSTATUS ImageRead(VD_SLOT *s, PIRP Irp) {
         return Complete(Irp, STATUS_INVALID_PARAMETER);
     }
     VirtualDiscReads++;
-    NTSTATUS status = length ? ReadImage(s, (ULONGLONG)offset, buffer, length) : STATUS_SUCCESS;
+    if (!length)
+        return Complete(Irp, STATUS_SUCCESS);
+    NTSTATUS status = ReadImage(s, (ULONGLONG)offset, buffer, length);
     if (!NT_SUCCESS(status)) {
         VirtualDiscErrors++;
         XK_SERIAL("vd: read %#llx+%#lx: %#lx\n", (ULONGLONG)offset, length, status);
     }
-    return Complete(Irp, status, length);
+    // As the drive (spec/stock/04c §2, read completion): an accepted read returns STATUS_PENDING whatever the transfer did; the result is in the request.
+    IoMarkIrpPending(Irp);
+    Complete(Irp, status, length);
+    return STATUS_PENDING;
 }
 
 NTSTATUS ImageControl(VD_SLOT *s, PIRP Irp) {

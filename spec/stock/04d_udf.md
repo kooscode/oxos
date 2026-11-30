@@ -42,3 +42,10 @@ As XDVDFS (spec 04c §2): dismounted → STATUS_VOLUME_DISMOUNTED; directory →
 STATUS_END_OF_FILE; the length is clipped to the file, and non-cached reads go to the device rounded up to whole 2048-byte sectors with the clipped length
 reported, so their length need not be whole sectors. Ours checks only the offset's alignment for non-cached reads, after the end-of-file test. Scatter/gather
 reads are not supported on UDF (the reference allows them; deviation).
+- **Pending** (4627 0x8002ce74, 5838 0x8002d30f; the completion routine is the one XDVDFS uses): the rule of spec 04c §2 "Read completion". A non-cached or
+  volume read that passes the checks is passed down to `\Device\CdRom0` at (the extent's first block + the partition start) × 2048 + the offset and returns
+  the CdRom's STATUS_PENDING; cached reads complete in the dispatch. Ours completes non-cached reads on asynchronous file objects as pended ones, as XDVDFS.
+- **Reference limits (4627 open 0x8002c1ed):** a file must be one extent (one short_ad, or one long_ad of partition reference 0, whose recorded length equals
+  the file size) below 4 GB, or data embedded in its File Entry; anything else fails the open with STATUS_FILE_CORRUPT_ERROR. A file with embedded data opens,
+  but every read of it fails with STATUS_ACCESS_DENIED (checked after the directory test, before length 0). Ours reads multi-extent and embedded files (§2);
+  kept, as no title is known to depend on the refusals.

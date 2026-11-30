@@ -344,6 +344,10 @@ static NTSTATUS NTAPI XdvdfsFsdRead(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
     if (length > f->Size - offset.LowPart)
         length = f->Size - offset.LowPart;
     LONGLONG disc = (LONGLONG)f->StartSector * XDVDFS_SECTOR + offset.LowPart;
+    // A non-cached read that passed the checks is the drive's, which returns STATUS_PENDING for it whatever the transfer then does (spec/stock/04c §2, read
+    // completion): on an asynchronous file object it completes as a pended one. A synchronous file object gets the final status, as the reference's caller
+    // after the I/O manager's wait.
+    bool pend = (fo->Flags & FO_NO_INTERMEDIATE_BUFFERING) && !(fo->Flags & FO_SYNCHRONOUS_IO);
     KeWaitForSingleObject(&v->Lock, Executive, KernelMode, FALSE, nullptr);
     // Cached reads go through the file system cache (CachedRead decides what is copied from cache buffers).
     NTSTATUS status = (fo->Flags & FO_NO_INTERMEDIATE_BUFFERING)
@@ -356,6 +360,11 @@ static NTSTATUS NTAPI XdvdfsFsdRead(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
     }
     if (NT_SUCCESS(status) && (fo->Flags & FO_SYNCHRONOUS_IO))
         fo->CurrentByteOffset.QuadPart = offset.QuadPart + length;
+    if (pend) {
+        IoMarkIrpPending(Irp);
+        XdvdfsComplete(Irp, status, NT_SUCCESS(status) ? length : 0);
+        return STATUS_PENDING;
+    }
     return XdvdfsComplete(Irp, status, NT_SUCCESS(status) ? length : 0);
 }
 

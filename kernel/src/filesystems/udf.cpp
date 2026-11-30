@@ -444,11 +444,18 @@ static NTSTATUS NTAPI UdfFsdRead(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
     bool toEnd = length >= ((f->Size + UDF_BLOCK - 1) & ~(UDF_BLOCK - 1)) - offset.LowPart; // as XDVDFS
     if (length > f->Size - offset.LowPart)
         length = f->Size - offset.LowPart;
+    // As XDVDFS: a non-cached read on an asynchronous file object completes as a pended one (spec/stock/04d, pending).
+    bool pend = (fo->Flags & FO_NO_INTERMEDIATE_BUFFERING) && !(fo->Flags & FO_SYNCHRONOUS_IO);
     KeWaitForSingleObject(&v->Lock, Executive, KernelMode, FALSE, nullptr);
     NTSTATUS status = UdfReadData(v, f, offset.LowPart, (PUCHAR)Irp->UserBuffer, length, fo->Flags, toEnd);
     KeSetEvent(&v->Lock, 0, FALSE);
     if (NT_SUCCESS(status) && (fo->Flags & FO_SYNCHRONOUS_IO))
         fo->CurrentByteOffset.QuadPart = offset.QuadPart + length;
+    if (pend) {
+        IoMarkIrpPending(Irp);
+        UdfComplete(Irp, status, NT_SUCCESS(status) ? length : 0);
+        return STATUS_PENDING;
+    }
     return UdfComplete(Irp, status, NT_SUCCESS(status) ? length : 0);
 }
 
