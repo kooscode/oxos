@@ -492,6 +492,7 @@ NTSTATUS LoadImage(PCSZ Path, BOOLEAN Dashboard, char *Target) {
         XK_SERIAL("load %s: an extension starts %s in its place\n", Path, Target);
         return STATUS_REPARSE;
     }
+    memory::QueueKeptPagesLast(); // the title's pages from above 0x61000 first, as on the stock kernel
     NTSTATUS status = LoadImageFile(Path, Dashboard);
     XK_SERIAL("load %s: %#lx\n", Path, status);
     return status;

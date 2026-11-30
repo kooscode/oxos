@@ -216,6 +216,9 @@ void RunToasts() {
     if (!ShowToast()) {
         Taken = false;
         XK_SERIAL("toasts: %lu dropped: no memory for its picture\n", Current.ToastId);
+#if XK_DEBUG_SERIAL
+        memory::LogKeptPages("a toast found no room");
+#endif
         NoteToastEvent(Current, OXOS_TOAST_DROPPED);
         return;
     }

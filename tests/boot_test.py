@@ -655,6 +655,7 @@ def extension_checks(mon, launches, hdd, other_build=False):
         out = mon.hmp(f"x/{n}wx {address:#x}")
         return [int(w, 16) for line in out.splitlines() for w in line.split(":")[1].split()][:n]
     pages = extension_state_pages(mon)
+    persisted = persisted_pages_for_titles(mon)  # a page kept across quick reboots where titles claim memory: none, as on the stock kernel
     count = len(pages)
     x = words(pages[0], 24) if count >= 1 else [0] * 24
     c = words(pages[1], 3) if count >= 2 else [0] * 3
@@ -706,7 +707,9 @@ def extension_checks(mon, launches, hdd, other_build=False):
             '[example_title_event] "OXOS kernel test title": the LED is orange.' in lines,
         "Terminate at each quick reboot": x[4] == launches - 1,
         "memory kept across the title (spec/oxos_internal/34 §8.2): the state pages and their index below 0x61000, where no title claims memory, and no "
-        "persisted page from there to the top of the contiguous memory (0x3FDF), as on the stock kernel": persisted_pages_for_titles(mon) == [] and
+        "persisted page from there to the top of the contiguous memory (0x3FDF), as on the stock kernel"
+        + (f" (persisted: {[hex(p) for p in persisted]}, state pages: {[hex(p) for p in pages]})" if persisted or
+           not all(0x80000000 <= page < 0x80061000 for page in pages) else ""): persisted == [] and
             all(0x80000000 <= page < 0x80061000 for page in pages),
         f"toasts (spec/oxos_internal/36): queued with an id and a wrong one refused at every launch; its own toast shown {x[20]} and hidden {x[21]} times "
         "(once a title has set its video mode), no event for another toast": x[19] == 1 and x[20] >= 1 and x[21] >= 1 and x[22] == 0,

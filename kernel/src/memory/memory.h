@@ -94,6 +94,11 @@ bool AllocateContiguousPages(ULONG count, ULONG lowPfn, ULONG highPfn, ULONG ali
 // be moved; otherwise free pages only: a title's pages are never moved under it (the stock kernel moves none; spec/oxos_internal/34 §8.2).
 PVOID AllocateKeptMemory(ULONG Bytes, ULONG Lowest, ULONG Highest, ULONG Protect, bool BeforeTitle = false);
 void FreeContiguousPage(ULONG pfn);
+// A title's image is about to load: the free pages below 0x61000 are given out last from now until the next boot (spec/oxos_internal/34 §8.2).
+void QueueKeptPagesLast();
+#if XK_DEBUG_SERIAL
+void LogKeptPages(const char *When); // the debug log: the free pages below 0x61000 and their longest run
+#endif
 // Frees the boot-only pages (the image's discardable sections) except those overlapping [KeepStart, KeepEnd), once; quick reboots keep them free. Returns the
 // number of pages freed.
 ULONG FreeBootPages(ULONG_PTR KeepStart, ULONG_PTR KeepEnd);

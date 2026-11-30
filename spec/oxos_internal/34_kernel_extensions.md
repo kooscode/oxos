@@ -520,6 +520,21 @@ out of its way, as a stock contiguous request does; once the title's image is lo
 by physical address).
 | What an extension keeps of its own | `MmAllocateSystemMemory` (movable), or `OXOS_KEPT_MEMORY_HIGHEST` when the hardware reads it | `oxos_sdk.h` |
 
+**The order pages are given out (2026-11-30):** the memory below 0x61000 is kept for what must lie there, contiguous memory the hardware reads while a title
+runs (a toast's picture, the debugger's network buffers):
+- the kernel's page tables, which cannot be moved, take the lowest free pages, out of the way of titles' claims;
+- its other single pages (stacks, pool, file cache, system memory: pages a title's contiguous request moves) take a page above 0x61000 first
+  (`RemovePageAboveKept`), as on the stock kernel, whose image fills the memory below;
+- just before a title's image loads (`memory::QueueKeptPagesLast`, every launch) the free pages below 0x61000 move to the tails of their lists, and while
+  the title runs a page freed there goes to the tail too: the title's pages come from above them.
+The number of free pages is the same (test_memory). Serial builds log the free pages below 0x61000 at each image load (`mm: the title's image loads: N free
+pages below 0x61000, the longest run M`).
+- **Seen with:** the 1.6, the boot video then the XBL dashboard at 720p: its video-mode toast was dropped ("toasts: 1 dropped: no memory for its picture").
+  At the dashboard's image load 1 page was free below 0x61000: the kernel's file cache (11 pages), system memory, a stack and the pool filled the rest
+  around the kernel's image, the debugger's network buffers and the state pages. With the order above: 16 free, the longest run 10, and the toast shows.
+- **Checked:** the 1.6 as above; test_memory (16 212 pages given to a title, as before), test, test_extensions, test_iso, test_controller,
+  test_boot_video, test_fatx_layouts, test_upload.
+
 **Why (2026-11-24 and 25):**
 - *From the top (debug kit, 2026-11-24):* a retail title (XDK Direct3D) takes one 32 MB write-combined block (`MmAllocateContiguousMemoryEx(0x2000000, 0,
   0x7FFFFFF, 0x1000, 0x404)`) for its push buffer and resources. On a stock kernel it ends at the top of contiguous memory (page 0x3FDF), so it starts on a

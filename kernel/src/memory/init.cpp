@@ -7,6 +7,8 @@
 #include <hardware/chipset/chipset.h>
 #include <titles/titles.h>
 #include <boot_splash/boot_splash.h>
+#define OXOS_SDK_IN_KERNEL // oxos_sdk.h without oxos_kernel.h: the kernel has its own types
+#include <oxos_sdk.h> // OXOS_KEPT_MEMORY_HIGHEST
 #include <filesystems/filesystems.h>
 
 namespace xk::memory {
@@ -70,6 +72,9 @@ MMPFNREGION RetailPfnRegion;
 static MMPFNREGION UpperPfnRegion;
 static bool UpperMemoryAllowed;
 static ULONG NextColor; // single pages take the colours in turn
+// Set as a title's image loads (QueueKeptPagesLast), cleared at every boot: the free pages below the stock kernel's image end are reused last.
+static bool KeptPagesLast;
+constexpr ULONG MM_KEPT_LAST_PFN = OXOS_KEPT_MEMORY_HIGHEST >> PAGE_SHIFT; // the last page below 0x61000
 
 // Page counts: free, all, and in use for each MMPFN_USAGE; the last page of RAM.
 ULONG AvailablePages, NumberOfPhysicalPages;
@@ -91,6 +96,8 @@ static inline MMPFNREGION &RegionOf(ULONG pfn) {
 
 // Callers hold DISPATCH_LEVEL for all of these.
 static void InsertFreePage(ULONG pfn, bool atHead) {
+    if (KeptPagesLast && pfn <= MM_KEPT_LAST_PFN)
+        atHead = false;
     ULONG color = pfn & (MM_COLORS - 1);
     MMPFNFREE &list = RegionOf(pfn).FreePagesByColor[color];
     USHORT me = PackPfnLink(pfn);
@@ -144,6 +151,26 @@ static ULONG RemoveAnyPage() {
     return pfn;
 }
 
+// A free page above the stock kernel's image end, for a page that can live anywhere (one a title's contiguous request may move: stacks, pool, the file
+// cache, system memory): the pages below 0x61000 stay for what must lie there (contiguous memory the hardware reads while a title runs, a toast's picture;
+// spec/oxos_internal/34 §8.2). Any page when none is free above.
+static ULONG RemovePageAboveKept() {
+    MMPFNREGION &region = RetailPfnRegion.AvailablePages ? RetailPfnRegion : UpperPfnRegion;
+    for (ULONG tried = 0; tried < MM_COLORS; tried++) {
+        ULONG color = (NextColor + tried) & (MM_COLORS - 1);
+        for (USHORT link = region.FreePagesByColor[color].PackedPfnFlink; link != MM_PACKED_NULL;) {
+            ULONG pfn = UnpackPfnLink(link, color);
+            if (pfn > MM_KEPT_LAST_PFN) {
+                UnlinkFreePage(pfn);
+                NextColor = (color + 1) & (MM_COLORS - 1);
+                return pfn;
+            }
+            link = PfnFlink(pfn);
+        }
+    }
+    return RemoveAnyPage();
+}
+
 static ULONG BusyEntry(ULONG usage, ULONG *ownerPte) {
     return usage << 28 | (((ULONG)ownerPte & 0xFFC) << 16) | MM_PFN_BUSY;
 }
@@ -154,7 +181,9 @@ ULONG AllocatePage(ULONG usage, ULONG *ownerPte, bool zero) {
         KfLowerIrql(old);
         return 0;
     }
-    ULONG pfn = RemoveAnyPage();
+    // Page tables cannot be moved: they keep taking the lowest pages, out of the way of titles' fixed-range claims (from 0x61000).
+    bool pageTable = usage == MmVirtualPageTableUsage || usage == MmSystemPageTableUsage;
+    ULONG pfn = pageTable ? RemoveAnyPage() : RemovePageAboveKept();
     XK_MARK("mark: mm: page taken from the free list");
     ULONG alias = MM_SYSTEM_PHYSICAL_MAP | (pfn << PAGE_SHIFT);
     if (zero) { // through a temporary mapping at 0x80000000|PA, as the reference
@@ -176,6 +205,38 @@ void FreePage(ULONG pfn) {
     InsertFreePage(pfn, true);
     KfLowerIrql(old);
 }
+
+// The free pages below 0x61000 go to the tails of their lists, and stay there while the title runs: a title's pages come from above them, as on the stock
+// kernel, whose image lies there, and the kernel's few contiguous pages for the title's time (a toast's picture, spec/oxos_internal/34 §8.2) find them free.
+// Before this the kernel's own pages took them first, out of the way of titles' fixed-range claims (from 0x61000).
+void QueueKeptPagesLast() {
+    KIRQL old = KeRaiseIrqlToDpcLevel();
+    KeptPagesLast = true;
+    for (ULONG pfn = 0; pfn <= MM_KEPT_LAST_PFN && pfn <= HighestPhysicalPage; pfn++) {
+        if (!(PteArray[pfn] & (PTE_PRESENT | MM_PFN_BUSY))) {
+            UnlinkFreePage(pfn);
+            InsertFreePage(pfn, false);
+        }
+    }
+    KfLowerIrql(old);
+#if XK_DEBUG_SERIAL
+    LogKeptPages("the title's image loads");
+#endif
+}
+
+#if XK_DEBUG_SERIAL
+// The debug log: the free pages below 0x61000 and their longest run (what a toast's picture needs), When naming the moment.
+void LogKeptPages(const char *When) {
+    ULONG free = 0, run = 0, longest = 0;
+    for (ULONG pfn = 0; pfn <= MM_KEPT_LAST_PFN && pfn <= HighestPhysicalPage; pfn++) {
+        bool isFree = !(PteArray[pfn] & (PTE_PRESENT | MM_PFN_BUSY));
+        free += isFree;
+        run = isFree ? run + 1 : 0;
+        longest = run > longest ? run : longest;
+    }
+    XK_SERIAL("mm: %s: %lu free pages below 0x61000, the longest run %lu\n", When, free, longest);
+}
+#endif
 
 // Contiguous pages go to the tail (reused last).
 void FreeContiguousPage(ULONG pfn) {
@@ -687,6 +748,7 @@ void InitMemoryManager(bool QuickReboot) {
     RetailPfnRegion.AvailablePages = UpperPfnRegion.AvailablePages = AvailablePages = 0;
     UpperMemoryAllowed = false;
     NextColor = 0;
+    KeptPagesLast = false;
     for (ULONG pfn = 0; pfn <= HighestPhysicalPage; pfn++) {
         if (!PteArray[pfn])
             InsertFreePage(pfn, false);
