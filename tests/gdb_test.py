@@ -16,10 +16,10 @@ Checks, in order (the boot stop's checks 1-3 only with a GDB_WAIT=1 kernel; the 
   4. the title breakpoint is hit once the title runs; the float registers ('p', 'P') from the thread's save area (no float instruction yet)
   5. the thread list has the idle thread and the title's; a function called from the debugger (gdb `call`: arguments below the stack pointer, esp
      moved) returns its value and the title goes on; a single step moves eip
-  5a. memory search on the console (qSearch:memory, gdb's `find`) finds the XBE header at the title's base and the counter's value at its address,
-      and nothing in a range without it; the library list (qXfer:libraries:read) names the kernel (oxoskrnl.elf; with --extension also oxos_gdb.xos), and the title once `monitor symbols
-      main.exe` names its file, at its first section; watchpoints in pieces: an unaligned one takes three debug registers, one too long for the four is
-      refused
+  5a. memory search on the console (qSearch:memory, gdb's `find`) finds the XBE header at the title's base and the counter's value at its address, and nothing
+      in a range without it; the library list (qXfer:libraries:read) names the kernel (oxoskrnl.elf; with --extension also oxos_gdb.xos), and the title once
+      `monitor symbols main.exe` names its file, at its first section; `monitor info` answers oxos_gdb's status line (a GDB=1 kernel: that it has none);
+      watchpoints in pieces: an unaligned one takes three debug registers, one too long for the four is refused
   5b. vRun with no path starts the title again: the stop reply comes at once, and after 'c' a library stop (T05 library:) as the console comes back with
       the title; then the title breakpoint, set again, is hit in the new launch (gdb follows the console from one title into the next)
   6. a write watchpoint (Z2 on GdbTestCounter) stops with its address
@@ -407,6 +407,13 @@ def run(a, work, report):
         report("monitor symbols main.exe: the title in the library list at its first section", answer == b"OK" and
                b'name="main.exe"><segment address="0x%x"' % text_start in libraries, libraries[-160:].decode(errors="replace"))
         stub.command(b"qRcmd," + b"symbols".hex().encode())
+        # monitor info (spec/oxos_internal/51 §6.3): oxos_gdb's status line, as discovery answers it; a GDB=1 kernel's stub has none.
+        lines_before = len(stub.lines)
+        answer = stub.command(b"qRcmd," + b"info".hex().encode())
+        info = [line for line in stub.lines[lines_before:] if "oxos_gdb name=" in line or "no status line" in line]
+        expected = "oxos_gdb name=" if a.extension else "no status line here"
+        report("monitor info: the status line", answer == b"OK" and any(expected in line and ("kernel=" in line or not a.extension) for line in info),
+               info[-1][:160] if info else "no line")
         pieces = stub.command(b"Z2,%x,4" % (counter + 1))
         too_long = stub.command(b"Z2,%x,10" % (counter + 1))
         removed = stub.command(b"z2,%x,4" % (counter + 1))

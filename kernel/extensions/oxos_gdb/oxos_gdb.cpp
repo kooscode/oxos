@@ -173,25 +173,31 @@ static void PercentEncode(const char *Text, char *Out, size_t OutSize) {
     Out[n] = 0;
 }
 
-static uint32_t AnswerDiscovery(const uint8_t *Query, uint32_t Length, uint8_t *Answer, uint32_t Size) {
-    while (Length && (Query[Length - 1] == '\n' || Query[Length - 1] == '\r'))
-        Length--;
-    if (Length != 9 || memcmp(Query, "OXOS-GDB?", 9) != 0)
-        return 0;
-    char address[16];
-    gdb_stub::network_transport::AddressText(address, sizeof(address));
+// The status line (Out, Size with its zero): discovery's answer and `monitor info`'s (spec/oxos_internal/52 §4.5). Its length, 0 when it does not fit.
+static uint32_t BuildStatusLine(char *Out, uint32_t Size) {
+    char address[16] = "";
+    if (NetworkRunning)
+        gdb_stub::network_transport::AddressText(address, sizeof(address));
     const auto &session = static_cast<GDB_STATE *>(oxos_state())->Session;
     char titleId[9] = "", titleName[3 * sizeof(TitleName)];
     if (TitleId)
         snprintf(titleId, sizeof(titleId), "%08lX", TitleId);
     PercentEncode(TitleName, titleName, sizeof(titleName));
-    int n = snprintf((char *)Answer, Size,
+    int n = snprintf(Out, Size,
                      "oxos_gdb name=%s ip=%s mac=%02X:%02X:%02X:%02X:%02X:%02X port=%u transport=%s attached=%d waiting=%d kernel=%s title_id=%s "
                      "title_name=%s title=%s",
                      HostName, address, DebugMac[0], DebugMac[1], DebugMac[2], DebugMac[3], DebugMac[4], DebugMac[5], TcpPort,
-                     BothTransports ? "both" : "network", gdb_stub::IsClientAttached() ? 1 : 0, session.WaitAtTitle ? 1 : 0, oxos_kernel_version(),
-                     titleId, titleName, session.TitlePath);
+                     BothTransports ? "both" : NetworkRunning ? "network" : "serial", gdb_stub::IsClientAttached() ? 1 : 0, session.WaitAtTitle ? 1 : 0,
+                     oxos_kernel_version(), titleId, titleName, session.TitlePath);
     return n > 0 && (uint32_t)n < Size ? (uint32_t)n : 0;
+}
+
+static uint32_t AnswerDiscovery(const uint8_t *Query, uint32_t Length, uint8_t *Answer, uint32_t Size) {
+    while (Length && (Query[Length - 1] == '\n' || Query[Length - 1] == '\r'))
+        Length--;
+    if (Length != 9 || memcmp(Query, "OXOS-GDB?", 9) != 0)
+        return 0;
+    return BuildStatusLine((char *)Answer, Size);
 }
 
 // The network transport (`transport = network` or `both`): the card set up with the debug MAC address (the console's own with bit 0 of its last byte set,
@@ -282,6 +288,7 @@ static BOOLEAN ExtensionStart(void) {
     bool network = !serialOnly;
     gdb_stub::serial_transport::Start();
     gdb_stub::Start(session, *Port, gdb_stub::serial_transport::Transport());
+    gdb_stub::SetStatusLine(BuildStatusLine);
     BothTransports = both;
     oxos_on_title_loaded(RememberTitle, nullptr);
     if (network)

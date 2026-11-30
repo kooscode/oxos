@@ -133,6 +133,7 @@ over serial (Modxo)"). A debug kit's or SuperIO's COM1: `python3 -I ../tools/gdb
 | `x/6i $pc-14` | the instructions just before the stop |
 | `set var *(short*)0x82e42b0c = 99` | change a value |
 | `monitor launch E:\Games\X\default.xbe` | start another XBE (gdb follows it) |
+| `monitor info` | the debugger's name, address, transport and running title |
 
 To find a value (the ammo in a game): `find` the number on screen, change it in the game, search the hits again, until one is left; then `watch` it.
 

@@ -209,6 +209,9 @@ again in the next launch's `ExtensionStart`.
 - **`monitor launch [PATH]`**: the same, started when gdb continues.
 - **`monitor wait on|off`** (2026-11-28): `wait_for_gdb` for the session, kept across launches until `off` whatever `oxos_gdb.ini` says: the title (`monitor
   title`) stops at its start until gdb attaches (spec/oxos_internal/52 §7 uses it for F5).
+- **`monitor info`** (2026-11-29): read-only, the debugger's status line as discovery answers it (spec/oxos_internal/52 §4.5: name, address, transport,
+  title...), then OK; for a host on the serial port, which gets no discovery. A `$` with no gdb attached stops the title (§4), so a host asks once (XODK's
+  serial bridge when it opens the port, and on Refresh), then detaches (`D`) and the title runs on. A `GDB=1` kernel's own stub has no line to give.
 - PATH is a `\Device\...` path, or a drive letter as the title loader's users write it (C: Partition2, D: the disc, E: Partition1, F: Partition6, G:
   Partition7, X:/Y:/Z: Partition3-5); `/` stands for `\`. A launch is started at passive level by `oxos_gdb.xos`'s run loop or a `GDB=1` kernel's launcher
   thread (§5), through the title launcher (`SwitchTitle`: the title's threads suspended, the launch data page, the quick reboot).

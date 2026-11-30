@@ -115,7 +115,7 @@ For PCs that cannot resolve `NAME.local` (no mDNS on the PC) and for tools that 
   server's and XODK Dash's discovery (`OXOS?`, `XODK?`): each answers only its own query from its own address, so one broadcast per query to one port
   finds them all.
 - **Answer:** one line of ASCII to the sender's address and port, from port 2161:
-  `oxos_gdb name=NAME ip=A.B.C.D mac=XX:XX:XX:XX:XX:XX port=2159 transport=network|both attached=0|1 waiting=0|1 kernel=VERSION title_id=4D530064
+  `oxos_gdb name=NAME ip=A.B.C.D mac=XX:XX:XX:XX:XX:XX port=2159 transport=network|both|serial attached=0|1 waiting=0|1 kernel=VERSION title_id=4D530064
   title_name=Halo%202 title=PATH`.
   `mac` is the debugger's (the console's with bit 0 of its last byte set), `attached` the ATTACHED bit and `waiting` the WAIT_FOR_GDB bit of spec 51 §3.5,
   `kernel` `oxos_kernel_version()`. `title_id` (8 hex digits) and `title_name` come from the running title's XBE certificate (the title-loaded event; the
@@ -123,7 +123,8 @@ For PCs that cannot resolve `NAME.local` (no mDNS on the PC) and for tools that 
   anything outside printable ASCII as `%XX`, so `Halo 2` reads `Halo%202`) (2026-11-29, for XODK's console list). `title` comes last and runs to the end of the line, spaces included: the XBE gdb debugs as the kernel loaded it, empty
   before the first.
 - **Only while the network transport runs** (`transport = network` or `both`, the card set up, an address). Serial only, or a title that took the card
-  (§6.3): no answer. Answered from the network's DPC, as mDNS is: nothing else polls, and a title's frames on the shared card are untouched.
+  (§6.3): no answer. Over the serial port the same line comes from gdb's protocol instead: `monitor info` (spec 51 §6.3; `transport=serial` and an empty
+  `ip` when the network transport does not run). Answered from the network's DPC, as mDNS is: nothing else polls, and a title's frames on the shared card are untouched.
 - **Later:** a DNS-SD service (`_oxos-gdb._tcp`, these facts as TXT records) for tools that browse mDNS.
 - **Checked by** `test_gdb_network` (through xemu's UDP port forward: the answer's name, port, transport and kernel).
 

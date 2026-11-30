@@ -118,6 +118,7 @@ bool LibraryStop;                        // the next int3 that is not a breakpoi
 bool AfterBugCheck;                      // the console bug-checked: every int3 of WaitAfterBugCheck is a stop
 bool ReportedException;                  // a stop for an unhandled exception was reported: its bug check (0x1E) does not stop again
 volatile uint8_t BreakInByte;            // the byte the clock interrupt took from gdb (0x03 or '$'), until its single-step trap stops the target
+uint32_t (*BuildStatusLine)(char *Out, uint32_t Size); // `monitor info`'s line (SetStatusLine), or null
 bool PacketStarted;                      // the '$' of the next packet was already read (by the break-in)
 bool InMemoryAccess;                     // GdbStubCopyByte is running for the stub: a fault there resumes at its recovery label
 uint32_t StoppedStackTop;                // while stopped: the stopped code's stack pointer at the stop; the trap frame and the stub's caller lie just below it
@@ -964,7 +965,17 @@ void HandleMonitorCommand(const char *Hex) {
     while (*argument == ' ')
         argument++;
     const char *message;
-    if (!strncmp(command, "title", 5)) {
+    char status[320];
+    if (!strncmp(command, "info", 4)) { // read-only: the debugger's status line, as discovery answers it
+        uint32_t n = BuildStatusLine ? BuildStatusLine(status, sizeof(status) - 1) : 0;
+        if (n) {
+            status[n++] = '\n';
+            status[n] = 0;
+            message = status;
+        } else {
+            message = "no status line here\n";
+        }
+    } else if (!strncmp(command, "title", 5)) {
         strlcpy(Session->TitleFilter, argument, sizeof(Session->TitleFilter));
         message = Session->TitleFilter[0] ? "title breakpoints: only in the title whose path has that name\n" : "title breakpoints: in any title\n";
     } else if (!strncmp(command, "symbols", 7)) {
@@ -976,7 +987,7 @@ void HandleMonitorCommand(const char *Hex) {
         Session->WaitAsked = Session->WaitAtTitle = strncmp(argument, "off", 3) != 0;
         message = Session->WaitAtTitle ? "the title waits for gdb at its start (while gdb is not attached)\n" : "titles start without waiting for gdb\n";
     } else {
-        message = "monitor commands: title [NAME], symbols [FILE], launch [PATH], wait [on|off]\n";
+        message = "monitor commands: info, title [NAME], symbols [FILE], launch [PATH], wait [on|off]\n";
     }
     char *out = Reply;
     *out++ = 'O';
@@ -1551,6 +1562,10 @@ void WaitForDebugger(const char *Announcement) {
         Announce(Announcement);
     WaitingForGdb = true;
     __asm__ volatile("int3");
+}
+
+void SetStatusLine(uint32_t (*Build)(char *Out, uint32_t Size)) {
+    BuildStatusLine = Build;
 }
 
 const char *TakeLaunchRequest() {

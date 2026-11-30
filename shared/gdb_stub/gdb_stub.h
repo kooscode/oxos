@@ -70,6 +70,9 @@ void AnnounceReady();
 // The XBE gdb asked to start (vRun, `monitor launch`), once; null when there is none. The caller starts it at passive level, while the target runs
 // (oxos_gdb.xos's run loop, a GDB=1 kernel's own thread): titles::SwitchTitle, oxos_title_launch.
 const char *TakeLaunchRequest();
+// The status line `monitor info` answers with (oxos_gdb.xos: its discovery answer, spec/oxos_internal/52 §4.5): Build writes it into Out (Size bytes with
+// its zero) and returns its length, 0 when it does not fit. Without one (a GDB=1 kernel's own stub) `monitor info` says there is none.
+void SetStatusLine(uint32_t (*Build)(char *Out, uint32_t Size));
 // Before the stub's code goes away (the extension's end): every int3 out of memory and the debug registers off; the session keeps them, pending, for the
 // next Start.
 void PrepareForUnload();
