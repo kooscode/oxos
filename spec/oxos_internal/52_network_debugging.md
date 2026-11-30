@@ -57,6 +57,17 @@ before and `DmEnetFunc` stays 0.
   mask) kept multicast out, so mDNS (§4.1) never arrived, and the promiscuous bit (0x80) stopped all reception on a 1.4 console (2026-11-28).
 - `PhyInitialize` runs at the transport's start (the stock routine, with the 1.6's vendor register fix): a title sharing the card never calls it, but needs
   `PhyGetLinkState` to report the link (spec/stock/31 §6).
+- **The rings go in before the engine starts** (`shared/network/network_card.h` `ProgramCard`, 2026-11-30). After the card's reset (TxRxControl 0x14, then
+  0x04) the receive and transmit ring addresses (0x104, 0x100) and the ring sizes (0x108) are written, then the descriptor engine is started (TxRxControl bit
+  1, waiting for 0x130 bit 31), as forcedeth does. Without a link the card is reset again (`ResetCard`) and the caller may free the rings.
+  - **Seen with:** the 1.6 console after a power-off of minutes, the boot video on: the console froze hard (no clock interrupt, no debugger) about a second
+    into loading the title after the first quick reboot, every time (18 of 18 cold boots; none after a 3 s power-off, none with `oxos_gdb.xos` off). The
+    transport cannot start at a cold boot (no kept memory below 0x61000 is free then), so it first started the card at that quick reboot. The old order
+    started the engine while the ring addresses still held the reset's 0. Read back after the start on the boot that froze, the card's copy of its current
+    receive descriptor (0x12C, 0x130) was 0xFFFFFFFF, 0xFFFFFFFF: a descriptor taken from physical address 0, which nothing writes. On the boot that passed it
+    was the ring's first entry (its buffer, 0x80000800). The first frame received then went to address 0xFFFFFFFF.
+  - **Checked:** the 1.6, cold boots (5 minutes off): 3 of 3 into a title that quick-reboots at once, then the dashboard; 3 of 3 with the boot video played
+    to its end, then the dashboard. xemu: `test_extensions`, `test_upload`, `test_gdb_extension`, `test_gdb_network`.
 
 ### 3.2 Where it lives
 Inside `oxos_gdb.xos` (user, 2026-11-28: one extension, chosen with `transport`; its code costs about 3 pages even with `transport = serial`): the network

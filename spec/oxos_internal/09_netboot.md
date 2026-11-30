@@ -19,7 +19,9 @@ user guide in `tools/netboot/README.md`), so testing a build on hardware needs a
   - a receive ring of 32 descriptors;
   - packet filter 0x7F0020 (always + own address; broadcasts are received);
   - receiver started (0x094 = 1);
-  - MAC registers in nxdk byte order (A = bytes 0–3, B = bytes 4–5).
+  - MAC registers in nxdk byte order (A = bytes 0–3, B = bytes 4–5);
+  - the ring addresses and sizes right after the reset, before the descriptor engine starts (2026-11-30): an engine started on the reset's ring addresses (0)
+    can take a descriptor from physical address 0. Without a link the card is reset again.
 - MAC address 02:58:42:4F:58:31; IP address `NETBOOT_IP` (only as the packets' source; `NETLOG_IP` before 2026-10-28).
 - Receive descriptors: {buffer, length, flags}. Handed to the NIC with length 2048 and flags bit 15. A received frame has bit 15 clear and bit 0 (valid) set;
   error bits 7–12 drop it. The descriptor is given back and TxRxControl bit 1 written (nxdk's nvnetdrv, MIT).

@@ -113,9 +113,29 @@ inline void SetStationAddress(const uint8_t *Mac) {
     CardRegister(NvMacB) = (uint32_t)Mac[4] | Mac[5] << 8;
 }
 
+// Leaves the card quiet: no DMA into memory that is about to be reused. A title's own driver sets it up again.
+inline void ResetCard() {
+    auto nv = [](uint32_t offset) -> volatile uint32_t & { return CardRegister(offset); };
+    nv(NvRxControl) = 0;
+    nv(NvTxControl) = 0;
+    StallMicroseconds(100);
+    nv(NvTxRxControl) = NIC_TXRX_BIT2 | NIC_TXRX_RESET;
+    (void)nv(NvTxRxControl);
+    StallMicroseconds(10);
+    nv(NvTxRxControl) = NIC_TXRX_BIT2;
+    nv(NvRxRing) = 0;
+    nv(NvTxRing) = 0;
+    nv(NvAdapterControl) = 0;
+    nv(NvIrqMask) = 0;
+    nv(NvIrqStatus) = 0x1FF;
+}
+
 // Starts the card with the console's Mac and the caller's rings: RxCount receive descriptors at RxRing and TxCount transmit descriptors at TxRing (physical
 // addresses), already filled (receive: buffer, NIC_BUFFER, NIC_RX_AVAIL; transmit: all zero). Waits up to LinkWait microseconds for the link (auto-negotiation
-// takes about 2-3 s after power-on); false without a link, or without the card.
+// takes about 2-3 s after power-on); false without a link, or without the card, which is then left reset (ResetCard): the caller may free the rings.
+// The ring addresses and sizes go in right after the reset, before the engine starts (forcedeth's order). Started with the reset's ring addresses (0),
+// the engine can take a receive descriptor from physical address 0, which nothing writes; on a 1.6 console off for minutes it held all ones, and the
+// first frame received went to address 0xFFFFFFFF and froze the console (spec/oxos_internal/52 §3.1).
 // AllFrames: the multicast filter with address 0 and mask 0, which matches every destination (the card's, and xemu's, which compares the masked
 // destination with the address), so the card takes frames for any address, multicast included, and the caller keeps what is for it (the network stack
 // routes the debugger's and a title's by destination, spec/oxos_internal/52 §3.1). nxdk's setting (address 1, mask 0) also took every frame on a 1.4
@@ -142,6 +162,9 @@ inline bool ProgramCard(const uint8_t *Mac, uint32_t RxRing, uint32_t RxCount, u
     (void)nv(NvTxRxControl);
     StallMicroseconds(4);
     nv(NvTxRxControl) = NIC_TXRX_BIT2;
+    nv(NvRxRing) = RxRing;
+    nv(NvTxRing) = TxRing;
+    nv(NvRingSizes) = ((RxCount - 1) << 16) | (TxCount - 1);
     nv(NvSetup6) = 0;
     SetStationAddress(Mac);
     nv(NvSetup3) = 0x200010;
@@ -156,8 +179,10 @@ inline bool ProgramCard(const uint8_t *Mac, uint32_t RxRing, uint32_t RxCount, u
     bool link = false;
     for (uint32_t t = CardTicks(); !(link = IsLinkUp()) && WithinMicroseconds(t, LinkWait);)
         StallMicroseconds(10000);
-    if (!link)
+    if (!link) {
+        ResetCard();
         return false;
+    }
     uint32_t common = ReadMii(4) & ReadMii(5);
     bool fast = common & 0x180, full = fast ? (common & 0x100) : (common & 0x40);
     nv(NvMisc1) = 0x3B0F3C | (full ? 0 : 2);
@@ -173,9 +198,6 @@ inline bool ProgramCard(const uint8_t *Mac, uint32_t RxRing, uint32_t RxCount, u
     nv(NvAdapterControl) = (1u << 24) | 0x4000;
     nv(NvSetup4) = 8;
     nv(NvWakeUpFlags) = 0x7770;
-    nv(NvRxRing) = RxRing;
-    nv(NvTxRing) = TxRing;
-    nv(NvRingSizes) = ((RxCount - 1) << 16) | (TxCount - 1);
     uint32_t power = nv(NvPowerState);
     if (!(power & 0x8000))
         nv(NvPowerState) = power | 0x8000;
@@ -192,23 +214,6 @@ inline bool ProgramCard(const uint8_t *Mac, uint32_t RxRing, uint32_t RxCount, u
     nv(NvTxRxControl) = NIC_TXRX_KICK | NIC_TXRX_GET;
     (void)nv(NvTxControl);
     return true;
-}
-
-// Leaves the card quiet: no DMA into memory that is about to be reused. A title's own driver sets it up again.
-inline void ResetCard() {
-    auto nv = [](uint32_t offset) -> volatile uint32_t & { return CardRegister(offset); };
-    nv(NvRxControl) = 0;
-    nv(NvTxControl) = 0;
-    StallMicroseconds(100);
-    nv(NvTxRxControl) = NIC_TXRX_BIT2 | NIC_TXRX_RESET;
-    (void)nv(NvTxRxControl);
-    StallMicroseconds(10);
-    nv(NvTxRxControl) = NIC_TXRX_BIT2;
-    nv(NvRxRing) = 0;
-    nv(NvTxRing) = 0;
-    nv(NvAdapterControl) = 0;
-    nv(NvIrqMask) = 0;
-    nv(NvIrqStatus) = 0x1FF;
 }
 
 // Hands a filled transmit buffer (physical address, Length bytes, at least 60) to descriptor d and starts sending.
