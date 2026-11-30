@@ -160,7 +160,7 @@ static ULONG Crc32(const UCHAR *p, ULONG n) {
 }
 
 // The downloaded bank, or nullptr to boot from flash.
-static const UCHAR *Fetch() {
+static const UCHAR *Fetch(const UCHAR *ConsoleMac) {
     if (!Start())
         return nullptr;
     const ULONG session = CardTicks() ^ 0x4F584E42;
@@ -176,11 +176,14 @@ static const UCHAR *Fetch() {
     }
 #endif
     Message m = {MAGIC, OP_HELLO, 1, 0, session, 0, 0};
+    UCHAR hello[12]; // the card's netboot MAC, then the console's own (spec/oxos_internal/09 §4)
+    memcpy(hello, Mac, sizeof(Mac));
+    memcpy(hello + 6, ConsoleMac, 6);
     const UCHAR *data;
     const Message *r = nullptr;
     // 1. Ask, every 250 ms for 2 s.
     for (int i = 0; i < 8 && !r; i++) {
-        Send(m, Mac, sizeof(Mac));
+        Send(m, hello, sizeof(hello));
         for (ULONG t = CardTicks(); WithinMicroseconds(t, 250000) && !(r = Receive(session, &data));) {
             // Poll for the PC's answer, at most 250 ms.
         }
@@ -219,10 +222,10 @@ static const UCHAR *Fetch() {
     return good ? image : nullptr;
 }
 
-const UCHAR *Boot() {
+const UCHAR *Boot(const UCHAR *ConsoleMac) {
     if (!TimerRuns())
         return nullptr;
-    const UCHAR *image = Fetch();
+    const UCHAR *image = Fetch(ConsoleMac);
     ResetCard();
     return image;
 }

@@ -29,6 +29,7 @@ It reads the image again for each boot: leave it running, rebuild, power-cycle.
 | `--to ADDR` | where replies go (default `255.255.255.255`); with several networks on the PC (Docker, VPN) the LAN's broadcast, e.g. `192.168.1.255` |
 | `--out FILE` | also append the lines to FILE |
 | `--once` | exit after one boot |
+| `--console MAC` | answer only this console (its own MAC address, e.g. `00:0d:3a:9e:cc:b6`; repeat for several); the others boot their flash. Every console sends the same netboot MAC, so without it the first console that powers on gets the image. Needs a netboot image flashed 2026-11-29 or later; the log line of a request shows the MAC |
 | `--verbose` | print every request |
 | `--xemu PORT` | serve xemu instead (section 4) |
 | `--title DIR` | also send a title (DIR's `default.xbe` and files): installed as `E:\NAME\NAME.xbe` and run in place of the dashboard (spec oxos_internal/09 §7). Kernel and title: at most 4 MB; a netboot image flashed 2026-10-25 or later |

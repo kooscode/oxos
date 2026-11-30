@@ -51,12 +51,16 @@ All of it is below the 2BL (0x400000) or above the unpacked kernel. The kernel t
 
 | Op | From | Offset / Length | Data |
 |---|---|---|---|
-| 1 HELLO | console | 0 / 0 | the console's MAC address (6 bytes) |
+| 1 HELLO | console | 0 / 0 | the card's netboot MAC address (6 bytes, the same on every console), then the console's own (6 bytes, below) |
 | 2 OFFER | PC | CRC-32 of the image / its size (0x40000 to 0x100000, a multiple of 1 KiB) | none |
 | 3 READ | console | byte offset / 1024 | none |
 | 4 DATA | PC | the same offset / 1024 | the 1024 bytes |
 | 5 BOOT | console | 0 = booting the download, 1 = rejected, booting flash / 0 | none |
 | 6 MCPX | console (`MCPX_DUMP=1` images only) | 0 / 512 | the MCPX boot ROM, sent three times before the first HELLO (spec 12) |
+
+- **The console's own MAC address** (2026-11-29): EEPROM bytes 0x40-0x45 (the factory section, not encrypted), read by the 2BL over SMBus before it asks;
+  zeros when the EEPROM does not answer. Every console sends the same netboot MAC, so this is what tells them apart: `netboot.py --console MAC` answers only
+  the consoles it names and leaves the others to their flash. Older 2BLs send the first 6 bytes only, and `--console` never answers them.
 
 1. HELLO every 250 ms, 8 times, until an OFFER arrives.
 2. READ the 256 chunks in order. Each request is repeated after 100 ms without a matching DATA, 30 times at most. A chunk that never arrives means a flash boot.

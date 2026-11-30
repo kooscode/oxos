@@ -708,7 +708,15 @@ extern "C" [[noreturn]] void BlMain() {
 #if XK_NETBOOT
     BlSmcTransfer(false, 0x08, 0xFF); // solid orange while it asks the network (spec/oxos_internal/09_netboot.md)
     BlSmcTransfer(false, 0x07, 1);
-    if (const UCHAR *download = netboot::Boot())
+    UCHAR consoleMac[6] = {}; // EEPROM bytes 0x40-0x45 (the factory section is not encrypted), for the PC to tell the consoles apart
+    for (int i = 0; i < 3; i++) {
+        int word = BlEepromReadWord((UCHAR)(0x40 + 2 * i));
+        if (word < 0)
+            break;
+        consoleMac[2 * i] = (UCHAR)word;
+        consoleMac[2 * i + 1] = (UCHAR)(word >> 8);
+    }
+    if (const UCHAR *download = netboot::Boot(consoleMac))
         bank = (ULONG)download;
     BlSmcTransfer(false, 0x08, 0x03);
     BlSmcTransfer(false, 0x07, 1);

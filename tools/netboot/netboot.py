@@ -8,6 +8,7 @@ again at every request, so rebuilding it between power-ons is enough: each boot 
 
   netboot.py IMAGE                   serve on the local network (UDP port 5141, broadcasts)
   netboot.py IMAGE --xemu PORT       serve an xemu console started with tools/run.py --net-udp PORT
+  netboot.py IMAGE --console MAC     serve only the console with this MAC address (its own, from the EEPROM; the others boot their flash)
 
 The kernels log on the debug serial port (SERIAL=1 builds; on the Modxo rig tools/modxo/console.py log shows it).
 
@@ -127,6 +128,9 @@ def main():
     ap.add_argument("--out", help="also append the printed lines to this file")
     ap.add_argument("--verbose", action="store_true", help="print every request")
     ap.add_argument("--once", action="store_true", help="exit after one console has booted")
+    ap.add_argument("--console", action="append", metavar="MAC", type=lambda m: m.lower().replace("-", ":"),
+                    help="answer only the console with this MAC address (00:0d:3a:..., its own from the EEPROM, as its 2BL sends it since "
+                         "2026-11-29; repeat for several); any other console, or one whose 2BL sends none, boots its own flash")
     ap.add_argument("--title", metavar="DIR", help="also send this folder's files (a title: default.xbe and its data); "
                     "the kernel installs them as E:\\NAME\\ and runs NAME.xbe instead of the disc or dashboard")
     ap.add_argument("--title-name", default="imgtest", help="the title's folder and XBE name on E: (default %(default)s)")
@@ -150,6 +154,7 @@ def main():
 
     image = crc = None
     session, served, started = None, set(), 0.0
+    ignored = set()  # sessions of consoles --console leaves out, reported once each
 
     def reply(payload, mac):
         if a.xemu:
@@ -179,13 +184,20 @@ def main():
             if a.verbose:
                 log.say(f"netboot: <- op {op} session {sess:08x} offset {offset:#x} length {length:#x} from {who}")
             if op == OP_HELLO:
+                # The card's netboot MAC (the same on every console), then the console's own (6 more bytes, 2BLs from 2026-11-29 on).
+                own_mac = payload[HEADER.size + 6:HEADER.size + 12].hex(":") if len(payload) >= HEADER.size + 12 else None
+                if a.console and own_mac not in a.console:
+                    if sess not in ignored:
+                        ignored.add(sess)
+                        log.say(f"netboot: console {who} ({own_mac or 'no MAC address sent'}) asks for a kernel; not one of --console, left to its flash")
+                    continue
                 try:
                     image, crc = load(a.image, title_package(a.title, a.title_name, a.title_folder) if a.title else None)
                 except (OSError, ValueError) as e:
                     log.say(f"netboot: console {who} asked, but {e}")
                     continue
                 if sess != session:
-                    console_mac = payload[HEADER.size:HEADER.size + 6].hex(":")
+                    console_mac = own_mac or payload[HEADER.size:HEADER.size + 6].hex(":")
                     log.say(f"netboot: console {who} ({console_mac}) asks for a kernel; offering {a.image} "
                             f"(CRC-32 {crc:08x}, built {time.ctime(os.path.getmtime(a.image))}"
                             + (f", title {a.title} as E:\\{a.title_folder + chr(92) if a.title_folder else ''}{a.title_name}\\{a.title_name}.xbe" if a.title else "") + ")")

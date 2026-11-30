@@ -29,7 +29,8 @@ constexpr ULONG PAYLOAD_OFFSET = 0x6000, PAYLOAD_MAGIC = 0x504B584F; // 'OXKP'
 namespace netboot {
 
 // Brings up the network card and asks the PC for a boot image (UDP broadcasts to port 5141): the downloaded bank in RAM, or null (no card, no link, no answer,
-// or a bad download: the flash image boots as usual). The card is reset again either way.
-const UCHAR *Boot();
+// or a bad download: the flash image boots as usual). The card is reset again either way. ConsoleMac: the console's own MAC address (EEPROM bytes 0x40-0x45,
+// zeros when it does not answer), sent with each request so that the PC can answer only the console it serves.
+const UCHAR *Boot(const UCHAR *ConsoleMac);
 
 } // namespace netboot
