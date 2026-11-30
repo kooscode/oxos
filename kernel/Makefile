@@ -18,6 +18,9 @@ BUILD     := $(OUT)/self_tests
 RELEASE_BUILD := $(OUT)/release
 # The 1.6 console's release image (MCPX16=1: its own X-codes, spec/oxos_internal/28).
 RELEASE16_BUILD := $(OUT)/release_1_6
+# The same kernels with the debug serial log (SERIAL=1), shipped in the release zip's OXOS\bios\serial_debug_bios\ for logging on a console.
+RELEASE_SERIAL_BUILD := $(OUT)/release_serial
+RELEASE16_SERIAL_BUILD := $(OUT)/release_serial_1_6
 DEBUG_BUILD   := $(OUT)/debug
 TRACE_BASIC_BUILD := $(OUT)/trace_basic
 # IMAGE=open (default) needs no Microsoft files. IMAGE=base instead packs the kernel into your own MCPX 1.0 BIOS image (BIOS_BASE, its 2BL decrypted with
@@ -321,6 +324,8 @@ release:
 	$(if $(filter 1,$(SKIP_TESTS)),@echo "release: SKIP_TESTS=1 (unit tests and test_dash skipped)",$(ROOT)/tools/unit_tests.sh)
 	$(MAKE) BUILD=$(RELEASE_BUILD) SELFTEST=0 $(RELEASE_BUILD)/bios.bin $(RELEASE_BUILD)/bios_256k.bin
 	$(MAKE) BUILD=$(RELEASE16_BUILD) SELFTEST=0 MCPX16=1 $(RELEASE16_BUILD)/bios_256k.bin
+	$(if $(VERSION),$(MAKE) BUILD=$(RELEASE_SERIAL_BUILD) SELFTEST=0 SERIAL=1 $(RELEASE_SERIAL_BUILD)/bios.bin $(RELEASE_SERIAL_BUILD)/bios_256k.bin)
+	$(if $(VERSION),$(MAKE) BUILD=$(RELEASE16_SERIAL_BUILD) SELFTEST=0 SERIAL=1 MCPX16=1 $(RELEASE16_SERIAL_BUILD)/bios_256k.bin)
 	$(if $(filter 1,$(SKIP_TESTS)),,$(MAKE) test_dash)
 	head -c 262144 $(RELEASE_BUILD)/bios.bin | cmp - $(RELEASE_BUILD)/bios_256k.bin
 	$(if $(VERSION),$(MAKE) apps extensions)
@@ -328,7 +333,7 @@ release:
 	$(if $(VERSION),$(MAKE) release_zip VERSION=$(VERSION))
 
 # The release zip, oxos_vVERSION.zip (spec/oxos_disk_layout.md, "The release zip"): OXOS\ as it goes on the console's C:\ (C:\OXOS), with the three BIOS
-# images in OXOS\bios\, OXOS's apps in OXOS\apps\ (the boot video player oxos_boot_video.xbe, and XODK Dash, the FTP server and debug dashboard,
+# images in OXOS\bios\ (and the same three with the debug serial log in OXOS\bios\serial_debug_bios\, bios_vVERSION_serial.bin and so on), OXOS's apps in OXOS\apps\ (the boot video player oxos_boot_video.xbe, and XODK Dash, the FTP server and debug dashboard,
 # xodk_dash.xbe with its xodk_dash.ini, taken from the pinned XODK download, user 2026-11-30), the settings
 # (oxos_settings.ini with the boot video on, oxos_title_patches.ini), the OXOS boot video in OXOS\boot_videos\ (splash/oxos_boot_video.mpg), the extensions
 # OXOS ships (oxos_extensions.ini listing them: the in-game shortcuts on, the trainers off), the trainer pack in OXOS\trainers\ and the folders the kernel
@@ -345,6 +350,10 @@ release_zip: $(XODK_READY)
 	cp $(RELEASE_BUILD)/bios.bin $(RELEASE_OXOS)/bios/bios_v$(VERSION).bin
 	cp $(RELEASE_BUILD)/bios_256k.bin $(RELEASE_OXOS)/bios/bios_v$(VERSION)_256k.bin
 	cp $(RELEASE16_BUILD)/bios_256k.bin $(RELEASE_OXOS)/bios/bios_1.6_v$(VERSION)_256k.bin
+	mkdir -p $(RELEASE_OXOS)/bios/serial_debug_bios
+	cp $(RELEASE_SERIAL_BUILD)/bios.bin $(RELEASE_OXOS)/bios/serial_debug_bios/bios_v$(VERSION)_serial.bin
+	cp $(RELEASE_SERIAL_BUILD)/bios_256k.bin $(RELEASE_OXOS)/bios/serial_debug_bios/bios_v$(VERSION)_serial_256k.bin
+	cp $(RELEASE16_SERIAL_BUILD)/bios_256k.bin $(RELEASE_OXOS)/bios/serial_debug_bios/bios_1.6_v$(VERSION)_serial_256k.bin
 	cp extensions/oxos_extensions.ini settings/oxos_title_patches.ini settings/oxos_settings.ini $(RELEASE_OXOS)/
 	mkdir -p $(RELEASE_OXOS)/boot_videos
 	cp splash/oxos_boot_video.mpg $(RELEASE_OXOS)/boot_videos/
@@ -362,7 +371,7 @@ release_zip: $(XODK_READY)
 	sed -e 's/@VERSION@/$(VERSION)/g' -e 's/$$/\r/' settings/release_readme.txt > $(RELEASE_DIST)/zip/README.txt
 	cd $(RELEASE_DIST)/zip && zip -q -X -r ../oxos_v$(VERSION).zip README.txt OXOS THIRD_PARTY_NOTICES.md XODK_THIRD_PARTY.md XODK_LICENSES
 	cp $(abspath $(ROOT)/build/sdk/oxos_sdk_v$(VERSION).zip) $(RELEASE_DIST)/
-	cd $(RELEASE_DIST) && sha256sum oxos_v$(VERSION).zip oxos_sdk_v$(VERSION).zip zip/OXOS/bios/*.bin zip/OXOS/oxos_title_patches.ini zip/OXOS/apps/*.xbe
+	cd $(RELEASE_DIST) && sha256sum oxos_v$(VERSION).zip oxos_sdk_v$(VERSION).zip zip/OXOS/bios/*.bin zip/OXOS/bios/serial_debug_bios/*.bin zip/OXOS/oxos_title_patches.ini zip/OXOS/apps/*.xbe
 
 # The image to flash once for network boots (tools/netboot/README.md): its 2BL asks tools/netboot/netboot.py for a kernel at every power-on and boots its own (a
 # serial-log build) when no PC answers.
