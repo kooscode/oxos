@@ -29,6 +29,7 @@ The 1.6 boots OXOS to the dashboard from OXOS's own code, 3 of 3 cold boots (POS
   1.0-1.5. Writing the 1.6 interface values from the 2BL on top of it made it worse (the 2BL hung): they belong with the rest of the X-code set-up.
 
 ## 3. Open
+- 2026-11-29: the stops right after the pad calibration (POST 0x32) ended with a settle time after the pad stores (spec 15 §6).
 - §4 rows not done yet: G7/B5 (real lane masks to the SMC instead of the fixed values), H3 (the 1.6 power-on value of 0x10B0), K1 (kernel flag 0x10 on a 1.6),
   B3 (128 MB MTRR), the cold/warm boot loop of spec 27 §3 on the 1.6.
 - The check list's masks for PCI 0:1:0 0x04 (reads 0x000F, written 3) and 1:0:0 0x14 (reads 0xF0000008, bit 3 is the prefetchable flag) report two settings as

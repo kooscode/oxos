@@ -355,7 +355,9 @@ static ULONG BlPadNibbles(ULONG Even, ULONG Odd) { // bytes Odd << 4 | Even, as 
 // Stores to NV2A registers that change the DRAM interface (drive, slew, delay, timing): from the first to the last of them the CPU must not touch memory
 // (spec/stock/21 §3.6a). Pairs is an {offset, value} array, all computed before. In one asm block with interrupts off: wbinvd; a dry pass that runs the same
 // loop and loads but stores nothing, bringing its code and the array into the caches; the storing pass, which then runs from the caches only (no calls, no
-// stack).
+// stack). Then, still from the caches, about 1 ms for the interface to settle before the first memory access (the popfl's stack read): a 1.6 console that
+// read its stack at once now and then took a wrong return address (POST 0x32, then code running at an address with no RAM; spec/oxos_internal/15 §6).
+constexpr ULONG PAD_SETTLE_TICKS = 733000; // processor clocks: 1 ms at 733 MHz
 [[gnu::noinline]] static void BlWriteWindow(const ULONG *Pairs, ULONG Count) {
     ULONG pass, index, value, offset;
     __asm__ volatile("pushfl\n\t"
@@ -377,9 +379,16 @@ static ULONG BlPadNibbles(ULONG Even, ULONG Odd) { // bytes Odd << 4 | Even, as 
                      "incl %[pass]\n\t"
                      "cmpl $2, %[pass]\n\t"
                      "jb 1b\n\t"
+                     "rdtsc\n\t"
+                     "movl %%eax, %[index]\n"
+                     "4:\n\t"
+                     "rdtsc\n\t"
+                     "subl %[index], %%eax\n\t"
+                     "cmpl %[settle], %%eax\n\t"
+                     "jb 4b\n\t"
                      "popfl"
-                     : [pass] "=&r"(pass), [index] "=&r"(index), [value] "=&r"(value), [offset] "=&r"(offset)
-                     : [pairs] "r"(Pairs), [nv] "r"(0xFD000000u), [count] "m"(Count)
+                     : [pass] "=&r"(pass), [index] "=&r"(index), [value] "=&a"(value), [offset] "=&d"(offset)
+                     : [pairs] "r"(Pairs), [nv] "r"(0xFD000000u), [count] "m"(Count), [settle] "i"(PAD_SETTLE_TICKS)
                      : "memory", "cc");
 }
 

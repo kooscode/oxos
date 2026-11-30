@@ -68,3 +68,22 @@ Since then `BlPadTable` copies the first 0x130 bytes of the table (the breakpoin
 pointer and every byte read three times and taken as the value two reads agree on, and the calibration works from the copy: no flash read during the
 measurement and the writes. 12 boots on the 1.6 afterwards: the same nine values every time, the copy's reads never disagreed, no hang at POST 0x32 or in
 the first title's memory.
+
+## 6. A settle time after the pad stores (2026-11-29)
+The 1.6 still stopped now and then right after the calibration (POST 0x32, before 0x23): the Modxo then saw the processor fetch code at 0x340012xx, an
+address with no RAM behind it (on a 64 MB console the bus sends it to the LPC flash, which the Modxo answers from its image), so a return address had come
+back wrong from the stack. The write window of spec/stock/21 §3.6a ended with the stack read (the `popfl`) straight after the last pad store, the first
+memory access under the new pad values; the retail 2BLs do the same, and how long the interface takes to settle is not known (spec/stock/21 §3.6a).
+
+Since then `BlWriteWindow` waits about 1 ms after the storing pass (a `rdtsc` loop of 733 000 processor clocks, 1 ms at 733 MHz, in registers only; its code
+is in the line the dry pass brought into the cache) before the `popfl`. One change at a time, on the 1.6 (each boot netbooting the same serial kernel; a hang
+counted when no dashboard loaded within 70 s):
+
+| 1.6 image | Settle | Boots | Stops at POST 0x32 |
+|---|---|---|---|
+| The 5838 X-codes in front of OXOS's 2BL and kernel (a local test image, never shipped) | no | 40 | 4 |
+| The same | 1 ms | 40 | 0 |
+| OXOS's own 1.6 image | 1 ms | 40 | 0 |
+
+The first row also showed that OXOS's 1.6 X-codes are not the cause: the 5838 X-codes stopped as often. The retail 5838 image never stops on this console.
+The 1.0-1.5 images get the same wait (one write window for both methods); it costs 1 ms per boot.
