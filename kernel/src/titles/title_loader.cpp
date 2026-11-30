@@ -164,12 +164,14 @@ static NTSTATUS LoadXbeSection(HANDLE file, XBE_SECTION_HEADER *s) {
     PVOID base = (PVOID)s->VirtualAddress;
     SIZE_T size = s->VirtualSize;
     NTSTATUS status = memory::CommitImageMemory(&base, &size);
+    XK_MARK("mark: load: section committed");
     if (!NT_SUCCESS(status))
         return status;
     (*s->HeadSharedPageReferenceCount)++;
     (*s->TailSharedPageReferenceCount)++;
     if (s->SizeOfRawData)
         status = ReadWholeFile(file, (PVOID)s->VirtualAddress, s->SizeOfRawData, s->PointerToRawData);
+    XK_MARK("mark: load: section read");
     if (NT_SUCCESS(status)) {
         if (s->VirtualSize > s->SizeOfRawData)
             memset((PUCHAR)s->VirtualAddress + s->SizeOfRawData, 0, s->VirtualSize - s->SizeOfRawData);
@@ -187,6 +189,7 @@ static NTSTATUS LoadXbeSection(HANDLE file, XBE_SECTION_HEADER *s) {
             }
         }
         ApplyPatches(s); // after the digest, which is of the image as it is on disc
+        XK_MARK("mark: load: section checked");
     }
     if (!NT_SUCCESS(status)) {
         (*s->HeadSharedPageReferenceCount)--;
@@ -348,6 +351,7 @@ static NTSTATUS LoadImageFile(PCSZ Path, BOOLEAN Dashboard) {
     }
     if (NT_SUCCESS(status)) {
         memcpy((PVOID)XBE_BASE, head, got < sizeOfHeaders ? got : sizeOfHeaders);
+        XK_MARK("mark: load: first page copied");
         if (sizeOfHeaders > got)
             status = ReadWholeFile(h, (PVOID)(XBE_BASE + got), sizeOfHeaders - got, got);
     }
@@ -403,6 +407,7 @@ static NTSTATUS LoadImageFile(PCSZ Path, BOOLEAN Dashboard) {
     auto sec = (XBE_SECTION_HEADER *)sections;
     if (NT_SUCCESS(status))
         LoadPatches(*(ULONG *)(cert + 8), *(ULONG *)(cert + 0xAC), sec, count);
+    XK_MARK("mark: load: patches read");
     for (ULONG i = 0; NT_SUCCESS(status) && i < count; i++) {
         if (sec[i].Flags & XBE_SECTION_PRELOAD) {
             status = LoadXbeSection(h, &sec[i]);
@@ -410,8 +415,10 @@ static NTSTATUS LoadImageFile(PCSZ Path, BOOLEAN Dashboard) {
     }
     // SMC events from now on; an eject handled during boot sends a disc title back (to the dashboard), as the reference does (spec/stock/05 §4.16). A title on
     // the hard disk still starts: a console without a DVD drive reports an eject at every boot.
+    XK_MARK("mark: load: sections loaded");
     if (NT_SUCCESS(status) && hardware::chipset::ArmSmcEvents(Dashboard) && !Dashboard && media != 1)
         status = (NTSTATUS)0xC000003A;
+    XK_MARK("mark: load: SMC events armed");
     // SMC "reset on eject" (spec/stock/05 §4.16): kept off (0x19 = 1, boot flag 8) for the dashboard, titles allowed on non-secure media, boot flag 4 and
     // manufacturing units; turned back on for everything else.
     if (NT_SUCCESS(status)) {
@@ -428,8 +435,10 @@ static NTSTATUS LoadImageFile(PCSZ Path, BOOLEAN Dashboard) {
             }
         }
     }
+    XK_MARK("mark: load: SMC reset on eject set");
     if (NT_SUCCESS(status) && XbeField(0x158)) // 0: no kernel thunk table
         status = ResolveKernelThunks((PULONG)XbeField(0x158));
+    XK_MARK("mark: load: kernel thunks resolved");
     if (NT_SUCCESS(status)) {
         for (ULONG i = 0; i < count; i++) {
             if ((sec[i].Flags & (XBE_SECTION_PRELOAD | XBE_SECTION_WRITABLE)) != XBE_SECTION_PRELOAD)
@@ -446,6 +455,7 @@ static NTSTATUS LoadImageFile(PCSZ Path, BOOLEAN Dashboard) {
                 NtProtectVirtualMemory(&base, &size, PAGE_EXECUTE_READ, &old);
             }
         }
+        XK_MARK("mark: load: sections protected");
         // Per-title keys: HMAC(certificate key, title key).
         UCHAR mac[20];
         XcHMAC(core::CertKey, 16, (PUCHAR)cert + 0xB0, 16, nullptr, 0, mac);
@@ -458,6 +468,7 @@ static NTSTATUS LoadImageFile(PCSZ Path, BOOLEAN Dashboard) {
         }
         if (!(region & 0x80000000))
             memset(XboxEEPROMKey, 0, 16); // retail titles never see the EEPROM key
+        XK_MARK("mark: load: title keys set");
         // A 128 MB console's upper half, unless the XBE asks for the 64 MB limit (spec/stock/09 §10).
         if (!(XbeField(0x124) & XBE_INIT_LIMIT_64_MB))
             memory::AllowUpperMemory();
