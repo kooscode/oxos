@@ -41,6 +41,7 @@
     .globl _KiThreadStartup
 _KiThreadStartup:
     xorl %ebp, %ebp
+    call _KiReapDeadThreads                      // the stacks of threads that ended before this one ran (core/thread.cpp)
     xorl %ecx, %ecx
     call @KfLowerIrql@4                          // PASSIVE_LEVEL
     popl %eax

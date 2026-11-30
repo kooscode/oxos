@@ -1010,7 +1010,6 @@ static void NTAPI TitleThread(PVOID, PVOID) {
     storage::RestoreVirtualDiscMounts();
     // The kernel modules for this launch (spec/oxos_internal/43): the extension loader, the settings, launch redirects, the dashboards and title patches.
     kernel_modules::LoadKernelModules();
-    toasts::ReserveToastPicture(); // while the low pages are free: the title's own pages fill them next
     if (KiQuickRebootFlag) {
         // A codec the last title left frozen: the console is powered off and on and this launch made again after it (spec/oxos_internal/46 §3), unless that
         // happened just before (then a toast says why there is no sound).

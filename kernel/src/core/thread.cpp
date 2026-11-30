@@ -98,7 +98,9 @@ XBAPI PKTHREAD NTAPI KeGetCurrentThread() {
 }
 
 // Terminated threads: the next thread to run frees the stack and drops the thread object's "running" reference (spec/stock/10 §5); the object lives on while
-// handles or references remain.
+// handles or references remain. The next thread is either one coming back from a switch (scheduler.cpp, SwapToThread) or a new one at its first instruction
+// (arch/context_switch.S, KiThreadStartup): a thread that ends by starting another (a title's entry thread starting its main thread) would otherwise keep
+// its stack until an older thread runs again, 3 pages titles do not get (2026-11-30, test_memory with an XODK title).
 static LIST_ENTRY DeadThreadListHead = {&DeadThreadListHead, &DeadThreadListHead};
 
 void ReapDeadThreads() {
@@ -109,6 +111,11 @@ void ReapDeadThreads() {
         if (t != &IdleThreadObject)
             ObfDereferenceObject(t);
     }
+}
+
+// A new thread's first code, at DISPATCH_LEVEL before it lowers it (arch/context_switch.S): the stacks of the threads that ended before it ran.
+extern "C" void KiReapDeadThreads() {
+    ReapDeadThreads();
 }
 
 // Terminate the current thread: signal its object, wake joiners, switch away for good.

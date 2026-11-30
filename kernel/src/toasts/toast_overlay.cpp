@@ -56,11 +56,6 @@ static bool Taken;                     // Current holds a toast
 static bool Showing;                   // Current is on screen
 static ULONG TakenAt, ShownAt;         // KeTickCount when it was taken and shown
 static PVOID Picture;                  // its picture (contiguous memory), null when none
-// Pages for the picture, taken at each launch before the title loads, while the memory below the stock kernel's image end is still free: room for a one-line
-// toast of up to 28 characters (372 x 44 at 2 bytes a pixel; "Video Mode: 480p 16:9" is 288 wide). A larger picture takes free pages there when it shows, or
-// the toast is not shown.
-constexpr ULONG TOAST_RESERVE_BYTES = 8 * PAGE_SIZE;
-static PVOID Reserve;                  // the launch's reserved pages, null when none (toasts off, or no free run)
 static ULONG Saved[SAVED_COUNT];       // the overlay's registers before it showed
 static ULONG ShownOffset;              // the picture's physical address, as written to PVIDEO_OFFSET
 static ULONG ShownSizeIn, ShownScaleX, ShownScaleY; // the toast's PVIDEO_SIZE_IN, DS_DX and DT_DY, put back by KeepToastScale
@@ -73,10 +68,9 @@ static PVOID DrawToast(const QUEUED_TOAST &Toast, TOAST_BOX Box) {
     if (!canvas)
         return nullptr;
     // The picture: contiguous (the overlay reads it by its physical address), below the stock kernel's image end where no title claims memory, and from free
-    // pages only, so a running title's pages are never moved (spec/oxos_internal/34 §8.2): the reserve, else free pages there, else no toast.
-    auto image = Reserve && pixels * 2 <= TOAST_RESERVE_BYTES
-                     ? (ULONG *)Reserve
-                     : (ULONG *)memory::AllocateKeptMemory(pixels * 2, 0, OXOS_KEPT_MEMORY_HIGHEST, PAGE_READWRITE | PAGE_WRITECOMBINE);
+    // pages only, so a running title's pages are never moved (spec/oxos_internal/34 §8.2); none there, no toast. Nothing is kept for it between toasts: a
+    // reserve taken at each launch cost every title 8 pages (spec/oxos_internal/36 §6).
+    auto image = (ULONG *)memory::AllocateKeptMemory(pixels * 2, 0, OXOS_KEPT_MEMORY_HIGHEST, PAGE_READWRITE | PAGE_WRITECOMBINE);
     if (image) {
         for (ULONG i = 0; i < pixels; i++) {
             ULONG x = i % Box.Width, y = i / Box.Width;
@@ -184,18 +178,12 @@ void HideToast() {
         Showing = false;
     }
     Taken = false;
-    if (Picture == Reserve) { // kept for the launch's next toast
-        Picture = nullptr;
-    } else if (Picture && KeGetCurrentIrql() == PASSIVE_LEVEL) { // at a raised IRQL (a title rebooting) the reboot takes it back
+    if (Picture && KeGetCurrentIrql() == PASSIVE_LEVEL) { // at a raised IRQL (a title rebooting) the reboot takes it back
         MmFreeContiguousMemory(Picture);
         Picture = nullptr;
     }
 }
 
-void ReserveToastPicture() {
-    Reserve = ToastsOff ? nullptr
-                        : memory::AllocateKeptMemory(TOAST_RESERVE_BYTES, 0, OXOS_KEPT_MEMORY_HIGHEST, PAGE_READWRITE | PAGE_WRITECOMBINE, true);
-}
 
 void RunToasts() {
     ULONG now = KeTickCount;
