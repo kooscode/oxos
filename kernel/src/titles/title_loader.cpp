@@ -348,7 +348,6 @@ static NTSTATUS LoadImageFile(PCSZ Path, BOOLEAN Dashboard) {
     }
     if (NT_SUCCESS(status)) {
         memcpy((PVOID)XBE_BASE, head, got < sizeOfHeaders ? got : sizeOfHeaders);
-        XK_MARK("mark: load: first page copied");
         if (sizeOfHeaders > got)
             status = ReadWholeFile(h, (PVOID)(XBE_BASE + got), sizeOfHeaders - got, got);
     }
@@ -719,6 +718,12 @@ static void LaunchTitle(ULONG Reason) {
     LaunchDashboardWithReason(1, status == STATUS_REGION_MISMATCH ? 3 : status == STATUS_MEDIA_MISMATCH ? 5 : 1);
 }
 
+// Whether the launch data page asks for a title: a launch path not yet tried (a return to the dashboard asks for none).
+static bool IsTitleAsked() {
+    auto ldp = (LAUNCH_DATA_PAGE *)LaunchDataPage;
+    return ldp && ldp->LaunchPath[0] && !(ldp->Flags & 1);
+}
+
 // A quick reboot's title. After the cold boot's boot video, the title that cold boot chose: the dashboard for boot flag 0x08, else the disc or the dashboard
 // (as without launch data). Else, with boot_video_always = yes, the player first, unless a title asked for a title (a launch path not yet tried). Else what
 // the launch data page asks for.
@@ -734,7 +739,7 @@ static void LaunchAfterQuickReboot() {
         return LaunchDashboard();
     }
     auto ldp = (LAUNCH_DATA_PAGE *)LaunchDataPage;
-    bool titleAsked = ldp && ldp->LaunchPath[0] && !(ldp->Flags & 1);
+    bool titleAsked = IsTitleAsked();
     // A title that ends with a quick reboot asking for nothing (no launch data page, or the one it was started with: how nxdk titles exit) has ended: a disc
     // image is unmounted, so the dashboard follows instead of the image's title again (spec/oxos_internal/16 §5). A return to the dashboard keeps it, and so
     // does an image that title mounted itself: an attach XBE mounts one and quick-reboots so that the disc, now the image, starts.
@@ -1002,8 +1007,11 @@ static void NTAPI TitleThread(PVOID, PVOID) {
         extensions::LoadExtensions();
         if (soundFrozen)
             toasts::QueueKernelToast("Audio Codec Frozen\nPower off and on to restore sound", 10);
-        // The dashboard gone since the cold boot: a plain restart, whose cold boot shows No Dashboard Found (that screen is boot-only code; spec 19 §5).
-        if (!IsDashboardOnDisk()) {
+        // The dashboard gone since the cold boot: a plain restart, whose cold boot shows No Dashboard Found (that screen is boot-only code; spec 19 §5). In
+        // safe mode a title runs without one: one the launch data asks for (what the File Manager started), or the disc image the last title mounted (the
+        // game an ISO launcher starts next).
+        bool titleNext = IsTitleAsked() || storage::HasVirtualDiscFromLastTitle();
+        if (!IsDashboardOnDisk() && !(extensions::SafeMode && titleNext)) {
             XK_SERIAL("launch: no dashboard on the disk: restarting\n");
             HalReturnToFirmware(1);
         }

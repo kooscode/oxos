@@ -59,6 +59,10 @@ error, and the next cold boot showed "Previous Boot Failed" (error 21) and playe
   dashboard on the disk.
 - **Quick reboot:** checked before the next title is chosen. The screen is boot-only code (freed before the first title), so none is a plain restart
   (`HalReturnToFirmware(1)`, not the fatal-error return), and its cold boot shows the screen.
+- **Safe boot:** only `C:\xboxdash.xbe` counts there (§1), so a console without it shows the screen at every safe boot, and X starts the File Manager.
+  What that starts runs: a quick reboot in safe boot to a title skips the check, a title the launch data asks for (a launch path not yet tried) or the disc
+  image the last title mounted (an ISO launcher's game). A return to the dashboard is still checked. Before 2026-11-29 the check restarted the console when
+  an ISO launcher started from the File Manager quick-rebooted to its game.
 
 ## 4. Tests
 `make test_dash` boots the xemu dashboard disk four times:

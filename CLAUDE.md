@@ -118,7 +118,7 @@ OXOS's own files are in `C:\OXOS\` (exFAT disk: `/C/OXOS/`), shipped from `kerne
 ## Kernel extensions and the SDK
 - An extension is a 32-bit PE `.xos` built against `sdk/` (C or C++; `sdk/README.md` walks through one; examples in `sdk/examples/`, OXOS's own in
   `kernel/extensions/`). It hooks kernel exports titles import, gets title events and one run loop, and has a state page that survives quick reboots.
-- The kernel loads only those listed with `enabled = yes` in `C:\OXOS\extensions\oxos_extensions.ini`, before each title, and unloads them when the title
+- The kernel loads only those listed with `enabled = yes` in `C:\OXOS\oxos_extensions.ini`, before each title, and unloads them when the title
   ends. No FPU, MMX or SSE in extension code (the kernel does not save those registers for it).
 - The SDK's kernel headers and import library are generated from the kernel (`tools/gen_oxos_sdk.py`, which `make -C kernel test_extensions` runs): after
   changing an export or an `oxos_*` function, regenerate and run `test_extensions`, which loads the test extensions in `tests/extensions/`.
