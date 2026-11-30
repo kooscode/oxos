@@ -95,6 +95,13 @@ def run(a, xbe, label):
     print(f"    title memory: {r['Bytes'] >> 20} MB in {r['Blocks']} blocks, {r['PagesAbove64MB']} pages above 64 MB, "
           f"highest physical {r['HighestPhysical']:#x}; ended by status {r['FailStatus']:#010x}")
     print(f"    at the end: {r['AvailablePagesEnd']} pages available")
+    # What the kernel gives a title, whichever title measures it: the free pages at the title's start and the pages it holds itself by then (its image, the
+    # heap its runtime set up, its page tables). Everything else in use is the kernel's (its stacks, pool, file cache, contiguous pages, and the title's
+    # thread stacks, which every kernel makes alike).
+    own = r["Usage7"] + r["Usage5"] + r["Usage2"]
+    given = r["AvailablePages"] + own
+    print(f"    given to the title: {given} pages ({given * 4096 / 1048576:.2f} MB): {r['AvailablePages']} free at its start and {own} of its own "
+          f"(image {r['Usage7']}, heap {r['Usage5']}, page tables {r['Usage2']}); the kernel keeps {r['TotalPages'] - given} pages")
     return True
 
 

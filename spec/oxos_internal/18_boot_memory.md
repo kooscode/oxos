@@ -130,8 +130,16 @@ reserve and fold the thread"):
 - 3 pages of kernel stack: the title's entry thread ends by starting its main thread, and OXOS freed a dead thread's stack only when an older thread was
   switched back in, so it stayed while the new main thread ran. A new thread now frees them at its first instruction (`KiThreadStartup`), as the stock
   kernel's next thread does.
-OXOS then leaves 15 849 (kernel stacks 67 as on stock; contiguous memory 86 against 79, the pool 2 against 5): `make test_memory` and `make regression` hold
-OXOS to 15 849, the stock count less the 4-page margin the user allows.
+OXOS then leaves 15 849 (kernel stacks 67 as on stock; contiguous memory 86 against 79, the pool 2 against 5).
+
+**What a title is given (2026-11-30, user: the measure should not depend on the test title):** `make test_memory` reports the free pages at the title's start
+plus the pages the title holds itself by then (its image, the heap its runtime set up, its page tables); everything else in use is the kernel's (stacks,
+pool, file cache, contiguous memory with the kernel's own image and low pages, and the title's thread stacks, which every kernel makes alike). On 64 MB:
+| Kernel | Given to the title | The kernel keeps | By kind (where they differ) |
+|---|---|---|---|
+| Stock 4627 | 16 216 pages (63.34 MB) | 168 pages | contiguous 79, pool 5 |
+| OXOS | 16 212 pages (63.33 MB) | 172 pages | contiguous 86, pool 2 |
+`make test_memory` and `make regression` hold OXOS to 16 212, the stock figure less the 4-page margin the user allows.
 
 ## 8. Tests
 - `make test_dash`: at least 5 boot-only pages freed, the splash code's page no longer mapped in the page database, the Conexant's tables still mapped.

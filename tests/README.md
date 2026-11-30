@@ -34,7 +34,7 @@ kernel xodk`) and cmake, flex, bison; `test_boot_video` ffmpeg and the PC's X di
 ## Regression run
 `make regression` (in `kernel/`): the host unit tests, then every phase above (about 20 minutes).
 - Goes on after a failure; one summary (result, checks, time per phase) and each phase's log in `build/regression/`.
-- Fails when any phase fails or `test_memory` reports fewer than 15 849 free pages on 64 MB (stock: 15 853 with the XODK-built memory test title, spec oxos_internal/18 §7).
+- Fails when any phase fails or `test_memory` reports fewer than 16 212 pages given to a title on 64 MB (stock: 16 216, spec oxos_internal/18 §7).
 - `MCPX_ROM=...` adds `test_mcpx`; `ONLY=test_exfat,test_iso` runs some phases.
 - `make release` runs only the unit tests and `test_dash`.
 - Run it on request and after a large change (file systems, memory, boot, the title loader, quick reboot, many files).

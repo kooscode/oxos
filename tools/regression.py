@@ -5,11 +5,11 @@ usage: regression.py [--mcpx-rom ROM] [--pages N] [--only PHASE,...]
 
 `make -C kernel regression` runs it. Each phase's output goes to build/regression/<phase>.log, and the summary (result, checks and time per phase) is printed
 and saved as build/regression/summary.txt. Every phase runs, also after a failure; a phase still running after 30 minutes is stopped (with its xemu) and
-fails. Exit status 1 when a phase fails, or when a title is given fewer free pages than --pages (default 15849: OXOS's count on a 64 MB console, so no change
-loses more; the stock kernel gives the XODK-built memory test title 15853, spec/oxos_internal/18 §7).
+fails. Exit status 1 when a phase fails, or when test_memory's title is given fewer pages than --pages (default 16212: what OXOS gives a title on a 64 MB
+console, so no change loses more; the stock 4627 kernel gives 16216, spec/oxos_internal/18 §7).
 
   --mcpx-rom ROM   your MCPX boot ROM dump, for test_mcpx (skipped without one; never committed)
-  --pages N        the free pages test_memory must report, at least
+  --pages N        the pages test_memory must report given to the title, at least
   --only A,B       run only these phases (names as in the summary; "unit_tests" for the host unit tests)
 """
 import argparse, os, re, signal, subprocess, sys, time
@@ -65,7 +65,7 @@ def check_unit_tests(output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--mcpx-rom", help="MCPX boot ROM dump for test_mcpx")
-    parser.add_argument("--pages", type=int, default=15849, help="free pages test_memory must report, at least")
+    parser.add_argument("--pages", type=int, default=16212, help="pages test_memory must report given to the title, at least")
     parser.add_argument("--only", help="comma-separated phases to run")
     args = parser.parse_args()
     only = set(args.only.split(",")) if args.only else None
@@ -101,8 +101,8 @@ def main():
             checks = f"{passed} checks"
             ok = status == 0 and failed == 0 and "RESULT: FAIL" not in output
             if name == "test_memory":
-                pages = [int(p) for p in re.findall(r"(\d+) available \(", output)]
-                note = (note + "; " if note else "") + f"free pages {min(pages) if pages else 'not found'} (need {args.pages})"
+                pages = [int(p) for p in re.findall(r"given to the title: (\d+) pages", output)]
+                note = (note + "; " if note else "") + f"given to a title {min(pages) if pages else 'not found'} pages (need {args.pages})"
                 ok = ok and bool(pages) and min(pages) >= args.pages
         if failed:
             checks += f", {failed} failed"

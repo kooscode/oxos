@@ -34,8 +34,9 @@ as the first app build does. The first build fetches xemu's test disk (`make -C 
 - **One xemu phase:** `make -C kernel test_dash` (boots to the dashboard), `test_extensions`, `test_relaunch`, `test_iso`, ... (the list: `tests/README.md`).
 - **No windows on the user's desktop:** every test starts xemu with SDL's offscreen video driver (`tests/controller_test.py` `xemu_env()`: no window, still
   the PC's GPU); `OXOS_XEMU_WINDOW=1` shows it. Only what needs pixels opens one (`tools/xemu_screenshot.py`, so `test_boot_video`). Kill xemus by PID.
-- **Free memory for titles:** `make -C kernel test_memory` (about a minute) starts an XODK title that counts its free pages on a 64 MB xemu; the regression
-  fails below 15 849 (the XODK-built title; stock 4627 gives it 15 853). See "Resident memory" below.
+- **Memory for titles:** `make -C kernel test_memory` (about a minute) starts an XODK title on a 64 MB xemu that reports what the kernel gives a title (its
+  free pages plus the title's own image, heap and page tables: the same whichever title measures it); the regression fails below 16 212 pages (stock 4627:
+  16 216). See "Resident memory" below.
 
 ### The full regression
 After a large change (file systems, memory, boot, the title loader, quick reboot, or many files), and before committing it:
@@ -48,7 +49,7 @@ make -C kernel regression ONLY=test_extensions,test_memory                # some
   `test_fatx_layouts`, `test_extensions`, `test_format`, `test_upload`, `test_iso`, `test_encoders`, `test_controller`, `test_boot_video`, `test_gdb`,
   `test_gdb_extension`, `test_gdb_network`, `test_memory`. About 20 minutes.
 - **Result:** one line per phase as it finishes (`test_iso: PASS (N checks, S s)`); `build/regression/summary.txt` and each phase's log
-  (`build/regression/PHASE.log`). It goes on after a failure and fails if any phase fails or `test_memory` reports fewer than 15 849 free pages
+  (`build/regression/PHASE.log`). It goes on after a failure and fails if any phase fails or `test_memory` reports fewer than 16 212 pages given to a title
   (`--pages`). Every phase must pass before the commit.
 - **Run it in the background** and wait for it to finish; it takes the PC's xemu for 20 minutes. It builds kernels from the working tree as it goes, so do
   not edit sources while it runs (a later phase would test a half-done change): stop it first (and `pkill -x xemu`), then start it again afterwards.
@@ -81,9 +82,9 @@ python3 tools/mcpx_dump/mcpx_dump.py receive --bios MY_RETAIL_BIOS.bin    # powe
 - By hand: `tools/xemu_screenshot.py --steps` presses the same buttons by name between screenshots (below).
 
 ## Resident memory: every page counts
-Titles get what the kernel leaves free, and a game that ran on the stock kernel can fail with fewer. With the memory test title (built with XODK) the stock 4627
-kernel leaves 15 853 free pages and OXOS 15 849, the 4-page margin the user allows (2026-11-30); a change that costs
-a page fails the regression. Where a piece of kernel code goes decides what it costs:
+Titles get what the kernel leaves free, and a game that ran on the stock kernel can fail with fewer. On 64 MB the stock 4627 kernel gives a title 16 216
+pages (it keeps 168) and OXOS 16 212 (it keeps 172), the 4-page margin the user allows (2026-11-30); a change that costs a page fails the
+regression. Where a piece of kernel code goes decides what it costs:
 
 | Kind | Where | Costs titles | For |
 |---|---|---|---|

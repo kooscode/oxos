@@ -56,7 +56,7 @@ All build output goes to `../build/` (the kinds of build: the Makefile's header)
 | `../tools/unit_tests.sh` | the host unit tests (seconds; after every change) |
 | `make test` | the self-test kernel's boot in xemu |
 | `make test_dash`, `test_relaunch`, `test_iso`, ... | one xemu phase (the list: [`../tests/README.md`](../tests/README.md)) |
-| `make test_memory` | free memory for titles: at least 15 849 pages (stock: 15 853) |
+| `make test_memory` | memory given to a title: at least 16 212 pages on 64 MB (stock: 16 216) |
 | `make regression [MCPX_ROM=...] [ONLY=a,b]` | everything, one summary in `../build/regression/` (about 20 minutes) |
 
 ## Run in xemu
@@ -142,7 +142,7 @@ To find a value (the ammo in a game): `find` the number on screen, change it in 
 ### Notes
 - Network: titles built with the XDK (4721 or later) keep their own network; early-XDK titles and nxdk apps with their own network driver take the card for
   their run, and the debugger is back at the next title.
-- With the debugger on, titles have 44 fewer pages of memory (25 with `transport = serial`). It ships off.
+- The debugger ships off.
 - Pausing stops the whole console; Ctrl-C (F6) breaks into a running title.
 - How it works: spec/oxos_internal/51 (the debugger) and 52 (the network).
 
