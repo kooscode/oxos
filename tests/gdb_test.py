@@ -414,6 +414,9 @@ def run(a, work, report):
         expected = "oxos_gdb name=" if a.extension else "no status line here"
         report("monitor info: the status line", answer == b"OK" and any(expected in line and ("kernel=" in line or not a.extension) for line in info),
                info[-1][:160] if info else "no line")
+        if a.extension:  # title= is the running title's XBE (spec/oxos_internal/52 §4.5), as title_id and title_name are
+            report("monitor info: title= the running title's path", any(line.rstrip().endswith(" title=\\Device\\CdRom0\\default.xbe") for line in info),
+                   info[-1][-80:] if info else "no line")
         pieces = stub.command(b"Z2,%x,4" % (counter + 1))
         too_long = stub.command(b"Z2,%x,10" % (counter + 1))
         removed = stub.command(b"z2,%x,4" % (counter + 1))

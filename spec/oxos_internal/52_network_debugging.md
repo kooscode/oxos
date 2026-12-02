@@ -131,8 +131,9 @@ For PCs that cannot resolve `NAME.local` (no mDNS on the PC) and for tools that 
   `mac` is the debugger's (the console's with bit 0 of its last byte set), `attached` the ATTACHED bit and `waiting` the WAIT_FOR_GDB bit of spec 51 §3.5,
   `kernel` `oxos_kernel_version()`. `title_id` (8 hex digits) and `title_name` come from the running title's XBE certificate (the title-loaded event; the
   name as plain text, a character outside ASCII as `?`), both empty before this launch's title is loaded; `title_name` is percent-encoded (a space, `%` and
-  anything outside printable ASCII as `%XX`, so `Halo 2` reads `Halo%202`) (2026-11-29, for XODK's console list). `title` comes last and runs to the end of the line, spaces included: the XBE gdb debugs as the kernel loaded it, empty
-  before the first.
+  anything outside printable ASCII as `%XX`, so `Halo 2` reads `Halo%202`) (2026-11-29, for XODK's console list). `title` comes last and runs to the
+  end of the line, spaces included: the running title's XBE as the kernel loaded it (the same event), empty before this launch's title is loaded; the
+  title gdb debugs (`monitor title`) may be another one (2026-12-01, for XODK's console list).
 - **Only while the network transport runs** (`transport = network` or `both`, the card set up, an address). Serial only, or a title that took the card
   (§6.3): no answer. Over the serial port the same line comes from gdb's protocol instead: `monitor info` (spec 51 §6.3; `transport=serial` and an empty
   `ip` when the network transport does not run). Answered from the network's DPC, as mDNS is: nothing else polls, and a title's frames on the shared card are untouched.

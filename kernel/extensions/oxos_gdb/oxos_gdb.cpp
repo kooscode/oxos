@@ -148,11 +148,13 @@ static UCHAR DebugMac[6];      // the debugger's MAC address
 static bool BothTransports;    // transport = both (else network alone)
 static ULONG TitleId;          // this launch's title, from its certificate (the title-loaded event); 0 before it is loaded
 static char TitleName[41];     // its name as plain text ('?' for a character outside ASCII), "" before
+static char TitlePath[gdb_stub::PATH_LENGTH]; // its XBE as the kernel loaded it, "" before
 
-// The title's ID and name, for discovery's answer.
+// The title's ID, name and path, for discovery's answer.
 static void RememberTitle(const OXOS_TITLE_LOADED *Title, void *UserData) {
     TitleId = Title->TitleId;
     strlcpy(TitleName, Title->TitleName ? Title->TitleName : "", sizeof(TitleName));
+    strlcpy(TitlePath, Title->Path ? Title->Path : "", sizeof(TitlePath));
 }
 
 // Text with every space, '%' and character outside printable ASCII as %XX, into Out (OutSize with its zero): a value with no spaces in a key=value line.
@@ -187,7 +189,7 @@ static uint32_t BuildStatusLine(char *Out, uint32_t Size) {
                      "title_name=%s title=%s",
                      HostName, address, DebugMac[0], DebugMac[1], DebugMac[2], DebugMac[3], DebugMac[4], DebugMac[5], TcpPort,
                      BothTransports ? "both" : NetworkRunning ? "network" : "serial", gdb_stub::IsClientAttached() ? 1 : 0, session.WaitAtTitle ? 1 : 0,
-                     oxos_kernel_version(), titleId, titleName, session.TitlePath);
+                     oxos_kernel_version(), titleId, titleName, TitlePath);
     return n > 0 && (uint32_t)n < Size ? (uint32_t)n : 0;
 }
 
