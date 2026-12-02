@@ -817,8 +817,11 @@ NTSTATUS SwitchTitle(const char *Path) {
         return STATUS_OBJECT_NAME_NOT_FOUND;
     if (InterlockedExchange(&hardware::chipset::ConsoleStopping, 1))
         return (NTSTATUS)0x80000011; // STATUS_DEVICE_BUSY
+    // The page must survive the quick reboot whoever allocated it: a title that made its own (an XODK title started without one) does not persist it.
     auto page = (LAUNCH_DATA_PAGE *)LaunchDataPage;
-    if (!page && (page = (LAUNCH_DATA_PAGE *)MmAllocateContiguousMemory(0x1000)) != nullptr)
+    if (!page)
+        page = (LAUNCH_DATA_PAGE *)MmAllocateContiguousMemory(0x1000);
+    if (page)
         MmPersistContiguousMemory(page, 0x1000, TRUE);
     if (!page) {
         hardware::chipset::ConsoleStopping = 0;
