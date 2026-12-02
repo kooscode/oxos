@@ -55,6 +55,18 @@ void StopCard() {
     CardOn = false;
 }
 
+#if !defined(OXOS_KERNEL)
+bool ReplaceFrameBuffers(uint8_t *Frames, uint32_t FramesPhysical, uint32_t ReceiveCount, uint32_t TransmitCount) {
+    constexpr uint32_t LINK_WAIT = 2000000; // the link is up: the wait only covers a cable pulled this moment
+    StopCard();
+    Settings.Frames = Frames;
+    Settings.FramesPhysical = FramesPhysical;
+    Settings.ReceiveCount = ReceiveCount;
+    Settings.TransmitCount = TransmitCount;
+    return StartCard(LINK_WAIT);
+}
+#endif
+
 uint8_t *NextFrameBuffer(bool Wait) {
     NIC_DESCRIPTOR &d = TransmitDescriptor()[TransmitNext % Settings.TransmitCount];
     for (uint32_t t = CardTicks(); Wait && (d.Flags & NIC_TX_VALID) && WithinMicroseconds(t, 2000);) {

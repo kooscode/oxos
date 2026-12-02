@@ -66,6 +66,10 @@ bool CanSendRawFrame();                                // a transmit buffer is f
 bool SendRawFrame(const void *Frame, uint32_t Length); // a whole Ethernet frame (header filled in, at most 1514 bytes), copied; false: no buffer free
 uint32_t RawFramesInFlight();                          // frames handed to the card it has not sent yet
 void SetTitleMac(const uint8_t Mac[6]);                // a new station address for the title
+// Extensions only (the kernel's stack never swaps): the card restarted on other frame buffers (NETWORK_SETTINGS::Frames), the link, address and connections
+// kept; the old buffers are the caller's to free once this returns (the card no longer uses them), the new ones stay the stack's even when it returns false
+// (no link within 2 s: PollNetwork starts the card on them later).
+bool ReplaceFrameBuffers(uint8_t *Frames, uint32_t FramesPhysical, uint32_t ReceiveCount, uint32_t TransmitCount);
 
 // --- TCP (tcp.cpp): a server on NETWORK_SETTINGS::TcpPort. A connection is named by an id that stays unique after the connection ends, so a stale id is
 // refused rather than reaching a new one.

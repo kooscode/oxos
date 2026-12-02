@@ -37,6 +37,8 @@ static const OXOS_DEBUG_PORT *Port; // the kernel's debug port, from this launch
 static PUCHAR Descriptors;          // the card's descriptors (one uncached page), while the network runs
 static PUCHAR Frames;               // its frame buffers
 static ULONG FramesSize;            // their size
+static ULONG ReceiveBuffers;        // how many of them receive: RECEIVE_BUFFERS, or FEWER_RECEIVE_BUFFERS until GrowFrameBuffers
+static OXOS_DEBUGGER Hooks;         // the stub's hooks as attached, TitleLoaded through TitleLoadedHook
 alignas(4) static UCHAR ServiceDpcStorage[0x1C]; // a KDPC (the SDK declares the type only): the network's DPC while the title runs
 static PUCHAR TcpBuffers;           // the TCP connections' buffers
 static bool NetworkRunning;         // the network transport runs (registered with the port, alone or in BOTH_TRANSPORTS)
@@ -252,7 +254,7 @@ static bool StartNetwork(GDB_STATE &State, const OXOS_DEBUG_TRANSPORT &Registere
     s.DescriptorsPhysical = MmGetPhysicalAddress(Descriptors);
     s.Frames = Frames;
     s.FramesPhysical = MmGetPhysicalAddress(Frames);
-    s.ReceiveCount = receive;
+    s.ReceiveCount = ReceiveBuffers = receive;
     s.TransmitCount = transmit;
     s.TcpBuffers = TcpBuffers;
     s.TcpReceiveSize = TCP_RECEIVE;
@@ -271,6 +273,35 @@ static bool StartNetwork(GDB_STATE &State, const OXOS_DEBUG_TRANSPORT &Registere
     oxos_log("Network: gdb on %s port %u (debug MAC %02x:%02x:%02x:%02x:%02x:%02x).", HostName, s.TcpPort, s.Mac[0], s.Mac[1], s.Mac[2], s.Mac[3],
              s.Mac[4], s.Mac[5]);
     return true;
+}
+
+// At a cold boot the extensions load while the boot-only pages still take the low memory below OXOS_KEPT_MEMORY_HIGHEST, so the network may have started
+// with the fewer frame buffers: 8 receive buffers, polled each millisecond, overflow in a burst at 100 Mbit/s, and a title sharing the card loses frames
+// (its FTP uploads ran at under 1 MB/s instead of 11). The title-loaded hook comes after those pages are freed and before the title starts: the full set
+// then, the old one freed. The card restarts on them (a few frames lost, which TCP sends again).
+static void GrowFrameBuffers() {
+    if (!NetworkRunning || ReceiveBuffers >= RECEIVE_BUFFERS)
+        return;
+    ULONG size = (RECEIVE_BUFFERS + TRANSMIT_BUFFERS) * NIC_BUFFER;
+    auto frames = (PUCHAR)MmAllocateContiguousMemoryEx(size, 0, OXOS_KEPT_MEMORY_HIGHEST, 4096, PAGE_READWRITE);
+    if (!frames)
+        return;
+    if (!gdb_stub::network_transport::LockStack()) {
+        MmFreeContiguousMemory(frames);
+        return;
+    }
+    bool started = network::ReplaceFrameBuffers(frames, MmGetPhysicalAddress(frames), RECEIVE_BUFFERS, TRANSMIT_BUFFERS);
+    gdb_stub::network_transport::UnlockStack();
+    MmFreeContiguousMemory(Frames);
+    Frames = frames;
+    FramesSize = size;
+    ReceiveBuffers = RECEIVE_BUFFERS;
+    oxos_log("Network: %lu receive and %lu transmit buffers now%s.", RECEIVE_BUFFERS, TRANSMIT_BUFFERS, started ? "" : " (the card waits for the link)");
+}
+
+static void TitleLoadedHook(const char *Path) {
+    GrowFrameBuffers();
+    gdb_stub::Debugger().TitleLoaded(Path);
 }
 
 static BOOLEAN ExtensionStart(void) {
@@ -301,7 +332,9 @@ static BOOLEAN ExtensionStart(void) {
     const char *symbols = oxos_setting("title_symbols");
     if (symbols && symbols[0] && !session.TitleSymbols[0])
         strlcpy(session.TitleSymbols, symbols, sizeof(session.TitleSymbols));
-    if (!NT_SUCCESS(Port->AttachDebugger(&gdb_stub::Debugger()))) {
+    Hooks = gdb_stub::Debugger();
+    Hooks.TitleLoaded = TitleLoadedHook;
+    if (!NT_SUCCESS(Port->AttachDebugger(&Hooks))) {
         gdb_stub::PrepareForUnload();
         oxos_log("Another debugger is attached (a GDB=1 kernel's own).");
         return FALSE;
@@ -346,7 +379,7 @@ static void ExtensionRunLoop(void) {
 
 // The title ends: the stub's int3s and debug registers come out of memory before its code goes away; the session keeps them for the next title.
 static void ExtensionTerminate(void) {
-    Port->DetachDebugger(&gdb_stub::Debugger());
+    Port->DetachDebugger(&Hooks);
     gdb_stub::PrepareForUnload();
     if (NetworkRunning) {
         title_network::Withdraw(); // before the title's shutdown routines, which call its drain method (spec/oxos_internal/34 §4.3)

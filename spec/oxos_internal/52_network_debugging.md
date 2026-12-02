@@ -231,6 +231,9 @@ Off unless enabled: nothing. Measured with `test_memory` on a disk with only `ox
 `transport = serial`** (25 pages; 20 before the network code, 2026-11-27) and **15 923 with `transport = network`** (44 pages). The network's share: the
 extension's network code (49.5 KB in all, 31.2 KB before), the card's descriptors (one page) and 16 receive and 8 transmit frame buffers of 2 KB (12 pages; 8
 and 4 when the low memory is short) from the kept low memory below 0x61000 (oxos_sdk.h §2), and 24 KB of TCP buffers (two connections, 4 KB in, 8 KB out).
+At a cold boot the extensions load before the boot-only pages below 0x61000 are freed, so the network starts on 8 and 4; 8 receive buffers, polled each
+millisecond, overflow in a burst at 100 Mbit/s, and a title sharing the card lost about a tenth of what it was sent (an FTP upload at 0.8 MB/s instead of
+11, 2026-12-02, a 1.6). The debugger's title-loaded hook, after those pages are freed and before the title starts, then restarts the card on the full set.
 Both are below `test_memory`'s 15 960 limit, as `oxos_gdb.xos` already was: a developer's setting, off as shipped.
 
 ## 11. Phases
