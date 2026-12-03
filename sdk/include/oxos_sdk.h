@@ -256,7 +256,7 @@ typedef struct OXOS_PAD_STATE {
 BOOLEAN oxos_on_pad_changed(void (*Callback)(const OXOS_PAD_STATE &State, void *UserData), void *UserData);
 // The last report of pad Port; FALSE when no report of that pad has been seen.
 BOOLEAN oxos_pad_state(ULONG Port, OXOS_PAD_STATE &State);
-// Export 444: an input report (20 bytes, the original pad's) that an extension's virtual USB controller gave a title, for the pads' state above (in-game
+// Export 409: an input report (20 bytes, the original pad's) that an extension's virtual USB controller gave a title, for the pads' state above (in-game
 // shortcuts, OXOS_EVENT_PAD_CHANGED): the kernel reads reports from the real controller's interrupts, which a virtual controller replaces. Buffer: the
 // physical address of the title's report buffer, which tells pads apart (spec/oxos_internal/50 §4.2).
 void oxos_pad_report(ULONG Buffer, const UCHAR *Report);
@@ -338,7 +338,7 @@ typedef struct OXOS_TRAP_FRAME {
     ULONG Eip, SegCs, EFlags;
 } OXOS_TRAP_FRAME;
 
-// Export 443: the extension's trap handler: page faults (vector 14) and debug traps (vector 1) reach it first, before the debugger, with interrupts off; it
+// Export 413: the extension's trap handler: page faults (vector 14) and debug traps (vector 1) reach it first, before the debugger, with interrupts off; it
 // returns TRUE when the trap was its own (the frame, as it changed it, resumes). One extension at a time (STATUS_DEVICE_BUSY otherwise); null removes it; the
 // kernel forgets it when the extensions end. For an extension that takes a page of device registers away from titles (spec/oxos_internal/50 §5).
 NTSTATUS oxos_trap_handler(BOOLEAN (*Handler)(OXOS_TRAP_FRAME *Frame, void *Context), void *Context);
@@ -407,7 +407,7 @@ typedef struct OXOS_DEBUG_PORT {
 // The kernel's debug port (kernels after 0.5.9; an older one has no such export and does not load the extension).
 const OXOS_DEBUG_PORT *oxos_debug_port(void);
 
-// Exports 440-442: the extensions this launch knows of (spec/oxos_internal/34 §4.5), for titles (by ordinal) and extensions: each section of
+// Exports 439-441: the extensions this launch knows of (spec/oxos_internal/34 §4.5), for titles (by ordinal) and extensions: each section of
 // C:\OXOS\oxos_extensions.ini in its order, then each .xos in C:\OXOS\extensions\ that no section names. Empty in safe mode and without the list file.
 // State: the low 16 bits are the kernel's, the same for every extension; the high 16 bits are the extension's own, which it sets while it runs
 // (oxos_extension_set_state) and documents in its spec (oxos_gdb: OXOS_GDB_* in spec/oxos_internal/51 §3.5).
@@ -422,7 +422,7 @@ const OXOS_DEBUG_PORT *oxos_debug_port(void);
 #define OXOS_EXTENSION_FAILED_BAD_IMAGE 2     // not a valid .xos image, or no oxos_extension descriptor, or a damaged one
 #define OXOS_EXTENSION_FAILED_NO_MEMORY 3     // no memory for its image or state page
 #define OXOS_EXTENSION_FAILED_TOO_LARGE 4     // the loaded images together would pass 512 KB
-#define OXOS_EXTENSION_FAILED_API_VERSION 5   // built for another kernel API version (a newer SDK: the kernel is too old)
+#define OXOS_EXTENSION_FAILED_API_VERSION 5   // built for another kernel API version (a newer SDK than the kernel, or one before OXOS_API_OLDEST_MINOR)
 #define OXOS_EXTENSION_FAILED_START_FALSE 6   // its Start returned FALSE (it declined: its log says why)
 typedef struct OXOS_EXTENSION_INFO {
     ULONG Size;        // the caller sets sizeof(OXOS_EXTENSION_INFO); the kernel fills that much
@@ -445,7 +445,8 @@ void oxos_extension_set_state(const OXOS_CONTEXT *Context, ULONG Mask, ULONG Bit
 // --- How the macros above work: nothing here to use
 
 #define OXOS_EXTENSION_MAGIC 0x58534F58UL         // "XOSX"
-#define OXOS_API_VERSION ((1UL << 16) | 0)         // major << 16 | minor
+#define OXOS_API_VERSION ((1UL << 16) | 1)         // major << 16 | minor
+#define OXOS_API_OLDEST_MINOR 1                    // the oldest minor the kernel loads: 1.0 had other export ordinals (spec/oxos_internal/34 §9.1)
 #define OXOS_EXTENSION_EXPORT_NAME "oxos_extension" // the descriptor's export
 
 

@@ -9,7 +9,7 @@ Clean-room behavioural spec, from Ghidra 12.1.4 analysis (REA) of the shipped bi
 | `5838-unpacked/xboxkrnl.exe` (primary) | 1.0.5838.1 | 20adec79555237362a6df1838f69a12a1f7a4b614b099b6fa49889e0e96c1dde |
 | `xboxkrnl-4627.exe` (compared) | 1.0.4627.1 | 6bf7aecdbea49ed67a44214366520b56649f6b395b75ff346d7dd3d7115c407f |
 
-Note: `NtQueryDirectoryObject` is export ordinal **208**. Ordinal 207 is `NtQueryDirectoryFile` (`kernel/exports.tsv`).
+Note: `NtQueryDirectoryObject` is export ordinal **208**. Ordinal 207 is `NtQueryDirectoryFile` (`kernel/exports.txt`).
 
 ## Addresses (citations)
 | Item | 5838 | 4627 |

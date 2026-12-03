@@ -184,7 +184,7 @@ Everything OXOS adds to a stock kernel: [`../spec/oxos_features.md`](../spec/oxo
 | `extensions/` | the extensions OXOS ships: `oxos_trainers/`, `oxos_igs/`, `oxos_gdb/` |
 | `boot/` | the reset code, 2BL, X-code wrapper and netboot |
 | `Makefile` | the build |
-| `exports.tsv` | the export table (`../tools/gen_def.py` makes the `.def`) |
+| `exports.txt` | the export table (`../tools/gen_def.py` makes the `.def`) |
 | `splash/oxos_splash.svg` | the boot splash picture |
 | `settings/` | the `.ini` files the release puts in `C:\OXOS\` |
 | `../shared/` | code shared with apps, extensions and tools: ini files, network, GDB stub, vector renderer, video player |

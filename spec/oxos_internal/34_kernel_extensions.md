@@ -169,10 +169,13 @@ The macro fills `Magic`, `ApiVersion` and `Context`; the extension gives the res
 refuses a descriptor whose `Context` does not point inside the extension's own image.
 
 ### 4.2 Versions
-- `OXOS_API_VERSION` is `major << 16 | minor`. The kernel loads an extension whose major equals its own and whose minor is at most its own.
+- `OXOS_API_VERSION` is `major << 16 | minor`. The kernel loads an extension whose major equals its own and whose minor is at most its own and at least
+  `OXOS_API_OLDEST_MINOR`.
 - Within a major, the API only grows: new functions are added at the end of the context's tables, which carry their own size (§5), and existing ones keep their
   meaning.
 - A new major is needed only to change or remove something; extensions are then rebuilt with the new SDK.
+- **1.1 (2026-12-03):** the export ordinals were regrouped (§9.1), so an extension built with an SDK before 1.1 would call the wrong functions. The user chose a
+  minor step, not 2.0; `OXOS_API_OLDEST_MINOR` is 1, so the kernel refuses those extensions (`API_VERSION`, §4.5) and they are rebuilt with the new SDK.
 
 ### 4.3 The order of calls in one launch
 1. The loader reads `oxos_extensions.ini`, loads each enabled extension's image (§8) in order, and fills an `OXOS_CONTEXT` for it (§5).
@@ -244,13 +247,13 @@ static void ExtensionTerminate(void) {
 }
 ```
 
-### 4.5 The list of extensions: exports 440-442 (2026-11-29)
+### 4.5 The list of extensions: exports 439-441 (2026-11-29)
 What a title or an extension can learn about this launch's extensions without reading OXOS's files: XODK Dash lists them and shows the debugger's state
 from it (spec/oxos_internal/51 §3.5). Titles find the exports by ordinal; a stock kernel has none, and XODK Dash then reads the ini files itself.
 - **`ULONG oxos_extension_count(void)`** (440) and **`BOOLEAN oxos_extension_info(ULONG Index, OXOS_EXTENSION_INFO *Info)`** (441, `oxos_sdk.h` §9):
   cdecl, any IRQL, no locks, cheap enough for every frame. The caller sets `Info->Size`; the kernel fills that many bytes (a later struct only adds fields
   at its end). FALSE for an index past the count or a null `Info`.
-- **`void oxos_extension_set_state(const OXOS_CONTEXT *Context, ULONG Mask, ULONG Bits)`** (442), for extensions (`oxos_context`): the `Mask` bits of
+- **`void oxos_extension_set_state(const OXOS_CONTEXT *Context, ULONG Mask, ULONG Bits)`** (439), for extensions (`oxos_context`): the `Mask` bits of
   the high 16 bits of its own entry (found by its image base) become those of `Bits`, atomically, at any IRQL, from `Start` on. The kernel's bits stay.
 - **The entries**, in this order: each section of `oxos_extensions.ini` the parser accepted (§3.1), then each `.xos` in `C:\OXOS\extensions\` that no
   section names; up to 32. Empty in safe mode (B at boot) and without `oxos_extensions.ini`. Built before the loads (an extension's `Start` can set its
@@ -281,13 +284,13 @@ from it (spec/oxos_internal/51 §3.5). Titles find the exports by ordinal; a sto
 | `BAD_IMAGE` (2) | not a valid `.xos` image, no `oxos_extension` descriptor, or a damaged one |
 | `NO_MEMORY` (3) | no memory for its image or its state page |
 | `TOO_LARGE` (4) | the loaded images together would pass 512 KB |
-| `API_VERSION` (5) | built for another kernel API version: an SDK newer than the kernel |
+| `API_VERSION` (5) | built for another kernel API version: an SDK newer than the kernel, or one before `OXOS_API_OLDEST_MINOR` (§4.2) |
 | `START_FALSE` (6) | its `Start` returned FALSE: it declined (its own log says why); its own bits are cleared |
 
 The high 16 bits belong to each extension, documented in its own spec: `oxos_gdb.xos` in spec/oxos_internal/51 §3.5.
-**Checked by** `make test_extensions` (extension_test's RunLoop: itself LOADED with its version and image, failload's START_FALSE, badversion's
-API_VERSION, the switched-off section LISTED but not ENABLED, unlisted.xos INSTALLED only, a short `Size` filled no further, bad indexes refused, its own
-bits set and kept) and `make test_gdb_extension` / `test_gdb_network` (the test title finds oxos_gdb LOADED with OXOS_GDB_ATTACHED while gdb is attached).
+**Checked by** `make test_extensions` (extension_test's RunLoop: itself LOADED with its version and image, failload's START_FALSE, badversion's and oldversion's
+API_VERSION, the switched-off section LISTED but not ENABLED, unlisted.xos INSTALLED only, a short `Size` filled no further, bad indexes refused, its own bits
+set and kept) and `make test_gdb_extension` / `test_gdb_network` (the test title finds oxos_gdb LOADED with OXOS_GDB_ATTACHED while gdb is attached).
 
 ## 5. The context
 The kernel fills an `OXOS_CONTEXT` for each extension at each launch, in pool memory that stays valid until the title ends, and puts its address in the
@@ -323,7 +326,7 @@ struct OXOS_CONTEXT {
 
 | Function | What it does |
 |---|---|
-| `oxos_log(Format, ...)` | one line, as printf formats it, prefixed with the extension's section name, to where the log target says: the kernel's debug log (the serial port of a `SERIAL=1` kernel; a release kernel keeps nothing of it), `C:\OXOS\log\extensions.log` (spec/oxos_internal/35; at `PASSIVE_LEVEL` only), or both. The kernel adds the name and sends it on (export 416, §9.1). Only with `logging_enabled = yes` in the extension's section (§3.1); without it nothing at all: the loader starts the target empty, and the SDK's `oxos_log` returns before writing (the export itself does not read settings: resident code costs title memory, and a check there cost a page) |
+| `oxos_log(Format, ...)` | one line, as printf formats it, prefixed with the extension's section name, to where the log target says: the kernel's debug log (the serial port of a `SERIAL=1` kernel; a release kernel keeps nothing of it), `C:\OXOS\log\extensions.log` (spec/oxos_internal/35; at `PASSIVE_LEVEL` only), or both. The kernel adds the name and sends it on (export 438, §9.1). Only with `logging_enabled = yes` in the extension's section (§3.1); without it nothing at all: the loader starts the target empty, and the SDK's `oxos_log` returns before writing (the export itself does not read settings: resident code costs title memory, and a check there cost a page) |
 | `oxos_set_log_target(Target)` | where `oxos_log` writes from then on: `OXOS_LOG_SERIAL`, `OXOS_LOG_FILE` or both; at any time. The kernel starts each extension with `logging_enabled = yes` at both (user, 2026-11-14: a release kernel has no serial output, so the serial half costs nothing there, and a debug or trace kernel prints the lines too), and at neither without it, which a target set here does not overrule |
 | `oxos_setting(Key)` | the value of the setting `Key` (any case), or null: the top of the extension's own `NAME.ini`, then its section in `oxos_extensions.ini` (§3.1). In memory: any time, hooks included. The kernel owns the text, valid until the title ends |
 | `oxos_setting_number(Key, Default)` | the value of `Key` as a whole decimal number, or `Default` when it is missing or does not start with a digit (user, 2026-11-14: extensions should not each parse digits) |
@@ -332,7 +335,7 @@ struct OXOS_CONTEXT {
 | `oxos_launch_number()`, `oxos_kernel_version()`, `oxos_title_path()` | launches since the cold boot (1 = the cold boot's title); the kernel's version; the running title's XBE as a `\Device\` path (`Kernel->TitlePath`, §5.2), null before the title-loaded event |
 | `oxos_state()` | the state page (§6): never null, all zero at the first launch and when the extension's `Version` changes |
 | `oxos_file_read(Path, Buffer, BufferSize, &Size)`, `oxos_file_write(Path, Data, Size)` | a whole file into the extension's buffer (too small: `STATUS_BUFFER_TOO_SMALL`, `Size` says how large it is), or written (created or replaced) |
-| `oxos_file_open`, `oxos_file_create`, `oxos_file_delete` | the kernel's own `io::OpenFile`, `io::CreateFile`, `io::DeleteFile`, exported as they are at 429-431 (`kernel/exports.tsv`'s `kernel_symbol` column names them; 432 is `io::RenameFile`, for the SDK's renames). A handle is read and written with `NtReadFile`/`NtWriteFile` and closed with `NtClose` |
+| `oxos_file_open`, `oxos_file_create`, `oxos_file_delete` | the kernel's own `io::OpenFile`, `io::CreateFile`, `io::DeleteFile`, exported as they are at 402-404 (`kernel/exports.txt`'s `kernel_symbol` column names them; 405 is `io::RenameFile`, for the SDK's renames). A handle is read and written with `NtReadFile`/`NtWriteFile` and closed with `NtClose` |
 | `oxos_file_rename`, `oxos_file_exists`, `oxos_directory_create`, `oxos_directory_delete`, `oxos_directory_rename`, `oxos_directory_exists` | the SDK's, on those: by path (user, 2026-11-14: `oxos_file_*` and `oxos_directory_*` names). Every one of these opens inside the kernel: no extension's hook sees it (§7.1) |
 | `oxos_file_list(Folder, Names, Count)`, `oxos_directory_list(...)`, `oxos_list_free(Names)` | the names of a folder's files, or of its folders: an array of `Count` names (`char **`, a null after the last) in one block of pool memory, which `oxos_list_free` frees (user, 2026-11-14: the usual array-and-count pattern, not callbacks; C++ references, `char **&` and `uint32_t &`, so C extensions do without them). On `NtQueryDirectoryFile`, read twice: counting, then copying |
 | `oxos_hook(Function, Hook)`, `oxos_next(Function)` | hooks a kernel function, named as `oxos_kernel.h` declares it, and passes a call on (§7.1); in `ExtensionStart` only |
@@ -417,14 +420,15 @@ title -> [savewatch] NtCreateFile -> oxos_next -> [netlog] NtCreateFile -> oxos_
   calling a driver) are never hooked.
 - **When:** hooks are made in `Start`, before the title's thunks are resolved, and hold for that whole title. A hook made later is refused. Nothing needs to be
   unhooked: the next launch starts without hooks.
-- **The kernel function's prototype and calling convention:** `stdcall` (`NTAPI`), or `fastcall` (`FASTCALL`) where `kernel/exports.tsv` lists it, as
+- **The kernel function's prototype and calling convention:** `stdcall` (`NTAPI`), or `fastcall` (`FASTCALL`) where `kernel/exports.txt` lists it, as
   `oxos_kernel.h` declares it; `oxos_hook` refuses any other type at compile time.
 - **The kernel function's rules:** a hook runs on the title's thread, at the IRQL the title called at, and may run on several threads at once (shared data needs
   a lock or atomic operations, such as `InterlockedIncrement`). A hook on a function titles call at `DISPATCH_LEVEL` (`KeSetEvent`, `KeInsertQueueDpc`, ...)
   must not wait or call anything that does.
 - **Not hookable** (`oxos_hook` returns FALSE; `HookFunction` returns `STATUS_NOT_SUPPORTED`): the 34 data exports (`KeTickCount`, `LaunchDataPage`, ...: an
   extension reads or writes them directly); `KeGetCurrentIrql`, `KfRaiseIrql`, `KfLowerIrql`, `KeRaiseIrqlToDpcLevel` (called at every IRQL, in titles'
-  interrupt paths); `HalReturnToFirmware` (use the title-exiting event); OXOS's runtime exports for extensions, 402-428 (§9.1: titles never import them).
+  interrupt paths); `HalReturnToFirmware` (use the title-exiting event); OXOS's runtime exports for extensions, 367-399, and the log line, 438 (§9.1: titles
+  never import them).
 - **Kernel internals that are not exports** (`titles::LaunchTitle`, the exFAT driver, the scheduler) are not hookable; extensions reach them through events
   (§7.2) and the kernel facts (§5.2). *Later, if a use needs it:* hooks that also catch the kernel's own calls, as a separate API (patching the function's first
   instructions, with a generated trampoline).
@@ -455,8 +459,8 @@ FALSE). First user: Universal Trainers (spec/oxos_internal/37), which starts its
 
 ### 7.3 Pads, title launches and resets (2026-11-23)
 For in-game shortcuts and toast actions (user, 2026-11-23: extensions "listen and respond to usb events ... and launch titles if they want"). Built
-2026-11-23 for spec/oxos_internal/48: exports 433-435, `oxos_pad_state`, `oxos_title_launch` and `oxos_console_reset`, are the kernel's own
-`hardware::usb::GetPadState`, `titles::SwitchTitle` and `hardware::chipset::ResetConsole` (cdecl, as 429-432; `kernel/exports.tsv`'s `kernel_symbol`);
+2026-11-23 for spec/oxos_internal/48: exports 408, 406 and 407, `oxos_pad_state`, `oxos_title_launch` and `oxos_console_reset`, are the kernel's own
+`hardware::usb::GetPadState`, `titles::SwitchTitle` and `hardware::chipset::ResetConsole` (cdecl, as 402-405; `kernel/exports.txt`'s `kernel_symbol`);
 `oxos_on_pad_changed` is event 4 (`OXOS_EVENT_PAD_CHANGED`, §7.2).
 
 **The pads' state** comes from the USB host controllers' done lists (spec 22 §9.2), for every title however it was built:
@@ -490,7 +494,7 @@ NTSTATUS oxos_console_reset(ULONG Kind);       // OXOS_RESET_COLD: power off and
 - **Exports:** `oxos_extension` by name (§4.1). Other exports are ignored. *Open:* extensions calling each other.
 - **No entry point is called:** the kernel uses the descriptor, not `DllMain` (built with `/NOENTRY`).
 - **No CRT, no TLS, no C++ exceptions or RTTI, no static constructors** in the first version. The SDK builds with these off (§9); the loader refuses an image
-  with a TLS directory.
+  with a TLS directory. What C++ does need, the SDK gives (§8.3).
 - **Memory:** the image is loaded into the code window (§8.2), not persisted (a quick reboot frees it). Its globals start from the file's
   values at each launch.
 
@@ -499,6 +503,19 @@ Every loaded image, pool block, thread stack and state page is memory a title do
 keep exactly the memory they had (the parity rule, spec/oxos_internal/18): the loader runs, finds nothing to load, and allocates nothing (the index page is only
 created for the first extension). With extensions, titles lose their size, and a title that needs nearly all of its 64 MB can fail to start. The serial log
 reports each extension's image size after its start; *open:* its pool, threads and state page too, and showing it in the File Manager.
+
+### 8.3 C++ in an extension (2026-12-03)
+What the compiler calls by itself for C++ and for large functions, found by building a test file with the SDK's flags (user, 2026-12-03: needed, but in the SDK,
+not as kernel exports, so titles pay nothing):
+| The compiler's call | When | The SDK |
+|---|---|---|
+| `__chkstk` | a function whose locals pass 4 KB (a stack probe, page by page) | built with `-mno-stack-arg-probe`: no probe and no call; kernel stacks are always in memory, so nothing needs probing |
+| `operator new`, `new[]`, `delete`, `delete[]` (sized and not) | `new` and `delete`, and any class with a virtual destructor (its deleting destructor), even never called | `src/oxos_cpp_support.cpp`: the kernel's pool (`ExAllocatePoolWithTag`, tag `OXnw`; `ExFreePool`); `new` gives null when the pool has no room, and the SDK builds C++ with `-fcheck-new`, so the compiler checks before constructing |
+| `_purecall` | an abstract class's empty slot (its vtable, reached during construction or destruction) | the same file: bug check `0x50555245` ("PURE"), a programming error |
+
+The library holds each in its own section, so an extension links only what its code needs, and a C extension nothing. An extension's pool blocks are its own:
+what it does not free before its title ends stays allocated (§8.1). **Checked by** `make test_extensions`: extension_test makes an abstract class's object with
+`new`, calls it, deletes it, and links a function with a 5 KB frame.
 
 ### 8.2 Where their memory lies: where the stock kernel keeps its own (2026-11-25)
 What the kernel or an extension keeps while a title runs must never be where a title claims memory. Titles claim it in two ways: from the top (one 32 MB
@@ -620,26 +637,47 @@ Nothing built is committed: the library exists only in `build/sdk/` and the rele
 
 ### 9.1 What the kernel provides
 Extensions call the kernel for everything a freestanding program needs, as Linux modules and Windows drivers do; the SDK carries only the C functions the
-kernel does not use itself (417-428 below). The Xbox kernel never exported these (titles link their own C library), so OXOS exports them at ordinals of its
-own, after its other exports (400-401, spec/oxos_internal/30 §1: the disk format and partition delete, for the dashboard's tools, which `oxos_kernel.h` does not
-declare for extensions). Titles never import them; 402-428 cannot be hooked (§7.1).
+kernel does not use itself (below). The Xbox kernel never exported these (titles link their own C library) and its table ends at 366, so OXOS exports them at
+ordinals of its own. Titles never import 367-399 and the log line (438); those cannot be hooked (§7.1).
+
+**The layout (2026-12-03, user):** each group has its own range and room to grow, without gaps that cost memory (the export table is one 4-byte entry per
+ordinal up to the highest, used or not, and resident: titles read it):
+
+| Ordinals | Group | Grows |
+|---|---|---|
+| 1-366 | the Xbox kernel's | — |
+| 367-382 | the C library | up, into 383-389 |
+| 383-389 | spare | — |
+| 390-399 | the compiler's 64-bit helpers | down, into 389-383 |
+| 400-413 | OXOS's own functions: the disk tools (400-401), files, titles and reset, pads, toasts, debugging | up, into 414-437 |
+| 414-437 | spare | — |
+| 438-441 | OXOS's extension functions: the log line, the extension's state, the extension list | — |
+| 442- | OXOS's next functions | at the end, costing only what they use |
+
+400, 401, 440 and 441 keep the ordinals they had before 1.1: XODK Dash calls them by ordinal (`sdk/tools/xodk_dash/console_status.hpp`, `extensions.cpp` in
+XODK). The others moved in 1.1 (§4.2); before it the C library and the helpers sat at 402-428, interleaved with OXOS's functions.
 
 | Ordinals | Exports | Why |
 |---|---|---|
-| 402-405 | `memcpy`, `memset`, `memmove`, `memcmp` (`cdecl`) | the compiler calls them for copies and zeroing, even with `-fno-builtin` |
-| 406-415 | `_allmul`, `_alldiv`, `_aulldiv`, `_allrem`, `_aullrem`, `_alldvrm`, `_aulldvrm`, `_allshl`, `_allshr`, `_aullshr` | the compiler's 64-bit arithmetic helpers for the `i386-pc-win32` target, each with its own register convention (`kernel/src/arch/int64.S`) |
-| 417-428 | `strlen`, `strnlen`, `strcmp`, `strncmp`, `strcasecmp`, `strncasecmp`, `strlcpy`, `toupper`, `isdigit`, `memchr`, `snprintf`, `vsnprintf` (`cdecl`) | the C library OXOS's own code uses (`kernel/src/runtime/c_library.h`, user, 2026-11-14: "a small C runtime in the kernel, used by the kernel and by extensions alike", not the Xbox kernel's `Rtl*` functions, which are for titles). The C functions the kernel does not use itself (`strchr`, `strrchr`, `strstr`, `strlcat`, `strtol`, `strtoul`, `atoi`, `tolower`, `isspace`, `isalpha`, `isalnum`) are in `runtime/c_library_extensions.cpp`, which the SDK's library carries (`src/oxos_c_library.cpp`, generated) instead of the kernel, so the resident kernel keeps stock's size; `oxos_kernel.h` declares both groups alike |
-| 416 | `OXOSWriteExtensionLog(Context, Text)` (`stdcall`) | one line of `oxos_log`, `[SECTION] Text`, to where `Context->LogTarget` says: the debug log (`diagnostics::LogLine`) and/or `C:\OXOS\log\extensions.log` (spec/oxos_internal/35); extensions name no file, so they cannot write outside it. The SDK's own: `oxos_kernel.h` leaves it out |
-| 429-432 | `oxos_file_open`, `oxos_file_create`, `oxos_file_delete` and the SDK's renames' `oxos_file_rename_handle` (`cdecl`) | the kernel's own `io::OpenFile`, `io::CreateFile`, `io::DeleteFile` and `io::RenameFile`, exported as they are: `kernel/exports.tsv`'s `kernel_symbol` column names each one's C++ symbol, so the kernel's code is unchanged (user, 2026-11-14). The SDK's other file and folder functions (§5.1) are built on them |
+| 367-371 | `memcpy`, `memset`, `memmove`, `memcmp`, `memchr` (`cdecl`) | the compiler calls the first four for copies and zeroing, even with `-fno-builtin` |
+| 372-382 | `strlen`, `strnlen`, `strcmp`, `strncmp`, `strcasecmp`, `strncasecmp`, `strlcpy`, `toupper`, `isdigit`, `snprintf`, `vsnprintf` (`cdecl`) | the C library OXOS's own code uses (`kernel/src/runtime/c_library.h`, user, 2026-11-14: "a small C runtime in the kernel, used by the kernel and by extensions alike", not the Xbox kernel's `Rtl*` functions, which are for titles). The C functions the kernel does not use itself (`strchr`, `strrchr`, `strstr`, `strlcat`, `strtol`, `strtoul`, `atoi`, `tolower`, `isspace`, `isalpha`, `isalnum`) are in `runtime/c_library_extensions.cpp`, which the SDK's library carries (`src/oxos_c_library.cpp`, generated) instead of the kernel, so the resident kernel keeps stock's size; `oxos_kernel.h` declares both groups alike. One moves into the kernel only when the kernel itself needs it (user, 2026-12-03: `tolower` not until then) |
+| 390-399 | `_allmul`, `_alldiv`, `_aulldiv`, `_allrem`, `_aullrem`, `_alldvrm`, `_aulldvrm`, `_allshl`, `_allshr`, `_aullshr` (`compiler`) | not C library: the compiler's 64-bit multiply, divide, remainder and shift helpers for the `i386-pc-win32` target (a 32-bit CPU has no such instructions), each with its own register convention (`kernel/src/arch/int64.S`) |
+| 400-401 | `oxos_disk_format`, `oxos_disk_delete_partitions` (`stdcall`) | `storage::FormatHardDisk` and `storage::DeleteHardDiskPartitions`, for the dashboard's tools (spec/oxos_internal/30 §1); `oxos_kernel.h` does not declare them for extensions |
+| 402-405 | `oxos_file_open`, `oxos_file_create`, `oxos_file_delete` and the SDK's renames' `oxos_handle_rename` (`cdecl`) | the kernel's own `io::OpenFile`, `io::CreateFile`, `io::DeleteFile` and `io::RenameFile`, exported as they are (user, 2026-11-14: the kernel's code unchanged). The SDK's other file and folder functions (§5.1) are built on them |
+| 406-413 | `oxos_title_launch`, `oxos_console_reset` (§7.3), `oxos_pad_state`, `oxos_pad_report` (§7.3, spec/oxos_internal/50 §4.2), `oxos_toast_enqueue`, `oxos_toast_enqueue_wait` (spec/oxos_internal/36), `oxos_debug_port` (spec/oxos_internal/51), `oxos_trap_handler` (spec/oxos_internal/50 §4.1) (`cdecl`) | the kernel's own functions, as above |
+| 438 | `oxos_extension_log(Context, Text)` (`stdcall`) | `extensions::WriteExtensionLog`: one line of `oxos_log`, `[SECTION] Text`, to where `Context->LogTarget` says: the debug log (`diagnostics::LogLine`) and/or `C:\OXOS\log\extensions.log` (spec/oxos_internal/35); extensions name no file, so they cannot write outside it. The SDK's own: `oxos_kernel.h` leaves it out |
+| 439-441 | `oxos_extension_set_state`, `oxos_extension_count`, `oxos_extension_info` (`cdecl`) | the extension list (§4.5) |
 
-`kernel/exports.tsv` lists them with the convention `cdecl` or `compiler`. They cost the resident kernel 4 bytes each in its export table, and `memcmp`.
+`kernel/exports.txt` names each OXOS function by its C++ name (`xk::io::OpenFile`) in its `kernel_symbol` column; `tools/gen_def.py` finds the one symbol the
+kernel's objects define for it (none, or an overload, stops the build). The kernel exports by ordinal only (no names), so every export costs the resident kernel
+4 bytes in its table, whatever its name; the C library and helpers cost nothing more (the kernel has them anyway), and `memcmp`.
 
 ### 9.2 The kernel function table (`oxos_kernel.h`)
 `tools/gen_oxos_sdk.py` generates `sdk/include/oxos_kernel.h`, `sdk/src/oxoskrnl.def` and `sdk/src/kernel_table_check.c` from the kernel's own sources, so the
 SDK and the kernel cannot disagree; `make -C kernel test_extensions` regenerates them, and they are committed with the change that changes them.
 
 - **Prototypes:** each exported function as the kernel declares it (its `XBAPI` declarations and definitions in `kernel/src`; for the few written in assembly,
-  the prototype in the comment above them), with the calling convention of `kernel/exports.tsv`. All 330 function exports below 400 and OXOS's own 400-401.
+  the prototype in the comment above them), with the calling convention of `kernel/exports.txt`. All 330 function exports below 400 and OXOS's own 400-401.
 - **Types:** the base NT types and the structures a file call takes (`OBJECT_ATTRIBUTES`, `IO_STATUS_BLOCK`, `UNICODE_STRING`, ...) are written out; the
   kernel's callback types (`PKDEFERRED_ROUTINE`, ...) are copied from its headers; kinds and counts passed by value (`EVENT_TYPE`, `KPRIORITY`, ...) are 32-bit
   integers; every other kernel object (`KTHREAD`, `IRP`, `DEVICE_OBJECT`, ...) is an opaque structure the functions take pointers to.
@@ -696,7 +734,7 @@ did in their state pages; the test reads those back through `extensions::LoadedE
   extension_test's own from `RunLoop` (this one only).
 - `plain_c.xos`, written in C: counts its starts and loaded titles and reads its setting, so the SDK's header, macros and functions work without C++; checks a
   struct copy, `memset`, `memcmp` and signed and unsigned 64-bit division and remainder at each start, which the compiler turns into calls to the kernel's
-  exports 402-410 (§9.1).
+  exports 367-370 and 390-399 (§9.1).
 - The SDK's three examples, built from the package, so they keep building and working: `example_run_loop` (with `interval = 1`: "1 s into this title.",
   and how long each title ran at its end), `example_kernel_hook` (its start line at every launch, in `extensions.log` and on the serial port: `oxos_log`'s
   default; its `NtOpenFile` count and end line at each title's end), `example_title_event` (its state page counts the launches; each title's name, and the one
@@ -707,6 +745,7 @@ did in their state pages; the test reads those back through `extensions::LoadedE
 - `failload.xos`: hooks `NtOpenFile`, then returns FALSE from its start: unloaded, its hook dropped (a title call through it would run freed memory), its state
   page freed.
 - `badversion.xos`: built for the next major API version: refused.
+- `oldversion.xos`: built for API 1.0, before the export ordinals moved (§4.2): refused.
 - `disabled.xos` (`enabled = no`), `notenabled.xos` (a copy of `chain.xos`, no `enabled =` line) and `unlisted.xos` (in the folder, not in the list): none loads.
 
 *Not yet automated:* safe mode (B at the splash), an extension that crashes (the error screen naming it, §3.4), and state pages freed when `oxos_extensions.ini`

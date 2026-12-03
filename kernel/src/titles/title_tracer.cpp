@@ -72,7 +72,7 @@ static void XkTraceName(volatile ULONG *e, ULONG p, bool string) {
 #if XK_DEBUG_SERIAL
 // On a console the ring cannot be read (no QMP): calls that return an error status (0xC0xxxxxx) are also printed on the serial port as they return - "t fail
 // ordinal N -> status from ADDR args A B C [name]" - with runs of the same call from the same place counted instead of repeated. tools/modxo logs show them;
-// kernel/exports.tsv names N.
+// kernel/exports.txt names N.
 static ULONG XkFailOrdinal, XkFailFrom, XkFailResult, XkFailRepeats;
 static void XkTraceReportFailure(volatile ULONG *e, ULONG result) {
     ULONG ordinal = e[0], from = e[1];

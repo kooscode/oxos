@@ -217,9 +217,10 @@ $(COMPILER_STAMP):
 	@rm -f $(BUILD)/.compiler_clang*
 	@touch $@
 
-$(BUILD)/oxoskrnl.def: exports.tsv $(ROOT)/tools/gen_def.py
+# The kernel functions exports.txt names by their C++ names are found in the kernel's objects.
+$(BUILD)/oxoskrnl.def: exports.txt $(ROOT)/tools/gen_def.py $(OBJS)
 	@mkdir -p $(BUILD)
-	python3 -I $(ROOT)/tools/gen_def.py exports.tsv $@
+	python3 -I $(ROOT)/tools/gen_def.py exports.txt $@ --nm $(LLVM_DIR)llvm-nm $(OBJS)
 
 ifeq ($(DEBUG),1)
 # One link with the debug info; the kernel is the same file with the debug sections stripped, so its code and data sit at exactly the addresses gdb reads from
@@ -510,13 +511,13 @@ extensions: $(XODK_READY)
 # Kernel extensions (spec/oxos_internal/34 §9.3): the test extensions (tests/extensions), the SDK's examples and the shipped extensions, built with the SDK as
 # it ships (build/sdk/oxos_sdk/), and an oxos_extensions.ini on the test disk; the relaunch's three launches must keep their state pages, run their hooks,
 # events, RunLoops and Unloads (and log a slow RunLoop in C:\OXOS\log\extensions.log), and leave out the ones that fail, are refused or are not listed. The
-# SDK's import definitions are brought up to date with exports.tsv first (sdk/src/oxoskrnl.def, committed with it when they change). It boots twice: the
+# SDK's import definitions are brought up to date with exports.txt first (sdk/src/oxoskrnl.def, committed with it when they change). It boots twice: the
 # relaunch (media\second.xbe) as the same build of the test title, which gets no second trainer menu, then as another build (--other-build), which gets one
 # (spec/oxos_internal/37 §7.5b).
 TEST_EXTENSIONS_DIR := $(abspath $(ROOT)/build/tests/extensions)
 test_extensions: $(TEST_TITLE).xbe $(HDD_FETCH)
 	$(MAKE) BUILD=$(RELEASE_BUILD) SELFTEST=0 $(RELEASE_BUILD)/bios.bin
-	python3 -I $(ROOT)/tools/gen_oxos_sdk.py exports.tsv src $(ROOT)/sdk/src/oxoskrnl.def $(ROOT)/sdk/include/oxos_kernel.h \
+	python3 -I $(ROOT)/tools/gen_oxos_sdk.py exports.txt src $(ROOT)/sdk/src/oxoskrnl.def $(ROOT)/sdk/include/oxos_kernel.h \
 	    $(ROOT)/sdk/src/kernel_table_check.c $(ROOT)/sdk/src/oxos_c_library.cpp
 	$(MAKE) -C $(ROOT)/sdk
 	mkdir -p $(TEST_EXTENSIONS_DIR)
@@ -649,7 +650,7 @@ run_trace_full: $(PLAY_FETCH)
 
 print_trace_dump:
 	python3 -I $(ROOT)/tools/trace.py --qmp $(TRACE_BUILD)/qmp.sock --map $(TRACE_BUILD)/oxoskrnl.map \
-	    --exports exports.tsv $(if $(LAST),--last $(LAST)) $(if $(ONLY),--only $(ONLY)) $(if $(filter 1,$(ALL)),--all)
+	    --exports exports.txt $(if $(LAST),--last $(LAST)) $(if $(ONLY),--only $(ONLY)) $(if $(filter 1,$(ALL)),--all)
 
 # The console apps' build output: build/<their folder> (tools/xodk_app.mk).
 APPS_BUILD := $(abspath $(ROOT)/build)
@@ -858,7 +859,7 @@ test_gdb: $(GDB_TITLE_XBE) $(HDD_FETCH)
 GDB_EXTENSION := $(SHIPPED_EXTENSIONS_DIR)/oxos_gdb/oxos_gdb.xos
 test_gdb_extension: $(GDB_TITLE_XBE) $(HDD_FETCH)
 	$(MAKE) BUILD=$(RELEASE_BUILD) SELFTEST=0 $(RELEASE_BUILD)/bios.bin
-	python3 -I $(ROOT)/tools/gen_oxos_sdk.py exports.tsv src $(ROOT)/sdk/src/oxoskrnl.def $(ROOT)/sdk/include/oxos_kernel.h \
+	python3 -I $(ROOT)/tools/gen_oxos_sdk.py exports.txt src $(ROOT)/sdk/src/oxoskrnl.def $(ROOT)/sdk/include/oxos_kernel.h \
 	    $(ROOT)/sdk/src/kernel_table_check.c $(ROOT)/sdk/src/oxos_c_library.cpp
 	$(MAKE) -C $(ROOT)/sdk
 	mkdir -p $(SHIPPED_EXTENSIONS_DIR)/oxos_gdb
@@ -870,7 +871,7 @@ test_gdb_extension: $(GDB_TITLE_XBE) $(HDD_FETCH)
 # forward to its port 2159; the TCP connection carries on through the quick reboot of vRun.
 test_gdb_network: $(GDB_TITLE_XBE) $(HDD_FETCH)
 	$(MAKE) BUILD=$(RELEASE_BUILD) SELFTEST=0 $(RELEASE_BUILD)/bios.bin
-	python3 -I $(ROOT)/tools/gen_oxos_sdk.py exports.tsv src $(ROOT)/sdk/src/oxoskrnl.def $(ROOT)/sdk/include/oxos_kernel.h \
+	python3 -I $(ROOT)/tools/gen_oxos_sdk.py exports.txt src $(ROOT)/sdk/src/oxoskrnl.def $(ROOT)/sdk/include/oxos_kernel.h \
 	    $(ROOT)/sdk/src/kernel_table_check.c $(ROOT)/sdk/src/oxos_c_library.cpp
 	$(MAKE) -C $(ROOT)/sdk
 	mkdir -p $(SHIPPED_EXTENSIONS_DIR)/oxos_gdb

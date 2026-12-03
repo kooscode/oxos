@@ -85,19 +85,15 @@ void LogLoopDelay(const XK_EXTENSION &Extension, ULONG Milliseconds) {
 
 // --- An extension's log line (oxos_log, §5.1)
 
-} // namespace xk::extensions
-
-// OXOS's own export (416, spec/oxos_internal/35 §2): one line of an extension's oxos_log, "[SECTION] Text", to where its OXOS_CONTEXT::LogTarget says: the
-// debug log (the serial port in a SERIAL=1 kernel), C:\OXOS\log\extensions.log (at PASSIVE_LEVEL), or both. Extensions name no file: they can write only that
-// log.
-XBAPI void NTAPI OXOSWriteExtensionLog(const OXOS_CONTEXT *Context, PCSZ Text) {
+// OXOS's export 438, oxos_extension_log (spec/oxos_internal/35 §2): one line of an extension's oxos_log, "[SECTION] Text", to where its
+// OXOS_CONTEXT::LogTarget says: the debug log (the serial port in a SERIAL=1 kernel), C:\OXOS\log\extensions.log (at PASSIVE_LEVEL), or both. Extensions name
+// no file: they can write only that log.
+void NTAPI WriteExtensionLog(const OXOS_CONTEXT *Context, PCSZ Text) {
     if (Context->LogTarget & OXOS_LOG_SERIAL)
-        xk::diagnostics::LogLine("[%s] %s\n", Context->SectionName, Text);
+        diagnostics::LogLine("[%s] %s\n", Context->SectionName, Text);
     if (Context->LogTarget & OXOS_LOG_FILE)
-        xk::diagnostics::AppendLogLine("extensions", "[%s] %s", Context->SectionName, Text);
+        diagnostics::AppendLogLine("extensions", "[%s] %s", Context->SectionName, Text);
 }
-
-namespace xk::extensions {
 
 // --- The run loop (§4.3): one thread, every extension's RunLoop in oxos_extensions.ini order, 1 ms between the rounds
 

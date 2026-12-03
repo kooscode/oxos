@@ -54,7 +54,7 @@ ap.add_argument("--qmp", help="open xemu's QMP socket at this path (tools/trace.
 ap.add_argument("--memory", choices=["64", "128"], help="console memory in MB (default xemu's setting)")
 ap.add_argument("--trace-map", help="import-trace build's map: dump the kernel calls on a crash and on exit")
 ap.add_argument("--dump-dir", default=".", help="where --trace-map writes the dumps (default: here)")
-ap.add_argument("--exports", default=os.path.join(root, "kernel/exports.tsv"), help="export names for the dumps")
+ap.add_argument("--exports", default=os.path.join(root, "kernel/exports.txt"), help="export names for the dumps")
 ap.add_argument("--gdb", type=int, metavar="PORT", help="GDB server on localhost:PORT, paused at power-on")
 ap.add_argument("--xemu-arg", action="append", default=[], metavar="ARG",
                 help="extra xemu argument, repeatable (e.g. --xemu-arg=-trace --xemu-arg=nv2a_reg_write)")

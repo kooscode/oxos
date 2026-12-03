@@ -9,15 +9,16 @@ A new or unwanted disk becomes an OXOS exFAT disk (spec/oxos_internal/05) withou
 disk is blank or holds something other than FATX or exFAT.
 
 ## 1. The exports
-Two exports of OXOS's own, at ordinals the reference kernel does not use (its table ends at 366; the export table grows by 35 slots). Titles find them by
-ordinal in the kernel's export table at 0x80010000, so a title that uses them still runs on another kernel (the FTP server reports "needs OXOS").
+Two exports of OXOS's own, at ordinals the reference kernel does not use (its table ends at 366). Titles find them by ordinal in the kernel's export table at
+0x80010000, so a title that uses them still runs on another kernel (the FTP server reports "needs OXOS"). XODK Dash calls them by ordinal, so these two
+ordinals and their stdcall convention never change.
 
-| Ordinal | Export | |
-|---|---|---|
-| 400 | `NTSTATUS NTAPI OXOSFormatDisk(PCSZ KeepPath)` | formats the hard disk as exFAT (§2); KeepPath (optional): a file on the hard disk, copied to the same place on the new disk |
-| 401 | `NTSTATUS NTAPI OXOSDeleteAllPartitions(ULONG CountdownSeconds)` | deletes all partitions (§3); the next boot formats the blank disk after CountdownSeconds (§4) |
+| Ordinal | Export | Kernel function | |
+|---|---|---|---|
+| 400 | `oxos_disk_format` | `NTSTATUS NTAPI storage::FormatHardDisk(PCSZ KeepPath)` | formats the hard disk as exFAT (§2); KeepPath (optional): a file on the hard disk, copied to the same place on the new disk |
+| 401 | `oxos_disk_delete_partitions` | `NTSTATUS NTAPI storage::DeleteHardDiskPartitions(ULONG CountdownSeconds)` | deletes all partitions (§3); the next boot formats the blank disk after CountdownSeconds (§4) |
 
-The ordinals after them, 402-415, are OXOS's exports for kernel extensions: `memcpy` and its kin and the compiler's 64-bit helpers (spec/oxos_internal/34 §9.1).
+Until 2026-12-03 they were the plain C functions `OXOSFormatDisk` and `OXOSDeleteAllPartitions`; the names changed, the ordinals and what they do did not.
 
 - Both run at PASSIVE_LEVEL in the caller's thread and hold the layout lock while they write.
 - **KeepPath** is `\Device\Harddisk0\PartitionN\...` with N one of the drives an exFAT disk has (1 E:, 2 C:, 3–5 X:–Z:, 6 F:). The file (at most 64 MB) is read
@@ -68,9 +69,9 @@ the cold boot left and skips them (`memory::BootPagesPresent`):
    Found" (spec/oxos_internal/29).
 
 ## 5. The FTP server
-- `SITE FORMAT-EXFAT YES`: OXOSFormatDisk with the server's own XBE (XeImageFileName, when on the hard disk), then a launch of that XBE: the server is back on
-  the new disk.
-- `SITE DELETE-ALL-PARTITIONS YES [SECONDS]`: OXOSDeleteAllPartitions(SECONDS, default 0: the next boot formats at once), then a cold reboot.
+- `SITE FORMAT-EXFAT YES`: `oxos_disk_format` (400) with the server's own XBE (XeImageFileName, when on the hard disk), then a launch of that XBE: the server is
+  back on the new disk.
+- `SITE DELETE-ALL-PARTITIONS YES [SECONDS]`: `oxos_disk_delete_partitions` (401) with SECONDS (default 0: the next boot formats at once), then a cold reboot.
 - Without `YES` each only says what it would do. Every SITE command, every refusal and failure, and what was done are shown on the screen (and the debug serial
   port).
 

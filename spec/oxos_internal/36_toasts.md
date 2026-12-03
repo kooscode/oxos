@@ -152,7 +152,7 @@ The toast "OXOS BLACK + WHITE: FTP" with the action BLACK + WHITE → `C:\OXOS\a
 | The same, reading through a reserved page | works: 2 threads suspended, 0.47 s from the press to the FTP server |
 
 ## 5. The exports and the SDK
-Kernel exports of OXOS's own, cdecl, each the kernel's own function (spec 34 §9.1, as `oxos_file_create`): 436 `oxos_toast_enqueue` and 437
+Kernel exports of OXOS's own, cdecl, each the kernel's own function (spec 34 §9.1, as `oxos_file_create`): 410 `oxos_toast_enqueue` and 411
 `oxos_toast_enqueue_wait` are `toasts::EnqueueToast` and `toasts::EnqueueToastWait`. The SDK's library adds `oxos_toast` (formats one line, cut to 42
 characters, and queues it) and `oxos_on_toast` (registers event 5, `OXOS_EVENT_TOAST`, whose data is `{ToastId, Event}`, and unpacks it for the callback):
 ```cpp

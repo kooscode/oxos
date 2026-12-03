@@ -38,6 +38,7 @@ struct SAVED {
     ULONG ToastsHidden;       // their hidden events
     ULONG ToastOthers;        // events with an id that is not this launch's toast (must stay 0: only the extension's own toasts)
     ULONG ListOk;             // oxos_extension_count/info at every launch (spec/oxos_internal/34 §4.5): 1 passed, else the first step that failed
+    ULONG CppOk;              // C++ at every Start (spec/oxos_internal/34 §8.3): 1 passed, else the first step that failed
 };
 
 static SAVED *Saved;
@@ -165,6 +166,43 @@ static BOOLEAN QueueToasts() {
     return queued && oxos_toast_enqueue(wrong) == (NTSTATUS)0xC000000D && wrong.ToastId == 0 && oxos_on_toast(CountToast, nullptr);
 }
 
+// C++ in an extension (spec/oxos_internal/34 §8.3): an abstract class, made with new and freed with delete (the SDK's, on the kernel's pool).
+struct Shape {
+    virtual ULONG Area() = 0;
+    virtual ~Shape() {
+    }
+};
+
+struct Square : Shape {
+    ULONG Side; // its length
+    explicit Square(ULONG Length) : Side(Length) {
+    }
+    ULONG Area() override {
+        return Side * Side;
+    }
+};
+
+// A frame over a page: it links because the SDK builds without stack probes (nothing calls __chkstk). Not called: its address keeps it in the link.
+static ULONG BigFrame(ULONG Seed) {
+    volatile UCHAR buffer[5000];
+    buffer[0] = (UCHAR)Seed;
+    buffer[sizeof(buffer) - 1] = (UCHAR)(Seed + 1);
+    return buffer[0] + buffer[sizeof(buffer) - 1];
+}
+
+// 1 when C++ works in the extension, else the first step that did not.
+static ULONG CheckCpp(void) {
+    Shape *shape = new Square(7);
+    if (!shape)
+        return 2;
+    ULONG area = shape->Area();
+    delete shape;
+    if (area != 49)
+        return 3;
+    ULONG (*volatile big)(ULONG) = BigFrame;
+    return big ? 1 : 4;
+}
+
 static BOOLEAN ExtensionStart(void) {
     // Its own state bits, and a try at the kernel's (they must stay): CheckExtensionList reads them back.
     oxos_extension_set_state(oxos_context, 0xFFFFFFFFUL, OWN_STATE | OXOS_EXTENSION_FAILED);
@@ -176,6 +214,8 @@ static BOOLEAN ExtensionStart(void) {
         Saved->ToastQueueOk = 1;
     }
     Saved->Launches++;
+    if (!Saved->CppOk || Saved->CppOk == 1) // the first failure stays
+        Saved->CppOk = CheckCpp();
     Saved->Generation = oxos_launch_number();
     if (oxos_launch_number() != Saved->Launches)
         Saved->GenerationMismatch++;
@@ -222,6 +262,8 @@ static ULONG CheckExtensionList(void) {
         return 3;
     if (!FindListed("badversion", &info) || info.State != (ALL | OXOS_EXTENSION_FAILED) || info.Reason != OXOS_EXTENSION_FAILED_API_VERSION || info.Base)
         return 4;
+    if (!FindListed("oldversion", &info) || info.State != (ALL | OXOS_EXTENSION_FAILED) || info.Reason != OXOS_EXTENSION_FAILED_API_VERSION || info.Base)
+        return 9;
     if (!FindListed("switched off", &info) || info.State != (OXOS_EXTENSION_INSTALLED | OXOS_EXTENSION_LISTED) || strcmp(info.File, "disabled.xos") != 0)
         return 5;
     if (!FindListed("unlisted", &info) || info.State != OXOS_EXTENSION_INSTALLED || strcmp(info.File, "unlisted.xos") != 0)

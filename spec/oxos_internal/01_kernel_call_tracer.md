@@ -64,7 +64,7 @@ everything and jumps to the real export. The export runs with the caller's regis
 ## 5. Reading the record (host)
 - `tools/trace.py` finds `XkTraceCount` and `XkTraceRing` in the build's linker map, stops xemu over QMP, copies the ring with the monitor's `memsave`, and
   resumes it (a fraction of a second).
-- Each line: sequence number, function name (from `kernel/exports.tsv`), return value or "(no return)", caller, thread, the three arguments and the extras
+- Each line: sequence number, function name (from `kernel/exports.txt`), return value or "(no return)", caller, thread, the three arguments and the extras
   decoded.
 - Filters: `--last N`, `--only NAMES`, `--hide NAMES`, `--thread ID`. By default the tool also hides a list of very common calls (waits, events, timers, pool);
   `--all` shows them. `--save` / `--load` keep a raw copy.

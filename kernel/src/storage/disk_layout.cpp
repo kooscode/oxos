@@ -213,8 +213,8 @@ static void DiskCountdown(const char *Title, const char *What, ULONG Seconds, UL
     user_interface::ShowFormatCountdown(nullptr, nullptr, 0);
 }
 
-// A blank disk (every sector a layout is recognised by reads back as zeros: a new disk, or one OXOSDeleteAllPartitions cleared) is formatted after the marker's
-// countdown, or IDEX_COUNTDOWN without one.
+// A blank disk (every sector a layout is recognised by reads back as zeros: a new disk, or one DeleteHardDiskPartitions cleared) is formatted after the
+// marker's countdown, or IDEX_COUNTDOWN without one.
 static void DiskFormatIfBlank(PUCHAR Scratch) {
     if (!IsDiskBlank(hardware::ide::DiskLengthInSectors, &FormatIo, Scratch))
         return;
@@ -431,7 +431,7 @@ void DetectDiskLayout() {
 
 // --- The OXOS exports (spec/oxos_internal/30_disk_format.md)
 
-// The file OXOSFormatDisk keeps: \Device\Harddisk0\PartitionN\... on one of the drives an exFAT disk has (1 E:, 2 C:, 3-5 X:-Z:, 6 F:), read into memory before
+// The file FormatHardDisk keeps: \Device\Harddisk0\PartitionN\... on one of the drives an exFAT disk has (1 E:, 2 C:, 3-5 X:-Z:, 6 F:), read into memory before
 // the disk is formatted. Path receives "E\ftp\ftp.xbe".
 static NTSTATUS ReadKeptFile(PCSZ KeepPath, char *Path, ULONG PathSize, PUCHAR *Data, ULONG *Length, ULONG *Allocated) {
     static const char prefix[] = "\\device\\harddisk0\\partition";
@@ -480,7 +480,7 @@ static NTSTATUS ReadKeptFile(PCSZ KeepPath, char *Path, ULONG PathSize, PUCHAR *
 // Formats the hard disk as exFAT (GPT, one partition) with the folders C E F X Y Z and C\OXOS. KeepPath (optional): a file on the hard disk, such as the
 // running title (XeImageFileName), copied to the same place on the new disk. The old partitions refuse writes from then on: the caller restarts (a title launch
 // or a reboot) to use the new disk.
-XBAPI NTSTATUS NTAPI OXOSFormatDisk(PCSZ KeepPath) {
+NTSTATUS NTAPI FormatHardDisk(PCSZ KeepPath) {
     if (KeGetCurrentIrql() != PASSIVE_LEVEL)
         return STATUS_INVALID_PARAMETER;
     char path[256];
@@ -488,7 +488,7 @@ XBAPI NTSTATUS NTAPI OXOSFormatDisk(PCSZ KeepPath) {
     ULONG length = 0, allocated = 0;
     if (KeepPath) {
         NTSTATUS status = ReadKeptFile(KeepPath, path, sizeof(path), &data, &length, &allocated);
-        XK_SERIAL("disk: OXOSFormatDisk keeps %s (%lu bytes): %#lx\n", KeepPath, length, status);
+        XK_SERIAL("disk: the format keeps %s (%lu bytes): %#lx\n", KeepPath, length, status);
         if (!NT_SUCCESS(status))
             return status;
     }
@@ -505,7 +505,7 @@ XBAPI NTSTATUS NTAPI OXOSFormatDisk(PCSZ KeepPath) {
 
 // Deletes all partitions: zeroes what every layout is recognised by (DeleteAllPartitions), FATX partitions from a PARTINFO table included. The next boot finds
 // a blank disk and formats it as exFAT after CountdownSeconds (0: at once), the number the partition delete leaves in the blank-disk marker.
-XBAPI NTSTATUS NTAPI OXOSDeleteAllPartitions(ULONG CountdownSeconds) {
+NTSTATUS NTAPI DeleteHardDiskPartitions(ULONG CountdownSeconds) {
     if (KeGetCurrentIrql() != PASSIVE_LEVEL)
         return STATUS_INVALID_PARAMETER;
     DetectDiskLayout();

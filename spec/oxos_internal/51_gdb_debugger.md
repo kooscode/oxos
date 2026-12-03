@@ -28,7 +28,7 @@ Both are the same code (`shared/gdb_stub`): everything the stub needs from the k
 transport (§4).
 
 ## 2. The kernel's debug port
-Every kernel has it (resident, also in release kernels). OXOS's export **438, `oxos_debug_port`**, returns its table, `OXOS_DEBUG_PORT` (`oxos_sdk.h` §9),
+Every kernel has it (resident, also in release kernels). OXOS's export **412, `oxos_debug_port`**, returns its table, `OXOS_DEBUG_PORT` (`oxos_sdk.h` §9),
 which carries its own `Size` (it only grows).
 
 ### 2.1 Attaching

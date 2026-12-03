@@ -41,7 +41,7 @@ Python scripts for the PC (the `kernel/Makefile` targets call them; details in e
 | `harden_xcodes.py` | adds write checks to the X-codes (spec/oxos_internal/27) |
 | `svg_splash.py` | an SVG to the splash scene, or to a C++ header for an app (spec/oxos_internal/00 §1.1) |
 | `lzx.py` | the LZX compressor for the kernel stream |
-| `gen_def.py` | the kernel's export `.def` from `kernel/exports.tsv` |
+| `gen_def.py` | the kernel's export `.def` from `kernel/exports.txt` |
 | `gen_oxos_sdk.py` | the SDK's kernel header, import library and C library from the kernel (`make -C kernel test_extensions` runs it) |
 | `link_kernel_modules.py` | links `kernel/modules/` at 0xB0000000 against the kernel (spec/oxos_internal/43) |
 | `check_c_library_use.py` | after every link: fails when OXOS code calls an `Rtl*` string function instead of the C library |

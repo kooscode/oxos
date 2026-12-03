@@ -2,7 +2,7 @@
 // titles only (tools/check_c_library_use.py keeps them out of OXOS's own code).
 //
 // The kernel has the functions it uses itself (memory.cpp, c_library.cpp, sprintf.cpp) and exports them to extensions as they are, at OXOS's own ordinals
-// 402-405 and 417-428 (spec/oxos_internal/34 §9.1). The others (c_library_extensions.cpp) are not in the kernel, so its resident size stays as stock's: the
+// 367-382 (spec/oxos_internal/34 §9.1). The others (c_library_extensions.cpp) are not in the kernel, so its resident size stays as stock's: the
 // SDK's library has them (tools/gen_oxos_sdk.py copies the file), and an extension links the ones it calls.
 #pragma once
 

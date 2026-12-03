@@ -497,6 +497,7 @@ EXTENSIONS_INI = ("; boot_test.py --extensions\r\n"
                   "[slow_loop]\r\nextension = slow_loop.xos\r\nenabled = yes\r\n"
                   "[failload]\r\nextension = failload.xos\r\nenabled = yes\r\n"
                   "[badversion]\r\nextension = badversion.xos\r\nenabled = yes\r\n"
+                  "[oldversion]\r\nextension = oldversion.xos\r\nenabled = yes\r\n"
                   "[switched off]\r\nextension = disabled.xos\r\nenabled = no\r\n"
                   "[no enabled line]\r\nextension = notenabled.xos\r\n"
                   "[oxos_trainers]\r\nextension = oxos_trainers.xos\r\nenabled = yes\r\nlogging_enabled = yes\r\n")
@@ -605,7 +606,7 @@ def write_extensions(hdd_copy, folder, title_map=None):
             text = text.replace("trainer_title = ", f"trainer_mark = {mark:X}\r\ntrainer_title = ")
         w.write_file(f"OXOS\\extensions\\{name}.ini", text.encode())
     for name in ("extension_test", "chain", "plain_c", "example_run_loop", "example_kernel_hook", "example_title_event", "slow_loop", "failload",
-                 "badversion", "oxos_trainers"):
+                 "badversion", "oldversion", "oxos_trainers"):
         w.write_file(f"OXOS\\extensions\\{name}.xos", open(os.path.join(folder, f"{name}.xos"), "rb").read())
     for name in ("disabled", "unlisted"):
         w.write_file(f"OXOS\\extensions\\{name}.xos", open(os.path.join(folder, "failload.xos"), "rb").read())
@@ -657,7 +658,7 @@ def extension_checks(mon, launches, hdd, other_build=False):
     pages = extension_state_pages(mon)
     persisted = persisted_pages_for_titles(mon)  # a page kept across quick reboots where titles claim memory: none, as on the stock kernel
     count = len(pages)
-    x = words(pages[0], 24) if count >= 1 else [0] * 24
+    x = words(pages[0], 25) if count >= 1 else [0] * 25
     c = words(pages[1], 3) if count >= 2 else [0] * 3
     p = words(pages[2], 6) if count >= 3 else [0] * 6
     t = words(pages[5], 1) if count >= 6 else [0]  # example_title_event: its launches
@@ -680,14 +681,17 @@ def extension_checks(mon, launches, hdd, other_build=False):
         return {"extensions loaded (extensions::LoadedExtensions)": False}
     print(f"  (slow_loop: {s[1]} Loads, {s[2]} slow calls of {s[3]}; extensions.log: {len(lines) - 1} lines, {[l for l in lines if l.startswith('extension ')]})")
     return {
-        "extension_test, chain, plain_c, the three examples, slow_loop and oxos_trainers loaded; failload unloaded, badversion refused; disabled, the one "
-        "without enabled = yes and unlisted not loaded":
+        "extension_test, chain, plain_c, the three examples, slow_loop and oxos_trainers loaded; failload unloaded, badversion and oldversion refused; "
+        "disabled, the one without enabled = yes and unlisted not loaded":
             count == 8 and s[0] == 0x574F4C53 and x[0] == 0x54534F58 and c[0] == 0x4E414843 and p[0] == 0x434E4C50,
         f"state page kept across the quick reboots: {launches} Loads, Generation {launches}": x[1] == launches and x[2] == launches and x[3] == 0 and
             c[1] == launches,
         "RunLoop called while the titles ran, never after Terminate": x[5] > 0 and x[6] == 0,
         f"oxos_extension_count/info (spec/oxos_internal/34 §4.5): extension_test loaded with its version and image, failload's Start FALSE, badversion's "
-        f"API version, 'switched off' disabled, unlisted.xos not listed, a short Size, bad indexes (result {x[23]})": x[23] == 1,
+        f"and oldversion's API version (a later major, the 1.0 export ordinals), 'switched off' disabled, unlisted.xos not listed, a short Size, bad indexes "
+        f"(result {x[23]})": x[23] == 1,
+        f"C++ in an extension (spec/oxos_internal/34 §8.3): new and delete on the kernel's pool, a virtual call, a frame over a page without stack probes "
+        f"(step {x[24]}; 1 = all)": x[24] == 1,
         # The cold boot's title may end before the 600 ms are up: the kernel then logs the call still running after its 500 ms wait at the title's end.
         "slow_loop's 600 ms RunLoop at the cold boot; the loop went on calling RunLoop in the later launches": s[1] == launches and s[2] <= 1 and s[3] > 2,
         "C:\\OXOS\\log\\extensions.log: 'extension slow_loop delayed extension loop by N ms' for it, once, 500 < N < 2000": len(delays) == 1 and delays[0] and
@@ -731,7 +735,7 @@ def extension_checks(mon, launches, hdd, other_build=False):
             '[example_title_event] "OXOS kernel test title": Hello from the data section.' in lines,
         f"the SDK's file and folder functions: create, write, read, list, rename, delete (step {x[14]}; 1 = all)": x[14] == 1,
         f"plain C extension: {launches} Loads and loaded titles, its setting": p[1] == launches and p[2] == launches and p[5] == 1,
-        "the kernel's memcpy, memset, memcmp and 64-bit division for extensions (exports 402-415)": p[3] == 1 and p[4] == 1,
+        "the kernel's memcpy, memset, memcmp and 64-bit division for extensions (exports 367-370 and 390-399)": p[3] == 1 and p[4] == 1,
     }
 
 

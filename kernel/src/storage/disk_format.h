@@ -71,7 +71,7 @@ NTSTATUS FormatDiskEXFAT(ULONGLONG DiskSectors, ULONG Serial, ULONG Timestamp, c
 // the disk (0: at once).
 NTSTATUS DeleteAllPartitions(ULONGLONG DiskSectors, const ULONGLONG *Extra, ULONG ExtraCount, ULONG CountdownSeconds, const DISK_FORMAT_IO *Io, PUCHAR Scratch);
 
-// The countdown before a blank disk is formatted: the marker's seconds (at most DISK_FORMAT_MAX_COUNTDOWN) when OXOSDeleteAllPartitions left one, else Default
+// The countdown before a blank disk is formatted: the marker's seconds (at most DISK_FORMAT_MAX_COUNTDOWN) when DeleteHardDiskPartitions left one, else Default
 // (a disk blanked by something else, or a new one).
 ULONG BlankDiskCountdown(const DISK_FORMAT_IO *Io, PUCHAR Scratch, ULONG Default);
 

@@ -640,7 +640,7 @@ OXOS_IMPORT BOOLEAN NTAPI XcVerifyPKCS1Signature(PUCHAR pbSig, PUCHAR pbPubKey, 
 OXOS_IMPORT NTSTATUS NTAPI XeLoadSection(XBE_SECTION_HEADER *Section);
 OXOS_IMPORT NTSTATUS NTAPI XeUnloadSection(XBE_SECTION_HEADER *Section);
 
-// --- The C library: the kernel's own (OXOS's exports 402-405 and 417-439), as OXOS's own code uses it. Plain C names, not hookable.
+// --- The C library: the kernel's own (OXOS's exports 367-382), as OXOS's own code uses it. Plain C names, not hookable.
 
 // Memory: the compiler also calls memcpy and memset for copies and zeroing.
 void *memcpy(void *Destination, const void *Source, size_t Count);

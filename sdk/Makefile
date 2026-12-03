@@ -2,7 +2,8 @@
 # Builds the SDK for its maintainers (extensions only include oxos_extension.mk), into ../build/sdk/:
 #
 #   make                     ../build/sdk/oxos_sdk/: the SDK as it ships: include/ (oxos_sdk.h, oxos_kernel.h), lib/oxos_sdk.lib (the SDK's functions
-#                            from src/oxos_sdk.cpp, the C functions of src/oxos_c_library.cpp and the kernel's import library from src/oxoskrnl.def),
+#                            from src/oxos_sdk.cpp, the C functions of src/oxos_c_library.cpp, C++'s new, delete and pure virtual call from
+#                            src/oxos_cpp_support.cpp, and the kernel's import library from src/oxoskrnl.def),
 #                            oxos_extension.mk, examples/, README.md, LICENSE; then each example built with that package, as a user builds it, into
 #                            ../build/sdk/examples/NAME/ (NAME.xos)
 #   make VERSION=X.Y.Z       also ../build/sdk/oxos_sdk_vX.Y.Z.zip, the release file
@@ -36,7 +37,12 @@ $(BUILD_DIR)/oxos_c_library.obj: src/oxos_c_library.cpp $(HEADERS)
 	mkdir -p $(BUILD_DIR)
 	$(OXOS_CC) $(OXOS_CXXFLAGS) -ffunction-sections -Iinclude -c $< -o $@
 
-$(PACKAGE)/lib/oxos_sdk.lib: $(BUILD_DIR)/oxos_sdk.obj $(BUILD_DIR)/oxos_c_library.obj $(BUILD_DIR)/oxoskrnl.lib
+# What the compiler calls for C++ (new, delete, the pure virtual call), one section per function.
+$(BUILD_DIR)/oxos_cpp_support.obj: src/oxos_cpp_support.cpp $(HEADERS)
+	mkdir -p $(BUILD_DIR)
+	$(OXOS_CC) $(OXOS_CXXFLAGS) -ffunction-sections -Iinclude -c $< -o $@
+
+$(PACKAGE)/lib/oxos_sdk.lib: $(BUILD_DIR)/oxos_sdk.obj $(BUILD_DIR)/oxos_c_library.obj $(BUILD_DIR)/oxos_cpp_support.obj $(BUILD_DIR)/oxoskrnl.lib
 	mkdir -p $(PACKAGE)/lib
 	$(OXOS_LD) /lib /out:$@ $^
 

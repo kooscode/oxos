@@ -4,10 +4,10 @@
 #include <oxos_sdk.h>
 #include "oxos_extension_context.h"
 
-// OXOS's own export 416 (the kernel's extension runtime): one line of an extension's log, to where Context->LogTarget says.
-extern "C" OXOS_IMPORT void NTAPI OXOSWriteExtensionLog(const OXOS_CONTEXT *Context, PCSZ Text);
-// Export 432, the kernel's io::RenameFile: renames an open file or folder (oxos_file_rename and oxos_directory_rename are built on it).
-extern "C" NTSTATUS oxos_file_rename_handle(HANDLE File, const char *NewName, BOOLEAN Replace);
+// OXOS's export 438, the kernel's extensions::WriteExtensionLog: one line of an extension's log, to where Context->LogTarget says.
+extern "C" OXOS_IMPORT void NTAPI oxos_extension_log(const OXOS_CONTEXT *Context, PCSZ Text);
+// Export 405, the kernel's io::RenameFile: renames an open file or folder (oxos_file_rename and oxos_directory_rename are built on it).
+extern "C" NTSTATUS oxos_handle_rename(HANDLE File, const char *NewName, BOOLEAN Replace);
 
 extern "C" {
 
@@ -26,7 +26,7 @@ void oxos_log(const char *Format, ...) {
     va_start(args, Format);
     vsnprintf(text, sizeof(text), Format, args);
     va_end(args);
-    OXOSWriteExtensionLog(oxos_context, text); // the kernel adds "[name] " and writes it where oxos_context->LogTarget says
+    oxos_extension_log(oxos_context, text); // the kernel adds "[name] " and writes it where oxos_context->LogTarget says
 }
 
 void oxos_set_log_target(ULONG Target) {
@@ -68,7 +68,7 @@ void *oxos_state(void) {
     return oxos_context->State;
 }
 
-// --- Files and folders (oxos_sdk.h): the kernel's own io:: functions (exports 429-432), the rest built on them and on NtQueryDirectoryFile
+// --- Files and folders (oxos_sdk.h): the kernel's own io:: functions (exports 402-405), the rest built on them and on NtQueryDirectoryFile
 
 namespace {
 
@@ -78,13 +78,13 @@ constexpr NTSTATUS STATUS_NO_SUCH_FILE_CODE = static_cast<NTSTATUS>(0xC000000F),
                    STATUS_BUFFER_TOO_SMALL_CODE = static_cast<NTSTATUS>(0xC0000023), STATUS_INSUFFICIENT_RESOURCES_CODE = static_cast<NTSTATUS>(0xC000009A);
 constexpr ULONG SHARE_ALL = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
 
-// Renames the open File (the kernel's io::RenameFile, export 432).
+// Renames the open File (the kernel's io::RenameFile, export 405).
 NTSTATUS RenameOpen(const char *Path, const char *NewName, ULONG Options) {
     HANDLE file;
     NTSTATUS status = oxos_file_open(Path, DELETE, SHARE_ALL, Options, &file);
     if (!NT_SUCCESS(status))
         return status;
-    status = oxos_file_rename_handle(file, NewName, FALSE);
+    status = oxos_handle_rename(file, NewName, FALSE);
     NtClose(file);
     return status;
 }
@@ -485,7 +485,7 @@ BOOLEAN oxos_on_pad_changed(void (*Callback)(const OXOS_PAD_STATE &State, void *
     return RegisterEvent(OXOS_EVENT_PAD_CHANGED, reinterpret_cast<PVOID>(Callback), UserData); // a reference is passed as a pointer
 }
 
-// --- Toasts (oxos_sdk.h §8; the queue is the kernel's, exports 436-437)
+// --- Toasts (oxos_sdk.h §8; the queue is the kernel's, exports 410-411)
 
 NTSTATUS oxos_toast(const char *Format, ...) {
     char text[OXOS_TOAST_LINE_MAX + 1]; // a longer line is cut

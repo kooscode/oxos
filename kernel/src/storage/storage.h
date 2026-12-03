@@ -4,11 +4,6 @@
 #include <io/io.h>
 #include <hardware/ide/ide.h>
 
-// OXOS's own exports (storage/disk_layout.cpp, spec/oxos_internal/30_disk_format.md): format the hard disk as exFAT (keeping one file), and delete all
-// partitions.
-XBAPI NTSTATUS NTAPI OXOSFormatDisk(PCSZ KeepPath);
-XBAPI NTSTATUS NTAPI OXOSDeleteAllPartitions(ULONG CountdownSeconds);
-
 // FATX disk partitions 1-14 (sectors): the retail five, the automatic F: and G: of a larger disk, or the disk's own PARTINFO table (oz_paulb's, spec/evox/03;
 // spec/oxos_internal/45 §5). Index = partition number.
 struct IDE_PARTITION {
@@ -16,6 +11,11 @@ struct IDE_PARTITION {
 };
 
 namespace xk::storage {
+
+// OXOS's exports 400 and 401, oxos_disk_format and oxos_disk_delete_partitions (disk_layout.cpp, spec/oxos_internal/30): format the hard disk as exFAT
+// (keeping one file), and delete all its partitions. XODK Dash calls them by ordinal, so they keep their ordinals and their stdcall convention.
+NTSTATUS NTAPI FormatHardDisk(PCSZ KeepPath);
+NTSTATUS NTAPI DeleteHardDiskPartitions(ULONG CountdownSeconds);
 
 // The layout (disk_layout.cpp): the partitions the disk devices are created over (spec/oxos_internal/45 §5).
 extern IDE_PARTITION DiskPartitions[15];

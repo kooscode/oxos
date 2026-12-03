@@ -15,8 +15,8 @@ controllers on it, while the extension itself drives the real USB0 and whatever 
 ## 2. The pieces
 | Piece | Where | Does |
 |---|---|---|
-| Trap hook | kernel, export 443 `oxos_trap_handler` (§4.1) | page faults and debug traps reach the extension first |
-| Pads' state | kernel, export 444 `oxos_pad_report` (§4.2) | the kernel's pads' state (in-game shortcuts) still gets the pads' reports |
+| Trap hook | kernel, export 413 `oxos_trap_handler` (§4.1) | page faults and debug traps reach the extension first |
+| Pads' state | kernel, export 409 `oxos_pad_report` (§4.2) | the kernel's pads' state (in-game shortcuts) still gets the pads' reports |
 | Register trap | extension, `register_trap.cpp` (§5) | the USB0 register page taken away from titles; their accesses emulated |
 | Instruction decoder | `shared/x86_access` (§5.2) | one x86 memory access emulated against a register file; host unit tests |
 | Virtual controller | extension, `virtual_ohci.cpp` (§6) | the OHCI controller the title drives: frames, lists, done queue, its interrupt routine called |
@@ -35,13 +35,13 @@ The extension has no settings file. Safe mode (B held at power-on) loads no exte
 
 ## 4. Kernel and SDK
 
-### 4.1 Export 443: `oxos_trap_handler(Handler, Context)`
+### 4.1 Export 413: `oxos_trap_handler(Handler, Context)`
 `NTSTATUS oxos_trap_handler(BOOLEAN (*Handler)(OXOS_TRAP_FRAME *Frame, void *Context), void *Context)`. The trap dispatcher (`KiDispatchTrap`) calls the
 handler first for vector 14 (page fault) and vector 1 (debug trap), before the debugger (spec 51) and anything else, with interrupts off; TRUE: the trap was
 the extension's, the frame (as the handler changed it) resumes. One handler at a time: a second gets STATUS_DEVICE_BUSY. Null removes it; the kernel forgets
 it when the extensions end (after their Terminate, as it forgets an extension's debugger). `OXOS_TRAP_FRAME` is the frame the trap entry pushes (spec 51).
 
-### 4.2 Export 444: `oxos_pad_report(Buffer, Report)`
+### 4.2 Export 409: `oxos_pad_report(Buffer, Report)`
 The kernel reads the pads' reports from the real controllers' done lists at their interrupts (spec 22 §9, spec 48): the in-game shortcuts, the last-resort
 reset and `OXOS_EVENT_PAD_CHANGED`. With the extension the real controller raises no interrupt, so the virtual controller hands each 20-byte input report it
 gives a title to the kernel, keyed by the physical address of the title's report buffer as the done lists' are. Checked: `test_usb` (§9) fires an in-game

@@ -16,13 +16,14 @@ OXOS_CC := $(if $(LLVM),$(LLVM)/)clang
 OXOS_LD := $(if $(LLVM),$(LLVM)/)lld-link
 
 # Kernel code: no floating point or SIMD (the kernel does not save those registers for extensions), no exceptions, RTTI or static constructors
-# (spec/oxos_internal/34 §8), and no headers but the SDK's (-nostdinc: nothing from the host's C library or SDKs); objects without a time stamp, so the same
-# sources build the same bytes on any system.
-OXOS_TARGET_FLAGS := --target=i386-pc-win32 -march=pentium -mno-sse -mno-mmx -mno-80387 -ffreestanding -fno-builtin \
+# (spec/oxos_internal/34 §8), no stack probes (kernel stacks are always in memory: a frame over 4 KB needs no __chkstk), and no headers but the SDK's
+# (-nostdinc: nothing from the host's C library or SDKs); objects without a time stamp, so the same sources build the same bytes on any system. C++: new
+# returns null when the pool has no room, so the compiler checks it before constructing (-fcheck-new; new and delete are the SDK's, §8.3).
+OXOS_TARGET_FLAGS := --target=i386-pc-win32 -march=pentium -mno-sse -mno-mmx -mno-80387 -mno-stack-arg-probe -ffreestanding -fno-builtin \
                      -fno-stack-protector -mno-incremental-linker-compatible -nostdinc -nostdlib -O2 -Wall -Wextra \
                      -Werror -Wno-unused-parameter -Wno-missing-field-initializers -I$(OXOS_SDK)/include
 OXOS_CFLAGS := $(OXOS_TARGET_FLAGS) -std=c17 $(EXTRA_OXOS_CFLAGS)
-OXOS_CXXFLAGS := $(OXOS_TARGET_FLAGS) -std=c++23 -fno-exceptions -fno-rtti -fno-threadsafe-statics \
+OXOS_CXXFLAGS := $(OXOS_TARGET_FLAGS) -std=c++23 -fno-exceptions -fno-rtti -fno-threadsafe-statics -fcheck-new \
                  $(EXTRA_OXOS_CXXFLAGS)
 # A kernel-mode image (/DRIVER), its sections packed at 32 bytes, as the kernel links itself: a loaded image takes the pages its bytes need, not one per
 # section. /DEBUG:SYMTAB: a COFF symbol table after the sections, gdb's names for the extension's functions and variables (spec/oxos_internal/51 §6.1); the

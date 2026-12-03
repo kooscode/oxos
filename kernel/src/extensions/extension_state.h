@@ -72,8 +72,10 @@ extern XK_EXTENSION_LIST *ExtensionList;      // null when none is known (safe m
 // Exports 440 and 441: the list's length, and entry Index copied into *Info (up to Info->Size bytes).
 ULONG GetExtensionCount();
 BOOLEAN GetExtensionInfo(ULONG Index, OXOS_EXTENSION_INFO *Info);
-// Export 442: the calling extension's own bits (the high 16) in its list entry, found by its image base.
+// Export 439: the calling extension's own bits (the high 16) in its list entry, found by its image base.
 void SetExtensionState(const OXOS_CONTEXT *Context, ULONG Mask, ULONG Bits);
+// Export 438: one line of an extension's oxos_log (extension_runtime.cpp).
+void NTAPI WriteExtensionLog(const OXOS_CONTEXT *Context, PCSZ Text);
 } // namespace xk::extensions
 
 // --- Resident state and code the loader uses (extension_runtime.cpp)

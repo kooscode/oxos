@@ -28,7 +28,7 @@ constexpr ULONG LOOP_STACK_BYTES = 0x4000;     // the run loop thread's kernel s
 constexpr ULONG POOL_TAG = 'txEX';
 constexpr ULONG IMPORT_SLOTS_MAX = 1024;       // kernel imports of all extensions together
 constexpr NTSTATUS STATUS_NOT_SUPPORTED = (NTSTATUS)0xC00000BB;
-constexpr ULONG EXPORT_ORDINAL_MAX = 512;      // above the kernel's highest export (kernel/exports.tsv)
+constexpr ULONG EXPORT_ORDINAL_MAX = 512;      // above the kernel's highest export (kernel/exports.txt)
 
 } // namespace
 
@@ -186,8 +186,9 @@ constexpr ULONG NOT_HOOKABLE[] = {
     160, // KfRaiseIrql
     161, // KfLowerIrql
 };
-// OXOS's runtime exports for extensions (the C library, the compiler's 64-bit helpers, the log line): titles never import them.
-constexpr ULONG RUNTIME_ORDINALS_FIRST = 402, RUNTIME_ORDINALS_LAST = 428;
+// OXOS's runtime exports for extensions (the C library 367-382, the compiler's 64-bit helpers 390-399, spec/oxos_internal/34 §9.1) and the log line (438):
+// titles never import them.
+constexpr ULONG RUNTIME_ORDINALS_FIRST = 367, RUNTIME_ORDINALS_LAST = 399, EXTENSION_LOG_ORDINAL = 438;
 
 // The kernel image's code section: a data export lies outside it.
 bool IsKernelCode(ULONG Address) {
@@ -222,7 +223,7 @@ NTSTATUS NTAPI HookFunction(OXOS_CONTEXT *Context, PVOID Function, PVOID Hook) {
         if (ordinal == hooked)
             return STATUS_NOT_SUPPORTED;
     }
-    if (!IsKernelCode(target) || (hooked >= RUNTIME_ORDINALS_FIRST && hooked <= RUNTIME_ORDINALS_LAST))
+    if (!IsKernelCode(target) || (hooked >= RUNTIME_ORDINALS_FIRST && hooked <= RUNTIME_ORDINALS_LAST) || hooked == EXTENSION_LOG_ORDINAL)
         return STATUS_NOT_SUPPORTED;
     ULONG extension = ExtensionIndex(Context);
     for (ULONG i = 0; i < state->HookCount; i++) {
@@ -427,8 +428,10 @@ static bool LoadExtension(const INI_EXTENSION_ENTRY &Entry, IMPORT_SLOTS *Slots,
                           : !descriptor             ? "no oxos_extension descriptor"
                           : descriptor->Magic != OXOS_EXTENSION_MAGIC || !descriptor->Start || !InImage(descriptor->Context, image, imageSize)
                               ? "a damaged descriptor"
-                          : (descriptor->ApiVersion >> 16) != (OXOS_API_VERSION >> 16) ||
-                                  (descriptor->ApiVersion & 0xFFFF) > (OXOS_API_VERSION & 0xFFFF) ? "built for another kernel API version" : nullptr;
+                          : (descriptor->ApiVersion >> 16) != (OXOS_API_VERSION >> 16) || (descriptor->ApiVersion & 0xFFFF) > (OXOS_API_VERSION & 0xFFFF) ||
+                                  (descriptor->ApiVersion & 0xFFFF) < OXOS_API_OLDEST_MINOR
+                              ? "built for another kernel API version"
+                              : nullptr;
     if (refused) {
         XK_SERIAL("extensions: [%s] %s refused: %s (%lu)\n", name, path, refused, (ULONG)error);
         bool apiVersion = error == XK_PE_ERROR::NONE && image && descriptor && descriptor->Magic == OXOS_EXTENSION_MAGIC && descriptor->Start &&

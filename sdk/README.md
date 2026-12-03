@@ -123,17 +123,20 @@ Each part is explained where `include/oxos_sdk.h` declares it.
   and may run on several of the title's threads at once (`InterlockedIncrement`).
 - **The `Rtl*` functions** are for hooking; your own code uses the C library.
 - **No floating point, MMX or SSE:** the kernel does not save those registers for extensions (the build rules turn them off).
+- **C++:** classes, virtual functions and `new`/`delete` work (`new` takes the kernel's pool and gives `nullptr` when it is full: check it; free what you
+  allocate before your title ends). No exceptions, RTTI or static constructors. Large local arrays work, but kernel stacks are small: keep big buffers in pool
+  memory or globals.
 
 ## In the SDK
 | File | Contents |
 |---|---|
 | `include/oxos_sdk.h` | what an extension includes: the descriptor, the SDK's functions, the title events |
 | `include/oxos_kernel.h` | the Xbox kernel's functions and the C library (generated from the kernel) |
-| `lib/oxos_sdk.lib` | the one library: the SDK's functions, C functions the kernel lacks, the kernel's import library |
+| `lib/oxos_sdk.lib` | the one library: the SDK's functions, C functions the kernel lacks, C++'s `new` and `delete`, the kernel's import library |
 | `oxos_extension.mk` | the build rules (the flags, for your own build) |
 | `oxos_extensions.ini` | a sample listing the examples, for `C:\OXOS\` |
 | `examples/` | the four examples, each with its `NAME.ini` |
-
-**The SDK's source** (`sdk/` in the OXOS repository): the headers, `src/oxos_sdk.cpp` (with `src/oxos_extension_context.h`, shared with the kernel, not
-shipped), and what `tools/gen_oxos_sdk.py` generates from the kernel (`include/oxos_kernel.h`, `src/oxoskrnl.def`, `src/oxos_c_library.cpp`,
+ **The SDK's source** (`sdk/` in the OXOS repository): the headers, `src/oxos_sdk.cpp` (with `src/oxos_extension_context.h`, shared with the kernel, not
+shipped), `src/oxos_cpp_support.cpp` (C++'s `new`, `delete` and pure virtual call), and what `tools/gen_oxos_sdk.py` generates from the kernel
+(`include/oxos_kernel.h`, `src/oxoskrnl.def`, `src/oxos_c_library.cpp`,
 `src/kernel_table_check.c`). The examples are built only from the package, so what ships is what is tested.
