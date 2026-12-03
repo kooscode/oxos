@@ -141,7 +141,26 @@ static ULONG FloatStatusCode(UCHAR vector) {
     return STATUS_FLOAT_INEXACT_RESULT_;
 }
 
+// The extension trap handler and its context (SetTrapHandler), or null.
+static BOOLEAN (*volatile TrapHandler)(OXOS_TRAP_FRAME *Frame, void *Context);
+static void *TrapContext;
+
+NTSTATUS SetTrapHandler(BOOLEAN (*Handler)(OXOS_TRAP_FRAME *Frame, void *Context), void *Context) {
+    if (Handler && TrapHandler)
+        return (NTSTATUS)0x80000011; // STATUS_DEVICE_BUSY: another extension has it
+    TrapContext = Context;
+    TrapHandler = Handler;
+    return STATUS_SUCCESS;
+}
+
+void ForgetTrapHandler() {
+    TrapHandler = nullptr;
+}
+
 extern "C" void KiDispatchTrap(KTRAP_FRAME_XK *Frame) {
+    auto handler = TrapHandler;
+    if ((Frame->Vector == 14 || Frame->Vector == 1) && handler && handler(reinterpret_cast<OXOS_TRAP_FRAME *>(Frame), TrapContext))
+        return; // an extension's (spec/oxos_internal/50 §4.1): a page fault on a page it took away, the single step after it
     if (debugger::HandleTrap(Frame))
         return; // the debugger's: a breakpoint, a single step, a break-in, a fault in its own memory access
     // A page fault in the S-list pop's read of an entry another thread popped and freed meanwhile: the pop starts over (spec/stock/14, "Page faults").

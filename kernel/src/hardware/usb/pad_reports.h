@@ -35,6 +35,7 @@ inline bool DecodePadReport(const UCHAR *Report, OXOS_PAD_STATE &State) {
 
 void StartPadReports();               // every boot, after the memory manager: the page the reads go through
 void ReadPadReports(ULONG Irq);       // at a USB controller's interrupt (IRQ 1 or 9), before the title's interrupt routine
+void AddPadReport(ULONG Buffer, const UCHAR *Report); // exported as oxos_pad_report: a report an extension's virtual controller gave a title
 ULONG TakePadChanges();               // the pads whose buttons changed since the last call (bit = OXOS_PAD_STATE::Port), cleared
 BOOLEAN GetPadState(ULONG Port, OXOS_PAD_STATE &State); // the pad's last report: exported as oxos_pad_state; FALSE when none has been seen
 void CheckPadLastResort();            // every 100 ms, from the clock interrupt: LT + RT + BACK + BLACK held 3 s on a pad powers the console off and on

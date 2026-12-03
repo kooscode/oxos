@@ -144,6 +144,13 @@ void ReadPadReports(ULONG Irq) {
     }
 }
 
+// A report an extension hands a title itself (a virtual USB controller, spec/oxos_internal/50 §4.2: the real controller raises no interrupt then), keyed as the
+// done list's are, by the physical address of the title's report buffer.
+void AddPadReport(ULONG Buffer, const UCHAR *Report) {
+    if (Buffer && Report)
+        RecordPadReport(Buffer, Report);
+}
+
 ULONG TakePadChanges() {
     return (ULONG)InterlockedExchange(&PadChanges, 0);
 }

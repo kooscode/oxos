@@ -10,7 +10,11 @@ BLACK + WHITE -> coldboot at once (launch_delay = 0); pressing it must power the
 and log its line in C:\\OXOS\\log\\extensions.log. Then LT + RT + BACK + BLACK held 3.5 s, which no shortcut uses, must do the same through the kernel's last
 resort (spec/oxos_internal/48 §5).
 
-usage: controller_test.py --bios BIOS --iso controller_test_title.iso [--mcpx-rom MCPX] [--hdd HDD] [--igs oxos_igs.xos] [--xemu PATH]
+With --usb (oxos_usb.xos, a FATX --hdd; spec/oxos_internal/50), the extension takes the USB controller over: the title then reads xemu's controller through
+the extension's own driver and the virtual controller it drives, so every check above goes through them; the shortcuts check that the kernel still sees the
+pads' reports (oxos_pad_report).
+
+usage: controller_test.py --bios BIOS --iso controller_test_title.iso [--mcpx-rom MCPX] [--hdd HDD] [--igs oxos_igs.xos] [--usb oxos_usb.xos] [--xemu PATH]
 """
 import argparse, json, os, shutil, socket, struct, subprocess, sys, tempfile, time
 
@@ -126,20 +130,24 @@ class PadState:
         return out
 
 
-# The in-game shortcuts' test set-up (--igs): the extension, listed and logging, with one shortcut.
+# The in-game shortcuts' test set-up (--igs): the extension, listed and logging, with one shortcut; with --usb, oxos_usb listed and logging too.
 IGS_EXTENSIONS_INI = "[oxos_igs]\r\nextension = oxos_igs.xos\r\nenabled = yes\r\nlogging_enabled = yes\r\n"
+USB_EXTENSIONS_INI = "[oxos_usb]\r\nextension = oxos_usb.xos\r\nenabled = yes\r\nlogging_enabled = yes\r\n"
 IGS_INI = "[test]\r\nbuttons = black + white\r\naction = coldboot\r\nlaunch_delay = 0\r\n"
 IGS_LOG_LINE = "[oxos_igs] [test] black + white: coldboot"
 
 
-def install_igs(hdd, xos):
-    """oxos_igs.xos, its oxos_igs.ini and an oxos_extensions.ini listing it, on C: of the FATX disk hdd."""
+def install_extensions(hdd, igs, usb):
+    """oxos_igs.xos with its oxos_igs.ini (igs) and oxos_usb.xos (usb), and an oxos_extensions.ini listing them, on C: of the FATX disk hdd."""
     q = Qcow2(hdd)
     w = FATXWriter(q, "C")
     w.makedirs("OXOS\\extensions")
-    w.write_file("OXOS\\oxos_extensions.ini", IGS_EXTENSIONS_INI.encode())
-    w.write_file("OXOS\\extensions\\oxos_igs.ini", IGS_INI.encode())
-    w.write_file("OXOS\\extensions\\oxos_igs.xos", open(xos, "rb").read())
+    w.write_file("OXOS\\oxos_extensions.ini", ((IGS_EXTENSIONS_INI if igs else "") + (USB_EXTENSIONS_INI if usb else "")).encode())
+    if igs:
+        w.write_file("OXOS\\extensions\\oxos_igs.ini", IGS_INI.encode())
+        w.write_file("OXOS\\extensions\\oxos_igs.xos", open(igs, "rb").read())
+    if usb:
+        w.write_file("OXOS\\extensions\\oxos_usb.xos", open(usb, "rb").read())
     q.save(hdd + ".new")
     os.replace(hdd + ".new", hdd)
 
@@ -237,14 +245,15 @@ def main():
     ap.add_argument("--xemu", default=shutil.which("xemu") or os.path.expanduser("~/.local/bin/xemu"))
     ap.add_argument("--hold", type=float, default=0.3, help="seconds each input is held")
     ap.add_argument("--igs", metavar="XOS", help="oxos_igs.xos: also test the in-game shortcuts and the kernel's last resort (needs --hdd)")
+    ap.add_argument("--usb", metavar="XOS", help="oxos_usb.xos: the title reads the pad through the extension's virtual controller (needs --hdd)")
     a = ap.parse_args()
 
     work = tempfile.mkdtemp(prefix="xk-pad-")
     sock, cfg, hdd = (os.path.join(work, n) for n in ("qmp.sock", "xemu.toml", "hdd.qcow2"))
     if a.hdd:
         shutil.copyfile(a.hdd, hdd)
-        if a.igs:
-            install_igs(hdd, a.igs)
+        if a.igs or a.usb:
+            install_extensions(hdd, a.igs, a.usb)
     open(cfg, "w").write(
         "[general]\nshow_welcome = false\nskip_boot_anim = true\n\n" + XEMU_UNATTENDED_DISPLAY + "[sys.files]\n"
         f"bootrom_path = '{os.path.abspath(a.mcpx_rom) if a.mcpx_rom else ''}'\nflashrom_path = '{os.path.abspath(a.bios)}'\n"

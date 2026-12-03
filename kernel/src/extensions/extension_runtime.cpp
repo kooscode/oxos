@@ -241,6 +241,7 @@ void TitleExiting() {
             extension.Descriptor->Terminate();
     }
     debugger::ForgetExtensionDebugger(); // their code goes away with the quick reboot (spec/oxos_internal/51 §2)
+    core::ForgetTrapHandler();           // the same (spec/oxos_internal/50 §4.1)
 }
 
 } // namespace xk::extensions

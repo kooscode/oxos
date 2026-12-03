@@ -7,7 +7,25 @@ consoles, from a **fully open BIOS image**: no Microsoft code or boot-ROM dump i
 
 *Sharp boot splash with bootup video and trainer in action!! (click to play)*
 
-## Highlights
+## Modern controllers
+
+<img width="683" src="docs/controller_support.png" alt="Full controller support in games: PS5 controllers, Xbox Series controllers, original Xbox controllers">
+
+> [!TIP]
+> **Modern controllers are OFF by default**\
+> To turn them on, set **`enabled = yes`** under `[oxos_usb]` in **`C:\OXOS\oxos_extensions.ini`**.
+
+- **Native support + Rumble:** plug a wired **Xbox One / Series** or **PS5 DualSense** straight into any controller port with a simple [Xbox to USB adapter](https://www.amazon.com/Mcbazel-Xbox-Converter-Adapter-Original-Console/dp/B076HHZ41Z). NO Special dongles required!
+- **Mix and Match:** Freely OG XBOX, XBOX Series X/S and PlayStation 5 (i.e. split screen with all three kinds works).
+- **Buttons:** A B X Y (✕ ○ □ △ on a DualSense) as they are; LB / L1 = WHITE, RB / R1 = BLACK; Menu / Options = START, View / Create = BACK.
+- **Every game:** XDK games of any year, nxdk and XODK homebrew; no game is changed.
+- **PS5 DualSense light bar**: Lights up when plugged in; Port1=Green, Port2=Blue, Port3=Red, Port4=White.
+- **NOT supported:** memory units and headsets in original controllers, Xbox 360 pads, and special controllers like wheels, light guns, Steel Battalion's - to use those, disable the feature.
+
+
+## OXOS Highlights
+- **[Modern controllers](#modern-controllers):** Xbox One / Series and PS5 pads in every game, natively: a plain Xbox-plug-to-USB-A adapter, no
+  dongles (off as shipped).
 - **Every console revision, 1.0 to 1.6:** Conexant, Focus and Xcalibur video encoders, composite to 1080i.
 - **Complete kernel:** every function and variable of the retail kernel, written [clean-room](dmca_compliance.md).
 - **Open source BIOS:** OXOS's own code from the first instruction at boot to running any Xbox title.
@@ -132,6 +150,9 @@ large disks and the in-game reset, Intel's Pentium III microcode,
 [xemu-dashboard](https://github.com/xemu-project/xemu-dashboard) (MIT), and for its console apps [XODK](https://github.com/kooscode/xodk) (MIT), downloaded at
 build time, with SDL3 and the libraries its notices list. Full notices:
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+
+**Thank you, Roasted,** for [OG-AmpJack](https://github.com/Roasted-Codes/OG-AmpJack), the Xbox Series X controller driver for the original Xbox: it
+showed how to start a wired Xbox One / Series pad on the console, and the Series X support of [modern controllers](#modern-controllers) follows it.
 
 ## Legal
 An independent project, not affiliated with or endorsed by Microsoft. "Xbox" is a trademark of Microsoft Corporation. How OXOS was made, and the legal basis for

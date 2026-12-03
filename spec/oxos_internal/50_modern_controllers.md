@@ -1,139 +1,235 @@
-# 50. Modern controllers in every title: a virtual USB controller, with controller drivers as a kernel extension (proposal)
+# 50. Modern controllers in every title: oxos_usb.xos
 
-Status: **proposal**, not implemented (user, 2026-11-26: "make this a kernel extension that works for ALL titles", then "update the relevant spec with this plan
-to use kernel extensions as a xbox controller driver for xbox one and other controllers"). Nothing here is built; the steps of §8 start with a pilot in its
-own worktree.
-
-A wired Xbox One / Series controller (and later an Xbox 360 controller and other pads) plugged into an Xbox controller port, with a passive adapter cable, works
-in **every title**, however it was built (the XDK in any version, nxdk, other homebrew), as an original Xbox controller. Real Xbox controllers, memory units
-and headsets keep working next to it.
+OXOS addition, built 2026-12-02 (proposal 2026-11-26, user: "make this a kernel extension that works for ALL titles"). A kernel extension, `oxos_usb.xos`
+(`kernel/extensions/oxos_usb/`), makes wired Xbox One / Series pads and PS5 pads (DualSense) work in **every title**, however it was built (the XDK in any
+version, nxdk, XODK), as original Xbox controllers, next to original controllers, in any mix on the four ports. A passive adapter cable (an Xbox controller plug to USB-A,
+just wires, [e.g.](https://www.amazon.com/Mcbazel-Xbox-Converter-Adapter-Original-Console/dp/B076HHZ41Z)) plugs a USB pad into a controller port. Off as shipped (`C:\OXOS\oxos_extensions.ini`); `enabled = yes` turns it on.
 
 ## 1. Why the title's own USB code is the obstacle
-Every title carries its own USB stack: XDK titles link the XDK's USB and input libraries (section `XPP`: the host controller driver, the XID class driver,
-`XInputGetState`, ...), nxdk titles nxdk's (`lib/usb/libusbohci` with its XID driver). Both drive the console's two OHCI host controllers directly and accept
-only XID devices (class 0x58). A modern pad is another device class (GIP: vendor class 0xFF, subclass 0x47, protocol 0xD0), so no title sets it up, and the
-kernel never sees a title's USB traffic. A pad that a title never opens cannot be reached by rewriting its reports either.
+Every title carries its own USB stack: XDK titles link the XDK's USB and input libraries (section `XPP`: the OHCI host controller driver, the USB core, the
+hub, XID, memory unit and voice drivers, spec/stock/32), nxdk and XODK titles their own. The kernel never touches the USB controllers while a title runs
+(spec/stock/32 §1): the title maps the registers of the first controller (USB0, 0xFED00000, IRQ 1), connects its interrupt and drives it alone. It only
+knows original controllers (XID devices behind a hub). So the extension takes USB0 away from the title and gives it a **virtual USB0** with original
+controllers on it, while the extension itself drives the real USB0 and whatever pads are plugged in.
 
-So OXOS gives every title a virtual USB controller: a kernel extension owns the real OHCI controllers, drives the modern pads itself, and shows the title
-a controller with original Xbox pads on it.
-
-## 2. How it works
-The kernel leaves the OHCI register space unmapped, so each access by the title's USB driver page-faults and OXOS answers it as a fake controller; once that
-controller is set up, a kernel extension's 1 ms timer serves the transfers between the title's driver and the fake controller.
-
-| What the title does | How it reaches OXOS | What OXOS does |
+## 2. The pieces
+| Piece | Where | Does |
 |---|---|---|
-| Reads or writes an OHCI register (0xFED00000 and 0xFED08000, 4 KB each) | page fault: the register page is not present in the title's view | decodes the instruction (`mov` to and from memory, and the read-modify-write forms `or`, `and`, `test` with a memory operand), reads or updates the virtual controller's register state, steps past the instruction. A few µs, never waits |
-| Queues a setup transfer for a new device | its control list in RAM, walked by the 1 ms virtual-frame timer | answers as a Duke: device, configuration and XID descriptors, set address |
-| Queues an interrupt-IN transfer (a report) | its periodic list, when the endpoint's interval is due | fills it with the modern pad's latest state as a 20-byte Duke report, completes it, links it onto the done list |
-| Queues an interrupt-OUT transfer (rumble) | the same | hands the two motor values to the controller driver |
-| Waits for its interrupt | the extension calls the title's interrupt routine | after the frame's done list and `DoneHead` (HCCA +0x84) are written back |
+| Trap hook | kernel, export 443 `oxos_trap_handler` (§4.1) | page faults and debug traps reach the extension first |
+| Pads' state | kernel, export 444 `oxos_pad_report` (§4.2) | the kernel's pads' state (in-game shortcuts) still gets the pads' reports |
+| Register trap | extension, `register_trap.cpp` (§5) | the USB0 register page taken away from titles; their accesses emulated |
+| Instruction decoder | `shared/x86_access` (§5.2) | one x86 memory access emulated against a register file; host unit tests |
+| Virtual controller | extension, `virtual_ohci.cpp` (§6) | the OHCI controller the title drives: frames, lists, done queue, its interrupt routine called |
+| Real driver | extension, `real_usb.cpp` (§7) | the real USB0, polled: hubs, original pads, GIP pads, DualSense pads |
 
-The setup the title performs, step by step:
+Everything but the two exports is in the extension: a kernel that does not load it pays for neither (the trap and the decoder in the kernel cost titles a page
+of memory in the pilot, 16 211 pages against the 16 212 needed).
 
-| Step | The title | The virtual controller |
+## 3. Use
+| Setting | Where | Value |
 |---|---|---|
-| 1 | reads `HcRevision` | OHCI 1.0 |
-| 2 | writes `HcCommandStatus` (HostControllerReset) | registers back to their reset values |
-| 3 | writes `HcHCCA`, the list heads, then `HcControl` (operational, lists on) | stores the pointers, starts the virtual frames |
-| 4 | reads `HcRhPortStatus` | "connected" where a pad (real or modern) is plugged in |
-| 5 | writes the port's reset bit | reset done about 10 ms later, with the interrupt |
-| 6 | queues GET_DESCRIPTOR for address 0, writes "control list filled" | answers it in the next frame: data into the title's buffer, completion code, done list, interrupt |
-| 7 | its interrupt routine reads `HcInterruptStatus`, writes it back to clear it | "done head written"; cleared |
-| 8 | set address, configuration, XID descriptors: steps 6-7 again | the Duke's answers |
-| 9 | polls reports and sends rumble | §2's table |
+| `[oxos_usb]` `enabled` | `C:\OXOS\oxos_extensions.ini` | `no` as shipped; `yes` turns it on |
+| `logging_enabled` | the same | `yes`: one line when USB0 is taken over and given back, one per pad that comes or goes |
 
-Every frame the virtual controller also advances the frame number in the HCCA, and `HcFmNumber`/`HcFmRemaining` read to match. Plug and unplug set the
-virtual root port's "connect status change" and raise the interrupt, so the title enumerates or drops the device as it would a real one.
+The extension has no settings file. Safe mode (B held at power-on) loads no extension: the title then drives the real controller itself.
 
-**How titles reach the registers.** nxdk's USB code uses the physical address as a pointer (`USBH` = 0xFED00000, `third_party/nxdk/lib/usb/libusbohci_xbox/
-usbh_config_xbox.h`), so it relies on the kernel's own mapping of that range: the page the trap needs is the kernel's, and the trap must make that one page
-not-present for the title while the extension reaches the real controller through a mapping of its own. How the XDK's USB library reaches them (the same
-mapping, or `MmMapIoSpace`) and connects IRQ 1 and IRQ 9 (`HalGetInterruptVector`, `KeConnectInterrupt`) is the first research item (§8, step 0).
+## 4. Kernel and SDK
 
-## 3. Where the work runs
-The console has one CPU, so nothing here may busy-wait, and none of it runs on the extensions' run loop (spec/oxos_internal/34 §4.3: one passive thread, 1 ms
-waits, no timing guarantee).
+### 4.1 Export 443: `oxos_trap_handler(Handler, Context)`
+`NTSTATUS oxos_trap_handler(BOOLEAN (*Handler)(OXOS_TRAP_FRAME *Frame, void *Context), void *Context)`. The trap dispatcher (`KiDispatchTrap`) calls the
+handler first for vector 14 (page fault) and vector 1 (debug trap), before the debugger (spec 51) and anything else, with interrupts off; TRUE: the trap was
+the extension's, the frame (as the handler changed it) resumes. One handler at a time: a second gets STATUS_DEVICE_BUSY. Null removes it; the kernel forgets
+it when the extensions end (after their Terminate, as it forgets an extension's debugger). `OXOS_TRAP_FRAME` is the frame the trap entry pushes (spec 51).
 
-| Path | Runs in | Budget | Does |
-|---|---|---|---|
-| Register trap | the kernel's page-fault handler, in the title's context, at whatever IRQL the title was at (often inside its own USB interrupt routine) | a few µs, never waits | the register accesses of §2 |
-| Virtual frame | a kernel timer DPC every 1 ms (DISPATCH_LEVEL) | tens of µs | walks the title's lists, copies a few hundred bytes, writes the done list, then calls the title's interrupt routine at its own device IRQL |
-| Real controller | the extension's interrupt routine for IRQ 1/9, then a DPC | tens of µs | the extension's own host driver and the controller drivers: enumeration as a state machine (never blocking), reports, rumble |
-| Run loop (as today) | the extensions' passive thread | ms | settings, logging, pad-changed events: nothing time-critical |
+### 4.2 Export 444: `oxos_pad_report(Buffer, Report)`
+The kernel reads the pads' reports from the real controllers' done lists at their interrupts (spec 22 §9, spec 48): the in-game shortcuts, the last-resort
+reset and `OXOS_EVENT_PAD_CHANGED`. With the extension the real controller raises no interrupt, so the virtual controller hands each 20-byte input report it
+gives a title to the kernel, keyed by the physical address of the title's report buffer as the done lists' are. Checked: `test_usb` (§9) fires an in-game
+shortcut and the last-resort reset through the virtual controller.
 
-Shared state between these is touched with interrupts off, which is enough on a single-CPU console.
+## 5. The register trap (`register_trap.cpp`)
 
-## 4. The pieces
-| Piece | Where | Starting point |
-|---|---|---|
-| Page-fault hook: a range check at the top of the page-fault handler that hands a registered range to its callback | kernel, resident (a few dozen bytes: titles keep their pages, CLAUDE.md "Resident memory") | the one trap dispatcher, `core/exceptions.cpp` `KiDispatchTrap` |
-| The instruction decoder and the virtual OHCI (registers, list walker, done list, frame counter, the title's interrupt) | the extension | the OHCI 1.0a specification (public); xemu's OHCI model only as a description of the hardware |
-| A host driver for the real controller (its own HCCA, lists and buffers), with hubs | the extension | OXOS's boot-time driver (`hardware/usb/host_controller.cpp`, `devices.cpp`) |
-| Controller drivers: GIP (Xbox One / Series: the start-up handshake, input, rumble) first; Xbox 360 wired and the 360 wireless receiver next; HID pads (PlayStation, Switch Pro, generic) later | the extension, one source file each | GIP: a working driver already exists in OG-AmpJack (github.com/Roasted-Codes/OG-AmpJack, proven on the console: handshake, input, wake, rumble); its protocol files (`src/core`, ported from xone) are **GPL-2.0-or-later**, so OXOS (GPL-2.0) can reuse them, keeping their copyright headers; the rest of OG-AmpJack is GPL-3.0-or-later and is not taken 360: the USB descriptors and reports of the pads themselves (observed), the Linux xpad driver (GPL-2.0) as a description |
-| Duke emulation: a Duke's descriptors, the report and rumble translation | the extension | descriptors captured from our own controllers |
-| Pass-through of real Xbox devices: pads (interrupt), memory units (bulk), headsets (isochronous) | the extension | forwards the title's transfers to the real device unchanged |
-
-Translation into a Duke report (defaults; `oxos_controllers.ini` may change them, §6):
-
-| Modern pad | Duke |
+### 5.1 The page
+| Step | What |
 |---|---|
-| A, B, X, Y | the analog buttons A, B, X, Y: 0 or 0xFF |
-| LB, RB | WHITE, BLACK: 0 or 0xFF |
-| LT, RT | LT, RT (0-0xFF, scaled from the pad's 10 bits) |
-| sticks, stick clicks | sticks (16-bit signed), LEFT and RIGHT THUMB |
-| D-pad, Menu, View | D-pad, START, BACK |
-| Xbox button, Share | not mapped (free for OXOS's in-game shortcuts, spec/oxos_internal/48) |
-| rumble (Duke: two motors) | the pad's two main motors; the trigger motors stay off |
+| Page table | the kernel maps 0xF8000000-0xFFBFFFFF with 4 MB uncached large pages; USB0's (PDE 0x3FB, 0xFEC00000-0xFEFFFFFF, shared with AC'97 and the NIC) is replaced by a page table of 1024 4 KB entries for the same physical pages, uncached (PCD, PWT), USB0's page **not present**. The page table is in the kept low memory (`MmAllocateContiguousMemoryEx(..., OXOS_KEPT_MEMORY_HIGHEST, ...)`): a page table cannot move while titles claim memory (spec 34 §8.2) |
+| Page tables | reached through the processor's self map (PTEs at 0xC0000000, PDEs at 0xC0300000); every 4 KB translation of the large page invalidated, then CR3 reloaded |
+| The extension's mapping | `MmMapIoSpace(0xFED00000, 4096, PAGE_READWRITE)`, its entry then made uncached by the extension. Not `PAGE_READWRITE \| PAGE_NOCACHE`: for the device range that returns the identity address, the very page the trap takes away |
+| Physical copies | a second page mapped the same way; its entry pointed at any RAM page, interrupts off: titles keep their EDs, TDs and buffers in their own memory, which the kernel's view of RAM at 0x80000000 does not map |
+| Untrap | at Terminate: the PDE put back, the TLB flushed, the handler removed, the mappings and the page table freed |
 
-## 5. What the kernel and the SDK need
-Spec/oxos_internal/34's extensions can already use kernel timers, DPCs, interrupts and `MmMapIoSpace` (`oxos_kernel.h`) and hook any export. New:
+### 5.2 A title's access
+| Case | What happens |
+|---|---|
+| Page fault, CR2 in the trapped page, an instruction form the decoder knows | emulated: the register file from the trap frame (ESP is the address after EFLAGS), the access through the virtual controller's Read or Write, the registers, flags and EIP written back; the title resumes after the instruction |
+| Any other instruction on the page | run once over the real page: the page made present, TF set and IF cleared in the frame; the debug trap after it (DR6 single-step bit) takes the page away again and puts back the title's TF and IF |
 
-| # | Addition | Why |
+The decoder's forms (`shared/x86_access/x86_access.h`; 12 host unit tests): `mov` to and from memory (also the moffs forms), `mov` of an immediate,
+`movzx`/`movsx` from memory, `test`, and `add`/`or`/`and`/`sub`/`xor`/`cmp` with a register or an immediate, memory as source or destination; 8-, 16- and
+32-bit; 32-bit addressing (ModRM, SIB, 8- and 32-bit displacements); the operand-size, flat segment and lock prefixes. These are the forms the XDK's USB
+library (spec/stock/32 §6.10) and a clang-built XODK title (§12.3) use; a `push` from the page (the XODK title has one) is stepped.
+Cost in xemu (1 000 reads of HcRevision): a trapped read 1.5-2.2 µs against 0.13-0.46 µs direct; titles make about 1 000-4 000 accesses a second.
+
+## 6. The virtual controller (`virtual_ohci.cpp`)
+
+### 6.1 Registers and frames
+| Item | Behaviour |
+|---|---|
+| Registers | an OHCI 1.0a register file (revision 0x10): control, command status, interrupt status / enable / disable, HCCA, the list heads, done head, frame interval, frame number, periodic start, LS threshold, root hub descriptors A and B (4 ports, no power switching), root hub status and the four port status registers with their change bits (write 1 to clear), port reset (10 frames), enable, power. HostControllerReset resets it all but the ports |
+| Frames | a 1 ms periodic KTIMER with its DPC: while the title has made the controller operational with an HCCA, each frame advances the frame number (SF; FNO when bit 15 flips), writes it to the HCCA, serves the periodic list of the frame's interrupt table entry, then the control list (EDs not skipped, not isochronous, not halted, head not tail: their TDs served while the device answers), and writes the done queue to the HCCA's done head with WDH when the title has taken the last one |
+| A TD | setup, IN and OUT stages of control transfers; the pad's interrupt IN (its report) and OUT (rumble); the hubs' interrupt IN (a change bitmap, NAK while nothing changed); data toggles, short packets (buffer rounding, else DATA UNDERRUN and the ED halted), STALL halts the ED |
+| Interrupt | `KeConnectInterrupt` and `KeDisconnectInterrupt` hooked: the title's interrupt object for IRQ 1 (BusInterruptLevel 1) is kept aside and marked connected, never given to the kernel; each frame, while an enabled cause is pending and MIE is set, its routine is called at its IRQL (up to 4 times a frame) |
+| The real controller | reset and its interrupts disabled at the start; the extension's own driver runs it (§7) |
+
+### 6.2 What the title sees
+Each player with a running pad gets a virtual **Controller S**: a hub (045E:0288, 3 ports) with the pad (045E:0289) on hub port 1, every descriptor as a
+real Controller S answers (captured on the 1.6): the pad's configuration (an XID interface, class 0x58 subclass 0x42; interrupt IN 0x81 and OUT 0x02, 32
+bytes, 4 ms), its XID descriptor (`10 42 00 01 01 02 14 06 ff ...`: type 1, subtype 2, 20-byte input, 6-byte output report), its input and output
+capabilities. The XID class requests (GET_REPORT, SET_REPORT for rumble, the capabilities) are answered as the real pad does.
+| Console | Topology (spec/stock/32 §7.5) |
+|---|---|
+| 1.1-1.6 (XboxHardwareInfo.Flags bit 0 clear) | the controller on root port (player XOR 2) + 1: player 1 = root port 3 |
+| 1.0 (bit 0 set) | an internal hub (TI 0451:2046, 4 ports, its descriptors captured on the debug kit) on root port 1, the controller on its port (player XOR 2) + 1 |
+
+A controller is plugged in (a connect change and RHSC on the root port, or a hub port change) when the player's real pad starts running, no sooner than 200
+frames after the title started the controller, and unplugged when it goes. The pad's input report is the real pad's as an original pad report (§7), neutral
+until the pad sends its first; each report given to the title also goes to `oxos_pad_report` (§4.2). Rumble, by SET_REPORT (`21 09 0200`, 6 bytes: what
+every XDK title checked sends) or the interrupt OUT endpoint, goes to the real pad (§7).
+
+## 7. The real driver (`real_usb.cpp`)
+| Item | Behaviour |
+|---|---|
+| Memory | one page of kept low memory, uncached: the HCCA, the control ED and its TDs, the setup packet, a 1 KB control data buffer (configurations reach 321 bytes), one block per player (IN and OUT EDs, their TDs, 64-byte buffers) |
+| Controller | reset; HCCA, the control list head, FmInterval 0x27782EDF, PeriodicStart 0x2A2F, LSThreshold 0x628, no power switching (RhDescriptorA bits 0x1200), global power on; interrupts all disabled; operational with the periodic and control lists. Every frame's interrupt table entry is the players' EDs in turn (each skipped while it has no pad) |
+| Polling | every millisecond from the virtual controller's frame DPC: interrupt status acknowledged, root ports read (a disconnect, or a connect change, removes the device and everything behind it), each running pad's IN transfer taken and re-armed and its OUT queue sent one frame at a time, then one step of the set-up |
+| Set-up | one device at a time on the control pipe: 100 ms debounce, port reset (root port; or SET_FEATURE PORT_RESET on a hub port, then GET_STATUS until C_PORT_RESET, CLEAR_FEATURE), 10 ms, GET_DESCRIPTOR(device, 8) at address 0, SET_ADDRESS (slot + 1), 2 ms, the device descriptor, the whole configuration, SET_CONFIGURATION; three failures leave the device alone |
+| Hubs | the hub descriptor, every port powered, the power-on time waited; then the ports polled with GET_STATUS every 64 ms (a connect change cleared, the device behind it set up or removed) |
+| Players | a pad's player is its console port's: the root port, or the 1.0 console's internal hub port, it is behind (XOR 2); one pad per port |
+| Errors | an IN transfer that halts is started again; after a data toggle mismatch (condition code 3) with the other toggle, else with DATA0 |
+
+## 8. The pads
+| Pad | Recognised by | Input | Rumble |
+|---|---|---|---|
+| Original (any XID pad) | an interface of class 0x58, its interrupt endpoints | its 20-byte report as it is | the 6-byte report `00 06 left(16) right(16)` to its OUT endpoint |
+| Xbox One / Series, wired (§8.2) | an interface of class 0xFF, subclass 0x47, protocol 0xD0 | GIP input frame 0x20, converted | a GIP rumble frame |
+| DualSense (§8.3) | Sony 054C:0CE6 (or 0DF2, the Edge): its HID interface (class 3) | input report 0x01, converted | output report 0x02 |
+
+### 8.1 The original pad report the title gets
+Byte 0 = 0, byte 1 = 20; byte 2: d-pad up 0x01, down 0x02, left 0x04, right 0x08, START 0x10, BACK 0x20, left stick press 0x40, right 0x80; byte 3 = 0;
+bytes 4-11: A, B, X, Y, BLACK, WHITE, LT, RT (0-255); bytes 12-19: LX, LY, RX, RY (16-bit signed, up positive). Digital buttons of a modern pad are 0 or 0xFF.
+
+### 8.2 Xbox One / Series (GIP, wired)
+Facts from Roasted's [OG-AmpJack](https://github.com/Roasted-Codes/OG-AmpJack) (the Xbox Series X controller driver for the original Xbox, which showed
+how to start the pad on the console) and the Linux xpad driver (GPL-2.0), checked on the console with a Series X pad (045E:0B12):
+| Step | Frames (command, options, sequence, length, payload; sequence never 0) |
+|---|---|
+| After SET_CONFIGURATION | SET_INTERFACE(interface 1, alternate 0) (the audio interface; a pad without it stalls, and starts all the same) |
+| Start-up, one frame at a time | power-on `05 20 s 01 00`; the S init `05 20 s 0F 06 00 00 00 00 00 00 55 53 00 00 00 00 00 00` (switches a pad last used over Bluetooth to USB); LED `0A 20 s 03 00 01 14`; motors off `09 00 s 09 00 0F 00 00 00 00 00 00 00` |
+| A frame with option bit 0x10 (the guide button's, the announce) | acknowledged: `01 20 s' 09 00 cmd 20 len 00 00 00 00 00`, s' its own sequence |
+| Input frame 0x20 | byte 4: Menu 0x04, View 0x08, A 0x10, B 0x20, X 0x40, Y 0x80; byte 5: d-pad up/down/left/right 0x01-0x08, LB 0x10, RB 0x20, stick presses 0x40/0x80; LT and RT 10 bits at 6 and 8; LX LY RX RY 16-bit at 10-17 (up positive). The pad sends one when something changes |
+| As an original pad | A B X Y as they are; LB = WHITE, RB = BLACK (user, 2026-12-02); Menu = START, View = BACK; triggers 10 to 8 bits; the guide button unused |
+| Rumble | `09 00 s 09 00 0F 00 00 L R FF 00 FF`: L and R the original pad's left and right speeds' top 7 bits (>> 9) |
+
+**Never send an original pad's requests to a GIP pad** (the XID descriptor, GET_REPORT, string descriptors): it then answers no IN transfer until it is
+unplugged, also across reboots (1.6, 2026-12-02); a GIP reset or power-off frame does not bring it back. A stuck pad also happened once with no such request
+seen; the cause is open (§10).
+
+### 8.3 DualSense (PS5)
+Observed on the pad (descriptors, the HID report descriptor, raw reports while every input was pressed in order, output reports felt and seen):
+| Item | Value |
+|---|---|
+| USB | interfaces 0-2 audio (isochronous OUT 392 bytes and IN 196 bytes, left alone); interface 3 HID: interrupt IN 0x84 and OUT 0x03, 64 bytes. High speed on a PC; on the Xbox it runs at full speed, about 1 000 input reports a second at one poll per frame |
+| Input report 0x01 (64 bytes, sent without a start-up) | sticks LX LY RX RY at 1-4 (0-255, centre 128, up 0); L2 and R2 at 5 and 6; a counter at 7; byte 8: the d-pad as a hat in bits 0-3 (0 up, clockwise in eighths, 8 released), □ 0x10 ✕ 0x20 ○ 0x40 △ 0x80; byte 9: L1 0x01, R1 0x02, L2 0x04, R2 0x08, Create 0x10, Options 0x20, L3 0x40, R3 0x80; byte 10: PS 0x01, touchpad press 0x02 |
+| As an original pad | ✕ ○ □ △ = A B X Y; L1 = WHITE, R1 = BLACK; Options = START, Create = BACK; sticks X = v × 257 − 32768, Y = 32767 − v × 257; PS and the touchpad unused |
+| Output report 0x02 (48 bytes) | byte 1 flags 0x03 with byte 3 (right, weak motor) and byte 4 (left, strong motor); byte 2 flag 0x04 with the light bar's red, green, blue at 45-47, flag 0x10 with the player dots under the touchpad at 44 (five dots: 0x04, 0x0A, 0x15, 0x1B for players 1-4); byte 39 flag 0x02 with byte 42 0x02 hands the light bar over from the pad's start-up glow |
+| At start | the light bar handed over, then the player's colour (players 1-4: green, blue, red, white; user, 2026-12-02) and dots, the motors off |
+| Rumble | the original pad's left and right speeds' top 8 bits to bytes 4 and 3 |
+
+## 9. Tests and checks
+| Check | Where | Result |
 |---|---|---|
-| 1 | **MMIO trap:** register a physical range with read and write callbacks, and remove it | the core: the kernel makes the title's view of the range not-present and calls the callbacks from the page-fault handler |
-| 2 | **Physical memory read and write**, safe at any IRQL | the title's lists and buffers are often in its own memory, not mapped at 0x80000000; the kernel already reads them through one reserved page for the pad snoop (spec/oxos_internal/22 §9.2) |
-| 3 | **Taking a device's interrupt from the title**, and calling the title's interrupt routine at its IRQL | the extension needs the real IRQ 1/9; the title's `KeConnectInterrupt` for them is kept aside |
-| 4 | **DMA memory where no title claims memory** | the real controller's HCCA and descriptors (spec/oxos_internal/34 §8.2's placement rules) |
-| 5 | **Device ownership:** while an extension owns a controller, the kernel leaves it alone | the quick reboot's reset of both OHCI (spec/oxos_internal/25 §5) and the done-list pad snoop (spec/oxos_internal/22 §9) skip an owned controller. Real devices then stay set up across title launches |
-| 6 | **Pad state fed by the extension** (`oxos_pad_report(port, state)` into spec/oxos_internal/34 §7.3's path) | the in-game shortcuts, toasts and pad-changed events keep working when the snoop no longer sees the real reports |
-| 7 | **Rules for these callbacks** in the SDK docs | trap callbacks run at any IRQL inside the title's instruction stream and take µs; timer DPCs at DISPATCH_LEVEL, bounded; no waits, no FPU (spec/oxos_internal/34 §8) |
+| The decoder's forms, flags and operands | `tests/unit/test_x86_access.cpp` (`tools/unit_tests.sh`) | 12 tests |
+| Every input of xemu's original controller through the extension's driver and the virtual controller; an in-game shortcut and the last-resort reset through it | `make -C kernel test_usb` (`tests/controller_test.py --usb`, in the regression) | xemu, 1.0 layout |
+| Halo 2 split screen with a DualSense (port 2), an original controller (port 3) and a Series X pad (port 4) at once, rumble on all three | the 1.6, by hand | user, 2026-12-02 |
+| Brute Force into a system-link game and Halo 2 to its Quick Options with the virtual pad | xemu | the pilot |
+| The 1.0 layout (internal hub) and the original pad's descriptors | the debug kit | descriptors captured |
+| `test_memory` | regression | 16 212 pages, unchanged |
 
-Items 1 and 2 are the real kernel work; 3-6 are small; 7 is documentation. The same seven would serve a virtual network adapter later (the NIC has the same
-shape: registers, rings in RAM, an interrupt).
+## 10. Limits and open questions
+- **Memory units and headsets** in an original controller do not work while the extension runs (it relays the pad only): their bulk and isochronous
+  transfers would need relaying through the virtual controller (spec/stock/32 §7.8).
+- **Special original devices** (wheels, flight and arcade sticks, light guns, Steel Battalion's controller, the DVD remote) are XID devices of other kinds:
+  the title is always told of a Controller S, so a wheel or stick works only as a pad (its controls as a pad's), and devices whose reports are not 20-byte
+  pad reports (Steel Battalion, the remote) do not work. Turn the extension off for them (`enabled = no`, or B held at power-on). The fix: present an original
+  device's own descriptors and pass its reports and output through unchanged.
+- **Xbox 360 pads** are not supported. A 360 wireless receiver (one interface of class 0xFF, subclass 0x5D, protocol 0x81 per pad slot) worked with
+  Linux's driver on a PC, but on the 1.6 its pad linked up and left 38 ms later nearly every time, whatever the driver sent; power on the console's port is
+  the suspect (untested with a powered hub).
+- **A stuck GIP pad** (seen, no input) needs unplugging; the cause of the second time is open (§8.2).
+- **USB1** (0xFED08000) is left to the title; no title checked uses it (spec/stock/32 §2).
+- **Older titles** (XDK 4627 and before) on 1.1-1.6 consoles rely on the stock kernel's dummy-ED hook in `KeInitializeInterrupt` (spec/stock/32 §1.3,
+  §12.4), which OXOS does not have yet. With the extension such a title drives the virtual controller, which presumably needs no dummy EDs (not tested).
+- The cost of a trapped access on hardware is not measured.
 
-## 6. The extension
-- `C:\OXOS\extensions\oxos_controllers.xos`, listed in `oxos_extensions.ini` with `enabled = yes` (off unless installed, as every extension: titles lose
-  pages only when it is on).
-- Settings in `C:\OXOS\extensions\oxos_controllers.ini`: which drivers are on, the button mapping, which ports the virtual controller takes over.
-- Safe mode (B at boot, spec/oxos_internal/34 §3.3) loads no extensions, so a title always gets the real controllers back.
+## 11. Planned: a USB driver per controller type (`.usb` files)
+Status: **proposal**, not built (user, 2026-12-02: a driver per controller type, "highly unlikely someone will use all of them at the same time", each
+enabled and disabled as needed; "call the usb drivers oxos_XXXX.usb to make it clear its a usb extension driver"; "keep all the settings directly under the
+oxos_usb section ... the driver name is the setting name").
 
-## 7. Limits
-- Wired pads, and the Xbox 360 wireless receiver. Not the Xbox wireless adapter for One/Series pads (it loads its own firmware and uses its own radio
-  protocol), not Bluetooth.
-- A pad appears as a Duke: no extra buttons, no trigger motors, no headset on a modern pad's audio jack.
-- Stock kernels and other BIOSes do not have it: it is an OXOS kernel extension.
-
-## 8. Steps
-| Step | What | Done when |
+### 11.1 The pieces
+Only one piece of code can own USB0 (one register trap, one virtual controller, one driver of the real controller), so the split is at the pad driver:
+| File | What | Loaded |
 |---|---|---|
-| 0. Research | REA: how the stock kernel and an XDK title's USB library reach the OHCI registers and connect IRQ 1 and IRQ 9; whether the stock kernel touches the controllers after the cold boot | a research spec answers both, for 4627 and 5838 |
-| 1. Pilot (own worktree) | the trap, the virtual OHCI, one virtual Duke on port 1 fed by a Series pad through the GIP driver; no pass-through (real controllers unavailable in that mode) | Halo 2, an nxdk app (the FTP server) and the controller test title read the Series pad on the console |
-| 2. Pass-through of real pads | real Duke and S pads forwarded on the other ports | a real pad and a Series pad play together |
-| 3. Memory units and headsets | bulk and isochronous pass-through | a save to a memory unit inside a title; headset audio |
-| 4. More controllers | Xbox 360 wired, the 360 wireless receiver; then HID pads | each plays in the pilot's titles |
-| 5. Release | the kernel interface of §5 in the SDK (`tools/gen_oxos_sdk.py`), `test_extensions` coverage, the extension and its ini in the release zip | the regression passes, 15 960 free pages kept with the extension off |
+| `C:\OXOS\extensions\oxos_usb.xos` | the core: §5-§7 and original pads (§8, always built in) | by the kernel, before each title, while `[oxos_usb] enabled = yes` |
+| `C:\OXOS\extensions\oxos_NAME.usb` | one pad driver: the same PE format as a `.xos`, built with the same SDK | by the core as it starts, while its key is `yes` |
 
-**Tests:**
-- xemu: the controller test title (`tests/controller_test_title`) through the virtual controller with xemu's own pads, for the virtual OHCI's register and list
-  behaviour.
-- The console (the Modxo rig: serial log, capture card) for the real controllers and a Series pad.
-- Titles of every kind: XDK titles of several library versions, nxdk apps, homebrew.
+Planned drivers (names and grouping open; each is small, so one per controller kind):
+| Driver | Pads |
+|---|---|
+| `oxos_xbox_one.usb` | Xbox One / Series / Elite, wired, and third-party GIP pads (§8.2; today in the core) |
+| `oxos_ps5.usb` | DualSense, DualSense Edge (§8.3; today in the core) |
+| `oxos_ps4.usb`, `oxos_ps3.usb` | DualShock 4; DualShock 3 (it needs an enable command first) |
+| `oxos_xbox_360.usb` | Xbox 360 wired, XInput pads (Logitech, 8BitDo in XInput mode, most PC pads), the 360 wireless receiver (§10) |
+| `oxos_switch.usb` | Switch Pro (a USB handshake first), Switch wired (HORI, PowerA) |
+| `oxos_hid.usb` | generic HID / DInput pads, read through a HID report descriptor parser; mappings are guesses |
 
-## 9. Open questions
-- How faithful the virtual OHCI must be: frame timing, port reset durations and status changes that some titles' drivers may check.
-- Whether a modern pad is shown as a Duke with its internal hub and two memory-unit slots, as a real Duke is, or as the XID device alone.
-- Port numbering when a modern pad and real pads share a controller: which root ports the extension virtualises.
-- The page the trap needs is the kernel's own mapping of the OHCI range (§2): the extension's own access then goes through a second mapping, and nothing else
-  in the kernel may touch the controller through the first.
-- Rumble strength mapping, and whether the trigger motors should carry anything.
+### 11.2 Settings: the driver's file name is its switch
+All in the core's own section of `C:\OXOS\oxos_extensions.ini`; no other settings file:
+```ini
+[oxos_usb]
+extension = oxos_usb.xos
+enabled = yes
+logging_enabled = no
+oxos_xbox_one.usb = yes
+oxos_ps5.usb = yes
+oxos_xbox_360.usb = no
+```
+- A key that names a `.usb` file in `C:\OXOS\extensions\` loads it when `yes`; a missing key or `no` leaves it off.
+- `[oxos_usb] enabled = no` turns everything off (original pads then go to the title directly, as without the extension). OXOS Setup (spec 39) shows the keys as
+  one switch per driver on a Controllers page.
+- The release ships every driver it has, its key listed as `no` (or `yes` for the ones in the core today, once they move out: to be decided).
+
+### 11.3 Loading
+| Step | What |
+|---|---|
+| The loader | one new kernel export: load an image the calling extension names, from `C:\OXOS\extensions\`, with the extension loader the kernel already has (a kernel module, spec 43: mapped during every launch, when the core's Start runs), and return its descriptor. No resident cost: titles keep their pages |
+| Checks | the same as for an extension (spec 34 §4): format, size, imports from `oxoskrnl.exe` only, the interface version; a driver that fails is skipped and logged, the others load |
+| Lifetime | the core's: loaded during its Start, gone when the extensions end |
+| Memory | only the drivers switched on take pages from titles (each a page or two); the core alone relays original pads |
+
+### 11.4 The driver interface (versioned)
+| Direction | Calls |
+|---|---|
+| Driver → core (its table) | `Match` (the device and configuration descriptors: claims an interface, or not); `Start` (the device's endpoints, its player); `Input` (an IN packet: becomes a 20-byte original pad report); `Rumble` (the original pad's two motors); `Light` (the player, for a light bar or LEDs); `Stop` |
+| Core → driver | control transfers (asynchronous, completed in the frame DPC), frames queued to the OUT endpoint, the player's number, the log |
+All run in the core's frame DPC (DISPATCH_LEVEL, 1 ms): no waits, no allocations there; interrupts are the core's alone.
+
+The core logs a pad that no enabled driver claims, with its vendor and product ID ("pad 054C:09CC: enable oxos_ps4.usb"), for the user and for OXOS Setup.
+
+### 11.5 Sources for the new drivers
+[OGX-Mini](https://github.com/wiredopposite/OGX-Mini) (wiredOpposite) reads these pads on an RP2040 and presents them as original Xbox controllers: its
+wired drivers (`Firmware/RP2040/src/USBHost/HostDriver/`: XboxOG, XboxOne, Xbox360, Xbox360W, PS3, PS4, PS5, PSClassic, SwitchPro, SwitchWired, N64,
+DInput, HIDGeneric; `HardwareIDs.h`) are **MIT**-licensed (its Bluetooth parts are Apache-2.0 and BTstack's non-commercial licence: not used), as is the HID
+report descriptor parser in it (o0zz). MIT code may go into OXOS (GPL-2.0) with its copyright lines and licence text kept: `THIRD_PARTY_NOTICES.md` and the
+README credits name OGX-Mini and its authors (wiredOpposite, OpenStickCommunity / GP2040-CE, Jason Skuby, Ryan Wendland, o0zz). Its Xbox 360 wireless
+start-up is also the first thing to compare with ours for the §10 drop.

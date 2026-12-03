@@ -9,6 +9,7 @@ What each release file contains besides OXOS's own code (GPL-2.0, see `LICENSE`)
 | `OXOS/apps/oxos_boot_video.xbe`, `OXOS/extensions/oxos_trainers.xbe` (in `oxos_vX.Y.Z.zip`) | XODK's libraries, SDL 3 and what XODK links (`XODK_THIRD_PARTY.md`) | [The programs built with XODK](#the-programs-built-with-xodk-oxos_boot_videoxbe-oxos_trainersxbe-xodk_dashxbe) |
 | `OXOS/apps/xodk_dash.xbe` and `.ini` (in `oxos_vX.Y.Z.zip`, from v0.6.0; the FTP server, `oxos_ftp.xbe` before it) | XODK's own program, unchanged | [The programs built with XODK](#the-programs-built-with-xodk-oxos_boot_videoxbe-oxos_trainersxbe-xodk_dashxbe) |
 | `OXOS/trainers/*.etm` (in `oxos_vX.Y.Z.zip`, from v0.4.10) | game trainers by members of the Xbox scene | [Game trainers](#game-trainers-oxostrainers) |
+| `OXOS/extensions/oxos_usb.xos` (modern controllers) | none; its Xbox One / Series pad support follows Roasted's OG-AmpJack and the Linux xpad driver | [Modern controllers](#modern-controllers-oxos_usbxos) |
 | `OXOS/oxos_title_patches.ini`, `OXOS/oxos_extensions.ini`, `OXOS/extensions/oxos_trainers.xos` and `.ini` | none: OXOS's own | |
 | `oxos_sdk_vX.Y.Z.zip` | none: OXOS's own, under the MIT licence (`sdk/LICENSE`) | |
 
@@ -91,6 +92,13 @@ work each feature builds on:
 
 EvoX M8+ (the EvoX team) was studied as the reference for LBA48, the extra partitions and the in-game reset (spec/evox/); its behaviour is described there,
 and none of its code is in OXOS.
+
+### Modern controllers (`oxos_usb.xos`)
+
+The extension's support for wired Xbox One / Series pads (spec/oxos_internal/50 §8.2) follows **Roasted's
+[OG-AmpJack](https://github.com/Roasted-Codes/OG-AmpJack)** (GPL-3.0), the Xbox Series X controller driver for the original Xbox, which showed how to
+start such a pad on the console (the power-on frame, the S init, the order they go in), and the Linux xpad driver (GPL-2.0). OXOS's driver was written new
+from what they describe and what the pads did on a console; no code of theirs is in OXOS. Thank you, Roasted.
 
 ### Hardware tables
 

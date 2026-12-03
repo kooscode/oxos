@@ -256,6 +256,10 @@ typedef struct OXOS_PAD_STATE {
 BOOLEAN oxos_on_pad_changed(void (*Callback)(const OXOS_PAD_STATE &State, void *UserData), void *UserData);
 // The last report of pad Port; FALSE when no report of that pad has been seen.
 BOOLEAN oxos_pad_state(ULONG Port, OXOS_PAD_STATE &State);
+// Export 444: an input report (20 bytes, the original pad's) that an extension's virtual USB controller gave a title, for the pads' state above (in-game
+// shortcuts, OXOS_EVENT_PAD_CHANGED): the kernel reads reports from the real controller's interrupts, which a virtual controller replaces. Buffer: the
+// physical address of the title's report buffer, which tells pads apart (spec/oxos_internal/50 §4.2).
+void oxos_pad_report(ULONG Buffer, const UCHAR *Report);
 #endif
 
 #define OXOS_RESET_COLD 1 // power the console off and on (through the SMC): the BIOS, netboot and the disc start again
@@ -333,6 +337,11 @@ typedef struct OXOS_TRAP_FRAME {
     ULONG Vector, ErrorCode; // the processor's exception number (3 = int3, 1 = single step or debug register), its error code or 0
     ULONG Eip, SegCs, EFlags;
 } OXOS_TRAP_FRAME;
+
+// Export 443: the extension's trap handler: page faults (vector 14) and debug traps (vector 1) reach it first, before the debugger, with interrupts off; it
+// returns TRUE when the trap was its own (the frame, as it changed it, resumes). One extension at a time (STATUS_DEVICE_BUSY otherwise); null removes it; the
+// kernel forgets it when the extensions end. For an extension that takes a page of device registers away from titles (spec/oxos_internal/50 §5).
+NTSTATUS oxos_trap_handler(BOOLEAN (*Handler)(OXOS_TRAP_FRAME *Frame, void *Context), void *Context);
 
 // A debug transport: the bytes between the debugger and its host (gdb on a PC). Every function may be called with interrupts off, at any IRQL, from a trap;
 // none may wait for an interrupt, a lock or another thread.

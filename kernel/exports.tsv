@@ -407,3 +407,5 @@ ordinal	name	convention	arg_bytes	kind	kernel_symbol
 440	oxos_extension_count	cdecl		func	?GetExtensionCount@extensions@xk@@YAKXZ
 441	oxos_extension_info	cdecl		func	?GetExtensionInfo@extensions@xk@@YAEKPAUOXOS_EXTENSION_INFO@@@Z
 442	oxos_extension_set_state	cdecl		func	?SetExtensionState@extensions@xk@@YAXPBUOXOS_CONTEXT@@KK@Z
+443	oxos_trap_handler	cdecl		func	?SetTrapHandler@core@xk@@YAJP6AEPAUOXOS_TRAP_FRAME@@PAX@Z1@Z
+444	oxos_pad_report	cdecl		func	?AddPadReport@usb@hardware@xk@@YAXKPBE@Z

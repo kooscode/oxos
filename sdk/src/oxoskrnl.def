@@ -407,3 +407,5 @@ EXPORTS
     oxos_extension_count                         @440 NONAME
     oxos_extension_info                          @441 NONAME
     oxos_extension_set_state                     @442 NONAME
+    oxos_trap_handler                            @443 NONAME
+    oxos_pad_report                              @444 NONAME

@@ -42,7 +42,7 @@ KERNEL_SOURCES := \
 SHARED         := ../../shared
 SDK_INCLUDES   := -I../../sdk/include -I../../sdk/src # oxos_sdk.h: the types the kernel shares with extensions (as the kernel's build)
 SHARED_SOURCES := graphics/vector_renderer.cpp ini_file/ini_file.cpp ini_file/title_patcher_ini.cpp ini_file/extensions_ini.cpp \
-                  ini_file/launch_redirect_ini.cpp ini_file/settings_ini.cpp
+                  ini_file/launch_redirect_ini.cpp ini_file/settings_ini.cpp x86_access/x86_access.cpp
 KERNEL_FLAGS := -std=gnu++23 $(COMMON) $(DEFINES) -I$(KERNEL)/src $(KERNEL_OPT) -mno-sse -mno-mmx \
                 -ffreestanding -fno-exceptions -fno-rtti -fno-builtin -fno-stack-protector -fno-threadsafe-statics \
                 -Wall -Wextra -Wno-unused-parameter $(COVFLAGS) -I$(SHARED) $(SDK_INCLUDES) -DOXOS_KERNEL

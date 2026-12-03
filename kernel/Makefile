@@ -712,6 +712,14 @@ test_controller: $(CONTROLLER_ISO) $(HDD_FETCH)
 		$(if $(filter stock,$(CONTROLLER_BIOS)),--mcpx-rom $(STOCK_MCPX),$(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM))) \
 		--hdd $(HDD_IMAGE) --iso $(CONTROLLER_ISO) $(if $(filter stock,$(CONTROLLER_BIOS)),,--igs $(SHIPPED_EXTENSIONS_DIR)/oxos_igs/oxos_igs.xos)
 
+# The same through oxos_usb.xos (modern controllers in every title, spec/oxos_internal/50): the extension takes the USB controller over, and the title reads
+# xemu's controller through its driver and the virtual controller it drives; the in-game shortcuts then check that the kernel still gets the pads' reports.
+test_usb: $(CONTROLLER_ISO) $(HDD_FETCH)
+	$(MAKE) BUILD=$(RELEASE_BUILD) SELFTEST=0 $(RELEASE_BUILD)/bios.bin
+	$(MAKE) extensions
+	python3 -I $(ROOT)/tests/controller_test.py --bios $(RELEASE_BUILD)/bios.bin $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) --hdd $(HDD_IMAGE) \
+		--iso $(CONTROLLER_ISO) --igs $(SHIPPED_EXTENSIONS_DIR)/oxos_igs/oxos_igs.xos --usb $(SHIPPED_EXTENSIONS_DIR)/oxos_usb/oxos_usb.xos
+
 # Run an XBE from the hard disk, e.g. a homebrew app copied to F: on an exFAT disk: a disc with the XBE launcher (tools/xbe_launcher, XODK) and launch.txt = XBE
 # boots, and the launcher starts that XBE the way a dashboard does (the XBE then runs from the disk, with D: its folder). XBE='F:\apps\demo\default.xbe'
 # (quoted, for the backslashes).
@@ -917,4 +925,4 @@ run_stock: $(PLAY_FETCH)
 clean:
 	rm -rf $(OUT)
 
-.PHONY: all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_memory test_gdb test_gdb_extension test_gdb_network regression extensions release_zip xodk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher apps xodk_dash oxos_boot_video oxos_intro_video test_boot_video test_iso iso_disc run_iso xodk_app_debug
+.PHONY: all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_usb test_memory test_gdb test_gdb_extension test_gdb_network regression extensions release_zip xodk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher apps xodk_dash oxos_boot_video oxos_intro_video test_boot_video test_iso iso_disc run_iso xodk_app_debug
