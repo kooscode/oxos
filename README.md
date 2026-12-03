@@ -5,7 +5,7 @@ consoles, from a **fully open BIOS image**: no Microsoft code or boot-ROM dump i
 
 [![The OXOS boot screen: click to play the video](docs/oxos_video_preview.jpg)](docs/demo_video.md)
 
-*Sharp boot splash with bootup video and trainer in action!! (click to play)*
+*OXOS Trainers in action!! (click to play)*
 
 ## Modern controllers
 
@@ -16,16 +16,15 @@ consoles, from a **fully open BIOS image**: no Microsoft code or boot-ROM dump i
 > To turn them on, set **`enabled = yes`** under `[oxos_usb]` in **`C:\OXOS\oxos_extensions.ini`**.
 
 - **Native support + Rumble:** plug a wired **Xbox One / Series** or **PS5 DualSense** straight into any controller port with a simple [Xbox to USB adapter](https://www.amazon.com/Mcbazel-Xbox-Converter-Adapter-Original-Console/dp/B076HHZ41Z). NO Special dongles required!
-- **Mix and Match:** Freely OG XBOX, XBOX Series X/S and PlayStation 5 (i.e. split screen with all three kinds works).
+- **Mix and Match:** Use OG XBOX, XBOX Series X/S and PlayStation 5 all at the same time! (i.e. split screen with all three kinds works).
 - **Buttons:** A B X Y (✕ ○ □ △ on a DualSense) as they are; LB / L1 = WHITE, RB / R1 = BLACK; Menu / Options = START, View / Create = BACK.
-- **Every game:** XDK games of any year, nxdk and XODK homebrew; no game is changed.
+- **Every game:** All Retail and Homebrew games supported.
 - **PS5 DualSense light bar**: Lights up when plugged in; Port1=Green, Port2=Blue, Port3=Red, Port4=White.
 - **NOT supported:** memory units and headsets in original controllers, Xbox 360 pads, and special controllers like wheels, light guns, Steel Battalion's - to use those, disable the feature.
 
 
 ## OXOS Highlights
-- **[Modern controllers](#modern-controllers):** Xbox One / Series and PS5 pads in every game, natively: a plain Xbox-plug-to-USB-A adapter, no
-  dongles (off as shipped).
+- **Modern controllers:** Xbox One / Series and PS5 pads in every game, natively (Off by default).
 - **Every console revision, 1.0 to 1.6:** Conexant, Focus and Xcalibur video encoders, composite to 1080i.
 - **Complete kernel:** every function and variable of the retail kernel, written [clean-room](dmca_compliance.md).
 - **Open source BIOS:** OXOS's own code from the first instruction at boot to running any Xbox title.
@@ -34,19 +33,16 @@ consoles, from a **fully open BIOS image**: no Microsoft code or boot-ROM dump i
 - **Titles from disc images:** your own discs dumped to the hard disk, XISO or CCI.
 - **[Universal Trainers](#universal-trainers):** a trainer menu for games matching any of the 1,000 trainers included (off as shipped).
 - **Title patches:** patch any title from an `.ini` file.
-- **Your dashboards:** `[dashboard]` in `C:\OXOS\oxos_settings.ini` lists them in order; none there: the stock `C:\xboxdash.xbe`.
-- **Boot video:** OXOS's intro or your own after the boot logo; any button skips it (`[boot_video]`; [make your own](docs/boot_video.md)).
-- **Launch redirects:** `[launch_redirect]` starts another XBE in place of one a title launches ([how](docs/launch_redirect.md)).
-- **Kernel extensions + SDK:** hook any kernel function and title events (launch, exit).
-- **GDB debugger:** homebrew, any running title and the kernel on a real console, from gdb or VS Code, over the LAN with any modchip
-  (`oxos-gdb.local:2159`) or the serial port; titles keep their network (Halo 2 debugged online); F5 sends your app
-  ([how](kernel/README.md#debugging-with-gdb-or-vs-code)).
+- **Custom Dashboards:** Configure the `[dashboard]` section in `C:\OXOS\oxos_settings.ini` to specify load order.
+- **Boot video:** Use OXOS's intro video or replace with your own. (`[boot_video]`; [make your own](docs/boot_video.md)).
+- **Launch redirects:** `[launch_redirect]` starts another XBE in place of one a title launches ([how](docs/launch_redirect.md)). i.e. Title Update and XBOX Live XBE's can be redirected.
+- **Kernel extensions + SDK:** Hook any kernel function and title events (like launch, exit, etc.)
 - **In-game shortcuts:** LT + RT + BACK + BLACK resets, and your own combinations start any XBE (`C:\OXOS\extensions\oxos_igs.ini`).
 - **Video mode toast:** each title's video mode shows briefly ("Video Mode: 720p"; `show_video_mode = no` under `[toasts]` turns it off).
-- **Sound that stays on:** a title that freezes the sound chip: "Audio Codec Frozen - Restarting", and the same launch again with sound.
 - **Saves, System Link, Xbox Live:** compatible with stock consoles and XB Live / Insignia.
 - **Error screens that explain themselves:** what happened and what to try; a kernel crash shows its code for a bug report.
-- **nxdk homebrew:** the latest [nxdk](https://github.com/XboxDev/nxdk) and [nxdk-sdl3](https://github.com/Ryzee119/nxdk-sdl3).
+- **XODK Homebrew:** Tight integration with latest [Xbox Open Development Kit (XODK)](https://github.com/kooscode/sodk) to build your own games and apps.
+- **GDB debugger:** Remotely debug homebrew, any running title or even the kernel on a real console from gdb or VS Code via LAN or Serial. ([how](kernel/README.md#debugging-with-gdb-or-vs-code)).
 - **Release testing:** 1,080 automated tests (host + xemu) plus hardware boots.
 
 ## Try it
