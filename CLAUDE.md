@@ -9,7 +9,10 @@ tools in [`tools/README.md`](tools/README.md); the specifications in [`spec/`](s
   on every piece of state, lines within 160 characters, format names in capitals (`FATXLookup`), `OXOS` or `oxos`, never `Oxos`. The only `.c` file is
   `tests/extensions/plain_c.c`.
 - **Plain GNU make**, no CMake. All build output goes under `build/`.
-- **Clean room:** behaviour comes from the specifications in `spec/` and from observing hardware, never from disassembled or other source code.
+- **Clean room:** behaviour comes from the specifications in `spec/` and from observing hardware. OXOS contains no Microsoft code, in any form.
+- **Open-source code** under a licence compatible with OXOS's GPL-2.0 (GPL-2.0, MIT, BSD, zlib, ...) may be used directly, **with attribution**: keep its
+  copyright lines and licence text, list it in `THIRD_PARTY_NOTICES.md` and credit it in the README (e.g. Cromwell; OGX-Mini's wired pad drivers, MIT).
+  Never GPL-3.0-only, non-commercial or unclear licences.
 - **Everything OXOS puts on a console is named `oxos_...`** (`C:\OXOS\extensions\oxos_trainers.ini`), with descriptive names a user understands.
 - Screen text is short: a title and a line or a list.
 - **Research, experiments and pilots live in `experimental/`** (git-ignored): notes, research specs (REA's included), trial code and proof-of-concept
