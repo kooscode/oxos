@@ -337,8 +337,8 @@ release:
 # xodk_dash.xbe with its xodk_dash.ini, taken from the pinned XODK download, user 2026-11-30), the settings
 # (oxos_settings.ini with the boot video on, oxos_title_patches.ini), the OXOS boot video in OXOS\boot_videos\ (splash/oxos_boot_video.mpg), the extensions
 # OXOS ships (oxos_extensions.ini listing them: the in-game shortcuts on, the trainers off), the trainer pack in OXOS\trainers\ and the folders the kernel
-# makes; beside it README.txt (how to install: settings/release_readme.txt, the version filled in, Windows line ends) and the third-party notices, XODK's
-# among them (XODK_THIRD_PARTY.md and XODK_LICENSES\: what its programs link). XODK itself (the SDK) is not in the zip.
+# makes; beside it README.txt (how to install: settings/release_readme.txt, the version filled in, Windows line ends), OXOS's licence (LICENSE, GPL-2.0) and the third-party notices, XODK's
+# among them (XODK_LICENSES\: its licences and XODK_THIRD_PARTY.md, what its programs link). XODK itself (the SDK) is not in the zip.
 # The SDK is its own zip. make release VERSION=X.Y.Z builds everything first; then the zip, the SDK's zip and their SHA-256 sums are in
 # build/kernel/release/dist.
 RELEASE_DIST := $(RELEASE_BUILD)/dist
@@ -362,14 +362,14 @@ release_zip: $(XODK_READY)
 	cp $(ROOT)/third_party/xbox_trainers/trainers/*.etm $(RELEASE_OXOS)/trainers/
 	cp $(OXOS_BOOT_VIDEO_XBE) $(RELEASE_OXOS)/apps/oxos_boot_video.xbe
 	cp $(XODK_DASH_SDK)/xodk_dash.xbe $(XODK_DASH_SDK)/xodk_dash.ini $(RELEASE_OXOS)/apps/
-	cp $(ROOT)/THIRD_PARTY_NOTICES.md $(RELEASE_DIST)/zip/
-	cp $(XODK_SDK)/THIRD_PARTY.md $(RELEASE_DIST)/zip/XODK_THIRD_PARTY.md
+	cp $(ROOT)/LICENSE $(ROOT)/THIRD_PARTY_NOTICES.md $(RELEASE_DIST)/zip/
 	cp -r $(XODK_SDK)/LICENSES $(RELEASE_DIST)/zip/XODK_LICENSES
+	cp $(XODK_SDK)/THIRD_PARTY.md $(RELEASE_DIST)/zip/XODK_LICENSES/XODK_THIRD_PARTY.md
 	cp $(RELEASE_BUILD)/oxoskrnl.elf $(RELEASE_OXOS)/bios/debugger_symbols/oxoskrnl_v$(VERSION).elf
 	cp $(RELEASE16_BUILD)/oxoskrnl.elf \
 	    $(RELEASE_OXOS)/bios/debugger_symbols/oxoskrnl_1.6_v$(VERSION).elf
 	sed -e 's/@VERSION@/$(VERSION)/g' -e 's/$$/\r/' settings/release_readme.txt > $(RELEASE_DIST)/zip/README.txt
-	cd $(RELEASE_DIST)/zip && zip -q -X -r ../oxos_v$(VERSION).zip README.txt OXOS THIRD_PARTY_NOTICES.md XODK_THIRD_PARTY.md XODK_LICENSES
+	cd $(RELEASE_DIST)/zip && zip -q -X -r ../oxos_v$(VERSION).zip README.txt LICENSE OXOS THIRD_PARTY_NOTICES.md XODK_LICENSES
 	cp $(abspath $(ROOT)/build/sdk/oxos_sdk_v$(VERSION).zip) $(RELEASE_DIST)/
 	cd $(RELEASE_DIST) && sha256sum oxos_v$(VERSION).zip oxos_sdk_v$(VERSION).zip zip/OXOS/bios/*.bin zip/OXOS/bios/serial_debug_bios/*.bin zip/OXOS/oxos_title_patches.ini zip/OXOS/apps/*.xbe
 

@@ -90,7 +90,7 @@ converted once on a PC or a website, to the format that is easy to make and sure
   animation with the jingle, both removed (spec 00 §2, 17). Made at build time, with no video kept in the repository; the boot video test plays it. The user's
   own boot video (an 8 s OXOS intro, kept outside the repository) is the candidate for shipping (open, §5).
 
-### 3.1 The decoders (open source, credited in XODK's `THIRD_PARTY.md`, shipped as `XODK_THIRD_PARTY.md`)
+### 3.1 The decoders (open source, credited in XODK's `THIRD_PARTY.md`, shipped as `XODK_LICENSES\XODK_THIRD_PARTY.md`)
 XODK's video player decodes MPEG-1 and MPEG-2 video and MP1, MP2 and MP3 sound and reads the `.mpg` program stream itself. Until 2026-11-30 OXOS's nxdk player
 used libmpeg2 0.5.1 (GPL v2 or later) with MMX code for the video, minimp3 (CC0) for the sound and its own program stream reader.
 

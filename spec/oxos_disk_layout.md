@@ -100,11 +100,13 @@ oxos_vX.Y.Z.zip
 │   ├── oxos_extensions.ini               the shipped extensions, listed, off (kernel/extensions/oxos_extensions.ini)
 │   ├── oxos_title_patches.ini            per-game fixes (kernel/settings/)
 │   ├── boot_videos\                      oxos_boot_video.mpg, the OXOS boot video (kernel/splash/)
-│   ├── extensions\                       oxos_trainers.xos, oxos_trainers.xbe, oxos_trainers.ini (every trainer off)
+│   ├── extensions\                       the shipped extensions: oxos_igs, oxos_gdb, oxos_trainers (.xbe, the trainer menu), oxos_usb; their .ini files
 │   ├── trainers\                         the trainer pack's 1,084 .etm files
 │   ├── log\                              empty, as the kernel makes it
 │   └── cache\                            empty, as the kernel makes it
-└── THIRD_PARTY_NOTICES.md
+├── LICENSE                               OXOS's licence, GPL-2.0
+├── THIRD_PARTY_NOTICES.md                what OXOS's files contain besides OXOS's own code, and its licences
+└── XODK_LICENSES\                        XODK's licences and XODK_THIRD_PARTY.md: what the programs built with XODK link
 ```
 
 ## On a USB stick used as a memory unit ⬜

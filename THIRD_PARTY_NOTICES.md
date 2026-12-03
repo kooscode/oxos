@@ -1,12 +1,12 @@
 # Third-party notices
 
-What each release file contains besides OXOS's own code (GPL-2.0, see `LICENSE`), and the licences of that material. This file is also inside every
-`oxos_vX.Y.Z.zip` (from v0.4.9), as the licences below ask of a binary distribution.
+What each release file contains besides OXOS's own code (GPL-2.0, see `LICENSE`, beside this file in the release zip), and the licences of that
+material. This file is also inside every `oxos_vX.Y.Z.zip` (from v0.4.9), as the licences below ask of a binary distribution.
 
 | Release file | Third-party material | Section |
 |---|---|---|
 | `OXOS/bios/bios_*.bin` (in `oxos_vX.Y.Z.zip`) | Intel's CPU microcode; Cromwell's X-codes and EEPROM key states; rmenhal's in-game reset (its button combination, now the kernel's last resort); the interfaces and formats it follows (below); hardware tables | [BIOS images](#bios-images) |
-| `OXOS/apps/oxos_boot_video.xbe`, `OXOS/extensions/oxos_trainers.xbe` (in `oxos_vX.Y.Z.zip`) | XODK's libraries, SDL 3 and what XODK links (`XODK_THIRD_PARTY.md`) | [The programs built with XODK](#the-programs-built-with-xodk-oxos_boot_videoxbe-oxos_trainersxbe-xodk_dashxbe) |
+| `OXOS/apps/oxos_boot_video.xbe`, `OXOS/extensions/oxos_trainers.xbe` (in `oxos_vX.Y.Z.zip`) | XODK's libraries, SDL 3 and what XODK links (`XODK_LICENSES/XODK_THIRD_PARTY.md`) | [The programs built with XODK](#the-programs-built-with-xodk-oxos_boot_videoxbe-oxos_trainersxbe-xodk_dashxbe) |
 | `OXOS/apps/xodk_dash.xbe` and `.ini` (in `oxos_vX.Y.Z.zip`, from v0.6.0; the FTP server, `oxos_ftp.xbe` before it) | XODK's own program, unchanged | [The programs built with XODK](#the-programs-built-with-xodk-oxos_boot_videoxbe-oxos_trainersxbe-xodk_dashxbe) |
 | `OXOS/trainers/*.etm` (in `oxos_vX.Y.Z.zip`, from v0.4.10) | game trainers by members of the Xbox scene | [Game trainers](#game-trainers-oxostrainers) |
 | `OXOS/extensions/oxos_usb.xos` (modern controllers) | none; its Xbox One / Series pad support follows Roasted's OG-AmpJack and the Linux xpad driver | [Modern controllers](#modern-controllers-oxos_usbxos) |
@@ -107,13 +107,13 @@ The video encoder and NV2A memory pad calibration tables are functional hardware
 
 ## The programs built with XODK (`oxos_boot_video.xbe`, `oxos_trainers.xbe`, `xodk_dash.xbe`)
 
-OXOS's console programs are built with [XODK](https://github.com/kooscode/xodk), the Xbox Open Development Kit (MIT), version 0.1.2, which
+OXOS's console programs are built with [XODK](https://github.com/kooscode/xodk), the Xbox Open Development Kit (MIT), in the version
 `make -C kernel xodk` downloads at build time (pinned by version and SHA-256 in `tools/xodk_version.mk`; XODK itself is not in OXOS's repository or release
 zip): the boot video player ([`apps/oxos_boot_video`](apps/oxos_boot_video)) and Universal Trainers' menu
 ([`kernel/extensions/oxos_trainers/app`](kernel/extensions/oxos_trainers/app)). `xodk_dash.xbe` (XODK Dash, the FTP server and debug dashboard, with
 `xodk_dash.ini`) is XODK's own program, copied from that download into `OXOS\apps\`. What XODK's programs link (its C and C++ libraries, SDL 3, the
-decoders and the rest) is listed with its licences in `XODK_THIRD_PARTY.md` and `XODK_LICENSES\`, beside this file in the release zip (XODK's
-`THIRD_PARTY.md` and `LICENSES/`, unchanged).
+decoders and the rest) is listed in `XODK_LICENSES\XODK_THIRD_PARTY.md`, with the licences beside it in `XODK_LICENSES\`, next to this file in the
+release zip (XODK's `THIRD_PARTY.md` and `LICENSES/`, unchanged).
 
 ## Game trainers (`OXOS/trainers/`)
 
