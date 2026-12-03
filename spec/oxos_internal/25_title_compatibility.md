@@ -39,6 +39,10 @@ Some games ask the sector size of `D:\` and expect a DVD's 2048 bytes:
     has; otherwise the volume's own figures are kept.
   - Every other path on the volume keeps its real sector size.
   - Each title start sets this again: a disc title or a dashboard on a disc clears it.
+  - **The title deletes `\??\D:`** (IoDeleteSymbolicLink): the kernel forgets the folder, closes its handle, and the folder reports the disk's own sector
+    size again. Games keep the D: the kernel gave them; dashboards and media centers delete it to link D: to the DVD drive, and their own folder is no disc.
+    XBMC4Gamers, told 2048 for its own folder, copies its skin's texture bundles to `Z:\` instead of reading them in place, and the second bundle fails to
+    open there ("file in use"): skin pictures that only that bundle holds stay blank.
 - **Why it is safe:** a title that aligns unbuffered reads to the reported size aligns them to 2048, which is also a multiple of 512.
 
 ## 3. Title patches from a file

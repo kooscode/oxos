@@ -256,22 +256,29 @@ static NTSTATUS LookupObjectName(HANDLE RootDirectory, POBJECT_STRING ObjectName
 }
 
 // Follow a path link: look up LinkTarget + "\" + rest from the root. `separator`: the link's name was followed by a '\' even if nothing comes after it ("C:\"
-// -> "<target>\", the root directory, not the volume itself).
+// -> "<target>\", the root directory, not the volume itself). A target that already ends in '\' gets no second one: the reference opens the rest relative to
+// the target folder (spec/stock/26 §5), so "S:\name" through "...\Extras\" is "...\Extras\name", not "...\Extras\\name" (a doubled separator the file system
+// accepts only while the folders before it are open, spec/stock/04b).
 static NTSTATUS Reparse(POBJECT_SYMBOLIC_LINK link, const OBJECT_STRING *rest, bool separator, ULONG Attributes, POBJECT_TYPE ObjectType, PVOID ParseContext,
                         PVOID *Object, ULONG Depth) {
     if (Depth >= 8)
         return STATUS_OBJECT_PATH_NOT_FOUND;
     separator |= rest->Length != 0;
-    ULONG len = link->LinkTarget.Length + (separator ? 1 + rest->Length : 0);
+    ULONG targetLength = link->LinkTarget.Length; // the target without its own trailing '\', which then is the separator
+    if (targetLength && link->LinkTarget.Buffer[targetLength - 1] == '\\') {
+        targetLength--;
+        separator = true;
+    }
+    ULONG len = targetLength + (separator ? 1 + rest->Length : 0);
     if (len > 0xFFFF)
         return STATUS_OBJECT_NAME_INVALID;
     auto buf = (PCHAR)ExAllocatePoolWithTag(len ? len : 1, 'prbO');
     if (!buf)
         return STATUS_INSUFFICIENT_RESOURCES_OB;
-    memcpy(buf, link->LinkTarget.Buffer, link->LinkTarget.Length);
+    memcpy(buf, link->LinkTarget.Buffer, targetLength);
     if (separator) {
-        buf[link->LinkTarget.Length] = '\\';
-        memcpy(buf + link->LinkTarget.Length + 1, rest->Buffer, rest->Length);
+        buf[targetLength] = '\\';
+        memcpy(buf + targetLength + 1, rest->Buffer, rest->Length);
     }
     OBJECT_STRING name = {(USHORT)len, (USHORT)len, buf};
     NTSTATUS status = LookupObjectNameEx(nullptr, &name, Attributes, ObjectType, ParseContext, Object, Depth + 1, false, nullptr);

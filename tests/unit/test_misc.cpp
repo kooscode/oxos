@@ -111,6 +111,21 @@ TEST(ObLinks, PathLinksReparseThroughTheParseProcedureAndLinksCanBeDeleted) {
     EXPECT_EQ(Parsed, "\\Sub\\") << "a trailing separator is kept: the root, not the link target itself";
     ObfDereferenceObject(o);
 
+    // A target ending in '\' (XBMC's S: -> "...\XBMC4Gamers Extras\"): one separator before the rest, never two (spec/stock/26 §5).
+    OBJECT_STRING slashLink, slashTarget;
+    RtlInitAnsiString(&slashLink, "\\??\\S:");
+    RtlInitAnsiString(&slashTarget, "\\Device\\ParsingThing\\Sub Folder\\");
+    ASSERT_EQ(objects::CreateSymbolicLink(&slashLink, &slashTarget), STATUS_SUCCESS);
+    const char *slashCases[][2] = {{"\\??\\S:\\Insignia Info\\default.py", "\\Sub Folder\\Insignia Info\\default.py"},
+                                   {"\\??\\S:\\", "\\Sub Folder\\"},
+                                   {"\\??\\S:", "\\Sub Folder\\"}};
+    for (auto &c : slashCases) {
+        RtlInitAnsiString(&path, c[0]);
+        ASSERT_EQ(ObReferenceObjectByName(&path, OBJ_CASE_INSENSITIVE, nullptr, nullptr, &o), STATUS_SUCCESS) << c[0];
+        EXPECT_EQ(Parsed, c[1]) << c[0];
+        ObfDereferenceObject(o);
+    }
+
     // Delete the link: open it, make it temporary, close the handle.
     OBJECT_ATTRIBUTES la = {nullptr, &link, OBJ_CASE_INSENSITIVE};
     HANDLE lh;

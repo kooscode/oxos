@@ -100,6 +100,8 @@ XBAPI NTSTATUS NTAPI IoDeleteSymbolicLink(POBJECT_STRING SymbolicLinkName) {
     ObMakeTemporaryObject(link);
     ObfDereferenceObject(link);
     NtClose(h);
+    if (SymbolicLinkName->Length == 6 && !strncasecmp(SymbolicLinkName->Buffer, "\\??\\D:", 6))
+        filesystems::HDDFSForgetTitleFolder(); // D: no longer names the title's folder (spec/oxos_internal/25 §2)
     return STATUS_SUCCESS;
 }
 
