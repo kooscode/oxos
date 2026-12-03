@@ -112,8 +112,9 @@ OXOS's console programs are built with [XODK](https://github.com/kooscode/xodk),
 zip): the boot video player ([`apps/oxos_boot_video`](apps/oxos_boot_video)) and Universal Trainers' menu
 ([`kernel/extensions/oxos_trainers/app`](kernel/extensions/oxos_trainers/app)). `xodk_dash.xbe` (XODK Dash, the FTP server and debug dashboard, with
 `xodk_dash.ini`) is XODK's own program, copied from that download into `OXOS\apps\`. What XODK's programs link (its C and C++ libraries, SDL 3, the
-decoders and the rest) is listed in `XODK_LICENSES\XODK_THIRD_PARTY.md`, with the licences beside it in `XODK_LICENSES\`, next to this file in the
-release zip (XODK's `THIRD_PARTY.md` and `LICENSES/`, unchanged).
+decoders and the rest) is listed in `XODK_LICENSES\XODK_THIRD_PARTY.md`, with XODK's own MIT licence (`XODK_LICENSE`) and every licence text beside
+it in `XODK_LICENSES\` (each bundled library's own in `third_party\`), next to this file in the release zip (XODK's `LICENSE`, `THIRD_PARTY.md` and
+`LICENSES/`, unchanged).
 
 ## Game trainers (`OXOS/trainers/`)
 

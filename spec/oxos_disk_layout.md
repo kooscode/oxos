@@ -106,7 +106,7 @@ oxos_vX.Y.Z.zip
 │   └── cache\                            empty, as the kernel makes it
 ├── LICENSE                               OXOS's licence, GPL-2.0
 ├── THIRD_PARTY_NOTICES.md                what OXOS's files contain besides OXOS's own code, and its licences
-└── XODK_LICENSES\                        XODK's licences and XODK_THIRD_PARTY.md: what the programs built with XODK link
+└── XODK_LICENSES\                        XODK_LICENSE (XODK's MIT licence), XODK_THIRD_PARTY.md (what the programs built with XODK link), the licence texts
 ```
 
 ## On a USB stick used as a memory unit ⬜

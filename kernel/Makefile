@@ -338,7 +338,8 @@ release:
 # (oxos_settings.ini with the boot video on, oxos_title_patches.ini), the OXOS boot video in OXOS\boot_videos\ (splash/oxos_boot_video.mpg), the extensions
 # OXOS ships (oxos_extensions.ini listing them: the in-game shortcuts on, the trainers off), the trainer pack in OXOS\trainers\ and the folders the kernel
 # makes; beside it README.txt (how to install: settings/release_readme.txt, the version filled in, Windows line ends), OXOS's licence (LICENSE, GPL-2.0) and the third-party notices, XODK's
-# among them (XODK_LICENSES\: its licences and XODK_THIRD_PARTY.md, what its programs link). XODK itself (the SDK) is not in the zip.
+# among them (XODK_LICENSES\: XODK's own licence XODK_LICENSE, XODK_THIRD_PARTY.md listing what its programs link, and the licence
+# texts). XODK itself (the SDK) is not in the zip.
 # The SDK is its own zip. make release VERSION=X.Y.Z builds everything first; then the zip, the SDK's zip and their SHA-256 sums are in
 # build/kernel/release/dist.
 RELEASE_DIST := $(RELEASE_BUILD)/dist
@@ -365,6 +366,7 @@ release_zip: $(XODK_READY)
 	cp $(ROOT)/LICENSE $(ROOT)/THIRD_PARTY_NOTICES.md $(RELEASE_DIST)/zip/
 	cp -r $(XODK_SDK)/LICENSES $(RELEASE_DIST)/zip/XODK_LICENSES
 	cp $(XODK_SDK)/THIRD_PARTY.md $(RELEASE_DIST)/zip/XODK_LICENSES/XODK_THIRD_PARTY.md
+	cp $(XODK_SDK)/LICENSE $(RELEASE_DIST)/zip/XODK_LICENSES/XODK_LICENSE
 	cp $(RELEASE_BUILD)/oxoskrnl.elf $(RELEASE_OXOS)/bios/debugger_symbols/oxoskrnl_v$(VERSION).elf
 	cp $(RELEASE16_BUILD)/oxoskrnl.elf \
 	    $(RELEASE_OXOS)/bios/debugger_symbols/oxoskrnl_1.6_v$(VERSION).elf
