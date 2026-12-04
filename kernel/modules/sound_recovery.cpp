@@ -10,6 +10,7 @@
 #include <memory/memory.h>
 #include <runtime/runtime.h>
 #include <storage/storage.h>
+#include <titles/titles.h>
 #include <toasts/toasts.h>
 #include <titles/titles.h>
 
@@ -171,7 +172,7 @@ bool RestoreSoundRecoveryLaunch() {
         return false;
     }
     if (saved->HasLaunchData) {
-        auto page = (PUCHAR)MmAllocateContiguousMemory(0x1000);
+        auto page = (PUCHAR)titles::AllocateLaunchDataPage();
         if (page) {
             MmPersistContiguousMemory(page, 0x1000, TRUE);
             memcpy(page, saved->LaunchData, 0x1000);

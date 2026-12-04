@@ -548,9 +548,21 @@ static bool IsDashboardOnDisk() {
     return (kernel_modules::Modules && kernel_modules::Modules->LoadListedDashboard(true)) || io::PathExists(STOCK_DASHBOARD);
 }
 
+// Made where PrepareToEnterTitle would move it before the next title: made at the top of memory (MmAllocateContiguousMemory), it sat there, persisted, from
+// the quick reboot until that move, and the extensions' TITLE_LOADED came in between (test_extensions caught it there now and then).
+PVOID AllocateLaunchDataPage() {
+    ULONG kernelPhys = MmGetPhysicalAddress((PVOID)0x80010000);
+    PVOID page = memory::AllocateKeptMemory(0x1000, 0, kernelPhys - 1, PAGE_READWRITE);
+    if (!page)
+        page = memory::AllocateKeptMemory(0x1000, 0, OXOS_KEPT_MEMORY_HIGHEST, PAGE_READWRITE);
+    if (!page)
+        page = MmAllocateContiguousMemory(0x1000);
+    return page;
+}
+
 static void LaunchDashboardWithReason(ULONG Reason, ULONG Code) {
     if (!LaunchDataPage)
-        LaunchDataPage = MmAllocateContiguousMemory(0x1000);
+        LaunchDataPage = AllocateLaunchDataPage();
     if (LaunchDataPage) {
         MmPersistContiguousMemory(LaunchDataPage, 0x1000, TRUE);
         auto ldp = (LAUNCH_DATA_PAGE *)LaunchDataPage;
@@ -762,20 +774,17 @@ static void LaunchAfterQuickReboot() {
     LaunchTitle(0);
 }
 
-// Just before the title runs: the splash ends (for the boot video player its picture stays on screen until the player's mode set, spec/oxos_internal/38
-// §2), and the LaunchDataPage moves below the kernel and the saved display below 16 MB, out of the title's way (spec/stock/28).
-static void PrepareToEnterTitle() {
-    boot_splash::EndSplash(BootVideoPlace != BOOT_VIDEO_NONE);
-    storage::ForgetVirtualDiscMounters(); // images mounted until now are not this title's
-    hardware::video::MoveSavedDisplay();
+// The launch data page below the kernel, as on the stock kernel (spec/stock/28 §3), else below the stock kernel's image end, where no title claims memory
+// either; left there when it is already. A title makes its own anywhere (XLaunchNewImage: at the top of memory), and left there, persisted, it split the 32
+// MB a title's Direct3D takes from there (spec/oxos_internal/34 §8.2). Run first thing after the quick reboot that brings it, before the extensions load and
+// the next title loads (until then the extensions' TITLE_LOADED saw it at the top: test_extensions caught it there now and then), and again before a title
+// runs.
+static void MoveLaunchDataPageLow() {
     if (!LaunchDataPage)
         return;
     ULONG kernelPhys = MmGetPhysicalAddress((PVOID)0x80010000), at = MmGetPhysicalAddress(LaunchDataPage);
     if (at < kernelPhys)
         return; // already there
-    // Below the kernel, as on the stock kernel; when the extensions' state pages and the kernel's page tables fill that, below the stock kernel's image end,
-    // where no title claims memory either. Left where the title made it, at the top of memory, it split the 32 MB a title's Direct3D takes from there
-    // (spec/oxos_internal/34 §8.2).
     PVOID page = MmAllocateContiguousMemoryEx(0x1000, 0, kernelPhys - 1, 0, PAGE_READWRITE);
     if (!page)
         page = memory::AllocateKeptMemory(0x1000, 0, OXOS_KEPT_MEMORY_HIGHEST, PAGE_READWRITE);
@@ -787,6 +796,15 @@ static void PrepareToEnterTitle() {
     PVOID old = LaunchDataPage;
     LaunchDataPage = page;
     MmFreeContiguousMemory(old);
+}
+
+// Just before the title runs: the splash ends (for the boot video player its picture stays on screen until the player's mode set, spec/oxos_internal/38
+// §2), the saved display moves below 16 MB, and the launch data page is low (spec/stock/28).
+static void PrepareToEnterTitle() {
+    boot_splash::EndSplash(BootVideoPlace != BOOT_VIDEO_NONE);
+    storage::ForgetVirtualDiscMounters(); // images mounted until now are not this title's
+    hardware::video::MoveSavedDisplay();
+    MoveLaunchDataPageLow();
 }
 
 // --- Launches asked for by extensions (spec/oxos_internal/34 §7.3), for in-game shortcuts (spec/oxos_internal/48)
@@ -825,14 +843,10 @@ NTSTATUS SwitchTitle(const char *Path) {
         return STATUS_OBJECT_NAME_NOT_FOUND;
     if (InterlockedExchange(&hardware::chipset::ConsoleStopping, 1))
         return (NTSTATUS)0x80000011; // STATUS_DEVICE_BUSY
-    // The page must survive the quick reboot whoever allocated it: a title that made its own (an XODK title started without one) does not persist it. A new
-    // one below the stock kernel's image end, out of the next title's way (free pages only: the running title's stay put), else anywhere (moved there before
-    // the next title runs, PrepareToEnterTitle).
+    // The page must survive the quick reboot whoever allocated it: a title that made its own (an XODK title started without one) does not persist it.
     auto page = (LAUNCH_DATA_PAGE *)LaunchDataPage;
     if (!page)
-        page = (LAUNCH_DATA_PAGE *)memory::AllocateKeptMemory(0x1000, 0, OXOS_KEPT_MEMORY_HIGHEST, PAGE_READWRITE);
-    if (!page)
-        page = (LAUNCH_DATA_PAGE *)MmAllocateContiguousMemory(0x1000);
+        page = (LAUNCH_DATA_PAGE *)AllocateLaunchDataPage();
     if (page)
         MmPersistContiguousMemory(page, 0x1000, TRUE);
     if (!page) {
@@ -1027,6 +1041,7 @@ static void NTAPI TitleThread(PVOID, PVOID) {
     // The kernel modules for this launch (spec/oxos_internal/43): the extension loader, the settings, launch redirects, the dashboards and title patches.
     kernel_modules::LoadKernelModules();
     if (KiQuickRebootFlag) {
+        MoveLaunchDataPageLow(); // the page the last title made, before anything of this launch sees it
         // A codec the last title left frozen: the console is powered off and on and this launch made again after it (spec/oxos_internal/46 §3), unless that
         // happened just before (then a toast says why there is no sound).
         bool soundFrozen = kernel_modules::Modules && kernel_modules::Modules->CheckSoundAtQuickReboot();

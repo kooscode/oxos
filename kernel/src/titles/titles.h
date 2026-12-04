@@ -46,6 +46,10 @@ NTSTATUS LoadImage(PCSZ Path, BOOLEAN Dashboard, char *Target = nullptr); // loa
 // Exported as oxos_title_launch (spec/oxos_internal/34 §7.3): stops the running title (its threads suspended) and starts Path (a \Device\ path to an XBE),
 // or the dashboard when Path is null, through the launch data page and a quick reboot. Returns only on failure.
 NTSTATUS SwitchTitle(const char *Path);
+// A new launch data page the kernel makes (the dashboard's launch, SwitchTitle, the sound recovery's relaunch): low from the start, below the kernel, else
+// below the stock kernel's image end, free pages only (a running title's stay put), anywhere only as the last resort; not persisted (the caller does). Null
+// without memory (titles/title_loader.cpp).
+PVOID AllocateLaunchDataPage();
 // A whole file of at most MaxSize bytes, in pool memory the caller frees, with its length in *Got. Null when it does not open (*Status says why:
 // STATUS_OBJECT_NAME_NOT_FOUND when it does not exist), is empty or larger, or cannot be read (titles/title_loader.cpp; the kernel's files in C:\OXOS).
 char *ReadOXOSFile(PCSZ Path, ULONG MaxSize, ULONG Tag, ULONG *Got, NTSTATUS *Status);
