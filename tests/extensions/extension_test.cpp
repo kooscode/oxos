@@ -241,6 +241,9 @@ static BOOLEAN ExtensionStart(void) {
     return oxos_hook(NtOpenFile, CountNtOpenFile);
 }
 
+// Export 445 (data): OXOS's version text, as titles find it by ordinal (spec/oxos_internal/34 §9.1).
+extern "C" __declspec(dllimport) const char oxos_version_text[];
+
 // The list entry named Name, copied into *Info; FALSE when there is none.
 static BOOLEAN FindListed(const char *Name, OXOS_EXTENSION_INFO *Info) {
     for (ULONG i = 0; i < oxos_extension_count(); i++) {
@@ -289,6 +292,8 @@ static ULONG CheckExtensionList(void) {
     oxos_extension_set_status(oxos_context, longText); // 63 characters kept
     if (!FindListed("extension_test", &info) || strlen(info.StatusText) != 63)
         return 12;
+    if (strcmp(oxos_version_text, oxos_kernel_version()) != 0 || !oxos_version_text[0]) // export 445 is the text extensions get
+        return 13;
     return 1;
 }
 

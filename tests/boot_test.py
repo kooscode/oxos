@@ -689,7 +689,8 @@ def extension_checks(mon, launches, hdd, other_build=False):
         "RunLoop called while the titles ran, never after Terminate": x[5] > 0 and x[6] == 0,
         f"oxos_extension_count/info (spec/oxos_internal/34 §4.5): extension_test loaded with its version and image, failload's Start FALSE, badversion's "
         f"and oldversion's API version (a later major, the 1.0 export ordinals), 'switched off' disabled, unlisted.xos not listed, a short Size, bad indexes, "
-        f"the status line (export 442: its own, none on another, 63 characters kept) (result {x[23]})": x[23] == 1,
+        f"the status line (export 442: its own, none on another, 63 characters kept), export 445's version text = oxos_kernel_version() "
+        f"(result {x[23]})": x[23] == 1,
         f"C++ in an extension (spec/oxos_internal/34 §8.3): new and delete on the kernel's pool, a virtual call, a frame over a page without stack probes "
         f"(step {x[24]}; 1 = all)": x[24] == 1,
         # The cold boot's title may end before the 600 ms are up: the kernel then logs the call still running after its 500 ms wait at the title's end.

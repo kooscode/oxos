@@ -78,7 +78,7 @@ const char *oxos_setting(const char *Key);
 ULONG oxos_setting_number(const char *Key, ULONG Default);
 
 ULONG oxos_launch_number(void);        // launches since the cold boot: 1 = the cold boot's title
-const char *oxos_kernel_version(void); // e.g. "0.4.7"
+const char *oxos_kernel_version(void); // e.g. "0.6.5" ("0.6.5-S" from a serial build, "DEV" from a local one); titles: export 445
 const char *oxos_title_path(void);     // the running title's XBE (\Device\...), from the title-loaded event on; null before
 
 // The state page: 4 KB that keep their contents from one launch to the next, until the next cold boot. All zero at the first launch, and again when the

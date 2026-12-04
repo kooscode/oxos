@@ -659,10 +659,13 @@ ordinal up to the highest, used or not, and resident: titles read it):
 | 400-415 | OXOS's own functions: the disk tools (400-401), files, titles and reset, pads, toasts, debugging, crash dumps (414-415) | up, into 416-437 |
 | 416-437 | spare | — |
 | 438-442 | OXOS's extension functions: the log line, the extension's state and status line, the extension list | up |
-| 442- | OXOS's next functions | at the end, costing only what they use |
+| 443-444 | spare | — |
+| 445 | OXOS's version text, for titles (data) | — |
+| 446- | OXOS's next functions | at the end, costing only what they use |
 
 400, 401, 440 and 441 keep the ordinals they had before 1.1: XODK Dash calls them by ordinal (`sdk/tools/xodk_dash/console_status.hpp`, `extensions.cpp` in
-XODK). The others moved in 1.1 (§4.2); before it the C library and the helpers sat at 402-428, interleaved with OXOS's functions.
+XODK). The others moved in 1.1 (§4.2); before it the C library and the helpers sat at 402-428, interleaved with OXOS's functions. An export titles look up by
+ordinal gets an ordinal no earlier release used (v0.6.0-v0.6.4 used 400-444): on an older kernel it is simply missing, never another function (445, 2026-12-04).
 
 | Ordinals | Exports | Why |
 |---|---|---|
@@ -676,6 +679,7 @@ XODK). The others moved in 1.1 (§4.2); before it the C library and the helpers 
 | 438 | `oxos_extension_log(Context, Text)` (`stdcall`) | `extensions::WriteExtensionLog`: one line of `oxos_log`, `[SECTION] Text`, to where `Context->LogTarget` says: the debug log (`diagnostics::LogLine`) and/or `C:\OXOS\log\extensions.log` (spec/oxos_internal/35); extensions name no file, so they cannot write outside it. The SDK's own: `oxos_kernel.h` leaves it out |
 | 439-441 | `oxos_extension_set_state`, `oxos_extension_count`, `oxos_extension_info` (`cdecl`) | the extension list (§4.5) |
 | 442 | `oxos_extension_set_status(Context, Text)` (`cdecl`, API 1.2) | `extensions::SetExtensionStatus`: the calling extension's status line in its list entry (§4.5) |
+| 445 | `oxos_version_text` (data, 2026-12-04) | `extensions::KernelVersionText`: OXOS's version as text, `0.6.5`, `0.6.5-S` from a serial build, `DEV` from a local one; for titles (by ordinal: the export's address is the text). Extensions get the same text from `oxos_kernel_version()` |
 
 `kernel/exports.txt` names each OXOS function by its C++ name (`xk::io::OpenFile`) in its `kernel_symbol` column; `tools/gen_def.py` finds the one symbol the
 kernel's objects define for it (none, or an overload, stops the build). The kernel exports by ordinal only (no names), so every export costs the resident kernel

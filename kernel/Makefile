@@ -110,6 +110,7 @@ CXXFLAGS := $(EXTRA_FLAGS) $(TARGET) $(ARCH) -std=c++23 -ffreestanding -fno-exce
             -Wall -Wextra -Werror -Wno-unused-parameter -Isrc -DXK_BOOT_SELFTEST=$(SELFTEST) -DXK_RETAIL_MEDIA_POLICY=$(RETAIL_MEDIA_POLICY) -DXK_TRACE_IMPORTS=$(TRACE_IMPORTS) -DXK_DEBUG_SERIAL=$(SERIAL) -DXK_STATEDUMP=$(STATEDUMP) -DXK_REBOOT_TEST=$(REBOOT_TEST) -DXK_GDB=$(GDB) -DXK_GDB_WAIT=$(GDB_WAIT)
 ASFLAGS := $(EXTRA_FLAGS) $(TARGET) $(ARCH) -Isrc $(if $(filter 1,$(DEBUG)),-g -gdwarf-4 -DXK_DEBUG_INFO=1)
 # The version on the boot splash and the error screens (graphics/text.cpp): vX.Y.Z when built for a release (make release VERSION=X.Y.Z), else DEV (and
+# XK_VERSION_NUMBER the same without the v, for titles and extensions: export 445 oxos_version_text, spec/oxos_internal/34 §9.1;
 # XK_RELEASE_VERSION 1 or 0: a development build's disk-format countdown is short). It is a generated header, rewritten only when the text changes, so a new
 # version rebuilds what uses it.
 XK_VERSION_TEXT := $(if $(VERSION),v$(VERSION),DEV)
@@ -200,9 +201,10 @@ $(BUILD)/modules/%.obj: modules/%.cpp $(KERNEL_HEADERS)
 
 $(XK_VERSION_HEADER): FORCE
 	@mkdir -p $(dir $@)
-	@printf '#define XK_VERSION_TEXT "%s"\n#define XK_RELEASE_VERSION %s\n' "$(XK_VERSION_TEXT)" \
-	    "$(if $(VERSION),1,0)" | cmp -s - $@ || printf '#define XK_VERSION_TEXT "%s"\n#define XK_RELEASE_VERSION %s\n' \
-	    "$(XK_VERSION_TEXT)" "$(if $(VERSION),1,0)" > $@
+	@printf '#define XK_VERSION_TEXT "%s"\n#define XK_VERSION_NUMBER "%s"\n#define XK_RELEASE_VERSION %s\n' "$(XK_VERSION_TEXT)" \
+	    "$(if $(VERSION),$(VERSION),DEV)" "$(if $(VERSION),1,0)" | cmp -s - $@ || printf \
+	    '#define XK_VERSION_TEXT "%s"\n#define XK_VERSION_NUMBER "%s"\n#define XK_RELEASE_VERSION %s\n' "$(XK_VERSION_TEXT)" \
+	    "$(if $(VERSION),$(VERSION),DEV)" "$(if $(VERSION),1,0)" > $@
 $(BUILD)/graphics/text.obj $(BUILD)/storage/disk_layout.obj $(BUILD)/extensions/extension_runtime.obj: \
     $(XK_VERSION_HEADER)
 FORCE:

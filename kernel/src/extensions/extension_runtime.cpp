@@ -21,7 +21,11 @@ XK_EXTENSIONS_STATE *LoadedExtensions;
 XK_EXTENSION_LIST *ExtensionList;
 XK_PERSIST BOOLEAN SafeMode;
 XK_PERSIST PVOID StateIndexPage;
-const char KernelVersionText[] = XK_VERSION_TEXT;
+#if XK_DEBUG_SERIAL
+const char KernelVersionText[] = XK_VERSION_NUMBER "-S";
+#else
+const char KernelVersionText[] = XK_VERSION_NUMBER;
+#endif
 
 // --- Loading, through the kernel modules (§8.1)
 

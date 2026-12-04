@@ -412,3 +412,4 @@ ordinal  name                                 convention  arg_bytes  kind   kern
 440      oxos_extension_count                 cdecl       -          func   xk::extensions::GetExtensionCount
 441      oxos_extension_info                  cdecl       -          func   xk::extensions::GetExtensionInfo
 442      oxos_extension_set_status            cdecl       -          func   xk::extensions::SetExtensionStatus
+445      oxos_version_text                    -           -          data   xk::extensions::KernelVersionText
