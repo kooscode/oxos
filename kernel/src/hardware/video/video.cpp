@@ -928,15 +928,18 @@ static bool ReferenceDisplayMode(volatile UCHAR *regs, ULONG Mode, ULONG Format,
     }
     regs[0x6013C0] = 0x20;
     WriteCrtc(regs, 0x11, 0x00);          // 14: unlock CR00-CR07
-    const UCHAR *row = crtc[crtcRow - 1]; // 15: the CRTC row, the pitch merged in
+    // 15: the CRTC row with the pitch in its pitch bits (CR13, CR19 bits 5-7, CR25 bit 5). Deviation (spec/oxos_internal/02 §2a): the reference ORs the
+    // pitch into CR19 and CR25, but rows 7, 8, 0x0A and 0x0F already hold their mode's 32-bit pitch there, so a 16-bit title's 1280 became 3328 after a
+    // full change (a 720p dashboard before a 480p title: a scrambled picture). The row's other bits stay.
+    const UCHAR *row = crtc[crtcRow - 1];
     for (ULONG i = 0; i < sizeof(AvpCrtcIndex); i++) {
         UCHAR index = AvpCrtcIndex[i], value = row[i];
         if (index == 0x13)
             value = (UCHAR)p8;
         else if (index == 0x19)
-            value = (UCHAR)(value | ((p8 >> 3) & 0xE0));
+            value = (UCHAR)((value & 0x1F) | ((p8 >> 3) & 0xE0));
         else if (index == 0x25)
-            value = (UCHAR)(value | ((p8 >> 6) & 0x20));
+            value = (UCHAR)((value & ~0x20) | ((p8 >> 6) & 0x20));
         WriteCrtc(regs, index, value);
     }
     reg32(0x6806A0) = ~v & 1;                     // 16

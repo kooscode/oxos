@@ -54,6 +54,18 @@ Derived timing (VGA class and no encoder only; formerly every mode):
   at 16:9. Titles leave bit 28 clear in HD mode words, so on the reference xemu shows them at 4:3. 480p keeps the reference rule (bit 28 only), since 480p can
   be 4:3 or 16:9.
 
+## 2a. The pitch in the CRTC row (2026-12-04)
+- At a full mode change (stock spec 22 §2.3 #15) the reference writes the CRTC row with the pitch ORed into CR19 (bits 5–7: pitch / 8, bits 8–10) and CR25
+  (bit 5: bit 11); only CR13 is replaced. The Focus rows 7, 8, 0x0A and 0x0F (spec 22 §4) already carry pitch bits there: the bits of their mode's 32-bit
+  framebuffer (CR19 0x38 / 0x37 / 0x38 for 640 × 4 = 2560, 0x5C for 1280 × 4 = 5120).
+- **Deviation:** OXOS replaces those pitch bits with the title's (`CR19 ← (row & 0x1F) | ((P8 >> 3) & 0xE0)`, `CR25 ← (row & ~0x20) | ((P8 >> 6) & 0x20)`);
+  the row's other bits stay. Observed on a 1.6 (Xcalibur, Focus rows): a title with a 16-bit 640-pixel framebuffer (pitch 1280, mode 0x88070701, format 0x1C)
+  started after a 720p XODK Dash got CR19 = 0x38 at #15, a scanout pitch of 3328 bytes, and a scrambled picture; from a cold boot the same title took the
+  same-mode path (§2.2, CR19 ← the pitch bits only) and was correct. With the deviation its CR19 is 0x0B (pitch 1280) after the full change too. 32-bit
+  titles (pitch 2560) are unchanged: their pitch bits are the row's.
+- The full change also leaves PCRTC 0x600804 at 3 where the title's graphics library set 2 (bit 0 set on the hardware between #1 and #2, after port 0x80D3
+  ← 5). It does not affect the pitch or the picture (observed), and OXOS leaves it as the reference does.
+
 ## 3. Encoder options
 The option behaviour of stock spec 17 §5a and the encoder specs, except Macrovision: it stays off (options 1 and 0x0A do nothing; the CGMS-A word carries level
 0; the Xcalibur's mode change still writes its "Macrovision off"). Option 0x0F follows 4627 on the Conexant (register 6) and 5838 elsewhere (port 0x80C0).
