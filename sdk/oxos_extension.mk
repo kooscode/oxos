@@ -31,6 +31,23 @@ OXOS_CXXFLAGS := $(OXOS_TARGET_FLAGS) -std=c++23 -fno-exceptions -fno-rtti -fno-
 OXOS_LDFLAGS := /DLL /DRIVER /NOENTRY /NODEFAULTLIB /SUBSYSTEM:NATIVE /MACHINE:X86 /BASE:0x10000000 /SAFESEH:NO \
                 /Brepro /DEBUG:SYMTAB /OPT:REF /OPT:ICF /ALIGN:0x20 /FILEALIGN:0x20 /NOIMPLIB
 
+# Debug symbols for crash dumps (spec/oxos_internal/53 §11), when OXOS_OBJCOPY (llvm-objcopy) and OXOS_GNU_OBJCOPY (GNU objcopy) are given, as OXOS's own
+# builds give them: the objects get DWARF debug info, the extension is linked once with it (NAME.dbg.xos), NAME.xos is that link without it (its symbol table
+# kept, for live gdb) and NAME.dwarf.elf keeps it as ELF for gdb: the same addresses by construction. Without them, the extension is linked as before.
+# OXOS_SOURCE_ROOT: the debug info names the source files under /oxos instead of that folder (a symbols zip names no folder of the PC it was built on).
+# Frame pointers too, set up at each function's entry (no shrink-wrapping): this target's debug info has no unwind tables, so gdb finds a caller through EBP
+# and the function's first instructions.
+ifneq ($(OXOS_OBJCOPY),)
+OXOS_DWARF_FLAGS := -g -gdwarf-4 -mllvm -dwarf-linkage-names=Abstract -fno-omit-frame-pointer -mllvm -enable-shrink-wrap=false \
+                    $(if $(OXOS_SOURCE_ROOT),-fdebug-prefix-map=$(OXOS_SOURCE_ROOT)=/oxos)
+OXOS_CFLAGS += $(OXOS_DWARF_FLAGS)
+OXOS_CXXFLAGS += $(OXOS_DWARF_FLAGS)
+OXOS_LINK = $(OXOS_LD) $(subst /DEBUG:SYMTAB,/DEBUG:DWARF,$(OXOS_LDFLAGS)) /OUT:$(basename $@).dbg.xos $(filter-out %.mk,$^) && \
+            $(OXOS_OBJCOPY) --strip-debug $(basename $@).dbg.xos $@ && $(OXOS_GNU_OBJCOPY) -O elf32-i386 $(basename $@).dbg.xos $(basename $@).dwarf.elf
+else
+OXOS_LINK = $(OXOS_LD) $(OXOS_LDFLAGS) /OUT:$@ $(filter-out %.mk,$^)
+endif
+
 # The SDK's one library: the kernel's import library, prebuilt in lib/ (the helpers are inline in oxos_sdk.h). The SDK's source has no lib/: extensions are
 # built with the SDK as it ships (in the OXOS repository, make -C sdk makes it in build/sdk/oxos_sdk/).
 OXOS_LIBRARIES ?= $(OXOS_SDK)/lib/oxos_sdk.lib
@@ -44,14 +61,14 @@ OXOS_HEADERS := $(wildcard $(OXOS_SDK)/include/*.h) $(EXTRA_OXOS_HEADERS)
 # --- One extension: $(1) its name, $(2) its sources
 
 define OXOS_EXTENSION_RULES
-$(OXOS_OUT)/$(1)_%.obj: %.c $(OXOS_HEADERS)
+$(OXOS_OUT)/$(1)_%.obj: %.c $(OXOS_HEADERS) $(OXOS_SDK)/oxos_extension.mk
 	$(OXOS_CC) $(OXOS_CFLAGS) -c $$< -o $$@
 
-$(OXOS_OUT)/$(1)_%.obj: %.cpp $(OXOS_HEADERS)
+$(OXOS_OUT)/$(1)_%.obj: %.cpp $(OXOS_HEADERS) $(OXOS_SDK)/oxos_extension.mk
 	$(OXOS_CC) $(OXOS_CXXFLAGS) -c $$< -o $$@
 
 $(OXOS_OUT)/$(1).xos: $(patsubst %,$(OXOS_OUT)/$(1)_%.obj,$(basename $(2))) $(OXOS_LIBRARIES) $(OXOS_SDK)/oxos_extension.mk
-	$(OXOS_LD) $(OXOS_LDFLAGS) /OUT:$$@ $$(filter-out %.mk,$$^)
+	$$(OXOS_LINK)
 endef
 
 ifdef NAME

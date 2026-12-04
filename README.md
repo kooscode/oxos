@@ -41,7 +41,8 @@ consoles, from a **fully open BIOS image**: no Microsoft code or boot-ROM dump i
 - **Video mode toast:** each title's video mode shows briefly ("Video Mode: 720p"; `show_video_mode = no` under `[toasts]` turns it off).
 - **Saves, System Link, Xbox Live:** compatible with stock consoles and XB Live / Insignia.
 - **Error screens that explain themselves:** what happened and what to try; a kernel crash shows its code for a bug report.
-- **XODK Homebrew:** Tight integration with latest [Xbox Open Development Kit (XODK)](https://github.com/kooscode/sodk) to build your own games and apps.
+- **Crash dumps:** a kernel crash saves the console's memory for a bug report, read back to the exact line of code ([how](kernel/README.md#crash-dumps-the-consoles-memory-at-a-crash)).
+- **XODK Homebrew:** Tight integration with latest [Xbox Open Development Kit (XODK)](https://github.com/kooscode/xodk) to build your own games and apps.
 - **GDB debugger:** Remotely debug homebrew, any running title or even the kernel on a real console from gdb or VS Code via LAN or Serial. ([how](kernel/README.md#debugging-with-gdb-or-vs-code)).
 - **Release testing:** 1,080 automated tests (host + xemu) plus hardware boots.
 
@@ -131,6 +132,7 @@ OXOS includes no games: make the images from discs you own.
 
 ## Developers
 - Build, test, debug, source layout: [`kernel/README.md`](kernel/README.md).
+- Crash reports: [crash dumps](kernel/README.md#crash-dumps-the-consoles-memory-at-a-crash), read with each release's debug symbols.
 - Specifications: [`spec/`](spec/README.md); what OXOS adds and plans: [`spec/oxos_features.md`](spec/oxos_features.md).
 - Real-console testing: the [hardware-in-the-loop rig](docs/hwitl.md).
 

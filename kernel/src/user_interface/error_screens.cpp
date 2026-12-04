@@ -135,24 +135,94 @@ static ULONG TitleIdText() {
     return cert[2];
 }
 
+// The bug-check screen as drawn, for its status lines (ShowBugCheckStatus): null until it is up.
+static ULONG *BugCheckScreen;
+static ULONG BugCheckStatusY;                      // where its status lines start: after the details and a blank line
+static char BugCheckStatus[2][XK_FATAL_LINE + 1];  // what the status lines show now
+static char PendingStatus[2][XK_FATAL_LINE + 1];   // the status the screen comes up with, set before it is up (a crash dump to be written); empty: the default
+constexpr const char *DEFAULT_STATUS[2] = {"SAFE TO POWER OFF", "Take a photo and submit a GitHub Issue"};
+constexpr ULONG STATUS_SECOND_LINE = 32;          // the second status line, below the first's top (the first: 24 pixels high, at the title's size)
+
+// The bug-check screen's version line, "Version:    0.6.5/Conexant" ("0.6.5-S/Conexant" from a serial build), from the label the other screens show at
+// their top ("v0.6.5/CONEXANT").
+static void FormatVersionLine(char *Buffer, ULONG Size) {
+    char label[40];
+    graphics::VersionLabel(label, sizeof(label));
+    char *encoder = label;
+    while (*encoder && *encoder != '/')
+        encoder++;
+    if (*encoder) {
+        *encoder++ = 0;
+        for (char *c = encoder + 1; *c; c++)
+            *c = (char)(*c | 0x20); // the encoder's name in capitals: the letters after its first in lower case
+    }
+    snprintf(Buffer, Size, "Version:    %s%s%s%s", label[0] == 'v' ? label + 1 : label, XK_DEBUG_SERIAL ? "-S" : "", *encoder ? "/" : "", encoder);
+}
+
+// The title at the top (no version header as on the other screens: the version is one of the lines), then the details from y 100; the status lines
+// after them (ShowBugCheckStatus).
 static void DrawBugCheck(ULONG *fb, ULONG Code, const ULONG_PTR *P) {
-    graphics::StartScreen(fb);
-    graphics::DrawScreenTitle(fb, 96, "Kernel Stopped");
-    char lines[8][XK_FATAL_LINE + 1];
+    memset(fb, 0, graphics::SCREEN_WIDTH * graphics::SCREEN_HEIGHT * 4);
+    graphics::DrawScreenTitle(fb, 36, "OXOS KERNEL PANIC");
+    char lines[10][XK_FATAL_LINE + 1];
     ULONG n = 0;
-    snprintf(lines[n++], sizeof(lines[0]), "Bug check 0x%08lX", Code);
+    FormatVersionLine(lines[n++], sizeof(lines[0]));
+    snprintf(lines[n++], sizeof(lines[0]), "Bug Check:  0x%08lX", Code); // the labels as wide as "Parameters: ", their values in one column
     if (Code == 0x1E) // KMODE_EXCEPTION_NOT_HANDLED: the exception code and the instruction
-        snprintf(lines[n++], sizeof(lines[0]), "Exception 0x%08lX at 0x%08lX", P[0], P[1]);
+        snprintf(lines[n++], sizeof(lines[0]), "Exception:  0x%08lX at 0x%08lX", P[0], P[1]);
     snprintf(lines[n++], sizeof(lines[0]), "Parameters: 0x%08lX 0x%08lX", P[0], P[1]);
     snprintf(lines[n++], sizeof(lines[0]), "            0x%08lX 0x%08lX", P[2], P[3]);
     if (ULONG title = TitleIdText())
-        snprintf(lines[n++], sizeof(lines[0]), "Title: %08lX", title);
-    lines[n++][0] = 0;
-    snprintf(lines[n++], sizeof(lines[0]), "Take a photo of this screen for a bug report,");
-    snprintf(lines[n++], sizeof(lines[0]), "then turn the console off and on again.");
-    ULONG y = 160;
+        snprintf(lines[n++], sizeof(lines[0]), "Title:      %08lX", title);
+    ULONG y = 100;
     for (ULONG i = 0; i < n; i++, y += graphics::SCREEN_LINE)
-        graphics::DrawText(fb, graphics::SCREEN_WIDTH, graphics::SCREEN_LEFT, y, lines[i], 2, i < n - 2 ? graphics::COLOR_TEXT : graphics::COLOR_GREY);
+        graphics::DrawText(fb, graphics::SCREEN_WIDTH, graphics::SCREEN_LEFT, y, lines[i], 2, graphics::COLOR_TEXT);
+    BugCheckStatusY = y + graphics::SCREEN_LINE;
+    BugCheckStatus[0][0] = 0; // nothing there yet
+    BugCheckStatus[1][0] = 0;
+}
+
+// Line into one of the status arrays, cut to a line's length.
+static void CopyStatusLine(char *Status, const char *Line) {
+    ULONG length = strnlen(Line, XK_FATAL_LINE);
+    memcpy(Status, Line, length);
+    Status[length] = 0;
+}
+
+// Export 414, oxos_bug_check_status (spec/oxos_internal/53 §6): the bug-check screen's status lines: Line1 centred at the size of the screen's title
+// ("OXOS KERNEL PANIC"), Line2 centred at the size of its other lines. Before the screen is up (from a debugger's StopOnBugCheck) they are the lines it
+// comes up with instead of DEFAULT_STATUS. Line2 is drawn again only where a character changed while its length stays (a counting percentage does not
+// flicker), whole when its length changes.
+void ShowBugCheckStatus(const char *Line1, const char *Line2) {
+    if (!BugCheckScreen) {
+        CopyStatusLine(PendingStatus[0], Line1);
+        CopyStatusLine(PendingStatus[1], Line2);
+        return;
+    }
+    const ULONG left = graphics::SCREEN_LEFT, width = graphics::SCREEN_WIDTH - 2 * graphics::SCREEN_LEFT;
+    if (strncmp(Line1, BugCheckStatus[0], XK_FATAL_LINE) != 0) {
+        XK_SERIAL("bug check status: %s / %s\n", Line1, Line2); // a new first line (serial builds)
+        graphics::ClearRectangle(BugCheckScreen, left, BugCheckStatusY, width, STATUS_SECOND_LINE);
+        CopyStatusLine(BugCheckStatus[0], Line1);
+        graphics::DrawScreenTitle(BugCheckScreen, BugCheckStatusY, BugCheckStatus[0]);
+    }
+    ULONG y = BugCheckStatusY + STATUS_SECOND_LINE, length = strnlen(Line2, XK_FATAL_LINE);
+    char *shown = BugCheckStatus[1];
+    if (length != strlen(shown)) { // centred elsewhere: drawn again whole
+        graphics::ClearRectangle(BugCheckScreen, left, y, width, graphics::SCREEN_LINE);
+        CopyStatusLine(shown, Line2);
+        graphics::DrawCentredText(BugCheckScreen, y, shown, 2, graphics::COLOR_TEXT);
+        return;
+    }
+    ULONG x = (graphics::SCREEN_WIDTH - graphics::TextWidth(shown, 2)) / 2; // as DrawCentredText places it
+    for (ULONG i = 0; i < length; i++, x += 12) { // a glyph cell at scale 2
+        if (Line2[i] == shown[i])
+            continue;
+        graphics::ClearRectangle(BugCheckScreen, x, y, 12, graphics::SCREEN_LINE);
+        const char glyph[2] = {Line2[i], 0};
+        graphics::DrawText(BugCheckScreen, graphics::SCREEN_WIDTH, x, y, glyph, 2, graphics::COLOR_TEXT);
+        shown[i] = Line2[i];
+    }
 }
 
 // The bug check screen. Interrupts are off and nothing may be allocated, so it takes over the frame buffer on screen (a title's, or the splash's): the GPU
@@ -176,6 +246,9 @@ void ShowBugCheck(ULONG Code, const ULONG_PTR *Parameters) {
     for (ULONG i = 0; i < 8; i++)
         reg32(0x100240 + i * 0x10) = 0; // PFB: tile regions off
     DrawBugCheck((ULONG *)(0xF0000000 | phys), Code, Parameters);
+    BugCheckScreen = (ULONG *)(0xF0000000 | phys);
+    bool pending = PendingStatus[0][0] != 0;
+    ShowBugCheckStatus(pending ? PendingStatus[0] : DEFAULT_STATUS[0], pending ? PendingStatus[1] : DEFAULT_STATUS[1]);
     graphics::ShowScreen(phys);
 }
 

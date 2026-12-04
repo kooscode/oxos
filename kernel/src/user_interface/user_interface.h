@@ -27,6 +27,7 @@ void NoDashboardError(ULONG Code);
 
 // The bug check screen, drawn into the frame buffer on screen (KeBugCheckEx, interrupts off).
 void ShowBugCheck(ULONG Code, const ULONG_PTR *Parameters);
+void ShowBugCheckStatus(const char *Line1, const char *Line2); // export 414: the bug-check screen's last two lines (a crash dump's progress)
 
 // The countdown before a blank or foreign disk is formatted (storage/disk_layout.cpp, spec/oxos_internal/30 §4): Title and What (what the disk holds) with
 // Seconds left, redrawn with each call; Title null takes the screen down.

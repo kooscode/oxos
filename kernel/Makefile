@@ -51,8 +51,13 @@ TRACE_IMPORTS ?= 0
 # the debug info kept, converted to ELF, which gdb reads better than PE) is the symbol file for gdb.
 DEBUG     ?= 0
 # The kernel is built for size (-Oz): its code stays resident, in memory titles count on (spec/oxos_internal/18). Code where speed shows uses -O2 (FAST_SRCS
-# below).
-OPT       := $(if $(filter 1,$(DEBUG)),-Og -fno-inline-functions -g -gdwarf-4 -mllvm -dwarf-linkage-names=Abstract,-Oz -g0)
+# below). Every build has DWARF debug info (spec/oxos_internal/53 §11): the BIOS packs the kernel without it, the debug symbols zip keeps it, so a crash dump
+# reads back to source lines and variables. The debug info changes some code (LLVM's x86 backend then pops no call arguments into a register: 168 bytes
+# more), so it is in every build, and the kernel is the stripped copy of the link that keeps it: their addresses are the same by construction. Each function
+# sets up its frame pointer at its entry (no shrink-wrapping, 8 bytes more): this target's debug info has no unwind tables, so gdb walks a backtrace through
+# EBP and each function's first instructions. The source files are named under /oxos (a symbols zip names no folder of the PC it was built on).
+DWARF     := -g -gdwarf-4 -mllvm -dwarf-linkage-names=Abstract -mllvm -enable-shrink-wrap=false -fdebug-prefix-map=$(abspath $(ROOT))=/oxos
+OPT       := $(if $(filter 1,$(DEBUG)),-Og -fno-inline-functions,-Oz) $(DWARF)
 # Debug serial port (spec/oxos_internal/03_debug_serial.md): on in the self-test and trace builds, off in release builds. NETBOOT=1: the 2BL first asks the
 # network for a boot image (spec/oxos_internal/09_netboot.md; tools/netboot/). NETBOOT_IP is the address the console puts in its netboot packets (it needs no
 # DHCP and answers no ARP). Use its own BUILD directory (make netboot does): the 2BL is not rebuilt when only NETBOOT changes.
@@ -126,9 +131,9 @@ LDFLAGS := /DRIVER /NODEFAULTLIB /ENTRY:KernelEntry /SUBSYSTEM:NATIVE /BASE:0x80
 # Release builds leave out the self-tests and the import tracer: their code and buffers would stay resident and take memory titles count on (Halo 2 needs nearly
 # all of it). Every kernel header (each folder of src/ holds its own): a source file is rebuilt when one changes.
 KERNEL_HEADERS := $(wildcard src/*/*.h src/*/*/*.h modules/*.h $(ROOT)/shared/*.h $(ROOT)/shared/*/*.h)
-# The compiler that built this folder's objects, as a file named after its version: another compiler (a new LLVM) rebuilds every object. Every
-# compile rule depends on it (through KERNEL_HEADERS, and named for the assembly and the boot images).
-COMPILER_STAMP := $(BUILD)/.compiler_clang$(CLANG_VERSION)
+# The compiler that built this folder's objects, as a file named after its version and the debug info (_dwarf): another compiler (a new LLVM) or a build
+# from before the debug info rebuilds every object. Every compile rule depends on it (through KERNEL_HEADERS, and named for the assembly and the boot images).
+COMPILER_STAMP := $(BUILD)/.compiler_clang$(CLANG_VERSION)_dwarf_nsw
 KERNEL_HEADERS += $(COMPILER_STAMP)
 # The folders of shared/ the kernel builds (graphics and network boot-only; shared/ini_file goes into the kernel modules); GDB=1 kernels also build the
 # GDB stub (shared/gdb_stub, spec/oxos_internal/51 §5).
@@ -231,10 +236,14 @@ $(BUILD)/oxoskrnl.exe: $(OBJS) $(BUILD)/oxoskrnl.def
 	$(OBJCOPY) --strip-all $(BUILD)/oxoskrnl.dbg.exe $@
 	$(GNU_OBJCOPY) -O elf32-i386 $(BUILD)/oxoskrnl.dbg.exe $(BUILD)/oxoskrnl.elf
 else
-# The kernel as before; then oxoskrnl.elf, gdb's symbols for it (the release zip ships it, spec/oxos_internal/51): the kernel itself as ELF plus the names
-# its map gives (tools/make_kernel_symbols.py), so the addresses are the kernel's by construction.
+# One link with the debug info (lld-link drops unused code and folds identical code under /DEBUG only when told to), and the kernel is that link stripped:
+# oxoskrnl.dwarf.elf, its ELF copy, has the source lines and variables for crash dumps (the debug symbols zip). oxoskrnl.elf, gdb's symbols for live
+# debugging (the release zip ships it, spec/oxos_internal/51): the kernel itself as ELF plus the names its map gives (tools/make_kernel_symbols.py).
 $(BUILD)/oxoskrnl.exe: $(OBJS) $(BUILD)/oxoskrnl.def
-	$(LD) $(LDFLAGS) /DEF:$(BUILD)/oxoskrnl.def /OUT:$@ $(OBJS)
+	$(LD) $(filter-out /DEBUG:NONE,$(LDFLAGS)) /DEBUG:DWARF /OPT:REF /OPT:ICF /DEF:$(BUILD)/oxoskrnl.def \
+	    /OUT:$(BUILD)/oxoskrnl.dbg.exe $(OBJS)
+	$(OBJCOPY) --strip-all $(BUILD)/oxoskrnl.dbg.exe $@
+	$(GNU_OBJCOPY) -O elf32-i386 $(BUILD)/oxoskrnl.dbg.exe $(BUILD)/oxoskrnl.dwarf.elf
 	GNU_OBJCOPY=$(GNU_OBJCOPY) python3 -I $(ROOT)/tools/make_kernel_symbols.py $@ $(BUILD)/oxoskrnl.map $(BUILD)/oxoskrnl.elf
 endif
 	python3 -I $(ROOT)/tools/check_kernel_layout.py --exe $@ --map $(BUILD)/oxoskrnl.map --boot-objs $(BOOT_OBJS) \
@@ -341,8 +350,9 @@ release:
 # makes; beside it README.txt (how to install: settings/release_readme.txt, the version filled in, Windows line ends), OXOS's licence (LICENSE, GPL-2.0) and the third-party notices, XODK's
 # among them (XODK_LICENSES\: XODK's own licence XODK_LICENSE, XODK_THIRD_PARTY.md listing what its programs link, and the licence
 # texts). XODK itself (the SDK) is not in the zip.
-# The SDK is its own zip. make release VERSION=X.Y.Z builds everything first; then the zip, the SDK's zip and their SHA-256 sums are in
-# build/kernel/release/dist.
+# The SDK is its own zip, and so are the debug symbols (oxos_vVERSION_debug_symbols.zip, tools/make_debug_symbols.py: every kernel's and shipped extension's
+# DWARF, for crash dumps; settings/debug_symbols_readme.md is its README). make release VERSION=X.Y.Z builds everything first; then the three zips and their
+# SHA-256 sums are in build/kernel/release/dist.
 RELEASE_DIST := $(RELEASE_BUILD)/dist
 RELEASE_OXOS := $(RELEASE_DIST)/zip/OXOS
 release_zip: $(XODK_READY)
@@ -359,8 +369,8 @@ release_zip: $(XODK_READY)
 	cp extensions/oxos_extensions.ini settings/oxos_title_patches.ini settings/oxos_settings.ini $(RELEASE_OXOS)/
 	mkdir -p $(RELEASE_OXOS)/boot_videos
 	cp splash/oxos_boot_video.mpg $(RELEASE_OXOS)/boot_videos/
-	set -e; for name in $(SHIPPED_EXTENSIONS); do cp $(SHIPPED_EXTENSIONS_DIR)/$$name/$$name.* \
-	    $(RELEASE_OXOS)/extensions/; done
+	set -e; for name in $(SHIPPED_EXTENSIONS); do for kind in xos xbe ini; do file=$(SHIPPED_EXTENSIONS_DIR)/$$name/$$name.$$kind; \
+	    if [ -f $$file ]; then cp $$file $(RELEASE_OXOS)/extensions/; fi; done; done
 	cp $(ROOT)/third_party/xbox_trainers/trainers/*.etm $(RELEASE_OXOS)/trainers/
 	cp $(OXOS_BOOT_VIDEO_XBE) $(RELEASE_OXOS)/apps/oxos_boot_video.xbe
 	cp $(XODK_DASH_SDK)/xodk_dash.xbe $(XODK_DASH_SDK)/xodk_dash.ini $(RELEASE_OXOS)/apps/
@@ -374,7 +384,13 @@ release_zip: $(XODK_READY)
 	sed -e 's/@VERSION@/$(VERSION)/g' -e 's/$$/\r/' settings/release_readme.txt > $(RELEASE_DIST)/zip/README.txt
 	cd $(RELEASE_DIST)/zip && zip -q -X -r ../oxos_v$(VERSION).zip README.txt LICENSE OXOS THIRD_PARTY_NOTICES.md XODK_LICENSES
 	cp $(abspath $(ROOT)/build/sdk/oxos_sdk_v$(VERSION).zip) $(RELEASE_DIST)/
-	cd $(RELEASE_DIST) && sha256sum oxos_v$(VERSION).zip oxos_sdk_v$(VERSION).zip zip/OXOS/bios/*.bin zip/OXOS/bios/serial_debug_bios/*.bin zip/OXOS/oxos_title_patches.ini zip/OXOS/apps/*.xbe
+	python3 -I $(ROOT)/tools/make_debug_symbols.py --version $(VERSION) --out $(RELEASE_DIST)/oxos_v$(VERSION)_debug_symbols.zip \
+	    --readme settings/debug_symbols_readme.md --tool $(ROOT)/tools/oxos_crash_dump.py \
+	    --kernel bios_v$(VERSION)=$(RELEASE_BUILD) --kernel bios_1.6_v$(VERSION)=$(RELEASE16_BUILD) \
+	    --kernel bios_v$(VERSION)_serial=$(RELEASE_SERIAL_BUILD) --kernel bios_1.6_v$(VERSION)_serial=$(RELEASE16_SERIAL_BUILD) \
+	    $(foreach name,$(SHIPPED_EXTENSIONS),--extension $(SHIPPED_EXTENSIONS_DIR)/$(name)/$(name).dwarf.elf)
+	cd $(RELEASE_DIST) && sha256sum oxos_v$(VERSION).zip oxos_sdk_v$(VERSION).zip oxos_v$(VERSION)_debug_symbols.zip \
+	    zip/OXOS/bios/*.bin zip/OXOS/bios/serial_debug_bios/*.bin zip/OXOS/oxos_title_patches.ini zip/OXOS/apps/*.xbe
 
 # The image to flash once for network boots (tools/netboot/README.md): its 2BL asks tools/netboot/netboot.py for a kernel at every power-on and boots its own (a
 # serial-log build) when no PC answers.
@@ -393,7 +409,7 @@ KERNEL_MODULES_OBJS := $(call KERNEL_OBJECT,$(KERNEL_MODULES_SRCS))
 KERNEL_MODULES := $(BUILD)/kernel_modules.exe
 $(KERNEL_MODULES): $(KERNEL_MODULES_OBJS) $(BUILD)/oxoskrnl.exe $(ROOT)/tools/link_kernel_modules.py
 	python3 -I $(ROOT)/tools/link_kernel_modules.py --kernel $(BUILD)/oxoskrnl.exe --map $(BUILD)/oxoskrnl.map \
-	    --base 0xB0000000 --linker $(LD) --cc $(CC) --out $@ $(KERNEL_MODULES_OBJS)
+	    --base 0xB0000000 --linker $(LD) --cc $(CC) --objcopy $(OBJCOPY) --gnu-objcopy $(GNU_OBJCOPY) --out $@ $(KERNEL_MODULES_OBJS)
 
 SPLASH_ARGS = $(if $(wildcard $(SPLASH)),--splash $(SPLASH))
 ifeq ($(IMAGE),base)
@@ -499,10 +515,12 @@ test_relaunch: $(TEST_TITLE).xbe $(HDD_FETCH)
 # NAME.ini. oxos_trainers (Universal Trainers, spec/oxos_internal/37) gets its oxos_trainers.ini generated from the trainer pack instead.
 SHIPPED_EXTENSIONS := $(notdir $(patsubst %/,%,$(wildcard extensions/*/)))
 SHIPPED_EXTENSIONS_DIR := $(abspath $(ROOT)/build/kernel/extensions)
+# OXOS's own extensions and the test extensions get debug symbols for crash dumps: NAME.dwarf.elf next to each .xos (sdk/oxos_extension.mk).
+EXTENSION_SYMBOLS := OXOS_OBJCOPY=$(OBJCOPY) OXOS_GNU_OBJCOPY=$(GNU_OBJCOPY) OXOS_SOURCE_ROOT=$(abspath $(ROOT))
 extensions: $(XODK_READY)
 	$(MAKE) -C $(ROOT)/sdk
 	set -e; for name in $(SHIPPED_EXTENSIONS); do mkdir -p $(SHIPPED_EXTENSIONS_DIR)/$$name; \
-	    $(MAKE) -C extensions/$$name OXOS_OUT=$(SHIPPED_EXTENSIONS_DIR)/$$name; \
+	    $(MAKE) -C extensions/$$name $(EXTENSION_SYMBOLS) OXOS_OUT=$(SHIPPED_EXTENSIONS_DIR)/$$name; \
 	    if [ -d extensions/$$name/app ]; then $(XODK_ENV) $(MAKE) -C extensions/$$name/app -j8; \
 	        cp $(SHIPPED_EXTENSIONS_DIR)/$$name/app/xbox/default.xbe $(SHIPPED_EXTENSIONS_DIR)/$$name/$$name.xbe; fi; \
 	    if [ -f extensions/$$name/$$name.ini ]; then cp extensions/$$name/$$name.ini $(SHIPPED_EXTENSIONS_DIR)/$$name/; fi; done
@@ -521,7 +539,7 @@ test_extensions: $(TEST_TITLE).xbe $(HDD_FETCH)
 	    $(ROOT)/sdk/src/kernel_table_check.c $(ROOT)/sdk/src/oxos_c_library.cpp
 	$(MAKE) -C $(ROOT)/sdk
 	mkdir -p $(TEST_EXTENSIONS_DIR)
-	$(MAKE) -C $(ROOT)/tests/extensions OXOS_OUT=$(TEST_EXTENSIONS_DIR)
+	$(MAKE) -C $(ROOT)/tests/extensions $(EXTENSION_SYMBOLS) OXOS_OUT=$(TEST_EXTENSIONS_DIR)
 	cp $(ROOT)/build/sdk/examples/*/*.xos $(TEST_EXTENSIONS_DIR)/
 	$(MAKE) extensions
 	cp $(SHIPPED_EXTENSIONS_DIR)/*/*.xos $(SHIPPED_EXTENSIONS_DIR)/*/*.xbe $(TEST_EXTENSIONS_DIR)/
@@ -552,11 +570,12 @@ test_fatal:
 	python3 -I $(ROOT)/tests/boot_test.py --bios $(RELEASE_BUILD)/bios.bin $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) \
 	    --map $(RELEASE_BUILD)/oxoskrnl.map --no-disc --fatal --boot-wait 2
 
-# Formatting at boot (spec/oxos_internal/30 §4): a new blank 16 GB disk (5 s countdown: not a release build), a blank one with the partition delete's marker
-# asking for 0 s, and a PC disk (MBR, NTFS; 5 s); each is formatted, then, with no dashboard on it, the upload server starts (no network link in these runs: it
-# waits for one).
+# Formatting at boot (spec/oxos_internal/30 §4): a new blank 16 GB disk (5 s countdown; 30 s in a numbered release: VERSION=X.Y.Z, so the regression tests the
+# release it was built for), a blank one with the partition delete's marker asking for 0 s, and a PC disk (MBR, NTFS; 5 s, 30 s); each is formatted, then,
+# with no dashboard on it, the upload server starts (no network link in these runs: it waits for one).
 FORMAT_TEST = python3 -I $(ROOT)/tests/boot_test.py --bios $(RELEASE_BUILD)/bios.bin \
-    $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) --map $(RELEASE_BUILD)/oxoskrnl.map --no-disc --blank-hdd 16 --boot-wait 2
+    $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) --map $(RELEASE_BUILD)/oxoskrnl.map --no-disc --blank-hdd 16 --boot-wait 2 \
+    $(if $(VERSION),--countdown 30)
 test_format:
 	$(MAKE) BUILD=$(RELEASE_BUILD) SELFTEST=0 $(RELEASE_BUILD)/bios.bin
 	$(FORMAT_TEST)
@@ -914,6 +933,18 @@ test_boot_video: $(OXOS_BOOT_VIDEO_XBE) $(OXOS_INTRO_VIDEO) $(HDD_FETCH)
 	$(MAKE) BUILD=$(SERIAL_BUILD) SELFTEST=0 SERIAL=1 $(SERIAL_BUILD)/bios.bin
 	python3 -I $(ROOT)/tests/boot_video_test.py --bios $(SERIAL_BUILD)/bios.bin --player $(OXOS_BOOT_VIDEO_XBE) --video $(OXOS_INTRO_VIDEO)
 
+# Crash dumps (spec/oxos_internal/53): oxos_gdb with save_crash_dump = yes and the test extension crash_now on xemu's FATX disk: a bug check, the next boot,
+# an exception, the rotation; the dump read back from the disk, tools/oxos_crash_dump.py's core opened in gdb.
+test_crash_dump: $(HDD_FETCH)
+	$(MAKE) BUILD=$(SERIAL_BUILD) SELFTEST=0 SERIAL=1 $(SERIAL_BUILD)/bios.bin
+	$(MAKE) -C $(ROOT)/sdk
+	$(MAKE) extensions
+	mkdir -p $(TEST_EXTENSIONS_DIR)
+	$(MAKE) -C $(ROOT)/tests/extensions $(EXTENSION_SYMBOLS) OXOS_OUT=$(TEST_EXTENSIONS_DIR)
+	python3 -I $(ROOT)/tests/crash_dump_test.py --bios $(SERIAL_BUILD)/bios.bin --gdb $(SHIPPED_EXTENSIONS_DIR)/oxos_gdb/oxos_gdb.xos \
+	    --crash $(TEST_EXTENSIONS_DIR)/crash_now.xos --kernel-elf $(SERIAL_BUILD)/oxoskrnl.elf \
+	    --symbols $(abspath $(SERIAL_BUILD)) --symbols $(TEST_EXTENSIONS_DIR) --symbols $(SHIPPED_EXTENSIONS_DIR)
+
 # The full regression run (tests/README.md, "Regression run"): the host unit tests and every xemu phase above, one after another, with one summary in
 # build/regression/. MCPX_ROM=... is used for test_mcpx only (skipped without it); ONLY=test_exfat,test_iso runs some phases.
 regression:
@@ -928,4 +959,4 @@ run_stock: $(PLAY_FETCH)
 clean:
 	rm -rf $(OUT)
 
-.PHONY: all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_usb test_memory test_gdb test_gdb_extension test_gdb_network regression extensions release_zip xodk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher apps xodk_dash oxos_boot_video oxos_intro_video test_boot_video test_iso iso_disc run_iso xodk_app_debug
+.PHONY: all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test_crash_dump test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_usb test_memory test_gdb test_gdb_extension test_gdb_network regression extensions release_zip xodk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher apps xodk_dash oxos_boot_video oxos_intro_video test_boot_video test_iso iso_disc run_iso xodk_app_debug

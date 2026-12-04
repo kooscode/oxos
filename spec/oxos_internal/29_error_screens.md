@@ -55,8 +55,14 @@ allocated then, so it takes over the frame buffer being scanned out (the CRTC st
 
 Titles' frame buffers hold at least 640x480 pixels; a 16-bit one is half the size, so the screen runs into the title's next buffer, which no longer matters.
 
-Content: `Kernel Stopped`; the bug check code; for 0x1E (unhandled exception) the exception code and address; the four parameters; the running title's ID (its
-XBE header at 0x10000, certificate +8) when there is one; and "Take a photo of this screen for a bug report, then turn the console off and on again."
+Content (2026-12-03, the user's layout: the title at the top, the version as a line, room for more lines):
+
+| Part | Where | Look |
+|---|---|---|
+| `OXOS KERNEL PANIC` (`Kernel Stopped` before, below the other screens' version header) | y 36, centred | scale 3, white |
+| `Version:    0.6.5/Conexant` (`0.6.5-S/...` from a serial build; `DEV` from a build without a version); every label 12 characters wide (`Bug Check:  `, `Exception:  `, `Parameters: `, `Title:      `), the values in one column | y 100, x 48, 20 px apart | scale 2, light grey |
+| the bug check code; for 0x1E (unhandled exception) the exception code and address; the four parameters; the running title's ID (its XBE header at 0x10000, certificate +8) when there is one | the lines after it | scale 2, light grey |
+| the status, after a blank line: `SAFE TO POWER OFF` / `Take a photo and submit a GitHub Issue` (a debugger may set other lines: export 414) | the first at the title's size, the second 32 px below | both centred: scale 3, white; scale 2, light grey |
 
 ## 4. Cost and checks
 - Resident code and data: about 4 KB more (release `.text` 0x23840 → 0x247FC, one page); the boot-only section is 0x2A0 bytes smaller (the font moved out of

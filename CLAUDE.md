@@ -15,6 +15,9 @@ tools in [`tools/README.md`](tools/README.md); the specifications in [`spec/`](s
   Never GPL-3.0-only, non-commercial or unclear licences.
 - **Everything OXOS puts on a console is named `oxos_...`** (`C:\OXOS\extensions\oxos_trainers.ini`), with descriptive names a user understands.
 - Screen text is short: a title and a line or a list.
+- **Screenshots in READMEs, docs and release notes: at least two side by side where possible, never one full-size picture.** The size of the README's
+  trainers pictures: a `<table>` with two `<td width="50%"><img width="100%" ...></td>` cells (pictures of the same shape), a row of centred `<em>` captions
+  under them, the text explaining them below.
 - **Research, experiments and pilots live in `experimental/`** (git-ignored): notes, research specs (REA's included), trial code and proof-of-concept
   patches. Nothing from there is committed or cited. Once the user is good with a proof of concept, its findings are written as a new spec in `spec/`, the
   implementation is cleaned up, and only then committed. Do not commit code that may not end up in the project.
@@ -28,6 +31,7 @@ make -C kernel apps                 # OXOS's console apps (apps/oxos_boot_video,
 make -C sdk                         # the kernel extension SDK (build/sdk/oxos_sdk/) and its examples
 make -C kernel release SKIP_TESTS=1 # the release images only, quickly
 make -C kernel release VERSION=X.Y.Z # every test, then build/kernel/release/dist/oxos_vX.Y.Z.zip (C:\OXOS as it goes on the console)
+                                     # and oxos_vX.Y.Z_debug_symbols.zip (for crash dumps: tools/oxos_crash_dump.py report, spec/oxos_internal/53 §11)
 ```
 The console apps and test titles are built with XODK (`tools/xodk_app.mk`): `make -C kernel xodk` fetches its pinned release (`tools/xodk_version.mk`),
 as the first app build does. The first build fetches xemu's test disk (`make -C kernel hdd_image`).
@@ -50,7 +54,7 @@ make -C kernel regression ONLY=test_extensions,test_memory                # some
 - **What runs:** the unit tests, then the xemu phases in order: `test` (the self-test kernel's boot, which also runs `test_dash`, `test_relaunch`,
   `test_fatal`, `test_udf`), `test_mcpx` (the real boot ROM; skipped without `MCPX_ROM`), `test_exfat` (about 8 minutes alone), `test_lba48`,
   `test_fatx_layouts`, `test_extensions`, `test_format`, `test_upload`, `test_iso`, `test_encoders`, `test_controller`, `test_usb`, `test_boot_video`, `test_gdb`,
-  `test_gdb_extension`, `test_gdb_network`, `test_memory`. About 20 minutes.
+  `test_gdb_extension`, `test_gdb_network`, `test_crash_dump`, `test_memory`. About 26 minutes.
 - **Result:** one line per phase as it finishes (`test_iso: PASS (N checks, S s)`); `build/regression/summary.txt` and each phase's log
   (`build/regression/PHASE.log`). It goes on after a failure and fails if any phase fails or `test_memory` reports fewer than 16 212 pages given to a title
   (`--pages`). Every phase must pass before the commit.

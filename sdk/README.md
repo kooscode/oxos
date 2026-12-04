@@ -110,7 +110,7 @@ Each part is explained where `include/oxos_sdk.h` declares it.
 | Title events | `oxos_on_title_loading`, `oxos_on_title_loaded`, `oxos_on_title_exiting` (in `ExtensionStart`); `oxos_title_redirect` starts another XBE instead |
 | Toasts | `oxos_toast_enqueue` (any IRQL, hooks too; never waits), `oxos_toast_enqueue_wait`, `oxos_toast("...")`, `oxos_on_toast` (C++; `examples/example_toast`) |
 | Pads, launches, resets | `oxos_on_pad_changed`, `oxos_pad_state`; `oxos_title_launch` (an XBE or the dashboard), `oxos_console_reset` (C++; used by `oxos_igs`) |
-| Debuggers | `oxos_debug_port()`: attach a debugger to the kernel's traps, or register a debug transport for `oxos_gdb.xos`; polled, interrupts off (`oxos_sdk.h` §9) |
+| Debuggers | `oxos_debug_port()`: attach a debugger to the kernel's traps, or register a debug transport for `oxos_gdb.xos`; polled, interrupts off (`oxos_sdk.h` §9); for a crash dump, `oxos_bug_check_status` (the bug-check screen's status lines) and `oxos_file_sectors` (a file's sectors on the disk) |
 | Extension list | `oxos_extension_count()`, `oxos_extension_info()`: every extension of this launch with its state bits; `oxos_extension_set_state()` sets your own (high 16) bits |
 | The C library | `strlen`, `strcmp`, `strcasecmp`, `strchr`, `strstr`, `strlcpy`, `snprintf`, `strtoul`, `memcpy`, `memset`, `toupper`, `isdigit`, ... |
 | The kernel | every Xbox kernel function by name, as `include/oxos_kernel.h` declares it (`NtReadFile`, `KeTickCount`, `HalWriteSMBusValue`, ...) |
@@ -123,6 +123,10 @@ Each part is explained where `include/oxos_sdk.h` declares it.
   and may run on several of the title's threads at once (`InterlockedIncrement`).
 - **The `Rtl*` functions** are for hooking; your own code uses the C library.
 - **No floating point, MMX or SSE:** the kernel does not save those registers for extensions (the build rules turn them off).
+- **Crash dumps:** with crash dumps on (`save_crash_dump = yes` for `oxos_gdb`), a crash saves the console's memory, and `tools/oxos_crash_dump.py
+  report --symbols FOLDER` in the OXOS repository reads it back to your extension's source lines when `FOLDER` has `NAME.dwarf.elf`. Build with
+  `make OXOS_OBJCOPY=llvm-objcopy OXOS_GNU_OBJCOPY=objcopy` (both on the PATH) for it: `NAME.dwarf.elf` beside `NAME.xos`, which is the same link without
+  the debug information (and with frame pointers, so backtraces get through your functions).
 - **C++:** classes, virtual functions and `new`/`delete` work (`new` takes the kernel's pool and gives `nullptr` when it is full: check it; free what you
   allocate before your title ends). No exceptions, RTTI or static constructors. Large local arrays work, but kernel stacks are small: keep big buffers in pool
   memory or globals.

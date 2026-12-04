@@ -67,6 +67,8 @@ def main():
     ap.add_argument("--base", required=True, type=lambda s: int(s, 0))
     ap.add_argument("--out", required=True)
     ap.add_argument("--linker", default="lld-link")
+    ap.add_argument("--objcopy", default="llvm-objcopy", help="strips the debug info for the image")
+    ap.add_argument("--gnu-objcopy", default="objcopy", help="writes OUT's .dwarf.elf, the debug info as ELF for gdb")
     ap.add_argument("--cc", default="clang")
     ap.add_argument("--nm", default=find_llvm_nm())
     ap.add_argument("objects", nargs="+")
@@ -86,13 +88,17 @@ def main():
         lines.append(f'    .globl "{name}"\n    .set "{name}", {address:#x}\n')
     if errors:
         sys.exit("link_kernel_modules.py: the kernel modules use\n  " + "\n  ".join(errors))
+    debug = os.path.splitext(a.out)[0] + ".dbg.exe"
     with tempfile.TemporaryDirectory() as work:
         source, symbols = os.path.join(work, "kernel_symbols.S"), os.path.join(work, "kernel_symbols.obj")
         open(source, "w").write("// The kernel's addresses for the kernel modules (tools/link_kernel_modules.py).\n" + "".join(lines))
         subprocess.run([a.cc, "--target=i386-pc-win32", "-c", source, "-o", symbols], check=True)
         subprocess.run([a.linker, "/DRIVER", "/NODEFAULTLIB", "/ENTRY:XkKernelModulesEntry", "/SUBSYSTEM:NATIVE", f"/BASE:{a.base:#x}", "/FIXED", "/ALIGN:0x20",
-                        "/FILEALIGN:0x20", "/MERGE:.rdata=.text", "/MERGE:.bss=.data", "/SAFESEH:NO", "/Brepro", "/DEBUG:NONE",
-                        f"/MAP:{os.path.splitext(a.out)[0]}.map", f"/OUT:{a.out}"] + a.objects + [symbols], check=True)
+                        "/FILEALIGN:0x20", "/MERGE:.rdata=.text", "/MERGE:.bss=.data", "/SAFESEH:NO", "/Brepro", "/DEBUG:DWARF", "/OPT:REF", "/OPT:ICF",
+                        f"/MAP:{os.path.splitext(a.out)[0]}.map", f"/OUT:{debug}"] + a.objects + [symbols], check=True)
+    # The image is the link stripped of its debug info, so the symbols (OUT.dwarf.elf, for crash dumps) have its addresses by construction.
+    subprocess.run([a.objcopy, "--strip-all", debug, a.out], check=True)
+    subprocess.run([a.gnu_objcopy, "-O", "elf32-i386", debug, os.path.splitext(a.out)[0] + ".dwarf.elf"], check=True)
     print(f"{a.out}: kernel modules at {a.base:#x}, {len(lines)} kernel symbols")
 
 

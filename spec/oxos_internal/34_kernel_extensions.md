@@ -650,8 +650,8 @@ ordinal up to the highest, used or not, and resident: titles read it):
 | 367-382 | the C library | up, into 383-389 |
 | 383-389 | spare | — |
 | 390-399 | the compiler's 64-bit helpers | down, into 389-383 |
-| 400-413 | OXOS's own functions: the disk tools (400-401), files, titles and reset, pads, toasts, debugging | up, into 414-437 |
-| 414-437 | spare | — |
+| 400-415 | OXOS's own functions: the disk tools (400-401), files, titles and reset, pads, toasts, debugging, crash dumps (414-415) | up, into 416-437 |
+| 416-437 | spare | — |
 | 438-441 | OXOS's extension functions: the log line, the extension's state, the extension list | — |
 | 442- | OXOS's next functions | at the end, costing only what they use |
 
@@ -666,6 +666,7 @@ XODK). The others moved in 1.1 (§4.2); before it the C library and the helpers 
 | 400-401 | `oxos_disk_format`, `oxos_disk_delete_partitions` (`stdcall`) | `storage::FormatHardDisk` and `storage::DeleteHardDiskPartitions`, for the dashboard's tools (spec/oxos_internal/30 §1); `oxos_kernel.h` does not declare them for extensions |
 | 402-405 | `oxos_file_open`, `oxos_file_create`, `oxos_file_delete` and the SDK's renames' `oxos_handle_rename` (`cdecl`) | the kernel's own `io::OpenFile`, `io::CreateFile`, `io::DeleteFile` and `io::RenameFile`, exported as they are (user, 2026-11-14: the kernel's code unchanged). The SDK's other file and folder functions (§5.1) are built on them |
 | 406-413 | `oxos_title_launch`, `oxos_console_reset` (§7.3), `oxos_pad_state`, `oxos_pad_report` (§7.3, spec/oxos_internal/50 §4.2), `oxos_toast_enqueue`, `oxos_toast_enqueue_wait` (spec/oxos_internal/36), `oxos_debug_port` (spec/oxos_internal/51), `oxos_trap_handler` (spec/oxos_internal/50 §4.1) (`cdecl`) | the kernel's own functions, as above |
+| 414-415 | `oxos_bug_check_status`, `oxos_file_sectors` (`cdecl`) | for crash dumps: the bug-check screen's last two lines (`user_interface::ShowBugCheckStatus`), an open file's sectors on the disk (`filesystems::GetFileSectors`) |
 | 438 | `oxos_extension_log(Context, Text)` (`stdcall`) | `extensions::WriteExtensionLog`: one line of `oxos_log`, `[SECTION] Text`, to where `Context->LogTarget` says: the debug log (`diagnostics::LogLine`) and/or `C:\OXOS\log\extensions.log` (spec/oxos_internal/35); extensions name no file, so they cannot write outside it. The SDK's own: `oxos_kernel.h` leaves it out |
 | 439-441 | `oxos_extension_set_state`, `oxos_extension_count`, `oxos_extension_info` (`cdecl`) | the extension list (§4.5) |
 

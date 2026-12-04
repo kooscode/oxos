@@ -405,6 +405,8 @@ EXPORTS
     oxos_toast_enqueue_wait                      @411 NONAME
     oxos_debug_port                              @412 NONAME
     oxos_trap_handler                            @413 NONAME
+    oxos_bug_check_status                        @414 NONAME
+    oxos_file_sectors                            @415 NONAME
     _oxos_extension_log@8                        @438 NONAME
     oxos_extension_set_state                     @439 NONAME
     oxos_extension_count                         @440 NONAME

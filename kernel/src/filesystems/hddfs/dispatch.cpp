@@ -1,6 +1,9 @@
 // FATX: IRP dispatch — create, cleanup/close, read/write, information, directory and volume queries (spec/stock/04b).
 #include <filesystems/hddfs/hddfs.h>
 #include <diagnostics/diagnostics.h>
+#include <hardware/ide/ide.h>
+#define OXOS_SDK_IN_KERNEL // oxos_sdk.h without oxos_kernel.h: the kernel has its own types
+#include <oxos_sdk.h>
 
 namespace xk::filesystems {
 
@@ -1068,5 +1071,52 @@ DRIVER_OBJECT HDDFSDriverObject = {
     {HDDFSFsdCreate, HDDFSFsdClose, HDDFSFsdReadWrite, HDDFSFsdReadWrite, HDDFSFsdQueryInformation, HDDFSFsdSetInformation, HDDFSFsdFlushOrDeviceControl,
      HDDFSFsdQueryVolumeInformation, HDDFSFsdDirectoryControl, HDDFSFsdFileSystemControl, HDDFSFsdFlushOrDeviceControl, IoInvalidDeviceRequest,
      IoInvalidDeviceRequest, HDDFSFsdCleanup}};
+
+
+// Export 415, oxos_file_sectors (spec/oxos_internal/53 §8.2): the open File's place on the hard disk, as runs of absolute sectors of the whole disk, in file
+// order: each cluster's sectors (HDDFSClusterOffset) from the volume's device's start on the disk, contiguous clusters merged. STATUS_BUFFER_TOO_SMALL (Count:
+// the runs needed) when there are more than MaxRuns.
+NTSTATUS GetFileSectors(HANDLE File, OXOS_SECTOR_RUN *Runs, ULONG MaxRuns, ULONG *Count) {
+    PFILE_OBJECT fo;
+    NTSTATUS status = ObReferenceObjectByHandle(File, &IoFileObjectType, (PVOID *)&fo);
+    if (!NT_SUCCESS(status))
+        return status;
+    status = STATUS_INVALID_DEVICE_REQUEST;
+    if (fo->DeviceObject && fo->DeviceObject->DriverObject == &HDDFSDriverObject && fo->FsContext) {
+        HDDFS_VOLUME *v = HDDFSVolume(fo->DeviceObject);
+        auto f = (HDDFS_FCB *)fo->FsContext;
+        HDDFSAcquireVolume(v);
+        if (!(f->Flags & (FCB_DIRECTORY | FCB_VOLUME | FCB_ROOT)) && v->TargetDevice && v->TargetDevice->DeviceExtension) {
+            LONGLONG base = ((PIDE_DISK_EXTENSION)v->TargetDevice->DeviceExtension)->PartitionInformation.StartingOffset.QuadPart;
+            ULONG perCluster = v->BytesPerCluster >> 9, n = 0, cluster = f->FirstCluster;
+            ULONGLONG clusters = (HDDFSFileSize64(f) + v->BytesPerCluster - 1) >> v->ClusterShift;
+            status = STATUS_SUCCESS;
+            for (ULONGLONG i = 0; i < clusters && NT_SUCCESS(status); i++) {
+                if (!HDDFSIsValidCluster(v, cluster)) {
+                    status = (NTSTATUS)0xC0000102; // STATUS_FILE_CORRUPT_ERROR
+                    break;
+                }
+                ULONGLONG sector = (ULONGLONG)(base + HDDFSClusterOffset(v, cluster)) >> 9;
+                if (n && n <= MaxRuns && Runs[n - 1].FirstSector + Runs[n - 1].Sectors == sector) {
+                    Runs[n - 1].Sectors += perCluster;
+                } else {
+                    if (n < MaxRuns) {
+                        Runs[n].FirstSector = sector;
+                        Runs[n].Sectors = perCluster;
+                    }
+                    n++;
+                }
+                if (i + 1 < clusters)
+                    status = HDDFSNextCluster(v, f, cluster, &cluster);
+            }
+            *Count = n;
+            if (NT_SUCCESS(status) && n > MaxRuns)
+                status = STATUS_BUFFER_TOO_SMALL;
+        }
+        HDDFSReleaseVolume(v);
+    }
+    ObfDereferenceObject(fo);
+    return status;
+}
 
 } // namespace xk::filesystems

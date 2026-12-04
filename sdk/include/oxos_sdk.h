@@ -407,6 +407,19 @@ typedef struct OXOS_DEBUG_PORT {
 // The kernel's debug port (kernels after 0.5.9; an older one has no such export and does not load the extension).
 const OXOS_DEBUG_PORT *oxos_debug_port(void);
 
+// For a crash dump (spec/oxos_internal/53), the kernels after 0.6.4:
+// Export 414: the bug-check screen's two status lines become Line1 (centred, the title's size) and Line2 (centred; a line of the same length redraws only
+// the characters that changed), 45 characters each at most. Before the screen is up (a debugger's StopOnBugCheck): the lines it comes up with instead of
+// "SAFE TO POWER OFF" / "Take a photo and submit a GitHub Issue".
+void oxos_bug_check_status(const char *Line1, const char *Line2);
+// Export 415: an open file's place on the hard disk, as runs of absolute sectors of \Device\Harddisk0\Partition0 (the whole disk), in file order, on its
+// FATX and exFAT volumes. STATUS_BUFFER_TOO_SMALL, with *Count the runs needed, when there are more than MaxRuns.
+typedef struct OXOS_SECTOR_RUN {
+    ULONGLONG FirstSector; // the run's first sector on the disk
+    ULONG Sectors;         // how many follow
+} OXOS_SECTOR_RUN;
+NTSTATUS oxos_file_sectors(HANDLE File, OXOS_SECTOR_RUN *Runs, ULONG MaxRuns, ULONG *Count);
+
 // Exports 439-441: the extensions this launch knows of (spec/oxos_internal/34 §4.5), for titles (by ordinal) and extensions: each section of
 // C:\OXOS\oxos_extensions.ini in its order, then each .xos in C:\OXOS\extensions\ that no section names. Empty in safe mode and without the list file.
 // State: the low 16 bits are the kernel's, the same for every extension; the high 16 bits are the extension's own, which it sets while it runs

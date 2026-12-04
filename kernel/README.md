@@ -146,6 +146,47 @@ To find a value (the ammo in a game): `find` the number on screen, change it in 
 - Pausing stops the whole console; Ctrl-C (F6) breaks into a running title.
 - How it works: spec/oxos_internal/51 (the debugger) and 52 (the network).
 
+## Crash dumps: the console's memory at a crash
+A user who can reproduce a crash turns crash dumps on; the console then saves all of its memory when the kernel stops, and you read it on a PC back to the
+line of code, its arguments and local variables, and every thread (spec/oxos_internal/53).
+
+### Turn them on (any console, any title)
+1. `C:\OXOS\oxos_extensions.ini`, under `[oxos_gdb]`: `enabled = yes`.
+2. `C:\OXOS\extensions\oxos_gdb.ini`: `save_crash_dump = yes` (`crash_dumps_kept = 5`: how many are kept).
+3. From the next title on, `C:\OXOS\crash\oxos_next_crash_dump.reserved` is kept ready (the size of the console's memory); a full disk shows the toast
+   `Crash Dump Disabled - Disk Full!`.
+
+<table>
+<tr>
+<td width="50%"><img width="100%" src="../docs/oxos_kernel_panic_crash_dump.png" alt="OXOS KERNEL PANIC: the bug check, the exception, the parameters and the title, then SAFE TO POWER OFF, Crash dump saved - please submit GitHub Issue"></td>
+<td width="50%"><img width="100%" src="../docs/oxos_crash_dump_toast.jpg" alt="The next start: the toast Crash Dump Available! over the dashboard"></td>
+</tr>
+<tr>
+<td align="center"><em>The crash: the dump is saved, safe to power off</em></td>
+<td align="center"><em>The next start: the dump is kept</em></td>
+</tr>
+</table>
+
+At a crash the screen says `DO NOT POWER OFF` / `Saving Crash Dump : 45%` for a few seconds, then `SAFE TO POWER OFF` (left). After the power cycle the
+next start keeps the dump as `C:\OXOS\crash\oxos_crash_dump_2026-12-04_06-03-31.crash`, named after the crash's date and time (UTC), and says
+`Crash Dump Available!` (right). Every `.crash` file there is a dump; `oxos_next_crash_dump.reserved` is the space kept for the next one. Copy it off with
+FTP (XODK Dash), zip it (64 MB zips to about 12 MB) and attach it to a GitHub issue. With gdb attached the console waits for it instead of saving a dump;
+without `oxos_gdb` the screen asks for a photo (`Take a photo and submit a GitHub Issue`).
+
+### Read one
+Each release has `oxos_vX.Y.Z_debug_symbols.zip` beside it: every kernel's and shipped extension's debug information (its README tells the whole story).
+```sh
+git checkout vX.Y.Z                                     # the source the release was built from
+python3 -I ../tools/oxos_crash_dump.py report oxos_crash_dump_2026-12-04_06-03-31.crash --symbols oxos_vX.Y.Z_debug_symbols.zip --source .. -o report.txt
+```
+The report: the cause in words (`access violation at 0x80021f7f (oxoskrnl+0x11f7f), a write to 0x00000010`), the crashing thread's frames with source
+lines, arguments and locals, the source around the crash, the registers, and every thread's backtrace. The kernel's symbols are found by the PE time stamp
+the dump records. Your own builds: `--symbols ../build/kernel/release` (any build folder: every kernel build has its `oxoskrnl.dwarf.elf`), and
+`--symbols FOLDER` with an extension's `NAME.dwarf.elf`. `info` shows the dump's header alone; `core -o dump.core` makes an ELF core for gdb by hand.
+
+To make one on purpose: the test extension `tests/extensions/crash_now.cpp` (`crash_kind = kernel`, `exception` or `bugcheck`, when
+`C:\OXOS\crash\crash_now` exists). `make test_crash_dump` runs the whole path in xemu.
+
 ## What the image contains
 - OXOS's code, Cromwell's X-codes and EEPROM key states (GPL-2.0) and Intel's CPU microcode ([`../THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md)).
 - No Microsoft code. Microsoft-derived data: the video encoder and pad calibration tables, and the retail certificate key, so saves and System Link work with

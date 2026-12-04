@@ -8,6 +8,7 @@
 #include <gdb_stub/network_transport.h>
 #include <network/network_card.h>
 #include "title_network.h"
+#include "crash_dump.h"
 #include <gdb_stub/serial_transport.h>
 
 using namespace oxos;
@@ -38,7 +39,8 @@ static PUCHAR Descriptors;          // the card's descriptors (one uncached page
 static PUCHAR Frames;               // its frame buffers
 static ULONG FramesSize;            // their size
 static ULONG ReceiveBuffers;        // how many of them receive: RECEIVE_BUFFERS, or FEWER_RECEIVE_BUFFERS until GrowFrameBuffers
-static OXOS_DEBUGGER Hooks;         // the stub's hooks as attached, TitleLoaded through TitleLoadedHook
+static OXOS_DEBUGGER Hooks;         // the stub's hooks as attached: TitleLoaded through TitleLoadedHook, the crash through the crash dump's hooks
+static OXOS_DEBUGGER StubHooks;     // the stub's own hooks, which those pass on to
 alignas(4) static UCHAR ServiceDpcStorage[0x1C]; // a KDPC (the SDK declares the type only): the network's DPC while the title runs
 static PUCHAR TcpBuffers;           // the TCP connections' buffers
 static bool NetworkRunning;         // the network transport runs (registered with the port, alone or in BOTH_TRANSPORTS)
@@ -304,6 +306,25 @@ static void TitleLoadedHook(const char *Path) {
     gdb_stub::Debugger().TitleLoaded(Path);
 }
 
+// A crash, for the crash dump (crash_dump.h, spec/oxos_internal/53): the exception nothing handled, the bug check, and after its screen the dump (when no
+// gdb client is attached: one that is looks at the console itself), then the stub's wait for gdb as before.
+static BOOLEAN StopOnUnhandledExceptionHook(OXOS_TRAP_FRAME *Frame) {
+    crash_dump::RememberException(Frame);
+    return StubHooks.StopOnUnhandledException(Frame);
+}
+
+static void StopOnBugCheckHook(ULONG Code) {
+    crash_dump::RememberBugCheck(Code);
+    if (!gdb_stub::IsClientAttached()) // no gdb looking at the console: a dump, announced before the screen comes up
+        crash_dump::AnnounceDump();
+    StubHooks.StopOnBugCheck(Code);
+}
+
+static void WaitAfterBugCheckHook(void) {
+    crash_dump::WriteAtCrash(*Port); // when announced at the stop
+    StubHooks.WaitAfterBugCheck();
+}
+
 static BOOLEAN ExtensionStart(void) {
     Port = oxos_debug_port();
     if (!Port || Port->Size < sizeof(OXOS_DEBUG_PORT)) {
@@ -332,8 +353,16 @@ static BOOLEAN ExtensionStart(void) {
     const char *symbols = oxos_setting("title_symbols");
     if (symbols && symbols[0] && !session.TitleSymbols[0])
         strlcpy(session.TitleSymbols, symbols, sizeof(session.TitleSymbols));
+    if (IsSettingOn("save_crash_dump")) {
+        ULONG kept = oxos_setting_number("crash_dumps_kept", 5);
+        crash_dump::Prepare(kept < 1 ? 1 : kept > 9 ? 9 : kept);
+    }
     Hooks = gdb_stub::Debugger();
+    StubHooks = Hooks;
     Hooks.TitleLoaded = TitleLoadedHook;
+    Hooks.StopOnUnhandledException = StopOnUnhandledExceptionHook;
+    Hooks.StopOnBugCheck = StopOnBugCheckHook;
+    Hooks.WaitAfterBugCheck = WaitAfterBugCheckHook;
     if (!NT_SUCCESS(Port->AttachDebugger(&Hooks))) {
         gdb_stub::PrepareForUnload();
         oxos_log("Another debugger is attached (a GDB=1 kernel's own).");
@@ -380,6 +409,7 @@ static void ExtensionRunLoop(void) {
 // The title ends: the stub's int3s and debug registers come out of memory before its code goes away; the session keeps them for the next title.
 static void ExtensionTerminate(void) {
     Port->DetachDebugger(&Hooks);
+    crash_dump::Release();
     gdb_stub::PrepareForUnload();
     if (NetworkRunning) {
         title_network::Withdraw(); // before the title's shutdown routines, which call its drain method (spec/oxos_internal/34 §4.3)

@@ -62,6 +62,10 @@ C:\OXOS\                                  primary OXOS folder, it's auto created
 │   ├── extensions.log                    ✅ (+ extensions_1.log, _2, … older parts)
 │   └── selftest.log                      ✅ self-test builds only
 │
+├── crash\                                ✅ with save_crash_dump = yes in oxos_gdb.ini (53)
+│   ├── oxos_next_crash_dump.reserved     ✅ the reserved file (16 KB + the console's memory): a crash writes the dump into it
+│   └── oxos_crash_dump_YYYY-MM-DD_HH-MM-SS.crash  ✅ saved dumps, named after the crash's date and time at the next start (crash_dumps_kept, 5)
+│
 └── cache\                                ✅ made at every cold boot; the kernel's own, safe to delete
     ├── oxos_kernel.cache                 ✅ the kernel modules, rewritten at every cold boot (43)
     ├── oxos_sound_recovery.bin           ✅ the launch a frozen sound codec's power cycle interrupted, made again at the cold boot after it (46 §3)
@@ -107,6 +111,17 @@ oxos_vX.Y.Z.zip
 ├── LICENSE                               OXOS's licence, GPL-2.0
 ├── THIRD_PARTY_NOTICES.md                what OXOS's files contain besides OXOS's own code, and its licences
 └── XODK_LICENSES\                        XODK_LICENSE (XODK's MIT licence), XODK_THIRD_PARTY.md (what the programs built with XODK link), the licence texts
+```
+
+Beside it, for whoever reads crash dumps (users never need it; spec oxos_internal/53 §11):
+```
+oxos_vX.Y.Z_debug_symbols.zip
+└── oxos_vX.Y.Z_debug_symbols\
+    ├── README.md                         getting a crash dump, reading it (kernel/settings/debug_symbols_readme.md)
+    ├── oxos_crash_dump.py                the dump reader (tools/oxos_crash_dump.py)
+    ├── symbols.json                      each BIOS image's kernel by its PE time stamp
+    ├── kernels\IMAGE\                    oxoskrnl.dwarf.elf, kernel_modules.dwarf.elf and their maps, for each of the six BIOS images' four kernels
+    └── extensions\                       NAME.dwarf.elf for each shipped extension
 ```
 
 ## On a USB stick used as a memory unit ⬜

@@ -14,6 +14,8 @@ struct FSCACHE_EXTENSION {
 XBAPI ULONG NTAPI FscGetCacheSize();
 XBAPI NTSTATUS NTAPI FscSetCacheSize(ULONG NumberOfCachePages);
 
+struct OXOS_SECTOR_RUN; // oxos_sdk.h
+
 namespace xk::filesystems {
 
 // The cache partitions' formats from C:\OXOS\cache\oxos_cache_partitions.cache, on an exFAT disk (filesystems/hddfs/volume_exfat.cpp): at a cold boot,
@@ -48,6 +50,8 @@ NTSTATUS XdvdfsMountVolume(PDEVICE_OBJECT TargetDevice);
 void HDDFSRememberTitleFolder();
 // The title deleted \??\D: (to link it elsewhere): the folder reports the disk's own sector size again.
 void HDDFSForgetTitleFolder();
+// Export 415, oxos_file_sectors (spec/oxos_internal/53 §8.2): an open file's runs of absolute sectors on the hard disk (OXOS_SECTOR_RUN, oxos_sdk.h).
+NTSTATUS GetFileSectors(HANDLE File, ::OXOS_SECTOR_RUN *Runs, ULONG MaxRuns, ULONG *Count);
 // [storage] show_exfat_as_fatx = yes (read at a cold boot): an exFAT volume names its file system "FATX", not "exFAT" (spec/oxos_internal/05 §3.1).
 extern XK_PERSIST bool ExfatShownAsFatx;
 

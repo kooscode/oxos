@@ -44,6 +44,13 @@ The extensions' names come from their .xos files: in gdb,
   set solib-search-path OXOS/extensions
 VS Code and more: kernel/README.md, "Debugging with gdb or VS Code".
 
+CRASH DUMPS (for bug reports)
+With save_crash_dump = yes in C:\OXOS\extensions\oxos_gdb.ini (and oxos_gdb
+on), a crash saves the console's memory to C:\OXOS\crash\ (wait for "SAFE TO
+POWER OFF"). Next start: "Crash Dump Available!". Zip the dump,
+oxos_crash_dump_DATE_TIME.crash (the crash's date and time, UTC; 64 MB
+zips to about 12 MB), and attach it to a GitHub issue.
+
 EXFAT DISKS
 Titles see an exFAT disk as exFAT; for one that needs FATX:
 show_exfat_as_fatx = yes under [storage] in C:\OXOS\oxos_settings.ini.

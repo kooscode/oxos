@@ -26,6 +26,7 @@ Each phase boots xemu on a copy of the default hard disk (the xemu-dashboard ima
 | `make test_gdb` | a `GDB=1` kernel's stub driven as gdb does: breakpoints, Ctrl-C, threads, steps, watchpoints, `vRun`, a crash, a bug check (about 10 s) |
 | `make test_gdb_extension` | the same with `oxos_gdb.xos` on the release kernel, through `tools/gdb_bridge.py` (spec oxos_internal/51 §3; about 15 s) |
 | `make test_gdb_network` | the same over xemu's network, no bridge (spec oxos_internal/52; about 15 s) |
+| `make test_crash_dump` | crash dumps (spec oxos_internal/53): oxos_gdb with save_crash_dump = yes and the test extension crash_now on xemu's FATX disk: a bug check, the next boot keeping it under its crash's date and time, an exception, the rotation; the dump read back and opened in gdb, and `tools/oxos_crash_dump.py report` with the build's debug symbols naming the crash's source line (about 6 minutes) |
 | `make test_memory` | the memory the kernel gives a title (its free pages and its own), with and without the "limit to 64 MB" flag; `MEMORY=128`, `MEMORY_BIOS=...` |
 | `make image_test` / `run_image_test` | the image test title ([`image_test_title/`](image_test_title/README.md)); not in the regression |
 
