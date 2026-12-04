@@ -13,6 +13,7 @@ constexpr uint32_t ROOM_WAIT_MS = 2000;  // how long a write waits for room in T
 constexpr uint32_t FLUSH_WAIT_MS = 1000; // how long Flush and Stop wait for gdb to acknowledge what was sent
 
 STATE *State;                    // the caller's, from Start
+bool StaticAddress;              // this launch's address is the caller's own (KnownIp: static_ip), not DHCP's: Stop does not keep it
 volatile bool InStack;           // the stack is in use (a clock tick that finds it so leaves it alone)
 volatile bool Servicing;         // Service is running (its DPC)
 void (*ServiceRequest)();        // SetServiceRequest's: polling is deferred to the caller's DPC while the target runs
@@ -147,8 +148,9 @@ bool Start(STATE &NewState, network::NETWORK_SETTINGS &Settings) {
     Settings.TcpIdleMs = 0; // gdb may stay quiet for as long as the title runs
     Settings.Resume = resume;
     static const uint8_t none[4] = {};
-    if (resume && memcmp(Settings.KnownIp, none, 4) == 0)
-        memcpy(Settings.KnownIp, NewState.Ip, 4); // the last launch's address (from DHCP): no new request
+    StaticAddress = memcmp(Settings.KnownIp, none, 4) != 0;
+    if (resume && !StaticAddress)
+        memcpy(Settings.KnownIp, NewState.Ip, 4); // the last launch's DHCP address, if it had one: no new request
     if (!network::StartNetwork(Settings))
         return false;
     NewState.Magic = STATE_MAGIC;
@@ -161,7 +163,9 @@ void Stop() {
         return;
     InStack = true;
     SendAll();
-    network::GetIpAddress(State->Ip);
+    // Only DHCP's address is kept for the next launch: not a static one (static_ip may be empty by then) nor the link-local fallback (DHCP may answer).
+    if (StaticAddress || network::NetworkState() != network::NetLeased || !network::GetIpAddress(State->Ip))
+        memset(State->Ip, 0, sizeof(State->Ip));
     network::StopNetwork();
     State = nullptr;
     InStack = false;

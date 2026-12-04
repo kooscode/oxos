@@ -157,7 +157,8 @@ A quick reboot (a title launch) does not lose the connection:
   (sequence numbers, peer, window) and the address stay in the extension's state page (`network_transport::STATE`, after gdb's session). The lesson of the
   removed network log (§4.4): nothing of the network may be running when the kernel's quick reboot path takes the card over.
 2. **The kernel's quick reboot resets the card's descriptor engine** (spec 25 §7.1), as it does for every launch.
-3. **The extension's start** (before the title's entry point): the card is set up from scratch with the same addresses; the kept address is used without DHCP,
+3. **The extension's start** (before the title's entry point): the card is set up from scratch with the same addresses; the kept address is used without DHCP
+  (only a DHCP lease is kept, never a static address or the link-local fallback: emptying `static_ip` brings DHCP back at the next launch, 2026-12-04),
   the TCP connections carry on with empty buffers and fresh timers (`NETWORK_SETTINGS::Resume`), and the debugger says `stub ready` as on serial. Measured on
   a 1.4: three `vRun` relaunches in a row, each new launch's library stop 0.7 s after the request, on the same connection.
 4. A cold boot ends everything: gdb reconnects.

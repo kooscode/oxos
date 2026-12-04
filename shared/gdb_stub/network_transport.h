@@ -7,13 +7,15 @@
 
 namespace oxos::gdb_stub::network_transport {
 
-constexpr uint32_t STATE_MAGIC = 0x3154454E; // "NET1": STATE::Magic once the transport has run with this layout
+// "NET2": STATE::Magic once the transport has run with this layout. NET2 (2026-12-04): Ip is only ever a DHCP lease; a NET1 state may hold a static
+// address that static_ip no longer asks for, so it is not resumed (one DHCP request after the update).
+constexpr uint32_t STATE_MAGIC = 0x3254454E;
 constexpr uint32_t CONNECTIONS = 2;          // gdb's connection, and room for a new one while an old one has not ended yet
 
 // What carries the connection from one launch to the next: kept by the caller in memory that survives quick reboots (the extension's state page).
 struct STATE {
     uint32_t Magic;                                                      // STATE_MAGIC: the rest is valid
-    uint8_t Ip[4];                                                       // the address the stack had: no DHCP again at the next launch
+    uint8_t Ip[4];                                                       // DHCP's address, used again without DHCP at the next launch; else 0.0.0.0
     int32_t Connection;                                                  // gdb's connection (-1: none)
     alignas(4) uint8_t Tcp[network::TcpMemorySize(CONNECTIONS)]; // the connections' state
 };
