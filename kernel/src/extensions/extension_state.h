@@ -63,8 +63,9 @@ struct XK_EXTENSION_LIST {
     OXOS_EXTENSION_INFO Entries[1]; // Count of them
 };
 constexpr ULONG XK_EXTENSION_LIST_MAX = 32; // listed sections and unlisted files together
-// The layout titles read (spec/oxos_internal/34 §4.5): 144 bytes, State at 124.
-static_assert(sizeof(OXOS_EXTENSION_INFO) == 144 && __builtin_offsetof(OXOS_EXTENSION_INFO, State) == 124);
+// The layout titles read (spec/oxos_internal/34 §4.5): 208 bytes, State at 124, StatusText at 144 (API 1.2; 1.1's entries ended there).
+static_assert(sizeof(OXOS_EXTENSION_INFO) == 208 && __builtin_offsetof(OXOS_EXTENSION_INFO, State) == 124 &&
+              __builtin_offsetof(OXOS_EXTENSION_INFO, StatusText) == 144);
 
 namespace xk::extensions {
 extern XK_EXTENSIONS_STATE *LoadedExtensions; // null when no extension is loaded
@@ -74,6 +75,9 @@ ULONG GetExtensionCount();
 BOOLEAN GetExtensionInfo(ULONG Index, OXOS_EXTENSION_INFO *Info);
 // Export 439: the calling extension's own bits (the high 16) in its list entry, found by its image base.
 void SetExtensionState(const OXOS_CONTEXT *Context, ULONG Mask, ULONG Bits);
+// Export 442: the calling extension's status line (StatusText) in its list entry, found by its image base; 63 characters kept, NULL or "" clears it.
+// It and GetExtensionInfo copy with interrupts off (one processor), so a reader never sees half of each line.
+void SetExtensionStatus(const OXOS_CONTEXT *Context, const char *Text);
 // Export 438: one line of an extension's oxos_log (extension_runtime.cpp).
 void NTAPI WriteExtensionLog(const OXOS_CONTEXT *Context, PCSZ Text);
 } // namespace xk::extensions

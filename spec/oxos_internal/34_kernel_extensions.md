@@ -176,6 +176,8 @@ refuses a descriptor whose `Context` does not point inside the extension's own i
 - A new major is needed only to change or remove something; extensions are then rebuilt with the new SDK.
 - **1.1 (2026-12-03):** the export ordinals were regrouped (§9.1), so an extension built with an SDK before 1.1 would call the wrong functions. The user chose a
   minor step, not 2.0; `OXOS_API_OLDEST_MINOR` is 1, so the kernel refuses those extensions (`API_VERSION`, §4.5) and they are rebuilt with the new SDK.
+- **1.2 (2026-12-04):** export 442 `oxos_extension_set_status` and `OXOS_EXTENSION_INFO`'s `StatusText` (§4.5). 1.1 extensions still load; a 1.2 one needs a
+  1.2 kernel.
 
 ### 4.3 The order of calls in one launch
 1. The loader reads `oxos_extensions.ini`, loads each enabled extension's image (§8) in order, and fills an `OXOS_CONTEXT` for it (§5).
@@ -257,7 +259,10 @@ from it (spec/oxos_internal/51 §3.5). Titles find the exports by ordinal; a sto
   the high 16 bits of its own entry (found by its image base) become those of `Bits`, atomically, at any IRQL, from `Start` on. The kernel's bits stay.
 - **The entries**, in this order: each section of `oxos_extensions.ini` the parser accepted (§3.1), then each `.xos` in `C:\OXOS\extensions\` that no
   section names; up to 32. Empty in safe mode (B at boot) and without `oxos_extensions.ini`. Built before the loads (an extension's `Start` can set its
-  bits), in one pool block of the entries' size (144 bytes each), which the title's quick reboot frees; the folder is listed once per launch.
+  bits), in one pool block of the entries' size (208 bytes each since API 1.2), which the title's quick reboot frees; the folder is listed once per launch.
+- **`void oxos_extension_set_status(const OXOS_CONTEXT *Context, const char *Text)`** (442, API 1.2), for extensions: its own entry's `StatusText`, 63
+  characters kept, replaced at each call (NULL or empty clears it); any IRQL. It and `oxos_extension_info` copy with interrupts off (one processor), so a
+  reader sees the old line or the new one, never a mix. For dashboards: `oxos_gdb` puts its network address there (spec/oxos_internal/52 §8).
 
 | `OXOS_EXTENSION_INFO` | |
 |---|---|
@@ -268,6 +273,7 @@ from it (spec/oxos_internal/51 §3.5). Titles find the exports by ordinal; a sto
 | `State` | the bits below (low 16) and the extension's own (high 16, its spec) |
 | `Reason`, `Status` | FAILED: why (below); `Status` the read's NTSTATUS for NOT_READ |
 | `Base`, `ImageSize` | LOADED: its image |
+| `StatusText[64]` | API 1.2: the extension's own status line (export 442), else empty; a 1.1 kernel fills 144 bytes and leaves it as the caller had it |
 
 | Bit (low 16: the kernel's) | Value | Set when |
 |---|---|---|
@@ -652,7 +658,7 @@ ordinal up to the highest, used or not, and resident: titles read it):
 | 390-399 | the compiler's 64-bit helpers | down, into 389-383 |
 | 400-415 | OXOS's own functions: the disk tools (400-401), files, titles and reset, pads, toasts, debugging, crash dumps (414-415) | up, into 416-437 |
 | 416-437 | spare | — |
-| 438-441 | OXOS's extension functions: the log line, the extension's state, the extension list | — |
+| 438-442 | OXOS's extension functions: the log line, the extension's state and status line, the extension list | up |
 | 442- | OXOS's next functions | at the end, costing only what they use |
 
 400, 401, 440 and 441 keep the ordinals they had before 1.1: XODK Dash calls them by ordinal (`sdk/tools/xodk_dash/console_status.hpp`, `extensions.cpp` in
@@ -669,6 +675,7 @@ XODK). The others moved in 1.1 (§4.2); before it the C library and the helpers 
 | 414-415 | `oxos_bug_check_status`, `oxos_file_sectors` (`cdecl`) | for crash dumps: the bug-check screen's last two lines (`user_interface::ShowBugCheckStatus`), an open file's sectors on the disk (`filesystems::GetFileSectors`) |
 | 438 | `oxos_extension_log(Context, Text)` (`stdcall`) | `extensions::WriteExtensionLog`: one line of `oxos_log`, `[SECTION] Text`, to where `Context->LogTarget` says: the debug log (`diagnostics::LogLine`) and/or `C:\OXOS\log\extensions.log` (spec/oxos_internal/35); extensions name no file, so they cannot write outside it. The SDK's own: `oxos_kernel.h` leaves it out |
 | 439-441 | `oxos_extension_set_state`, `oxos_extension_count`, `oxos_extension_info` (`cdecl`) | the extension list (§4.5) |
+| 442 | `oxos_extension_set_status(Context, Text)` (`cdecl`, API 1.2) | `extensions::SetExtensionStatus`: the calling extension's status line in its list entry (§4.5) |
 
 `kernel/exports.txt` names each OXOS function by its C++ name (`xk::io::OpenFile`) in its `kernel_symbol` column; `tools/gen_def.py` finds the one symbol the
 kernel's objects define for it (none, or an overload, stops the build). The kernel exports by ordinal only (no names), so every export costs the resident kernel

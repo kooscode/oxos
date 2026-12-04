@@ -52,32 +52,75 @@ static USHORT TcpPort;              // gdb's port
 static bool SerialActive;           // transport = both: gdb last talked over the serial port (else the network)
 static bool SerialUsed;             // the serial transport is on (transport = serial or both)
 static ULONG OwnState;              // the own state bits last given to the extension list
+static volatile ULONG SerialHeardAt; // KeTickCount when the serial port last brought a byte (gdb's, or a bridge's keepalive), 0: never this launch
+static bool LinkUp = true;          // the network card's link at the last check (ExtensionRunLoop, once a second)
+static ULONG LinkCheckedAt;         // KeTickCount of that check
+static char StatusShown[64];        // the status line last given to the extension list (oxos_extension_set_status)
 
 // The debugger's own bits in the extension list's State (spec/oxos_internal/51 §3.5; oxos_extension_set_state), for titles such as XODK Dash.
 constexpr ULONG OXOS_GDB_ATTACHED = 0x00010000;  // gdb is attached
 constexpr ULONG OXOS_GDB_WAIT_FOR_GDB = 0x00020000; // titles wait for gdb at their start (wait_for_gdb, or `monitor wait on`)
 constexpr ULONG OXOS_GDB_NETWORK = 0x00040000;    // the network transport runs
 constexpr ULONG OXOS_GDB_SERIAL = 0x00080000;     // the serial transport is on
-constexpr ULONG OXOS_GDB_BITS = OXOS_GDB_ATTACHED | OXOS_GDB_WAIT_FOR_GDB | OXOS_GDB_NETWORK | OXOS_GDB_SERIAL;
+constexpr ULONG OXOS_GDB_ON_NETWORK = 0x00100000; // gdb is attached over the network
+constexpr ULONG OXOS_GDB_ON_SERIAL = 0x00200000;  // gdb is attached over the serial port
+constexpr ULONG OXOS_GDB_SERIAL_HOST = 0x00400000; // a PC sent something on the serial port in the last SERIAL_HOST_MS (gdb, or a bridge's keepalive)
+constexpr ULONG OXOS_GDB_BITS = OXOS_GDB_ATTACHED | OXOS_GDB_WAIT_FOR_GDB | OXOS_GDB_NETWORK | OXOS_GDB_SERIAL | OXOS_GDB_ON_NETWORK | OXOS_GDB_ON_SERIAL |
+                                OXOS_GDB_SERIAL_HOST;
+constexpr ULONG SERIAL_HOST_MS = 10000;
+constexpr ULONG LINK_CHECK_MS = 1000;
 
 // The own bits as they are now, into the list when they changed.
 static void UpdateOwnState() {
     const auto &session = static_cast<GDB_STATE *>(oxos_state())->Session;
-    ULONG state = (gdb_stub::IsClientAttached() ? OXOS_GDB_ATTACHED : 0) | (session.WaitAtTitle ? OXOS_GDB_WAIT_FOR_GDB : 0) |
-                  (NetworkRunning ? OXOS_GDB_NETWORK : 0) | (SerialUsed ? OXOS_GDB_SERIAL : 0);
+    bool onSerial = SerialUsed && (!NetworkRunning || SerialActive); // the transport gdb talks on (with both: the one it last talked on)
+    ULONG attached = gdb_stub::IsClientAttached() ? OXOS_GDB_ATTACHED | (onSerial ? OXOS_GDB_ON_SERIAL : OXOS_GDB_ON_NETWORK) : 0;
+    ULONG heardAt = SerialHeardAt;
+    bool serialHost = heardAt && KeTickCount - heardAt < SERIAL_HOST_MS;
+    ULONG state = attached | (session.WaitAtTitle ? OXOS_GDB_WAIT_FOR_GDB : 0) | (NetworkRunning ? OXOS_GDB_NETWORK : 0) | (SerialUsed ? OXOS_GDB_SERIAL : 0) |
+                  (serialHost ? OXOS_GDB_SERIAL_HOST : 0);
     if (state != OwnState) {
         OwnState = state;
         oxos_extension_set_state(oxos_context, OXOS_GDB_BITS, state);
     }
 }
 
-// transport = both: gdb on whichever of the two it talks on; the stub's replies go back the same way.
+// A byte from the serial port, noting when one came (OXOS_GDB_SERIAL_HOST): any byte, gdb's or a bridge's keepalive (spec/oxos_internal/51 §3.5).
+static BOOLEAN ReadSerialByte(UCHAR *Byte) {
+    if (!gdb_stub::serial_transport::Transport().ReadByte(Byte))
+        return FALSE;
+    ULONG now = KeTickCount;
+    SerialHeardAt = now ? now : 1;
+    return TRUE;
+}
+
+static BOOLEAN WriteSerialByte(UCHAR Byte) {
+    return gdb_stub::serial_transport::Transport().WriteByte(Byte);
+}
+
+static BOOLEAN IsSerialHostPresent() {
+    return gdb_stub::serial_transport::Transport().IsHostPresent();
+}
+
+static void FlushSerial() {
+    gdb_stub::serial_transport::Transport().Flush();
+}
+
+// The serial transport, its reads noted.
+static const OXOS_DEBUG_TRANSPORT SERIAL_TRANSPORT = {sizeof(OXOS_DEBUG_TRANSPORT), "serial", ReadSerialByte, WriteSerialByte, IsSerialHostPresent,
+                                                      FlushSerial};
+
+// transport = both: gdb on whichever of the two it talks on; the stub's replies go back the same way. While gdb talks over the network, only the start of
+// gdb's traffic on the serial port (a packet's '$', a Ctrl-C) moves it there: other serial bytes (a bridge's keepalive, noise) are dropped, never mixed
+// into the network's packets.
 static BOOLEAN ReadEitherByte(UCHAR *Byte) {
     if (gdb_stub::network_transport::Transport().ReadByte(Byte)) {
         SerialActive = false;
         return TRUE;
     }
-    if (gdb_stub::serial_transport::Transport().ReadByte(Byte)) {
+    if (ReadSerialByte(Byte)) {
+        if (!SerialActive && *Byte != '$' && *Byte != 0x03)
+            return FALSE;
         SerialActive = true;
         return TRUE;
     }
@@ -340,7 +383,7 @@ static BOOLEAN ExtensionStart(void) {
     bool both = !serialOnly && !networkOnly;
     bool network = !serialOnly;
     gdb_stub::serial_transport::Start();
-    gdb_stub::Start(session, *Port, gdb_stub::serial_transport::Transport());
+    gdb_stub::Start(session, *Port, SERIAL_TRANSPORT);
     gdb_stub::SetStatusLine(BuildStatusLine);
     BothTransports = both;
     oxos_on_title_loaded(RememberTitle, nullptr);
@@ -372,22 +415,53 @@ static BOOLEAN ExtensionStart(void) {
     SerialUsed = !networkOnly;
     OwnState = ~0UL;
     UpdateOwnState();
+    // The status line dashboards show (spec/oxos_internal/52 §8): NAME.local until DHCP answers (UpdateNetworkStatus adds the address), serial without
+    // the network transport
+    snprintf(StatusShown, sizeof(StatusShown), NetworkRunning ? "%s.local" : "serial", HostName);
+    oxos_extension_set_status(oxos_context, StatusShown);
     const OXOS_DEBUG_TRANSPORT *transport = Port->Transport();
     oxos_log("Attached; gdb talks over the %s transport.", transport ? transport->Name : "serial");
     return TRUE;
 }
 
+// The status line for dashboards (spec/oxos_internal/52 §8): NAME.local ADDRESS:PORT while the card has its link and DHCP's address, else NAME.local,
+// so a pulled cable takes the address off until the link comes back. The link is read once a second (PhyGetLinkState), not while a title's own driver
+// has the card.
+static void UpdateNetworkStatus() {
+    ULONG now = KeTickCount;
+    if (now - LinkCheckedAt >= LINK_CHECK_MS && oxos::network::NetworkState() != oxos::network::NetTaken && gdb_stub::network_transport::LockStack()) {
+        LinkCheckedAt = now;
+        bool up = (PhyGetLinkState(TRUE) & 1) != 0; // the kernel's read (bit 0: link up), which never overlaps another caller's (a title's, the kernel's)
+        gdb_stub::network_transport::UnlockStack();
+        if (up != LinkUp)
+            oxos_log("Network: the link is %s.", up ? "back" : "down");
+        LinkUp = up;
+    }
+    char address[16];
+    gdb_stub::network_transport::AddressText(address, sizeof(address));
+    if (!LinkUp)
+        address[0] = 0;
+    if (address[0] && !AddressLogged) { // once DHCP has answered: where gdb finds the console
+        oxos_log("Network: gdb at %s:%u (%s).", address, TcpPort, HostName);
+        DbgPrint("gdb: %s.local at %s, port %u\n", HostName, address, TcpPort); // the serial log too, whatever logging_enabled says
+        AddressLogged = true;
+    }
+    char status[64];
+    if (address[0])
+        snprintf(status, sizeof(status), "%s.local %s:%u", HostName, address, TcpPort);
+    else
+        snprintf(status, sizeof(status), "%s.local", HostName);
+    if (strcmp(status, StatusShown) != 0) {
+        strlcpy(StatusShown, status, sizeof(StatusShown));
+        oxos_extension_set_status(oxos_context, status);
+    }
+}
+
 // While the title runs: the XBE gdb asked for (vRun, `monitor launch`) starts from here, at passive level.
 static void ExtensionRunLoop(void) {
     UpdateOwnState();
-    if (NetworkRunning && !AddressLogged) { // once DHCP has answered: where gdb finds the console
-        char address[16];
-        gdb_stub::network_transport::AddressText(address, sizeof(address));
-        if (address[0]) {
-            oxos_log("Network: gdb at %s:%u (%s).", address, TcpPort, HostName);
-            AddressLogged = true;
-        }
-    }
+    if (NetworkRunning)
+        UpdateNetworkStatus();
     if (NetworkRunning && !TrafficLogged) { // a title sharing the card (title_network.h): once when it attaches, once its frames go both ways
         title_network::USE use = title_network::Use();
         if (use.Attached && !SharingLogged) {

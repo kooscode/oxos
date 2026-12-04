@@ -278,6 +278,17 @@ static ULONG CheckExtensionList(void) {
         return 7;
     if (oxos_extension_info(oxos_extension_count(), &info) || oxos_extension_info(0, NULL))
         return 8;
+    oxos_extension_set_status(oxos_context, "extension_test: all good"); // its own status line (export 442), and no one else's
+    if (!FindListed("extension_test", &info) || strcmp(info.StatusText, "extension_test: all good") != 0)
+        return 10;
+    if (!FindListed("failload", &info) || info.StatusText[0])
+        return 11;
+    char longText[100];
+    memset(longText, 'x', sizeof(longText) - 1);
+    longText[sizeof(longText) - 1] = 0;
+    oxos_extension_set_status(oxos_context, longText); // 63 characters kept
+    if (!FindListed("extension_test", &info) || strlen(info.StatusText) != 63)
+        return 12;
     return 1;
 }
 

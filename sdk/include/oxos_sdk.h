@@ -447,6 +447,7 @@ typedef struct OXOS_EXTENSION_INFO {
     NTSTATUS Status;   // FAILED with NOT_READ: the read's status; else 0
     PVOID Base;        // LOADED: where its image is; else null
     ULONG ImageSize;   // LOADED: its image's size in bytes; else 0
+    char StatusText[64]; // API 1.2: its status line (oxos_extension_set_status; oxos_gdb: its address), else empty; an older kernel does not touch it
 } OXOS_EXTENSION_INFO;
 ULONG oxos_extension_count(void);
 // FALSE when Index is not below oxos_extension_count() or Info is null. Any IRQL; cheap enough to call every frame.
@@ -454,11 +455,14 @@ BOOLEAN oxos_extension_info(ULONG Index, OXOS_EXTENSION_INFO *Info);
 typedef struct OXOS_CONTEXT OXOS_CONTEXT; // this launch's context: the kernel fills it, the SDK's functions read it
 // An extension's own state bits: the bits of Mask in its list entry's high 16 bits become those of Bits (atomically; any IRQL). Context: oxos_context.
 void oxos_extension_set_state(const OXOS_CONTEXT *Context, ULONG Mask, ULONG Bits);
+// Export 442 (API 1.2): an extension's own status line in its list entry (StatusText), for dashboards that list the extensions: a short text (63 characters
+// kept), replaced at each call; NULL or "" clears it. Any IRQL; a reader sees the old line or the new one. Context: oxos_context.
+void oxos_extension_set_status(const OXOS_CONTEXT *Context, const char *Text);
 
 // --- How the macros above work: nothing here to use
 
 #define OXOS_EXTENSION_MAGIC 0x58534F58UL         // "XOSX"
-#define OXOS_API_VERSION ((1UL << 16) | 1)         // major << 16 | minor
+#define OXOS_API_VERSION ((1UL << 16) | 2)         // major << 16 | minor: 1.2 added oxos_extension_set_status and OXOS_EXTENSION_INFO's StatusText
 #define OXOS_API_OLDEST_MINOR 1                    // the oldest minor the kernel loads: 1.0 had other export ordinals (spec/oxos_internal/34 §9.1)
 #define OXOS_EXTENSION_EXPORT_NAME "oxos_extension" // the descriptor's export
 

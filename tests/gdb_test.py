@@ -162,6 +162,20 @@ class Stub:
         return bytes.fromhex(data.decode()) if re.fullmatch(rb"([0-9a-f]{2})+", data) else None
 
 
+def read_extension_status(stub, kernel_map, name):
+    """The status line of the extension list's entry called name (OXOS_EXTENSION_INFO, 208 bytes: Name at 4, StatusText at 144), read from the kernel's
+    ExtensionList through gdb; None when there is no list or no such entry."""
+    pointer = stub.memory(map_symbol(kernel_map, "?ExtensionList@extensions@xk@@3PAUXK_EXTENSION_LIST@@A"), 4)
+    count = pointer and int.from_bytes(pointer, "little") and stub.memory(int.from_bytes(pointer, "little"), 4)
+    if not count:
+        return None
+    for i in range(min(int.from_bytes(count, "little"), 32)):
+        entry = stub.memory(int.from_bytes(pointer, "little") + 4 + i * 208, 208)
+        if entry and entry[4:36].split(b"\0")[0].decode(errors="replace") == name:
+            return entry[144:208].split(b"\0")[0].decode(errors="replace")
+    return None
+
+
 def stop_eip(reply):
     """eip (register 08) from a stop reply's expedited registers."""
     m = re.search(rb"(?:^T..|;)08:([0-9a-f]{8})", reply)
@@ -339,7 +353,7 @@ def run(a, work, report):
     try:
         if a.network:  # gdb straight to the console over xemu's network
             stub = Stub(net_port, network=True)
-            answer = discover(discovery_port)
+            answer = discovered = discover(discovery_port)
             report("discovery: 'OXOS-GDB?' on UDP 2161 answers the name, port, transport and kernel (spec/oxos_internal/52 §4.5)",
                    answer.startswith("oxos_gdb name=oxos-gdb ip=") and " port=2159 transport=network " in answer and " kernel=" in answer and
                    " title_id=" in answer and " title_name=" in answer, answer)
@@ -458,6 +472,16 @@ def run(a, work, report):
             line = next((line for line in stub.lines if "gdb test: round 2 result 6 debugger" in line), "")
             state = int(line.split()[-1], 16) if line else 0
             report("extension list: oxos_gdb loaded with gdb attached (OXOS_GDB_ATTACHED)", state & 0x1000F == 0x1000F, line or "no round 2 line")
+            on, other = (0x00100000, 0x00200000) if a.network else (0x00200000, 0x00100000)  # OXOS_GDB_ON_NETWORK, OXOS_GDB_ON_SERIAL
+            report(f"extension list: gdb attached over the {'network' if a.network else 'serial port'} (OXOS_GDB_ON_{'NETWORK' if a.network else 'SERIAL'})",
+                   state & on != 0 and state & other == 0, line or "no round 2 line")
+            report(f"extension list: OXOS_GDB_SERIAL_HOST {'clear (transport = network)' if a.network else 'set (gdb talks on the serial port)'}",
+                   (state & 0x00400000 == 0) == a.network, line or "no round 2 line")
+        if a.network:  # oxos_gdb's status line for dashboards (export 442, spec/oxos_internal/52 §8): its name and address, read from the kernel's list
+            address = re.search(r" ip=(\S+)", discovered)
+            status = read_extension_status(stub, kernel_map, "oxos_gdb")
+            report("extension list: oxos_gdb's status line is its name and address (oxos_extension_set_status)",
+                   address is not None and status == f"oxos-gdb.local {address.group(1)}:2159", repr(status))
         float_checks(stub, "float registers of the FPU's owner (processor)", report)
 
         # 8. Detach: the bug check ends in the stub, which answers a debugger that comes afterwards (a release kernel prints no bug-check line: wait).

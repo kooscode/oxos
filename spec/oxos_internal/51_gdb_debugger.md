@@ -118,6 +118,18 @@ ATTACHED, LOADED with ATTACHED); a probe of gdb's port would take gdb's connecti
 | `OXOS_GDB_WAIT_FOR_GDB` | 0x00020000 | titles wait for gdb at their start (`wait_for_gdb = yes`, or `monitor wait on`) |
 | `OXOS_GDB_NETWORK` | 0x00040000 | the network transport runs (`transport = network` or `both`, the card set up) |
 | `OXOS_GDB_SERIAL` | 0x00080000 | the serial transport is on (`transport = serial` or `both`) |
+| `OXOS_GDB_ON_NETWORK` | 0x00100000 | with ATTACHED: gdb talks over the network (2026-12-04) |
+| `OXOS_GDB_ON_SERIAL` | 0x00200000 | with ATTACHED: gdb talks over the serial port; with `transport = both`, the transport gdb last talked on (2026-12-04) |
+| `OXOS_GDB_SERIAL_HOST` | 0x00400000 | a PC sent a byte on the serial port in the last 10 s: gdb's, or a serial bridge's keepalive (2026-12-04) |
+
+XODK Dash shows ON_NETWORK and ON_SERIAL as "GDB ATTACHED: LAN" and "GDB ATTACHED: SERIAL", and SERIAL_HOST as the serial port's PC being there; an
+`oxos_gdb.xos` before 2026-12-04 sets none of the three.
+
+**A serial bridge's keepalive** (a PC program holding the serial port for gdb, such as XODK's, so the console knows it is there): one NUL byte (0x00)
+every few seconds (under 10), only between gdb's packets, never inside one (from `$` to its two checksum digits). The stub drops it: while the title runs,
+only 0x03 and `$` stop it; while it is stopped, bytes between packets are skipped. With `transport = both` and gdb on the network, serial bytes other than
+`$` and 0x03 are dropped and do not move the replies to the serial port. The console sends nothing back. NUL is also safe on the Modxo, which takes 0xFD
+`P` anywhere in the stream as a press of the power button.
 
 ## 4. Debug transports
 `OXOS_DEBUG_TRANSPORT`: `ReadByte` (a byte if one has come, never waits), `WriteByte` (waits, bounded, for room; FALSE when it could not), `IsHostPresent`,

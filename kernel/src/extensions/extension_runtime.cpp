@@ -5,6 +5,7 @@
 #include <toasts/toasts.h>
 #include <extensions/extensions.h>
 #include <extensions/extension_state.h>
+#include <arch/arch.h>
 #include <core/core.h>
 #include <debugger/debug_port.h>
 #include <diagnostics/diagnostics.h>
@@ -50,9 +51,27 @@ BOOLEAN GetExtensionInfo(ULONG Index, OXOS_EXTENSION_INFO *Info) {
     if (!Info || Index >= GetExtensionCount())
         return FALSE;
     ULONG size = Info->Size < sizeof(OXOS_EXTENSION_INFO) ? Info->Size : sizeof(OXOS_EXTENSION_INFO);
-    if (size > sizeof(ULONG))
+    if (size > sizeof(ULONG)) {
+        ULONG flags = save_flags_cli(); // one processor: no status line changes halfway through the copy (SetExtensionStatus)
         memcpy((PUCHAR)Info + sizeof(ULONG), (PUCHAR)&ExtensionList->Entries[Index] + sizeof(ULONG), size - sizeof(ULONG));
+        restore_flags(flags);
+    }
     return TRUE;
+}
+
+void SetExtensionStatus(const OXOS_CONTEXT *Context, const char *Text) {
+    XK_EXTENSION_LIST *list = ExtensionList;
+    for (ULONG i = 0; Context && list && i < list->Count; i++) {
+        if (list->Entries[i].Base != Context->ImageBase)
+            continue;
+        char *status = list->Entries[i].StatusText;
+        ULONG length = Text ? strnlen(Text, sizeof(list->Entries[i].StatusText) - 1) : 0;
+        ULONG flags = save_flags_cli(); // one processor: a reader (GetExtensionInfo) sees the old line or the new one, never a mix
+        memcpy(status, Text, length);
+        status[length] = 0;
+        restore_flags(flags);
+        return;
+    }
 }
 
 void SetExtensionState(const OXOS_CONTEXT *Context, ULONG Mask, ULONG Bits) {

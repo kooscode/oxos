@@ -217,6 +217,11 @@ server and launching); XODK Dash (`C:\OXOS\apps\xodk_dash.xbe`, XODK's) has repl
 - **FTP** stays on, for anything by hand;
 - every title's exit comes back to it.
 
+**The debugger's address for the dashboard (2026-12-04):** the debugger has its own MAC and so its own address, apart from the title's (XODK Dash's FTP);
+the dashboard learns it from `oxos_gdb`'s status line in the extension list (export 442 `oxos_extension_set_status`, `OXOS_EXTENSION_INFO.StatusText`, API
+1.2, spec 34 §4.5): `NAME.local` while DHCP has not answered or the card has no link (read once a second: a pulled cable takes the address off until
+the link is back), `NAME.local ADDRESS:PORT` (`oxos-gdb.local 192.168.1.79:2159`) otherwise, `serial` without the network transport. A serial kernel's log has the same line once (`gdb: NAME.local at ADDRESS, port PORT`).
+
 ## 9. What still needs a serial line
 | Need | Why the network cannot |
 |---|---|

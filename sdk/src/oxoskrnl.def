@@ -411,3 +411,4 @@ EXPORTS
     oxos_extension_set_state                     @439 NONAME
     oxos_extension_count                         @440 NONAME
     oxos_extension_info                          @441 NONAME
+    oxos_extension_set_status                    @442 NONAME

@@ -34,7 +34,8 @@ gdb on a PC debugs titles and the kernel (OXOS\extensions\oxos_gdb.xos).
    or over the serial port (a Modxo, its logger running as
    tools/modxo/console.py log SERIAL --gdb 2159):
      gdb-multiarch -ex "target extended-remote localhost:2159"
-The debugger's IP: C:\OXOS\log\extensions.log (logging_enabled = yes).
+The debugger's IP: C:\OXOS\log\extensions.log (logging_enabled = yes), or the
+serial log (gdb: NAME.local at ADDRESS) of a serial debug BIOS.
 
 In gdb: Ctrl-C stops the title, "continue" resumes it, "monitor launch PATH"
 starts an XBE. The kernel's names: OXOS\bios\debugger_symbols\, one file per
