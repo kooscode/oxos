@@ -770,8 +770,16 @@ static void PrepareToEnterTitle() {
     hardware::video::MoveSavedDisplay();
     if (!LaunchDataPage)
         return;
-    ULONG kernelPhys = MmGetPhysicalAddress((PVOID)0x80010000);
+    ULONG kernelPhys = MmGetPhysicalAddress((PVOID)0x80010000), at = MmGetPhysicalAddress(LaunchDataPage);
+    if (at < kernelPhys)
+        return; // already there
+    // Below the kernel, as on the stock kernel; when the extensions' state pages and the kernel's page tables fill that, below the stock kernel's image end,
+    // where no title claims memory either. Left where the title made it, at the top of memory, it split the 32 MB a title's Direct3D takes from there
+    // (spec/oxos_internal/34 §8.2).
     PVOID page = MmAllocateContiguousMemoryEx(0x1000, 0, kernelPhys - 1, 0, PAGE_READWRITE);
+    if (!page)
+        page = memory::AllocateKeptMemory(0x1000, 0, OXOS_KEPT_MEMORY_HIGHEST, PAGE_READWRITE);
+    XK_SERIAL("launch: launch page at %#lx, moved to %#lx\n", at, page ? MmGetPhysicalAddress(page) : 0);
     if (!page)
         return;
     memcpy(page, LaunchDataPage, 0x1000);
@@ -817,8 +825,12 @@ NTSTATUS SwitchTitle(const char *Path) {
         return STATUS_OBJECT_NAME_NOT_FOUND;
     if (InterlockedExchange(&hardware::chipset::ConsoleStopping, 1))
         return (NTSTATUS)0x80000011; // STATUS_DEVICE_BUSY
-    // The page must survive the quick reboot whoever allocated it: a title that made its own (an XODK title started without one) does not persist it.
+    // The page must survive the quick reboot whoever allocated it: a title that made its own (an XODK title started without one) does not persist it. A new
+    // one below the stock kernel's image end, out of the next title's way (free pages only: the running title's stay put), else anywhere (moved there before
+    // the next title runs, PrepareToEnterTitle).
     auto page = (LAUNCH_DATA_PAGE *)LaunchDataPage;
+    if (!page)
+        page = (LAUNCH_DATA_PAGE *)memory::AllocateKeptMemory(0x1000, 0, OXOS_KEPT_MEMORY_HIGHEST, PAGE_READWRITE);
     if (!page)
         page = (LAUNCH_DATA_PAGE *)MmAllocateContiguousMemory(0x1000);
     if (page)
