@@ -16,6 +16,10 @@
 //
 //   [storage]
 //   show_exfat_as_fatx = yes          yes: an exFAT disk names its file system "FATX" to titles; no or missing: "exFAT" (spec/oxos_internal/05 §3.1)
+//
+//   [kernel_from_disk]
+//   kernel_from_disk_enabled = yes    yes: the kernel in flash boots the OXOS image below (spec/oxos_internal/54); no or missing: it boots itself
+//   kernel_from_disk_file = C:\OXOS\bios\bios_v0.6.7_256k.bin   the image: a full path with its drive letter, as a dashboard's; quotes allowed
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -33,6 +37,13 @@ struct BOOT_VIDEO_SETTINGS {
     bool Enabled;                     // boot_video_enabled = yes
     bool Always;                      // boot_video_always = yes
     char File[BOOT_VIDEO_MAX_FILE + 1];  // boot_video_file without quotes; empty when it is missing or too long
+};
+
+// The [kernel_from_disk] section (spec/oxos_internal/54 §2).
+struct KERNEL_FROM_DISK_SETTINGS {
+    bool Enabled;                       // kernel_from_disk_enabled = yes
+    char File[INI_REDIRECT_MAX_PATH + 1]; // kernel_from_disk_file as written, without quotes (C:\OXOS\bios\...); empty when missing or unusable
+    char Path[INI_REDIRECT_MAX_PATH + 1]; // the same as a device path (\Device\Harddisk0\Partition2\OXOS\bios\...); empty with File
 };
 
 namespace oxos::ini_file {
@@ -53,5 +64,9 @@ bool ReadShowVideoMode(const char *Text, uint32_t Length);
 
 // [storage]'s show_exfat_as_fatx (spec/oxos_internal/05 §3.1): false unless the file says "show_exfat_as_fatx = yes" (any case; the last one counts).
 bool ReadShowExfatAsFatx(const char *Text, uint32_t Length);
+
+// Reads [kernel_from_disk] (spec/oxos_internal/54 §2) into *Settings: off and empty unless the file says otherwise. kernel_from_disk_file must name a drive
+// OXOS knows (as a dashboard's path); a key given twice, the last one counts.
+void ReadKernelFromDiskSettings(const char *Text, uint32_t Length, KERNEL_FROM_DISK_SETTINGS *Settings);
 
 } // namespace oxos::ini_file

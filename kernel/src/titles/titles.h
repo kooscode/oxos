@@ -57,6 +57,19 @@ char *ReadOXOSFile(PCSZ Path, ULONG MaxSize, ULONG Tag, ULONG *Got, NTSTATUS *St
 ULONG KernelExportAddress(ULONG Ordinal);
 bool IsNetbootTitlePage(ULONG pfn);
 
+// Kernel From Disk (titles/kernel_from_disk.cpp, spec/oxos_internal/54): the flashed kernel hands the console to the OXOS image oxos_settings.ini names; the
+// disk kernel takes the record it is handed (KernelEntry's third argument) at its entry.
+constexpr ULONG KERNEL_FROM_DISK_HANDED_OVER = 0x80000000; // KernelFromDiskFlags: this kernel was handed the console by a flashed kernel
+constexpr ULONG KERNEL_FROM_DISK_BUTTONS_CHECKED = 1;      // the flashed kernel checked X and B (neither was held)
+extern volatile ULONG KernelFromDiskFlags;
+enum : ULONG { BOOTED_FROM_FLASH = 1, BOOTED_FROM_NETBOOT = 2, BOOTED_FROM_DISK = 3 };
+extern ULONG BootedFrom;                  // where this kernel came from at its cold boot: BOOTED_FROM_*
+void TakeBootRecords(ULONG Argument);     // kernel entry, cold boot: the hand-over record or the 2BL's boot source
+UCHAR *PrepareKernelFromDisk();           // while the splash shows: the image unpacked, or null
+void WriteBootRecord(const UCHAR *Stage); // C:\OXOS\cache\oxos_boot_info.ini; Stage: the image about to get the console
+void BootPreparedKernel(UCHAR *Stage);    // neither X nor B held: does not return
+void DiscardPreparedKernel(UCHAR *Stage); // X or B held
+
 } // namespace xk::titles
 
 // The import tracer (titles/title_tracer.cpp, TRACE_IMPORTS builds): its ring of calls, read by the bug check report.

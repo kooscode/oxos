@@ -14,6 +14,8 @@ const XK_KERNEL_MODULES Table = {
     xk::modules::BuildTitlePatches,
     xk::modules::CheckSoundAtQuickReboot,
     xk::modules::RestoreSoundRecoveryLaunch,
+    xk::modules::ReadKernelFromDiskSettings,
+    xk::modules::WriteBootInfo,
 };
 
 } // namespace

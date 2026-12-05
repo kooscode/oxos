@@ -37,4 +37,10 @@ bool NextLine(INI_READER *Reader, INI_LINE *Line);
 // True when the KEY line's key is Word (lower case), in any case.
 bool IsKey(const INI_LINE &Line, const char *Word);
 
+// The one writer (spec/oxos_internal/54 §5: C:\OXOS\cache\oxos_boot_info.ini): Text with the section Name's lines, from its header to the next section header,
+// replaced by "[Name]" and Body, in Out; a section the text does not have is added at its end after a blank line. Body is lines ending in '\n', written with
+// the text's line ending (CR LF when its first line ends so, else LF). Everything outside the section is kept as it is. The length written, or 0 when Out is
+// too small. The apps edit ini files with XODK's ini module instead.
+uint32_t ReplaceSection(const char *Text, uint32_t Length, const char *Name, const char *Body, char *Out, uint32_t OutSize);
+
 } // namespace oxos::ini_file

@@ -21,11 +21,29 @@ XK_EXTENSIONS_STATE *LoadedExtensions;
 XK_EXTENSION_LIST *ExtensionList;
 XK_PERSIST BOOLEAN SafeMode;
 XK_PERSIST PVOID StateIndexPage;
-#if XK_DEBUG_SERIAL
-const char KernelVersionText[] = XK_VERSION_NUMBER "-S";
-#else
-const char KernelVersionText[] = XK_VERSION_NUMBER;
-#endif
+// Written at every cold boot (SetKernelVersionText): the suffix depends on how this kernel was started (spec/oxos_internal/54 §7).
+XK_PERSIST char KernelVersionText[24];
+
+#pragma code_seg(".xkb")
+// "0.6.6", then after a '+' kfd for a kernel from disk and s for a serial-log build, s always last ("0.6.6+s", "0.6.6+kfd", "0.6.6+kfds"), as
+// graphics::VersionLabel shows it.
+void SetKernelVersionText(bool FromDisk) {
+    static constexpr char number[] = XK_VERSION_NUMBER;
+    ULONG n = 0;
+    for (; number[n] && n < sizeof(KernelVersionText) - 6; n++)
+        KernelVersionText[n] = number[n];
+    if (XK_DEBUG_SERIAL || FromDisk)
+        KernelVersionText[n++] = '+';
+    if (FromDisk) {
+        KernelVersionText[n++] = 'k';
+        KernelVersionText[n++] = 'f';
+        KernelVersionText[n++] = 'd';
+    }
+    if (XK_DEBUG_SERIAL)
+        KernelVersionText[n++] = 's';
+    KernelVersionText[n] = 0;
+}
+#pragma code_seg()
 
 // --- Loading, through the kernel modules (§8.1)
 

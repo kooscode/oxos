@@ -1,5 +1,7 @@
 // Kernel entry from the 2BL (spec/stock/01_boot.md §1):
 //   cdecl KernelEntry(arg0, const UCHAR *keys)  -- keys = 16-byte EEPROM key + 16-byte cert key; arg0 = 'OXOS'
+//   Kernel From Disk (spec/oxos_internal/54 §4): a flashed OXOS kernel that hands the console over passes a third argument, its record
+//   (titles/kernel_from_disk.cpp); from a 2BL that slot is whatever its stack held, so titles::TakeBootRecords checks it before it reads it.
 //   from the open image's 2BL, whose key block continues with EEPROM-key HMAC states (spec/stock/01 §5).
 // The 2BL's stack lives in memory we are about to wipe, so switch to our own stack first.
 
@@ -24,8 +26,10 @@ _KernelEntry:
     movl $_KiDataInitCopy, _KiDataInitSource
 1:  movl 4(%esp), %edx                          // arg0
     movl 8(%esp), %eax                          // keys
+    movl 12(%esp), %ecx                         // a Kernel From Disk hand-over record, or anything
     movl $(_KiBootStack + BOOT_STACK_SIZE - 0x210), %esp   // NPX save area of the idle thread above
     xorl %ebp, %ebp
+    pushl %ecx
     pushl %eax
     pushl %edx
     call _KiSystemStartup                       // never returns

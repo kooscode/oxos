@@ -30,6 +30,8 @@ constexpr ULONG XK_TOASTS_OFF = 4;         // [toasts] enabled = no
 constexpr ULONG XK_VIDEO_MODE_TOAST_OFF = 8; // [toasts] show_video_mode = no
 constexpr ULONG XK_EXFAT_AS_FATX = 16;       // [storage] show_exfat_as_fatx = yes (spec/oxos_internal/05 §3.1)
 
+struct KERNEL_FROM_DISK_SETTINGS; // shared/ini_file/settings_ini.h
+
 // The modules' functions: the table the image's entry point returns.
 struct XK_KERNEL_MODULES {
     // extension_loader.cpp: loads the extensions oxos_extensions.ini lists for this launch (spec/oxos_internal/34 §8).
@@ -52,6 +54,11 @@ struct XK_KERNEL_MODULES {
     // sound_recovery.cpp, at a cold boot: true when it follows a recovery's power cycle, with the saved launch data page and disc images put back: the
     // caller then launches as a quick reboot would have.
     bool (*RestoreSoundRecoveryLaunch)();
+    // kernel_settings.cpp, at a cold boot: oxos_settings.ini's [kernel_from_disk] (spec/oxos_internal/54 §2) in *Settings; off without the file.
+    void (*ReadKernelFromDiskSettings)(KERNEL_FROM_DISK_SETTINGS *Settings);
+    // boot_info.cpp, at a cold boot: C:\OXOS\cache\oxos_boot_info.ini's [flash] and [booted] sections replaced by these lines (each line ending in '\n';
+    // null: that section is kept), the rest of the file kept (spec/oxos_internal/54 §5).
+    void (*WriteBootInfo)(const char *Flash, const char *Booted);
 };
 
 // The image's entry point (kernel/modules/kernel_modules.cpp): the table.

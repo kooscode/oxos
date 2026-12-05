@@ -187,6 +187,8 @@ static void BlSetUpChipset() {
 // Record at physical 0x23E0 for the kernel's log: 'NVPL', NVPLL and the select at 2BL start, NVPLL and the select before the kernel.
 constexpr ULONG NVPLL = 0x680500, NVPLL_XCODES = 0x00011C01, PLL_SELECT = 0x68050C, PLL_SELECT_XCODES = 0x000A0400;
 constexpr ULONG NVPLL_RECORD = 0x23E0, NVPLL_RECORD_MAGIC = 0x4C50564E;
+// The boot source record (BlMain), at physical 0x2390: 'OXBS', 1 flash, 2 netboot.
+constexpr ULONG BOOT_SOURCE_RECORD = 0x2390, BOOT_SOURCE_MAGIC = 0x5342584F;
 
 static void BlCheckGpuClock(ULONG Slot) {
     auto record = (volatile ULONG *)NVPLL_RECORD;
@@ -730,6 +732,10 @@ extern "C" [[noreturn]] void BlMain() {
     BlSmcTransfer(false, 0x08, 0x03);
     BlSmcTransfer(false, 0x07, 1);
 #endif
+    // Where the kernel comes from, for the kernel's Kernel From Disk choice and its boot record (spec/oxos_internal/54 §5.1): physical 0x2390 'OXBS', then
+    // 1 this flash bank or 2 a network download.
+    ((volatile ULONG *)BOOT_SOURCE_RECORD)[1] = bank == BANK ? 1 : 2;
+    ((volatile ULONG *)BOOT_SOURCE_RECORD)[0] = BOOT_SOURCE_MAGIC;
     auto payload = (const volatile XK_BOOT_PAYLOAD *)(bank + (PAYLOAD - BANK));
     if (payload->Magic != PAYLOAD_MAGIC || payload->KeysSize > sizeof(BlKeys))
         BlFail(0xE0);

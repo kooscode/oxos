@@ -469,7 +469,7 @@ namespace xk::core {
 extern volatile ULONG BootStage;
 extern KPROCESS IdleProcess, SystemProcess;
 } // namespace xk::core
-XBAPI void KiSystemStartup(ULONG arg0, const UCHAR *bootKeys);
+XBAPI void KiSystemStartup(ULONG arg0, const UCHAR *bootKeys, ULONG handOverRecord);
 namespace xk::core {
 void InitializeProcessor();
 void InitializeTimers();

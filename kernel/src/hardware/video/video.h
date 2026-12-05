@@ -17,6 +17,10 @@ namespace xk::hardware::video {
 void InitVideo();
 ULONG BootModeWord();
 void PrepareBootDisplay();
+// Kernel From Disk (spec/oxos_internal/54 §4): the display state of the last full mode change, handed from the flashed kernel to the disk kernel, so the disk
+// kernel's first mode set with the same mode word takes the short path (spec/stock/22 §2.2) and the encoder keeps its signal.
+ULONG GetDisplayState(UCHAR *Cr25Bits);
+void SetDisplayState(ULONG Mode, UCHAR Cr25Bits);
 void LoadBootGamma();
 void VideoTablesInUse(ULONG_PTR *Start, ULONG_PTR *End);
 void SmcSetOutputs(bool Enable);

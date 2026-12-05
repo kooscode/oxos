@@ -14,6 +14,7 @@
 
 #include <gamepad/gamepad.h>
 #include <graphics/graphics.h>
+#include <titles/titles.h>
 #include <graphics/vector_renderer.h>
 
 namespace xk::boot_splash {
@@ -42,23 +43,26 @@ volatile ULONG SplashSource;                   // 1 = drawn emblem, 2 = the vect
 volatile ULONG SplashStatus; // the scene: 0 = drawn, else why not (header 0x100+, 0x200 + the renderer's check)
 // The 2BL's copy of the scene in RAM (TakeSplashRecord), freed once it has been drawn.
 ULONG SplashRamPhysical, SplashRamSize;
+// Kernel From Disk (spec/oxos_internal/54 §4): the flashed kernel's splash frame, still on screen, handed over in its record (TakeHandedScreen). The memory
+// manager keeps its pages until this kernel's splash has copied it and shows its own frame.
+ULONG HandedScreenPhysical, HandedScreenBytes;
 
-// The hint for the File Manager and the OXOS version and video encoder (VersionLabel), small and grey, centred at the bottom, inside the part of the picture a
-// TV shows: [ Hold (X) for File Manager - v0.4.2/CONEXANT ].
+// The hint for the File Manager, small and grey, centred at the bottom inside the part of the picture a TV shows: [ Hold (X) for File Manager ]. The
+// version (and video encoder, VersionLabel) goes on the line below it once the kernel that runs the console is known (spec/oxos_internal/54 §7):
+// ShowSplashVersion.
+constexpr ULONG LABEL_SCALE = 2, LABEL_MARGIN = 40, LABEL_COLOR = 0x707070;
+constexpr ULONG VERSION_Y = SPLASH_H - LABEL_MARGIN - 7 * LABEL_SCALE, HINT_Y = VERSION_Y - 26;
 static void DrawSplashLabel(ULONG *img) {
-    static const char hint[] = "[ Hold  X  for File Manager - "; // the X drawn as the button (DrawText)
-    char label[64];
-    memcpy(label, hint, sizeof(hint));
-    ULONG n = sizeof(hint) - 1;
-    graphics::VersionLabel(label + n, sizeof(label) - n - 3);
-    while (label[n])
-        n++;
-    label[n] = ' ';
-    label[n + 1] = ']';
-    label[n + 2] = 0;
-    constexpr ULONG scale = 2, margin = 40;
-    graphics::DrawCentredText(img, SPLASH_H - margin - 7 * scale, label, scale, 0x707070);
+    graphics::DrawCentredText(img, HINT_Y, "[ Hold  X  for File Manager ]", LABEL_SCALE, LABEL_COLOR); // the X drawn as the button (DrawText)
 }
+
+static void DrawSplashVersion(ULONG *img) {
+    char label[48];
+    graphics::VersionLabel(label, sizeof(label));
+    graphics::DrawCentredText(img, VERSION_Y, label, LABEL_SCALE, LABEL_COLOR);
+}
+
+static volatile bool SplashVersionShown; // the version line is in the picture
 
 static LONG Abs(LONG v) {
     return v < 0 ? -v : v;
@@ -127,7 +131,13 @@ static ULONG LoadSplash(ULONG *img) {
 }
 
 static void NTAPI SplashThread(PVOID) {
-    memset(SplashScreen, 0, SPLASH_PITCH * SPLASH_H);
+    // A kernel from disk starts from the picture the flashed kernel left on screen, so the switch to this frame changes nothing visible (spec/oxos_internal/54
+    // §7).
+    bool handed = HandedScreenBytes == SPLASH_PITCH * SPLASH_H;
+    if (handed)
+        memcpy(SplashScreen, (const void *)(MM_SYSTEM_PHYSICAL_MAP | HandedScreenPhysical), SPLASH_PITCH * SPLASH_H);
+    else
+        memset(SplashScreen, 0, SPLASH_PITCH * SPLASH_H);
     SplashStatus = LoadSplash(SplashImage);
     if (SplashStatus) { // no scene: the emblem and the name
         XK_SERIAL("splash: no scene image (%#lx): the emblem and the name\n", SplashStatus);
@@ -137,9 +147,20 @@ static void NTAPI SplashThread(PVOID) {
         SplashSource = 1;
     }
     DrawSplashLabel(SplashImage);
+    // A kernel from disk: the flashed kernel's splash came first, so its picture comes at once, with its version (spec/oxos_internal/54 §7).
+    bool fromDisk = (titles::KernelFromDiskFlags & titles::KERNEL_FROM_DISK_HANDED_OVER) != 0;
+    if (fromDisk || SplashVersionShown) {
+        DrawSplashVersion(SplashImage);
+        SplashVersionShown = true;
+    }
     // The reference boot display (spec/stock/22 §7-8): device set-up, the AV pack's mode word, then the screen on.
     hardware::video::PrepareBootDisplay();
     graphics::ShowScreen(MmGetPhysicalAddress(SplashScreen));
+    if (HandedScreenBytes) { // the flashed kernel's frame is no longer scanned out
+        for (ULONG pfn = HandedScreenPhysical >> PAGE_SHIFT, end = (HandedScreenPhysical + HandedScreenBytes) >> PAGE_SHIFT; pfn < end; pfn++)
+            memory::FreeContiguousPage(pfn);
+        HandedScreenBytes = 0;
+    }
     {
         // The colour table, now that the encoder clocks the display: after the next vertical blank (PCRTC interrupt status bit 0; at most 100 ms).
         auto pcrtc = (volatile ULONG *)0xFD600100;
@@ -181,8 +202,8 @@ static void NTAPI SplashThread(PVOID) {
     auto sinceMs = [](ULONGLONG from100ns) {
         return (ULONG)((KeQueryInterruptTime() - from100ns) / 10000);
     };
-    // 1. The fade from black.
-    for (ULONG ms; (ms = sinceMs(shown)) < SPLASH_FADE_MS;) {
+    // 1. The fade from black (none for a kernel from disk: the flashed kernel's splash faded in).
+    for (ULONG ms; !fromDisk && (ms = sinceMs(shown)) < SPLASH_FADE_MS;) {
         draw(ms * 256 / SPLASH_FADE_MS);
         sleepMs(SPLASH_FADE_MS - ms < SPLASH_FRAME_MS ? SPLASH_FADE_MS - ms : SPLASH_FRAME_MS);
     }
@@ -191,8 +212,10 @@ static void NTAPI SplashThread(PVOID) {
     // 2. The picture held: the controllers are set up (it blocks for a few hundred milliseconds), then read until the splash ends: X opens the File Manager
     // (spec/oxos_internal/32), B starts in safe mode (spec/oxos_internal/34 §3.3).
     gamepad::StartWatchingControllers();
-    if (ULONG ms = sinceMs(shown); ms < SPLASH_SHOW_MS)
-        sleepMs(SPLASH_SHOW_MS - ms);
+    // A kernel from disk shows its picture for 1.5 s: the flashed kernel checked X and B (spec/oxos_internal/54 §7).
+    ULONG showMs = fromDisk ? 1500 : SPLASH_SHOW_MS;
+    if (ULONG ms = sinceMs(shown); ms < showMs)
+        sleepMs(showMs - ms);
     gamepad::StopWatchingControllers();
     KeSetEvent(&SplashDone, 0, FALSE);
 }
@@ -218,6 +241,19 @@ void StartSplash() {
 
 void WaitForSplash() {
     KeWaitForSingleObject(&SplashDone, Executive, KernelMode, FALSE, nullptr);
+}
+
+// The version line under the hint, once the kernel that runs the console is known (spec/oxos_internal/54 §7): in the picture, and on the screen
+// when the fade has reached it (during the fade the splash thread copies the picture again).
+void ShowSplashVersion() {
+    if (SplashVersionShown)
+        return;
+    SplashVersionShown = true;
+    if (!SplashImage)
+        return;
+    DrawSplashVersion(SplashImage);
+    if (SplashFullMs && SplashScreen)
+        DrawSplashVersion(SplashScreen);
 }
 
 #pragma code_seg()
@@ -261,6 +297,32 @@ void StopSplash() {
     FinishSplash(false);
 }
 
+#pragma code_seg(".xkb")
+// Kernel From Disk (spec/oxos_internal/54 §4): the flashed kernel hands its splash frame over, still on screen. Returns its physical address (0: no splash) and
+// size.
+ULONG HandOverSplash(ULONG *Bytes) {
+    *Bytes = 0;
+    if (!SplashScreen)
+        return 0;
+    KeWaitForSingleObject(&SplashDone, Executive, KernelMode, FALSE, nullptr);
+    if (SplashThreadObject) {
+        KeWaitForSingleObject(SplashThreadObject, Executive, KernelMode, FALSE, nullptr);
+        ObfDereferenceObject(SplashThreadObject);
+        SplashThreadObject = nullptr;
+    }
+    *Bytes = SPLASH_PITCH * SPLASH_H;
+    return MmGetPhysicalAddress(SplashScreen);
+}
+
+// The disk kernel, at its entry: the flashed kernel's frame (a whole 640x480 frame, page-aligned, inside the 2BL's mapped 64 MB) for its splash.
+void TakeHandedScreen(ULONG Physical, ULONG Bytes) {
+    if (Bytes == SPLASH_PITCH * SPLASH_H && !(Physical & (PAGE_SIZE - 1)) && Physical >= 0x100000 && Physical + Bytes <= 0x4000000) {
+        HandedScreenPhysical = Physical;
+        HandedScreenBytes = Bytes;
+    }
+}
+#pragma code_seg()
+
 void EndSplash(bool KeepPicture) {
     FinishSplash(KeepPicture);
     HalpFreeBootPages(); // the splash has ended: the boot-only code goes
@@ -283,6 +345,8 @@ void TakeSplashRecord(bool QuickReboot) {
 }
 
 bool IsSplashPage(ULONG pfn) {
+    if (HandedScreenBytes && pfn >= (HandedScreenPhysical >> PAGE_SHIFT) && pfn < ((HandedScreenPhysical + HandedScreenBytes) >> PAGE_SHIFT))
+        return true;
     return SplashRamSize && pfn >= (SplashRamPhysical >> PAGE_SHIFT) && pfn < ((SplashRamPhysical + SplashRamSize + PAGE_SIZE - 1) >> PAGE_SHIFT);
 }
 

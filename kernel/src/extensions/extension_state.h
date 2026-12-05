@@ -86,8 +86,10 @@ void NTAPI WriteExtensionLog(const OXOS_CONTEXT *Context, PCSZ Text);
 
 namespace xk::extensions {
 extern XK_PERSIST PVOID StateIndexPage; // the state pages' index (§6), kept across quick reboots
-// OXOS's version, "0.6.5" ("0.6.5-S" from a serial build, "DEV" from a local one): OXOS_CONTEXT::KernelVersion, and export 445 oxos_version_text for titles
-extern const char KernelVersionText[];
+// OXOS's version, "0.6.5" ("0.6.5+s" from a serial build, "0.6.5+kfd" from the disk, "0.6.5+kfds" both, "DEV" from a local one): OXOS_CONTEXT::KernelVersion,
+// and export 445 oxos_version_text for titles
+extern char KernelVersionText[];
+void SetKernelVersionText(bool FromDisk); // at every cold boot (boot-only)
 // The run loop thread's routine (§4.3): until LoopStop, waits 1 ms, then calls each extension's RunLoop in oxos_extensions.ini order.
 void NTAPI RunLoopThread(PVOID StartRoutine, PVOID StartContext);
 } // namespace xk::extensions

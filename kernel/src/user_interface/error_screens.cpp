@@ -143,8 +143,8 @@ static char PendingStatus[2][XK_FATAL_LINE + 1];   // the status the screen come
 constexpr const char *DEFAULT_STATUS[2] = {"SAFE TO POWER OFF", "Take a photo and submit a GitHub Issue"};
 constexpr ULONG STATUS_SECOND_LINE = 32;          // the second status line, below the first's top (the first: 24 pixels high, at the title's size)
 
-// The bug-check screen's version line, "Version:    0.6.5/Conexant" ("0.6.5-S/Conexant" from a serial build), from the label the other screens show at
-// their top ("v0.6.5/CONEXANT").
+// The bug-check screen's version line, "Version:    0.6.5/Conexant" ("0.6.5+s/Conexant" from a serial build), from the label the other screens show at
+// their top ("v0.6.5/CONEXANT", graphics::VersionLabel, which carries the build's +kfd and s).
 static void FormatVersionLine(char *Buffer, ULONG Size) {
     char label[40];
     graphics::VersionLabel(label, sizeof(label));
@@ -156,7 +156,7 @@ static void FormatVersionLine(char *Buffer, ULONG Size) {
         for (char *c = encoder + 1; *c; c++)
             *c = (char)(*c | 0x20); // the encoder's name in capitals: the letters after its first in lower case
     }
-    snprintf(Buffer, Size, "Version:    %s%s%s%s", label[0] == 'v' ? label + 1 : label, XK_DEBUG_SERIAL ? "-S" : "", *encoder ? "/" : "", encoder);
+    snprintf(Buffer, Size, "Version:    %s%s%s", label[0] == 'v' ? label + 1 : label, *encoder ? "/" : "", encoder);
 }
 
 // The title at the top (no version header as on the other screens: the version is one of the lines), then the details from y 100; the status lines

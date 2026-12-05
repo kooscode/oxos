@@ -77,7 +77,7 @@ namespace xk::hardware::chipset {
 XBAPI NTSTATUS NTAPI HalReadSMCTrayState(PULONG TrayState, PULONG TrayStateChangeCount);
 XBAPI void NTAPI HalReturnToFirmware(ULONG Routine);
 namespace xk::hardware::chipset {
-void InitSmcColdBoot();
+void InitSmcColdBoot(bool HandedOver);
 void StartSmcEvents();
 BOOLEAN ArmSmcEvents(BOOLEAN Dashboard);
 void HandleSmcEvents(ULONG reason);

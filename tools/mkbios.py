@@ -176,12 +176,14 @@ def splash_bank(path):
 #   0x00000 MCPX header + X-codes (kernel/boot/xcodes.S: XboxDev/cromwell's table, ending in the overflow trick) 0x01000 our 2BL (kernel/boot/start.S + bl.cpp),
 #   entered at 0xFFFC1000 0x06000 payload header {'OXKP', kernel offset, packed size, image size, keys offset, keys size,
 #                           splash offset, splash size} (splash 0, 0 when there is none in the bank)
+#   0x06020 version record {'OXKV', version text (16 bytes, NUL-padded: "0.6.7", "0.6.7+s" for a serial build, "DEV"), kernel stamp (the PE's
+#                           TimeDateStamp), 0, 0}: what the image holds, for the Kernel From Disk check and apps (spec/oxos_internal/54 §6)
 #   0x06040 key block (below), then the kernel as a raw deflate stream
 #   ...     a copy of the splash ("XKSPLASH" header + vector scene) when it fits in the space left, so a 256 KiB image
 #           (one bank: --size 256K, or the first 256 KiB of a 1 MiB image) shows it too
 #   ...     the kernel's .data initializer (quick reboot), ending at 0x3FE00
 #   0x3FE00 our reset code (kernel/boot/reset.S) for running without an MCPX boot ROM
-OPEN_LOADER, OPEN_PAYLOAD, OPEN_KEYS, OPEN_RESET = 0x1000, 0x6000, 0x6040, BANK - 0x200
+OPEN_LOADER, OPEN_PAYLOAD, OPEN_VERSION, OPEN_KEYS, OPEN_RESET = 0x1000, 0x6000, 0x6020, 0x6040, BANK - 0x200
 OPEN_FLASH = 0xFFFC0000
 
 
@@ -242,6 +244,11 @@ def build_open(a):
     bank[:len(xcodes)] = xcodes
     bank[OPEN_LOADER:OPEN_LOADER + len(loader)] = loader
     bank[OPEN_PAYLOAD:OPEN_PAYLOAD + 24] = struct.pack("<6I", 0x504B584F, kstart, len(packed), len(image), OPEN_KEYS, len(keys))
+    version = a.version_text.encode("ascii")
+    if len(version) > 15:
+        sys.exit(f"version text too long for the version record: {a.version_text!r}")
+    kernel_stamp = struct.unpack_from("<I", pe, struct.unpack_from("<I", pe, 0x3C)[0] + 8)[0]
+    bank[OPEN_VERSION:OPEN_VERSION + 32] = struct.pack("<I16sIII", 0x564B584F, version, kernel_stamp, 0, 0)
     bank[OPEN_KEYS:OPEN_KEYS + len(keys)] = keys
     bank[kstart:kstart + len(packed)] = packed
     bank[dstart:dstart + len(data_init)] = data_init
@@ -291,6 +298,7 @@ def main():
     ap.add_argument("--kernel-modules", help="the kernel modules (tools/link_kernel_modules.py), " "appended to the kernel image")
     ap.add_argument("--splash", help="boot splash SVG: flash bank 1 of a 1 MiB image, and (open image) a copy in " "each boot bank when it fits")
     ap.add_argument("--size", choices=("256K", "1M"), default="1M", help="open image size (default 1M)")
+    ap.add_argument("--version-text", default="DEV", help="the open image's version record: 0.6.7, 0.6.7+s (serial build), DEV")
     a = ap.parse_args()
     if a.open:
         if not (a.xcodes and a.loader and a.reset and a.cromwell):

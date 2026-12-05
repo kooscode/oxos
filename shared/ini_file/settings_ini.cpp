@@ -146,4 +146,35 @@ bool ReadShowExfatAsFatx(const char *Text, uint32_t Length) {
     return ReadSwitch(Text, Length, STORAGE_SECTION, KEY_SHOW_EXFAT_AS_FATX, false);
 }
 
+constexpr char KERNEL_FROM_DISK_SECTION[] = "kernel_from_disk";
+constexpr char KEY_KERNEL_FROM_DISK_ENABLED[] = "kernel_from_disk_enabled";
+constexpr char KEY_KERNEL_FROM_DISK_FILE[] = "kernel_from_disk_file";
+
+void ReadKernelFromDiskSettings(const char *Text, uint32_t Length, KERNEL_FROM_DISK_SETTINGS *Settings) {
+    memset(Settings, 0, sizeof(*Settings));
+    Settings->Enabled = ReadSwitch(Text, Length, KERNEL_FROM_DISK_SECTION, KEY_KERNEL_FROM_DISK_ENABLED, false);
+    bool inSection = false;
+    INI_READER reader = {Text, Text + Length};
+    INI_LINE line;
+    while (NextLine(&reader, &line)) {
+        if (line.Kind == INI_LINE_KIND::SECTION || line.Kind == INI_LINE_KIND::BAD_SECTION) {
+            inSection = line.Kind == INI_LINE_KIND::SECTION && IsSection(line, KERNEL_FROM_DISK_SECTION);
+            continue;
+        }
+        if (!inSection || line.Kind != INI_LINE_KIND::KEY || !IsKey(line, KEY_KERNEL_FROM_DISK_FILE))
+            continue;
+        const char *value = line.Value;
+        uint32_t valueLength = line.ValueLength;
+        Unquote(value, valueLength);
+        Settings->File[0] = Settings->Path[0] = 0;
+        // The value lies inside the file's text, which has no terminating 0 (CopyFileName).
+        if (!valueLength || valueLength > INI_REDIRECT_MAX_PATH || !RedirectDevicePath(value, valueLength, Settings->Path)) {
+            Settings->Path[0] = 0;
+            continue;
+        }
+        memcpy(Settings->File, value, valueLength);
+        Settings->File[valueLength] = 0;
+    }
+}
+
 } // namespace oxos::ini_file

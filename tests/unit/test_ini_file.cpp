@@ -65,3 +65,39 @@ TEST(IniFile, KeysMatchInAnyCase) {
     EXPECT_FALSE(oxos::ini_file::IsKey(line, "sourc"));
     EXPECT_FALSE(oxos::ini_file::IsKey(line, "sources"));
 }
+
+namespace {
+
+// ReplaceSection's result as a string ("" when it did not fit).
+std::string Replace(const std::string &text, const char *name, const char *body, uint32_t size = 4096) {
+    std::string out(size, '\0');
+    uint32_t n = oxos::ini_file::ReplaceSection(text.data(), static_cast<uint32_t>(text.size()), name, body, out.data(), size);
+    return out.substr(0, n);
+}
+
+} // namespace
+
+TEST(IniFile, ReplaceSectionKeepsTheOthers) {
+    const std::string text = "; head\n[flash]\nversion = 0.6.6\n\n[booted]\n; why\nversion = 0.6.6\nfrom = flash\n";
+    EXPECT_EQ(Replace(text, "booted", "version = 0.6.7+kfd\nfrom = disk\n"),
+              "; head\n[flash]\nversion = 0.6.6\n\n[booted]\nversion = 0.6.7+kfd\nfrom = disk\n");
+    EXPECT_EQ(Replace(text, "flash", "version = 0.6.8\n"), "; head\n[flash]\nversion = 0.6.8\n\n[booted]\n; why\nversion = 0.6.6\nfrom = flash\n")
+        << "the blank line before the next section is kept";
+}
+
+TEST(IniFile, ReplaceSectionAddsAMissingOne) {
+    EXPECT_EQ(Replace("", "flash", "version = 1\n"), "[flash]\nversion = 1\n");
+    EXPECT_EQ(Replace("[a]\nk = v", "flash", "version = 1\n"), "[a]\nk = v\n\n[flash]\nversion = 1\n");
+}
+
+TEST(IniFile, ReplaceSectionKeepsCrLfAndMatchesAnyCase) {
+    EXPECT_EQ(Replace("[Flash] ; old\r\nversion = 1\r\n[b]\r\nx = 2\r\n", "flash", "version = 2\n"), "[flash]\r\nversion = 2\r\n[b]\r\nx = 2\r\n");
+}
+
+TEST(IniFile, ReplaceSectionOnlyTheFirstOfTwo) {
+    EXPECT_EQ(Replace("[s]\na = 1\n[s]\na = 2\n", "s", "a = 3\n"), "[s]\na = 3\n[s]\na = 2\n");
+}
+
+TEST(IniFile, ReplaceSectionTooSmall) {
+    EXPECT_EQ(Replace("[a]\nk = v\n", "a", "k = longer value\n", 8), "");
+}

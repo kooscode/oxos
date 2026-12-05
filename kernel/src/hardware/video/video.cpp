@@ -505,6 +505,23 @@ XBAPI void NTAPI AvSendTVEncoderOption(PVOID RegisterBase, ULONG Option, ULONG P
 // CR25's timing bits of the current mode (kept with CurrentMode); the pitch's bit 5 is merged in at every mode set.
 XK_PERSIST static UCHAR Cr25;
 
+#pragma code_seg(".xkb")
+// Kernel From Disk (spec/oxos_internal/54 §4): the last full mode change's mode word and CR25 timing bits; the Xcalibur row follows from the mode word
+// (XcRowFor).
+ULONG GetDisplayState(UCHAR *Cr25Bits) {
+    *Cr25Bits = Cr25;
+    return CurrentMode;
+}
+
+void SetDisplayState(ULONG Mode, UCHAR Cr25Bits) {
+    if (!Mode)
+        return;
+    CurrentMode = Mode;
+    Cr25 = Cr25Bits;
+    XcRow = XcRowFor(Mode);
+}
+#pragma code_seg()
+
 static void WriteCrtc(volatile UCHAR *regs, UCHAR index, UCHAR value) {
     regs[0x6013D4] = index;
     regs[0x6013D5] = value;
@@ -960,9 +977,9 @@ static bool ReferenceDisplayMode(volatile UCHAR *regs, ULONG Mode, ULONG Format,
 }
 
 // After a mode set: the frame's width from the CRTC's horizontal display end (CR01: characters of 8 pixels, minus one). The flat-panel timing behind it may be
-// wider (a 640-pixel frame stretched to the 720 pixels of an SD line); the video overlay is placed in the frame's pixels (toasts/toast_overlay.cpp). And whether
-// the CRTC scans out fields: CR39 (the interlace half-line position) is 0xFF in every progressive mode and set only for 1080i (spec/stock/22 §4); SD modes
-// are progressive at the NV2A, the encoder interlaces them.
+// wider (a 640-pixel frame stretched to the 720 pixels of an SD line); the video overlay is placed in the frame's pixels (toasts/toast_overlay.cpp). And
+// whether the CRTC scans out fields: CR39 (the interlace half-line position) is 0xFF in every progressive mode and set only for 1080i (spec/stock/22 §4); SD
+// modes are progressive at the NV2A, the encoder interlaces them.
 static void NoteScreenWidth(volatile UCHAR *regs) {
     regs[0x6013D4] = 0x01;
     ScreenWidth = ((ULONG)regs[0x6013D5] + 1) * 8;

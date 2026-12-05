@@ -115,6 +115,8 @@ ASFLAGS := $(EXTRA_FLAGS) $(TARGET) $(ARCH) -Isrc $(if $(filter 1,$(DEBUG)),-g -
 # version rebuilds what uses it.
 XK_VERSION_TEXT := $(if $(VERSION),v$(VERSION),DEV)
 XK_VERSION_HEADER := $(BUILD)/generated/xk_version.h
+# The open image's version record (tools/mkbios.py, spec/oxos_internal/54 §6): export 445's text without kfd, "0.6.7", "0.6.7+s" from a serial build.
+IMAGE_VERSION_TEXT := $(if $(VERSION),$(VERSION),DEV)$(if $(filter 1,$(SERIAL)),+s)
 CXXFLAGS += -I$(BUILD)/generated
 # The kernel extensions' binary interface, shared with their SDK (spec/oxos_internal/34).
 CXXFLAGS += -I$(ROOT)/sdk/include -I$(ROOT)/sdk/src
@@ -176,6 +178,10 @@ BOOT_ENTRIES := $(BOOT_ENTRIES),filesystems::ReadCachePartitions
 BOOT_ENTRIES := $(BOOT_ENTRIES),titles::LaunchNetbootTitle,titles::HasNetbootTitle
 # The cold boot's launch choice and the File Manager (titles/title_loader.cpp).
 BOOT_ENTRIES := $(BOOT_ENTRIES),titles::LaunchAtColdBoot,titles::ServeFileManager
+# Kernel From Disk (titles/kernel_from_disk.cpp, spec/oxos_internal/54) and the splash's and display's parts of the hand-over.
+BOOT_ENTRIES := $(BOOT_ENTRIES),titles::PrepareKernelFromDisk,titles::WriteBootRecord,titles::BootPreparedKernel,titles::DiscardPreparedKernel,titles::TakeBootRecords
+BOOT_ENTRIES := $(BOOT_ENTRIES),boot_splash::ShowSplashVersion,extensions::SetKernelVersionText,boot_splash::HandOverSplash,boot_splash::TakeHandedScreen
+BOOT_ENTRIES := $(BOOT_ENTRIES),hardware::video::GetDisplayState,hardware::video::SetDisplayState
 # The quick-reboot copy of the initialised .data (src/arch/entry.S).
 KI_DATA_COPY_SIZE := $(shell sed -n 's/^\#define KI_DATA_COPY_SIZE \(0x[0-9A-Fa-f]*\).*/\1/p' src/arch/entry.S)
 
@@ -368,7 +374,9 @@ release_zip: $(XODK_READY)
 	cp $(RELEASE_SERIAL_BUILD)/bios.bin $(RELEASE_OXOS)/bios/serial_debug_bios/bios_v$(VERSION)_serial.bin
 	cp $(RELEASE_SERIAL_BUILD)/bios_256k.bin $(RELEASE_OXOS)/bios/serial_debug_bios/bios_v$(VERSION)_serial_256k.bin
 	cp $(RELEASE16_SERIAL_BUILD)/bios_256k.bin $(RELEASE_OXOS)/bios/serial_debug_bios/bios_1.6_v$(VERSION)_serial_256k.bin
-	cp extensions/oxos_extensions.ini settings/oxos_title_patches.ini settings/oxos_settings.ini $(RELEASE_OXOS)/
+	cp extensions/oxos_extensions.ini settings/oxos_title_patches.ini $(RELEASE_OXOS)/
+	# [kernel_from_disk]'s example file is this release's image (spec/oxos_internal/54 §2).
+	sed 's/bios_vX\.Y\.Z_256k\.bin/bios_v$(VERSION)_256k.bin/' settings/oxos_settings.ini > $(RELEASE_OXOS)/oxos_settings.ini
 	mkdir -p $(RELEASE_OXOS)/boot_videos
 	cp splash/oxos_boot_video.mpg $(RELEASE_OXOS)/boot_videos/
 	set -e; for name in $(SHIPPED_EXTENSIONS); do for kind in xos xbe ini; do file=$(SHIPPED_EXTENSIONS_DIR)/$$name/$$name.$$kind; \
@@ -423,12 +431,12 @@ $(BUILD)/bios.bin: $(BUILD)/oxoskrnl.exe $(ROOT)/tools/mkbios.py $(wildcard $(SP
                    $(BOOT)/xcodes.bin $(BOOT)/bl.bin $(BOOT)/reset.bin $(KERNEL_MODULES)
 	python3 -I $(ROOT)/tools/mkbios.py --open --xcodes $(BOOT)/xcodes.bin --loader $(BOOT)/bl.bin \
 	    --reset $(BOOT)/reset.bin --cromwell $(CROMWELL_DIR) --kernel $< --out $@ \
-	    --flat-kernel $(BUILD)/oxoskrnl.flat.exe $(SPLASH_ARGS) --kernel-modules $(KERNEL_MODULES)
+	    --flat-kernel $(BUILD)/oxoskrnl.flat.exe $(SPLASH_ARGS) --kernel-modules $(KERNEL_MODULES) --version-text $(IMAGE_VERSION_TEXT)
 $(BUILD)/bios_256k.bin: $(BUILD)/oxoskrnl.exe $(ROOT)/tools/mkbios.py $(wildcard $(SPLASH)) \
                         $(BOOT)/xcodes.bin $(BOOT)/bl.bin $(BOOT)/reset.bin $(KERNEL_MODULES)
 	python3 -I $(ROOT)/tools/mkbios.py --open --xcodes $(BOOT)/xcodes.bin --loader $(BOOT)/bl.bin \
 	    --reset $(BOOT)/reset.bin --cromwell $(CROMWELL_DIR) --kernel $< --out $@ $(SPLASH_ARGS) --size 256K \
-	    --kernel-modules $(KERNEL_MODULES)
+	    --kernel-modules $(KERNEL_MODULES) --version-text $(IMAGE_VERSION_TEXT)
 endif
 
 $(XDASH_HDD):

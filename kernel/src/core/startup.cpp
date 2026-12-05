@@ -56,7 +56,7 @@ static void SetStage(UCHAR code) {
     post(code);
 }
 
-extern "C" void KiSystemStartup(ULONG arg0, const UCHAR *bootKeys) {
+extern "C" void KiSystemStartup(ULONG arg0, const UCHAR *bootKeys, ULONG handOverRecord) {
     diagnostics::CheckDramRefresh();
     diagnostics::TakePreviousBootMarks();
     if (!KiQuickRebootFlag)
@@ -83,6 +83,7 @@ extern "C" void KiSystemStartup(ULONG arg0, const UCHAR *bootKeys) {
             EepromKeyStateCount = n;
         }
         memset((PVOID)0x80400000, 0, 0x6000);
+        titles::TakeBootRecords(handOverRecord); // Kernel From Disk (spec/oxos_internal/54 §4): the hand-over record, or where the 2BL got this kernel
     }
 
     KiBootStep("processor");
@@ -140,7 +141,7 @@ extern "C" void KiSystemStartup(ULONG arg0, const UCHAR *bootKeys) {
     KiBootStep("AV");
     hardware::video::InitVideo();
     if (!quick)
-        hardware::chipset::InitSmcColdBoot();
+        hardware::chipset::InitSmcColdBoot((titles::KernelFromDiskFlags & titles::KERNEL_FROM_DISK_HANDED_OVER) != 0);
     // The splash before the IDE set-up: a hard disk or DVD drive can take seconds to spin up after power-on, and the drive waits run at this
     // thread's IRQL, so the splash shows meanwhile (spec/oxos_internal/00).
     if (!quick)

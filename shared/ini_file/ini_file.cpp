@@ -1,4 +1,4 @@
-// The kernel's ini files: the line reader (src/ini_file/ini_file.h).
+// The kernel's ini files: the line reader and the section writer (shared/ini_file/ini_file.h).
 #include <ini_file/ini_file.h>
 #include <c_library.h>
 
@@ -81,6 +81,105 @@ bool NextLine(INI_READER *Reader, INI_LINE *Line) {
 
 bool IsKey(const INI_LINE &Line, const char *Word) {
     return Line.TextLength == strlen(Word) && strncasecmp(Line.Text, Word, Line.TextLength) == 0;
+}
+
+namespace {
+
+// Out as it is filled; Full once something did not fit.
+struct INI_WRITER {
+    char *Out;
+    uint32_t Size;
+    uint32_t Used;
+    bool Full;
+};
+
+void Put(INI_WRITER &Writer, const char *From, uint32_t Length) {
+    if (Writer.Full || Length > Writer.Size - Writer.Used) {
+        Writer.Full = true;
+        return;
+    }
+    memcpy(Writer.Out + Writer.Used, From, Length);
+    Writer.Used += Length;
+}
+
+// Lines of Text (each ending in '\n') with the line ending NewLine.
+void PutLines(INI_WRITER &Writer, const char *Text, const char *NewLine) {
+    while (*Text) {
+        auto end = static_cast<const char *>(memchr(Text, '\n', strlen(Text)));
+        uint32_t length = end ? static_cast<uint32_t>(end - Text) : static_cast<uint32_t>(strlen(Text));
+        Put(Writer, Text, length);
+        Put(Writer, NewLine, static_cast<uint32_t>(strlen(NewLine)));
+        Text += end ? length + 1 : length;
+    }
+}
+
+// True when the line From..To is the header of the section Name ("[name]" in any case, blanks around it allowed).
+bool IsHeaderOf(const char *From, const char *To, const char *Name) {
+    Trim(From, To);
+    if (From == To || *From != '[')
+        return false;
+    auto close = static_cast<const char *>(memchr(From, ']', static_cast<size_t>(To - From)));
+    if (!close)
+        return false;
+    const char *name = From + 1;
+    const char *nameEnd = close;
+    Trim(name, nameEnd);
+    return static_cast<size_t>(nameEnd - name) == strlen(Name) && strncasecmp(name, Name, static_cast<size_t>(nameEnd - name)) == 0;
+}
+
+// True when the line From..To is a section header (it starts with '[').
+bool IsHeader(const char *From, const char *To) {
+    Trim(From, To);
+    return From != To && *From == '[';
+}
+
+} // namespace
+
+uint32_t ReplaceSection(const char *Text, uint32_t Length, const char *Name, const char *Body, char *Out, uint32_t OutSize) {
+    auto firstEnd = static_cast<const char *>(memchr(Text, '\n', Length));
+    const char *newLine = firstEnd && firstEnd > Text && firstEnd[-1] == '\r' ? "\r\n" : "\n";
+    INI_WRITER writer = {Out, OutSize, 0, false};
+    bool replaced = false, skipping = false;
+    const char *blankRun = nullptr; // while skipping: the blank lines just before this line, kept before the next section's header
+    const char *end = Text + Length;
+    for (const char *from = Text; from < end;) {
+        auto lineEnd = static_cast<const char *>(memchr(from, '\n', static_cast<size_t>(end - from)));
+        const char *next = lineEnd ? lineEnd + 1 : end;
+        if (skipping && IsHeader(from, lineEnd ? lineEnd : end)) {
+            skipping = false;
+            if (blankRun)
+                Put(writer, blankRun, static_cast<uint32_t>(from - blankRun));
+        }
+        if (skipping) {
+            const char *textFrom = from;
+            const char *textTo = lineEnd ? lineEnd : end;
+            Trim(textFrom, textTo);
+            blankRun = textFrom == textTo ? (blankRun ? blankRun : from) : nullptr;
+        }
+        if (!replaced && IsHeaderOf(from, lineEnd ? lineEnd : end, Name)) {
+            Put(writer, "[", 1);
+            Put(writer, Name, static_cast<uint32_t>(strlen(Name)));
+            Put(writer, "]", 1);
+            Put(writer, newLine, static_cast<uint32_t>(strlen(newLine)));
+            PutLines(writer, Body, newLine);
+            replaced = skipping = true;
+        } else if (!skipping) {
+            Put(writer, from, static_cast<uint32_t>(next - from));
+            if (!lineEnd) // the last line had no line ending: it gets one before anything is added after it
+                Put(writer, newLine, static_cast<uint32_t>(strlen(newLine)));
+        }
+        from = next;
+    }
+    if (!replaced) {
+        if (writer.Used)
+            Put(writer, newLine, static_cast<uint32_t>(strlen(newLine))); // a blank line between the sections
+        Put(writer, "[", 1);
+        Put(writer, Name, static_cast<uint32_t>(strlen(Name)));
+        Put(writer, "]", 1);
+        Put(writer, newLine, static_cast<uint32_t>(strlen(newLine)));
+        PutLines(writer, Body, newLine);
+    }
+    return writer.Full ? 0 : writer.Used;
 }
 
 } // namespace oxos::ini_file

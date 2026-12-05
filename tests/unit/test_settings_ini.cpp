@@ -169,3 +169,35 @@ TEST(SettingsIni, VideoModeToastIsOnUnlessTurnedOff) {
     EXPECT_TRUE(oxos::ini_file::ReadShowVideoMode(other.data(), (uint32_t)other.size())) << "another section's key, or enabled";
     EXPECT_TRUE(oxos::ini_file::ReadShowVideoMode("", 0));
 }
+
+TEST(SettingsIni, KernelFromDiskIsOffAndEmptyByDefault) {
+    KERNEL_FROM_DISK_SETTINGS settings;
+    oxos::ini_file::ReadKernelFromDiskSettings("", 0, &settings);
+    EXPECT_FALSE(settings.Enabled);
+    EXPECT_STREQ(settings.File, "");
+    EXPECT_STREQ(settings.Path, "");
+}
+
+TEST(SettingsIni, KernelFromDiskReadsTheSwitchAndTheFile) {
+    const std::string text = "[boot_video]\nkernel_from_disk_file = C:\\x.bin\n[kernel_from_disk]\nkernel_from_disk_enabled = Yes\n"
+                             "kernel_from_disk_file = \"C:\\OXOS\\bios\\bios_v0.6.7_256k.bin\"\n";
+    KERNEL_FROM_DISK_SETTINGS settings;
+    oxos::ini_file::ReadKernelFromDiskSettings(text.data(), (uint32_t)text.size(), &settings);
+    EXPECT_TRUE(settings.Enabled);
+    EXPECT_STREQ(settings.File, "C:\\OXOS\\bios\\bios_v0.6.7_256k.bin");
+    EXPECT_STREQ(settings.Path, "\\Device\\Harddisk0\\Partition2\\OXOS\\bios\\bios_v0.6.7_256k.bin");
+}
+
+TEST(SettingsIni, KernelFromDiskFileMustNameAKnownDrive) {
+    const std::string unknown = "[kernel_from_disk]\nkernel_from_disk_enabled = yes\nkernel_from_disk_file = Q:\\bios.bin\n";
+    KERNEL_FROM_DISK_SETTINGS settings;
+    oxos::ini_file::ReadKernelFromDiskSettings(unknown.data(), (uint32_t)unknown.size(), &settings);
+    EXPECT_TRUE(settings.Enabled);
+    EXPECT_STREQ(settings.File, "");
+    EXPECT_STREQ(settings.Path, "");
+    const std::string last = "[kernel_from_disk]\nkernel_from_disk_file = E:\\a.bin\nkernel_from_disk_file = F:\\b.bin\nkernel_from_disk_enabled = no\n";
+    oxos::ini_file::ReadKernelFromDiskSettings(last.data(), (uint32_t)last.size(), &settings);
+    EXPECT_FALSE(settings.Enabled);
+    EXPECT_STREQ(settings.File, "F:\\b.bin") << "the last one counts";
+    EXPECT_STREQ(settings.Path, "\\Device\\Harddisk0\\Partition6\\b.bin");
+}

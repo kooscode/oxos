@@ -962,11 +962,13 @@ static void LaunchTitleAfterBootVideo(ULONG Reason) {
     LaunchTitle(Reason);
 }
 
-// Cold boot with X pressed during the splash (spec/oxos_internal/32): the File Manager instead of a title. False without the press, or when the network card
-// cannot be used (the title is then chosen as usual).
-static bool RunFileManager() {
+// Cold boot with X pressed during the splash (spec/oxos_internal/32): the File Manager instead of a title. Never in a kernel from disk: the flashed kernel
+// that handed it the console checked X and B (spec/oxos_internal/54 §3).
+static bool WantsFileManager() {
+    if (KernelFromDiskFlags & KERNEL_FROM_DISK_BUTTONS_CHECKED)
+        return false;
     boot_splash::WaitForSplash();
-    return gamepad::XButtonPressed && ServeFileManager();
+    return gamepad::XButtonPressed != 0;
 }
 
 // The launch a sound recovery's power cycle interrupted (spec/oxos_internal/46 §3), as LaunchAfterQuickReboot would have made it, without the boot video:
@@ -985,10 +987,28 @@ void LaunchAtColdBoot() {
     diagnostics::CreateOXOSFolders(); // C:\OXOS and its log, extensions and cache folders exist from every boot on (spec/oxos_internal/34 §3, 35)
     kernel_modules::WriteKernelModulesCache(); // for the quick reboots (spec/oxos_internal/43)
     filesystems::ReadCachePartitions(); // an exFAT disk: X/Y/Z's formats from before a power-off (spec/oxos_internal/05 §3)
-    if (RunFileManager())
-        return;
+    // Kernel From Disk (spec/oxos_internal/54 §3): the image [kernel_from_disk] names is read, checked and unpacked while the splash shows. Without one this
+    // kernel runs the console, and its version joins the splash at once (§7).
+    ReadColdBootSwitches();
+    UCHAR *prepared = PrepareKernelFromDisk();
+    if (!prepared)
+        boot_splash::ShowSplashVersion();
+    bool fileManager = WantsFileManager();
     // B held during the splash: no extensions until the next cold boot (spec/oxos_internal/34 §3.3).
-    extensions::SafeMode = gamepad::BButtonPressed != 0;
+    extensions::SafeMode = !(KernelFromDiskFlags & KERNEL_FROM_DISK_BUTTONS_CHECKED) && gamepad::BButtonPressed != 0;
+    // Neither X nor B held: the disk kernel gets the console (the boot record first); else this kernel keeps it, and shows its version.
+    bool handOver = prepared && !fileManager && !extensions::SafeMode;
+    WriteBootRecord(handOver ? prepared : nullptr);
+    if (handOver)
+        BootPreparedKernel(prepared);
+    if (prepared)
+        DiscardPreparedKernel(prepared);
+    boot_splash::ShowSplashVersion();
+    // X: the File Manager (spec/oxos_internal/32); when the network card cannot be used, the title is chosen as usual.
+    if (fileManager && ServeFileManager())
+        return;
+    if (extensions::SafeMode)
+        ReadColdBootSwitches(); // again: safe mode reads none
     // No dashboard on the disk: the No Dashboard Found screen before anything starts, boot video and disc included, with X for the File Manager. A title
     // delivered by netboot still runs: it may be what puts a dashboard on the disk (spec/oxos_internal/19 §5).
     if (!HasNetbootTitle() && !IsDashboardOnDisk()) {
@@ -998,7 +1018,6 @@ void LaunchAtColdBoot() {
             return;
         user_interface::ShowFatalError(13);
     }
-    ReadColdBootSwitches();
     extensions::LoadExtensions();
     if (kernel_modules::Modules && kernel_modules::Modules->RestoreSoundRecoveryLaunch())
         return LaunchAfterSoundRecovery();
