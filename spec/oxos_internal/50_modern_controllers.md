@@ -106,6 +106,7 @@ every XDK title checked sends) or the interrupt OUT endpoint, goes to the real p
 | Hubs | the hub descriptor, every port powered, the power-on time waited; then the ports polled with GET_STATUS every 64 ms (a connect change cleared, the device behind it set up or removed) |
 | Players | a pad's player is its console port's: the root port, or the 1.0 console's internal hub port, it is behind (XOR 2); one pad per port |
 | Errors | an IN transfer that halts is started again; after a data toggle mismatch (condition code 3) with the other toggle, else with DATA0 |
+| Toasts (user, 2026-12-05) | a pad plugged in while the extension runs: `USB1: Xbox One` (`PS5`, `OG Xbox`), the number its player's; a pad unplugged: `USB1: Unplugged`; 3 s, bottom centre (spec 36). A pad plugged in when the extension started shows none (each title launch would repeat them): a root port connected within 200 ms of the start, or a hub port found in its hub's first full poll. A pad plugged in but never taken shows none, which is what the toast is for: telling a pad the driver missed |
 
 ## 8. The pads
 | Pad | Recognised by | Input | Rumble |

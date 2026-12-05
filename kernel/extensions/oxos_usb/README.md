@@ -26,6 +26,9 @@ enabled = yes
 
 The player is the port, as with original controllers. The light bar of a DualSense: port 1 green, 2 blue, 3 red, 4 white.
 
+A pad plugged in while a title runs shows a toast with its port and type (`USB1: Xbox One`, `USB2: PS5`, `USB3: OG Xbox`), and one unplugged shows
+`USB1: Unplugged`. Pads already plugged in when the title starts show none.
+
 ## Thanks
 Roasted's [OG-AmpJack](https://github.com/Roasted-Codes/OG-AmpJack), the Xbox Series X controller driver for the original Xbox, showed how to start a wired
 Xbox One / Series pad on the console; this extension's Series X support follows it.

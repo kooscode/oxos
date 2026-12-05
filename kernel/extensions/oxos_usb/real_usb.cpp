@@ -75,6 +75,8 @@ struct DEVICE {
     USHORT VendorId, ProductId;
     UCHAR Child[MAX_HUB_PORTS]; // hubs: the slot of the device on each port, NONE: none
     ULONG NextPoll;             // hubs: the Tick of their next port poll
+    bool AtStart;               // plugged in when the extension started: its pad starts without a toast
+    bool FirstRoundDone;        // hubs: a poll of all their ports has ended (a device found later was plugged in later)
 };
 
 enum class PAD_TYPE : UCHAR { ORIGINAL, GIP, DUALSENSE }; // an original pad (XID), a wired Xbox One / Series pad, a DualSense
@@ -144,6 +146,9 @@ bool InternalHub;          // a 1.0 console: the console ports are those of the 
 ULONG Tick;                // milliseconds since Start
 DEVICE Devices[MAX_DEVICES]; // the devices on the bus, by slot
 UCHAR RootChild[ROOT_PORTS]; // the device on each root port, NONE: none
+// Each root port had its device when the extension started: connected within START_WINDOW_MS of Start and never disconnected since.
+bool RootAtStart[ROOT_PORTS];
+constexpr ULONG START_WINDOW_MS = 200;
 PAD Pads[PLAYERS];          // each player's pad
 JOB Job;                   // the set-up or hub poll under way
 bool ControlBusy;          // a control transfer is on the control pipe
@@ -480,6 +485,16 @@ UCHAR ConsolePort(UCHAR Device) {
     return NONE;
 }
 
+// A toast about a console port, "USB1: Xbox One" (3 s, bottom centre).
+void ShowPortToast(ULONG Player, const char *What) {
+    char text[OXOS_TOAST_LINE_MAX + 1];
+    snprintf(text, sizeof(text), "USB%lu: %s", Player + 1, What);
+    OXOS_TOAST toast = {text, OXOS_TOAST_BOTTOM_CENTRE, 3, 0};
+    NTSTATUS status = oxos_toast_enqueue(toast);
+    if (!NT_SUCCESS(status)) // toasts switched off, the queue full, the title ending
+        oxos_log("Real USB0: player %lu's toast not queued (0x%08lX).", Player + 1, (ULONG)status);
+}
+
 // The device in slot Device becomes its console port's pad; false when the port already has one.
 bool StartPad(UCHAR Device) {
     UCHAR port = ConsolePort(Device);
@@ -514,6 +529,11 @@ bool StartPad(UCHAR Device) {
     Devices[Device].Player = (UCHAR)player;
     static const char *const types[] = {"an original", "a GIP", "a DualSense"};
     oxos_log("Real USB0: %s pad %04x:%04x (address %u) is player %lu.", types[(ULONG)pad.Type], d.VendorId, d.ProductId, Address(Device), player + 1);
+    // A toast for a pad plugged in while the extension runs, "USB1: Xbox One" (user, 2026-12-05): a pad that is plugged in but not taken shows none. The
+    // pads plugged in when it started come without one.
+    static const char *const names[] = {"OG Xbox", "Xbox One", "PS5"};
+    if (!d.AtStart)
+        ShowPortToast(player, names[(ULONG)pad.Type]);
     return true;
 }
 
@@ -530,6 +550,7 @@ UCHAR AllocateDevice(UCHAR Parent, UCHAR Port) {
         d.Port = Port;
         d.MaxPacket0 = 8;
         d.Player = NONE;
+        d.AtStart = Parent == NONE ? RootAtStart[Port] : Devices[Parent].AtStart && !Devices[Parent].FirstRoundDone;
         for (UCHAR &child : d.Child) {
             child = NONE;
         }
@@ -554,6 +575,7 @@ void RemoveDevice(UCHAR Device) {
     if (d.Kind == KIND::PAD && d.Player < PLAYERS && Pads[d.Player].Running && Pads[d.Player].Device == Device) {
         StopPad(d.Player);
         oxos_log("Real USB0: player %u's pad unplugged.", d.Player + 1);
+        ShowPortToast(d.Player, "Unplugged");
     }
     if (Job.Step != STEP::NONE && Job.Device == Device) {
         if (ControlBusy)
@@ -646,6 +668,7 @@ void HandleHubPort(bool Changed) {
         return;
     }
     hub.NextPoll = Tick + HUB_POLL_MS;
+    hub.FirstRoundDone = true;
     EndJob();
 }
 
@@ -880,6 +903,9 @@ bool Start(volatile UCHAR *Registers, bool OnInternalHub) {
     for (UCHAR &child : RootChild) {
         child = NONE;
     }
+    for (bool &atStart : RootAtStart) {
+        atStart = false;
+    }
     for (PAD &pad : Pads) {
         pad = {};
     }
@@ -938,6 +964,11 @@ void Poll() {
         ULONG status = Register(HC_RH_PORT_STATUS + 4 * p);
         if (status & PORT_CSC)
             SetRegister(HC_RH_PORT_STATUS + 4 * p, PORT_CSC);
+        // What was plugged in at the start (the reset's own connect changes come in the first moments), and what is not any more.
+        if (Tick <= START_WINDOW_MS && (status & PORT_CCS))
+            RootAtStart[p] = true;
+        else if (!(status & PORT_CCS) || (status & PORT_CSC))
+            RootAtStart[p] = false;
         if (RootChild[p] != NONE && (!(status & PORT_CCS) || (status & PORT_CSC)))
             RemoveDevice(RootChild[p]); // unplugged, or plugged again: set up anew
     }
