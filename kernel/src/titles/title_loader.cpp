@@ -508,6 +508,8 @@ volatile ULONG DashboardLaunchData[3]; // diagnostics: {type, reason, code} as l
 // kernel/modules/dashboard_resolver.cpp; not in safe mode, nor without the kernel modules), then the Xbox dashboard, C:\xboxdash.xbe, as the stock kernel
 // starts it.
 constexpr char STOCK_DASHBOARD[] = "\\Device\\Harddisk0\\Partition2\\xboxdash.xbe";
+// Safe mode's dashboard (B held at power-on): the OXOS Boot Manager, before the Xbox dashboard (spec/oxos_internal/54 §12.2).
+constexpr char BOOT_MANAGER[] = "\\Device\\Harddisk0\\Partition2\\OXOS\\apps\\oxos_boot_manager.xbe";
 
 // The launch data page's layout (one 4 KB page; the fields the kernel reads).
 struct LAUNCH_DATA_PAGE {
@@ -524,6 +526,8 @@ struct LAUNCH_DATA_PAGE {
 static_assert(sizeof(LAUNCH_DATA_PAGE) == 0x1000);
 
 static void LaunchDashboard() {
+    if (extensions::SafeMode && NT_SUCCESS(LoadImage(BOOT_MANAGER, TRUE)))
+        return;
     if ((kernel_modules::Modules && kernel_modules::Modules->LoadListedDashboard(false)) || NT_SUCCESS(LoadImage(STOCK_DASHBOARD, TRUE)))
         return;
     if (!KiQuickRebootFlag) {
@@ -545,6 +549,8 @@ static void LaunchDashboard() {
 // Whether a dashboard is on the disk: one oxos_settings.ini lists (not in safe mode, nor without the kernel modules), or C:\xboxdash.xbe. Every launch
 // checks it first, so a title never starts on a console it could not return from (spec/oxos_internal/19 §5).
 static bool IsDashboardOnDisk() {
+    if (extensions::SafeMode && io::PathExists(BOOT_MANAGER))
+        return true;
     return (kernel_modules::Modules && kernel_modules::Modules->LoadListedDashboard(true)) || io::PathExists(STOCK_DASHBOARD);
 }
 
@@ -987,23 +993,19 @@ void LaunchAtColdBoot() {
     diagnostics::CreateOXOSFolders(); // C:\OXOS and its log, extensions and cache folders exist from every boot on (spec/oxos_internal/34 §3, 35)
     kernel_modules::WriteKernelModulesCache(); // for the quick reboots (spec/oxos_internal/43)
     filesystems::ReadCachePartitions(); // an exFAT disk: X/Y/Z's formats from before a power-off (spec/oxos_internal/05 §3)
-    // Kernel From Disk (spec/oxos_internal/54 §3): the image [kernel_from_disk] names is read, checked and unpacked while the splash shows. Without one this
-    // kernel runs the console, and its version joins the splash at once (§7).
+    // Kernel From Disk (spec/oxos_internal/54 §3): the image [kernel_from_disk] names is read, checked and unpacked while the splash shows.
     ReadColdBootSwitches();
     UCHAR *prepared = PrepareKernelFromDisk();
-    if (!prepared)
-        boot_splash::ShowSplashVersion();
     bool fileManager = WantsFileManager();
     // B held during the splash: no extensions until the next cold boot (spec/oxos_internal/34 §3.3).
     extensions::SafeMode = !(KernelFromDiskFlags & KERNEL_FROM_DISK_BUTTONS_CHECKED) && gamepad::BButtonPressed != 0;
-    // Neither X nor B held: the disk kernel gets the console (the boot record first); else this kernel keeps it, and shows its version.
+    // Neither X nor B held: the disk kernel gets the console (the boot record first); else this kernel keeps it.
     bool handOver = prepared && !fileManager && !extensions::SafeMode;
     WriteBootRecord(handOver ? prepared : nullptr);
     if (handOver)
         BootPreparedKernel(prepared);
     if (prepared)
         DiscardPreparedKernel(prepared);
-    boot_splash::ShowSplashVersion();
     // X: the File Manager (spec/oxos_internal/32); when the network card cannot be used, the title is chosen as usual.
     if (fileManager && ServeFileManager())
         return;

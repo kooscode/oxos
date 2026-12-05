@@ -141,6 +141,7 @@ constexpr char FLASH_LINES[] = "version = %s\nkernel_stamp = %#lx\n";
 constexpr char BOOTED_DISK_LINES[] = "version = %s+kfd%s\nkernel_stamp = %#lx\nfrom = disk\nfile = %s\n";
 constexpr char BOOTED_LINES[] = "version = %s\nkernel_stamp = %#lx\nfrom = %s\n";
 constexpr char PROBLEM_LINE[] = "kernel_from_disk_problem = %s: %s\n";
+constexpr char BOOT_ONCE_LINE[] = "boot_once = yes\n";
 constexpr char FROM_FLASH[] = "flash", FROM_NETBOOT[] = "netboot", SERIAL_BUILD[] = "s", NOTHING[] = "";
 constexpr char PROBLEM_NO_FILE[] = "no file OXOS can open", PROBLEM_NOT_READ[] = "the file cannot be read";
 constexpr char PROBLEM_NOT_OXOS[] = "not an OXOS BIOS image", PROBLEM_TOO_OLD[] = "built before Kernel From Disk";
@@ -365,7 +366,10 @@ void WriteBootRecord(const UCHAR *Stage) {
     }
     // Kernel From Disk was on but its image could not be used: why, for the user (and phase 2's Boot Manager).
     if (!Stage && Chosen && Chosen->Problem && n > 0 && n < (int)sizeof(booted))
-        snprintf(booted + n, sizeof(booted) - n, PROBLEM_LINE, Chosen->Settings.File, Chosen->Problem);
+        n += snprintf(booted + n, sizeof(booted) - n, PROBLEM_LINE, Chosen->Settings.File, Chosen->Problem);
+    // The Boot Manager's "Boot once" chose this boot's kernel (spec 54 §12.2).
+    if (Chosen && Chosen->Settings.BootOnce && n > 0 && n < (int)sizeof(booted))
+        snprintf(booted + n, sizeof(booted) - n, BOOT_ONCE_LINE);
     kernel_modules::Modules->WriteBootInfo(BootedFrom == BOOTED_FROM_FLASH ? flash : nullptr, booted);
     DropChosenImage();
 }

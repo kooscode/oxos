@@ -180,7 +180,7 @@ BOOT_ENTRIES := $(BOOT_ENTRIES),titles::LaunchNetbootTitle,titles::HasNetbootTit
 BOOT_ENTRIES := $(BOOT_ENTRIES),titles::LaunchAtColdBoot,titles::ServeFileManager
 # Kernel From Disk (titles/kernel_from_disk.cpp, spec/oxos_internal/54) and the splash's and display's parts of the hand-over.
 BOOT_ENTRIES := $(BOOT_ENTRIES),titles::PrepareKernelFromDisk,titles::WriteBootRecord,titles::BootPreparedKernel,titles::DiscardPreparedKernel,titles::TakeBootRecords
-BOOT_ENTRIES := $(BOOT_ENTRIES),boot_splash::ShowSplashVersion,extensions::SetKernelVersionText,boot_splash::HandOverSplash,boot_splash::TakeHandedScreen
+BOOT_ENTRIES := $(BOOT_ENTRIES),extensions::SetKernelVersionText,boot_splash::HandOverSplash,boot_splash::TakeHandedScreen
 BOOT_ENTRIES := $(BOOT_ENTRIES),hardware::video::GetDisplayState,hardware::video::SetDisplayState
 # The quick-reboot copy of the initialised .data (src/arch/entry.S).
 KI_DATA_COPY_SIZE := $(shell sed -n 's/^\#define KI_DATA_COPY_SIZE \(0x[0-9A-Fa-f]*\).*/\1/p' src/arch/entry.S)

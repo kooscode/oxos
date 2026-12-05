@@ -132,28 +132,30 @@ static void DrawGlyph(ULONG *Image, ULONG Pitch, ULONG X, ULONG Y, UCHAR Char, U
     }
 }
 
-constexpr ULONG XK_X_BUTTON_BLUE = 0x3C8CFF; // the controller's X button
+constexpr ULONG XK_X_BUTTON_BLUE = 0x3C8CFF, XK_B_BUTTON_RED = 0xE5483C; // the controller's X and B buttons
 
-// The controller's X button in the place of the letter at (X, Y): the letter bold in blue, in a blue ring around the glyph's centre (radii 4.75 and 5.75 glyph
-// pixels; computed in half pixels, so the edge is round).
-static void DrawXButton(ULONG *Image, ULONG Pitch, ULONG X, ULONG Y, ULONG Scale) {
+// A controller button in the place of its letter at (X, Y): the letter bold in the button's colour, in a ring of that colour around the glyph's centre (radii
+// 4.75 and 5.75 glyph pixels; computed in half pixels, so the edge is round).
+static void DrawButtonGlyph(ULONG *Image, ULONG Pitch, ULONG X, ULONG Y, ULONG Scale, UCHAR Letter, ULONG Color) {
     const LONG cx = 2 * X + 5 * Scale, cy = 2 * Y + 7 * Scale, outer = 23 * Scale, inner = 19 * Scale;
     const LONG reach = 6 * Scale;
     for (LONG y = (LONG)Y + (LONG)(7 * Scale) / 2 - reach; y <= (LONG)Y + (LONG)(7 * Scale) / 2 + reach; y++) {
         for (LONG x = (LONG)X + (LONG)(5 * Scale) / 2 - reach; x <= (LONG)X + (LONG)(5 * Scale) / 2 + reach; x++) {
             LONG dx = 2 * x + 1 - cx, dy = 2 * y + 1 - cy, d = 4 * (dx * dx + dy * dy);
             if (d <= outer * outer && d > inner * inner)
-                Image[y * (LONG)Pitch + x] = XK_X_BUTTON_BLUE;
+                Image[y * (LONG)Pitch + x] = Color;
         }
     }
-    DrawGlyph(Image, Pitch, X, Y, 'X', Scale, XK_X_BUTTON_BLUE);
-    DrawGlyph(Image, Pitch, X + Scale / 2, Y, 'X', Scale, XK_X_BUTTON_BLUE);
+    DrawGlyph(Image, Pitch, X, Y, Letter, Scale, Color);
+    DrawGlyph(Image, Pitch, X + Scale / 2, Y, Letter, Scale, Color);
 }
 
+// An X or a B with two spaces on each side is drawn as the controller's button ("  X  = File Manager      B  = Safe Mode  ").
 void DrawText(ULONG *Image, ULONG Pitch, ULONG X, ULONG Y, const char *Text, ULONG Scale, ULONG Color) {
     for (const char *p = Text; *p; p++, X += 6 * Scale) {
-        if (*p == 'X' && p - Text >= 2 && p[-1] == ' ' && p[-2] == ' ' && p[1] == ' ' && p[2] == ' ')
-            DrawXButton(Image, Pitch, X, Y, Scale);
+        bool button = (*p == 'X' || *p == 'B') && p - Text >= 2 && p[-1] == ' ' && p[-2] == ' ' && p[1] == ' ' && p[2] == ' ';
+        if (button)
+            DrawButtonGlyph(Image, Pitch, X, Y, Scale, (UCHAR)*p, *p == 'X' ? XK_X_BUTTON_BLUE : XK_B_BUTTON_RED);
         else
             DrawGlyph(Image, Pitch, X, Y, (UCHAR)*p, Scale, Color);
     }

@@ -47,22 +47,14 @@ ULONG SplashRamPhysical, SplashRamSize;
 // manager keeps its pages until this kernel's splash has copied it and shows its own frame.
 ULONG HandedScreenPhysical, HandedScreenBytes;
 
-// The hint for the File Manager, small and grey, centred at the bottom inside the part of the picture a TV shows: [ Hold (X) for File Manager ]. The
-// version (and video encoder, VersionLabel) goes on the line below it once the kernel that runs the console is known (spec/oxos_internal/54 §7):
-// ShowSplashVersion.
+// The hint, small and grey, centred at the bottom inside the part of the picture a TV shows: (X) = File Manager    (B) = Safe Mode (the buttons held at
+// power-on; safe mode starts the OXOS Boot Manager, spec/oxos_internal/54 §12.2). No version: XODK Dash and the Boot Manager show it (user, 2026-12-05).
 constexpr ULONG LABEL_SCALE = 2, LABEL_MARGIN = 40, LABEL_COLOR = 0x707070;
-constexpr ULONG VERSION_Y = SPLASH_H - LABEL_MARGIN - 7 * LABEL_SCALE, HINT_Y = VERSION_Y - 26;
+constexpr ULONG HINT_Y = SPLASH_H - LABEL_MARGIN - 7 * LABEL_SCALE;
 static void DrawSplashLabel(ULONG *img) {
-    graphics::DrawCentredText(img, HINT_Y, "[ Hold  X  for File Manager ]", LABEL_SCALE, LABEL_COLOR); // the X drawn as the button (DrawText)
+    // X and B drawn as buttons (DrawText: two spaces on each side); the two spaces at the end balance the two at the start.
+    graphics::DrawCentredText(img, HINT_Y, "  X  = File Manager      B  = Safe Mode  ", LABEL_SCALE, LABEL_COLOR);
 }
-
-static void DrawSplashVersion(ULONG *img) {
-    char label[48];
-    graphics::VersionLabel(label, sizeof(label));
-    graphics::DrawCentredText(img, VERSION_Y, label, LABEL_SCALE, LABEL_COLOR);
-}
-
-static volatile bool SplashVersionShown; // the version line is in the picture
 
 static LONG Abs(LONG v) {
     return v < 0 ? -v : v;
@@ -147,12 +139,8 @@ static void NTAPI SplashThread(PVOID) {
         SplashSource = 1;
     }
     DrawSplashLabel(SplashImage);
-    // A kernel from disk: the flashed kernel's splash came first, so its picture comes at once, with its version (spec/oxos_internal/54 §7).
+    // A kernel from disk: the flashed kernel's splash came first (spec/oxos_internal/54 §7): no fade, a shorter hold.
     bool fromDisk = (titles::KernelFromDiskFlags & titles::KERNEL_FROM_DISK_HANDED_OVER) != 0;
-    if (fromDisk || SplashVersionShown) {
-        DrawSplashVersion(SplashImage);
-        SplashVersionShown = true;
-    }
     // The reference boot display (spec/stock/22 §7-8): device set-up, the AV pack's mode word, then the screen on.
     hardware::video::PrepareBootDisplay();
     graphics::ShowScreen(MmGetPhysicalAddress(SplashScreen));
@@ -241,19 +229,6 @@ void StartSplash() {
 
 void WaitForSplash() {
     KeWaitForSingleObject(&SplashDone, Executive, KernelMode, FALSE, nullptr);
-}
-
-// The version line under the hint, once the kernel that runs the console is known (spec/oxos_internal/54 §7): in the picture, and on the screen
-// when the fade has reached it (during the fade the splash thread copies the picture again).
-void ShowSplashVersion() {
-    if (SplashVersionShown)
-        return;
-    SplashVersionShown = true;
-    if (!SplashImage)
-        return;
-    DrawSplashVersion(SplashImage);
-    if (SplashFullMs && SplashScreen)
-        DrawSplashVersion(SplashScreen);
 }
 
 #pragma code_seg()

@@ -4,6 +4,7 @@
 #include "modules.h"
 #include <diagnostics/diagnostics.h>
 #include <ini_file/settings_ini.h>
+#include <io/io.h>
 #include <memory/memory.h>
 #include <titles/titles.h>
 
@@ -12,6 +13,8 @@ namespace xk::modules {
 namespace {
 
 constexpr char SETTINGS_FILE[] = "\\Device\\Harddisk0\\Partition2\\OXOS\\oxos_settings.ini";
+// The Boot Manager's "Boot once" (spec/oxos_internal/54 §12.2): read and deleted at the cold boot it is for.
+constexpr char BOOT_ONCE_FILE[] = "\\Device\\Harddisk0\\Partition2\\OXOS\\cache\\oxos_boot_once.txt";
 constexpr ULONG MAX_SETTINGS_FILE = 0x10000;
 constexpr ULONG POOL_TAG = 'sSeX';
 
@@ -46,11 +49,22 @@ void ReadKernelFromDiskSettings(KERNEL_FROM_DISK_SETTINGS *Settings) {
     ULONG got;
     NTSTATUS status;
     char *text = titles::ReadOXOSFile(SETTINGS_FILE, MAX_SETTINGS_FILE, POOL_TAG, &got, &status);
-    if (!text)
-        return;
-    oxos::ini_file::ReadKernelFromDiskSettings(text, got, Settings);
-    ExFreePool(text);
-    XK_SERIAL("settings: kernel from disk %s, file %s\n", Settings->Enabled ? "on" : "off", Settings->File[0] ? Settings->File : "(none)");
+    if (text) {
+        oxos::ini_file::ReadKernelFromDiskSettings(text, got, Settings);
+        ExFreePool(text);
+    }
+    // Boot once: the file goes first, so a kernel that hangs is not booted again at the next power-on.
+    char *once = titles::ReadOXOSFile(BOOT_ONCE_FILE, 0x400, POOL_TAG, &got, &status);
+    if (once) {
+        NTSTATUS deleted = io::DeleteFile(BOOT_ONCE_FILE);
+        if (NT_SUCCESS(deleted))
+            oxos::ini_file::ReadBootOnce(once, got, Settings);
+        else
+            XK_SERIAL("settings: oxos_boot_once.txt not deleted (%#lx): not used\n", deleted);
+        ExFreePool(once);
+    }
+    XK_SERIAL("settings: kernel from disk %s%s, file %s\n", Settings->Enabled ? "on" : "off", Settings->BootOnce ? " (boot once)" : "",
+              Settings->File[0] ? Settings->File : "(none)");
 }
 
 } // namespace xk::modules

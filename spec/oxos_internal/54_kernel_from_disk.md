@@ -1,6 +1,6 @@
 # 54. Kernel From Disk: the OXOS in flash boots an OXOS image from the hard disk
 
-Status: phase 1 implemented 2026-12-05. Code: `kernel/src/titles/kernel_from_disk.cpp` (the choice, the image check, the hand-over, the boot record's lines),
+Status: phases 1 and 2 implemented 2026-12-05 (phase 2: §12). Code: `kernel/src/titles/kernel_from_disk.cpp` (the choice, the image check, the hand-over, the boot record's lines),
 `kernel/src/arch/kernel_from_disk.S` (the trampoline), `kernel/modules/kernel_settings.cpp` and `kernel/modules/boot_info.cpp` (the settings and the boot
 record, kernel modules), `shared/ini_file/settings_ini.cpp` (`[kernel_from_disk]`) and `shared/ini_file/ini_file.cpp` (`ReplaceSection`), `kernel/boot/bl.cpp`
 (the boot source record), `tools/mkbios.py` (the version record), the splash's and the display's parts in `kernel/src/boot_splash/splash.cpp` and
@@ -16,9 +16,9 @@ no automatic fallback to another image (user, 2026-12-05).
 
 | Phase | What | Status |
 |---|---|---|
-| 1 | the flashed kernel boots the image `oxos_settings.ini` names; `C:\OXOS\cache\oxos_boot_info.ini` records the kernel in flash and the kernel booted; every image carries a version record | this spec |
-| 2 | the OXOS Boot Manager app: every OXOS setting, the kernel in flash, booted and running, an image chosen from `C:\OXOS\bios\`, "Boot once", kernel downloads; B at power-on starts it | planned (spec 39) |
-| 3 | automatic updates: the release zip downloaded, `C:\OXOS` backed up and updated | planned |
+| 1 | the flashed kernel boots the image `oxos_settings.ini` names; `C:\OXOS\cache\oxos_boot_info.ini` records the kernel in flash and the kernel booted; every image carries a version record | §2-§11 |
+| 2 | the OXOS Boot Manager app: OXOS's settings and extensions, the kernel in flash, active and at the next power up, an image chosen from `C:\OXOS\bios\` (default or once); B at power-on starts it | §12 |
+| 3 | Live Update: OXOS releases from GitHub downloaded and installed, `C:\OXOS` backed up first | §13, in progress |
 
 ## 2. Settings (user, 2026-12-05)
 `C:\OXOS\oxos_settings.ini`, read at the cold boot by the kernel settings module (`ReadKernelFromDiskSettings`), so the reading costs titles no pages:
@@ -45,7 +45,7 @@ In `titles::LaunchAtColdBoot`, boot-only code, after the OXOS folders, the kerne
 | 2 | `kernel_from_disk_enabled` is not `yes` | no Kernel From Disk |
 | 3 | read the file (at most 1 MiB) while the splash shows | not read: the image cannot be used |
 | 4 | the payload header `'OXKP'` at 0x6000 and its sizes fit the file; the version record `'OXKV'` at 0x6020 is there (§6); the kernel stream inflates to exactly its size into staging memory (contiguous, 16-64 MB) and is a PE with ImageBase 0x80010000 | a check fails: the image cannot be used |
-| 5 | the image cannot be used | the flashed kernel boots itself, its version on the splash (§7), the reason in the boot record (§5); the setting is left as it is |
+| 5 | the image cannot be used | the flashed kernel boots itself, the reason in the boot record (§5); the setting is left as it is |
 | 6 | the image's kernel stamp is the flashed kernel's own | no hand-over (nothing to gain) |
 | 7 | the splash's X/B window ends: X held | the image is dropped; the flashed kernel's File Manager (spec 32) |
 | 8 | B held | the image is dropped; safe mode on the flashed kernel (spec 34 §3.3: no extensions, no boot video, `C:\xboxdash.xbe`) |
@@ -133,16 +133,14 @@ NUL-padded: `0.6.7`, `0.6.7+s` for a serial build, `DEV`), the kernel's PE TimeD
 (`IMAGE_VERSION_TEXT`). It tells the flashed kernel and apps (phase 2's file browser) what an image holds without unpacking it, and marks images built with
 Kernel From Disk.
 
-## 7. The splash and the version shown
-No version on the screen until it is known which kernel runs the console; then that kernel's only (user, 2026-12-05).
-| When | Splash's bottom text |
-|---|---|
-| the flashed kernel's splash, every cold boot | `[ Hold X for File Manager ]` |
-| the flashed kernel keeps the console (§3 steps 1-8) | a second line: its version, `v0.6.7/CONEXANT` (`v0.6.7+s/CONEXANT` for a serial build) |
-| hand-over | the disk kernel continues the same picture, without fading it in again, and draws its own line: `v0.6.8+kfd/CONEXANT`, `v0.6.8+kfds/CONEXANT` for a serial build; shown 1.5 s |
-- The version, then after a `+` how the build runs (user, 2026-12-05): `kfd` from disk, `s` a serial-log build, `s` always last and one `+` only: `0.6.8+s`,
-  `0.6.8+kfd`, `0.6.8+kfds`; a release revision stays part of the version (`0.6.8b+kfd`), so the version is everything before the `+`. The same text in every
-  `graphics::VersionLabel` (the error screens) and export 445, so XODK Dash shows "KERNEL OXOS 0.6.8+kfd".
+## 7. The splash
+The splash's bottom line is only the buttons held at power-on, the same in both kernels: `(X) = File Manager    (B) = Safe Mode` (X and B drawn as the
+controller's buttons). No version on the splash (user, 2026-12-05: XODK Dash and the Boot Manager show it). After a hand-over the disk kernel continues the
+same picture without fading it in again and holds it 1.5 s (the flashed kernel already waited for X and B).
+
+The version text, everywhere the kernel names itself (`graphics::VersionLabel`: the error screens; export 445, so XODK Dash shows "KERNEL OXOS 0.6.8+kfd"):
+the version, then after a `+` how the build runs (user, 2026-12-05): `kfd` from disk, `s` a serial-log build, `s` always last and one `+` only: `0.6.8+s`,
+`0.6.8+kfd`, `0.6.8+kfds`; a release revision stays part of the version (`0.6.8b+kfd`), so the version is everything before the `+`.
 
 ## 8. Recovery
 | Situation | What the user does |
@@ -173,7 +171,7 @@ The 1.6 (Xcalibur, Modxo): a phase 1 serial kernel (`DEV+s`) netbooted as the fl
 | Check | Result |
 |---|---|
 | hand-over | the image read, checked and unpacked during the splash; the disk kernel's start-up to its title launcher about 1 s; boot video, XODK Dash |
-| picture | an HDMI capture: the splash stays on screen through the hand-over (no signal loss; the only loss is the usual one when XODK Dash sets 720p); the flashed kernel's splash shows only `[ Hold X for File Manager ]`, the disk kernel's adds `v0.6.7+kfds/XCALIBUR` |
+| picture | an HDMI capture: the splash stays on screen through the hand-over (no signal loss; the only loss is the usual one when XODK Dash sets 720p); the flashed kernel's splash shows only `[ Hold X for File Manager ]`, the disk kernel's adds `v0.6.7+kfds/XCALIBUR` (phase 1; the splash has no version line since phase 2, §7) |
 | version | XODK Dash and VS Code show the kernel as `0.6.7+kfds` (export 445) |
 | boot record | `[flash] version = DEV+s`, `[booted] version = 0.6.7+kfds`, `from = disk`, `file = C:\OXOS\bios\bios_v0.6.7_serial_256k.bin` |
 | quick reboots | titles started from XODK Dash and the boot video's quick reboot stay in the disk kernel |
@@ -200,3 +198,73 @@ another image; none of their code is in OXOS:
 Unlike them, the flashed OXOS kernel loads only the image's payload (never a 2BL), stops the devices with its own quick-reboot code, checks the image before
 it commits, and hands the next kernel a record instead of a command line. OXOS's netboot (spec 09) already split "the flash sets the hardware up" from
 "the payload comes from elsewhere".
+
+## 12. Phase 2: the OXOS Boot Manager (user, 2026-12-05)
+`C:\OXOS\apps\oxos_boot_manager.xbe` (`apps/oxos_boot_manager/`), built with XODK. It is spec 39's "OXOS Setup", in XODK Dash's look: its screen, canvas
+and controller code are copied from XODK Dash (MIT, `screen.cpp`, `canvas.cpp`, `pad.cpp`, credited in each file and in THIRD_PARTY_NOTICES.md), with the
+Boot Manager's tabs. It edits the ini files with XODK's ini module, which keeps every line it does not change; it needs XODK 0.1.9 or later for that module,
+so it is not in `make apps` or the release until OXOS pins that release (`make -C apps/oxos_boot_manager XODK_SDK=...` builds it meanwhile).
+
+### 12.1 What it shows
+| Part | Contents |
+|---|---|
+| logo | OXOS over "BOOT MANAGER" (`oxos_boot_manager_logo.svg`, drawn into two PNG files with XODK's `svg_to_png`, as XODK Dash's logo) |
+| card, KERNEL INFO | FLASHED KERNEL (its version from the boot record's `[flash]`; lamp green only when the active kernel came from flash), ACTIVE KERNEL (export 445; `SOURCE: DISK`, `FLASH` or `NETBOOT`, `(ONCE)` after a Boot once), POWER UP KERNEL (the version of the default kernel and its source; amber when it is not the active one), LAST POWER UP (red, when the image could not be used, with the reason) |
+| card, CONSOLE INFO | MEMORY (`MmQueryStatistics`), TEMP (CPU and board, every 3 s), ENCODER (the SMBus address that answers, as the kernel finds it: 0x8A Conexant, 0xD4 Focus, 0xE0 Xcalibur), AV (the SMC's AV pack, register 4), VIDEO (the TV standard), REGION; the drives C, E, F, G that are there, with their free space. No serial number or MAC address (user: they end up in screenshots) |
+| BOOT | the tab it opens on: under CONSOLE FLASH, HDD KERNELS (`C:\OXOS\bios\`) and HDD KERNELS (SERIAL) (`C:\OXOS\bios\serial_debug_bios\`; any other folder there gets its own heading), each with its count: the flashed kernel and every image with a version record (images built before Kernel From Disk are left out); badges DEFAULT and ACTIVE. A sets the default (`[kernel_from_disk]`), X boots it once, Y deletes an image (not the default) |
+| SETTINGS | BOOT VIDEO (POWER ON), BOOT VIDEO (ALWAYS), TOASTS (ALL), TOASTS (VIDEO MODE), EXFAT SHOWN AS FATX, each with ON and OFF; a row whose feature needs another (ALWAYS needs POWER ON, VIDEO MODE needs ALL) is greyed out and shown OFF while that one is off, and keeps its own value in the file |
+| EXTENSIONS | each section of `oxos_extensions.ini` with ON and OFF |
+| FTP | "The FTP server is built into XODK Dash", LAUNCH XODK DASH |
+| EXIT | REBOOT, POWER OFF |
+- Controls as XODK Dash's: LT and RT switch tabs, the D-pad moves (up and down repeat while held), left and right choose ON or OFF, A selects, BACK
+  reboots; a change to switches shows APPLY and RESET; questions are answered with A (yes) and B (no), deletes in a red box.
+- A kernel older than the Boot Manager's own release (the version records compared, `0.6.7b` > `0.6.7`): the question warns that the extensions will be
+  turned off, and every extension is switched off before the kernel is set (user, 2026-12-05: they may need what an older kernel lacks); a notice then says
+  to turn them on again once they work with it.
+- Feature names are OXOS's own (TOASTS, BOOT VIDEO); the line under each says what it does.
+
+### 12.2 The kernel's part
+| Change | Detail |
+|---|---|
+| safe mode starts the Boot Manager | B held at power-on: the flashed kernel, safe mode (spec 34 §3.3), and `C:\OXOS\apps\oxos_boot_manager.xbe` as the dashboard; `C:\xboxdash.xbe` when it is missing (`titles::LaunchDashboard`, `IsDashboardOnDisk`) |
+| Boot once | the Boot Manager writes `C:\OXOS\cache\oxos_boot_once.txt` (an image's drive path, or `flash`) and restarts the console through the SMC (`HalReturnToFirmware(1)`). At the next cold boot the flashed kernel's settings module reads it and deletes it first (a kernel that hangs is not booted again), then that kernel boots instead of the default; the boot record says `boot_once = yes`. The power up after that boots the default again |
+| the splash | its only text, at the bottom: `(X) = File Manager    (B) = Safe Mode` (the X and the B drawn as the controller's buttons, `graphics::DrawText`); no version line (§7) |
+
+### 12.3 Tests (2026-12-05)
+| Test | Result |
+|---|---|
+| host unit tests: Boot once's file (an image, `flash`, an unknown drive) | pass |
+| xemu: B held starts the Boot Manager; each tab drawn at 480p; Boot once on the serial copy restarted, booted it once (`boot_once = yes`), the file deleted | as designed |
+| the 1.6 (flashed with this kernel): the splash, B into the Boot Manager, the tabs at 720p, the kernel list, settings and extensions saved | as designed (the user, on the console) |
+
+## 13. Phase 3: Live Update (user, 2026-12-05)
+The Boot Manager's LIVE UPDATE tab (`apps/oxos_boot_manager/live_update.cpp`), the first tab (the Boot Manager opens on BOOT, the second; user, 2026-12-05). Generic parts come from XODK, never from the app
+(user, 2026-12-05): HTTPS, JSON, zip, and (XODK 0.1.9) SHA-256, redirects and the download to a file.
+
+### 13.1 The list
+| Step | Detail |
+|---|---|
+| when | the first time the tab is shown; Y asks again |
+| network | started with the console's own network settings (XODK); a failure is shown with the reason ("No network: no DHCP address") |
+| repository | `oxos_settings.ini`'s `[live_update]` `live_update_repo`, a GitHub address (`https://github.com/OWNER/NAME`; `http`, `www.`, a trailing `/` or `.git` taken), so a fork's consoles update from the fork (user, 2026-12-05); `https://github.com/kooscode/oxos` when it is not there. An install carries the console's value into the release's `oxos_settings.ini` |
+| request | `GET https://api.github.com/repos/OWNER/NAME/releases?per_page=30`, certificates checked against the Mozilla bundle XODK ships, built into the XBE |
+| rows | each release that is not a draft and has its `oxos_vX.Y.Z.zip`, newest first: OXOS X.Y.Z, its date and the zip's size; badges NEWEST (the newest that is not a pre-release), PRE-RELEASE, ACTIVE (the running kernel's release, flavour ignored) or ON DISK (an image of that release in `C:\OXOS\bios\`) |
+| too old | releases before 0.6.7 have no version record (§6) and cannot boot from disk: greyed, "flash only", A does nothing |
+
+### 13.2 Installing (A on a release)
+A release that is ACTIVE or ON DISK is reinstalled the same way, a fresh copy from GitHub (the legend says REINSTALL, the question "Reinstall OXOS
+X.Y.Z?"; user, 2026-12-05: to repair a `C:\OXOS` that was changed). The question (user, 2026-12-05: no paths): "Install OXOS X.Y.Z?", "This overwrites your current settings." and "New trainers are not installed."
+Then, with a progress box over the tab (each step's share done):
+
+| Step | What | On failure |
+|---|---|---|
+| 1 download | the zip to `C:\oxos_update.zip` (through a `.tmp` file), its SHA-256 checked against the asset's `digest` from the list as it arrives; B cancels | nothing changed; the zip deleted |
+| 2 check | the zip opened, every entry's CRC-32 checked; it must hold `OXOS/bios/bios_vX.Y.Z_256k.bin` (`bios_1.6_vX.Y.Z_256k.bin` on a 1.6: the encoder is Xcalibur) | nothing changed |
+| 3 backup | `C:\OXOS` to `C:\oxos_backup.zip`, under `OXOS/`, replacing the last backup, compressed fast; without `crash\` (crash dumps, 67 MB each), `cache\` (made again at each cold boot) and `trainers\` (a thousand files the install leaves alone) | nothing changed |
+| 4 unpack | each file under the zip's `OXOS/` over `C:\OXOS\` (folders made; each file written through a temporary file and renamed); the zip's other top-level files (README, licences) are for the PC and skipped, and so is its `OXOS/trainers/` (the console keeps its own trainers). Files in `C:\OXOS` that the release does not have stay | stops at the file; the notice names it and points to the backup |
+| 5 default | `[kernel_from_disk]` in the release's own `oxos_settings.ini`: enabled, the image of step 2 | the notice says so |
+| 6 | the zip deleted; "Restart with OXOS X.Y.Z now?" (A restarts through the SMC, as Boot once) | |
+
+- The release's ini files replace the console's: every setting and extension switch is back to the release's.
+- To go back: unpack `C:\oxos_backup.zip`'s `OXOS` folder over `C:\OXOS` (FTP from a PC), or choose another kernel in BOOT.
+- Until the Boot Manager is built with XODK 0.1.9 (its download call), step 1 fails with "This Boot Manager can't download yet".

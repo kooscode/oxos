@@ -44,6 +44,7 @@ struct KERNEL_FROM_DISK_SETTINGS {
     bool Enabled;                       // kernel_from_disk_enabled = yes
     char File[INI_REDIRECT_MAX_PATH + 1]; // kernel_from_disk_file as written, without quotes (C:\OXOS\bios\...); empty when missing or unusable
     char Path[INI_REDIRECT_MAX_PATH + 1]; // the same as a device path (\Device\Harddisk0\Partition2\OXOS\bios\...); empty with File
+    bool BootOnce;                        // C:\OXOS\cache\oxos_boot_once.txt chose this boot's kernel (ReadBootOnce)
 };
 
 namespace oxos::ini_file {
@@ -68,5 +69,9 @@ bool ReadShowExfatAsFatx(const char *Text, uint32_t Length);
 // Reads [kernel_from_disk] (spec/oxos_internal/54 §2) into *Settings: off and empty unless the file says otherwise. kernel_from_disk_file must name a drive
 // OXOS knows (as a dashboard's path); a key given twice, the last one counts.
 void ReadKernelFromDiskSettings(const char *Text, uint32_t Length, KERNEL_FROM_DISK_SETTINGS *Settings);
+
+// C:\OXOS\cache\oxos_boot_once.txt's text (the Boot Manager's "Boot once", spec/oxos_internal/54 §12.2) over *Settings: its first line names the kernel for
+// this boot only, an image's path (Kernel From Disk on, with that file) or "flash" (off). A path naming no drive OXOS knows leaves it on with no file.
+void ReadBootOnce(const char *Text, uint32_t Length, KERNEL_FROM_DISK_SETTINGS *Settings);
 
 } // namespace oxos::ini_file

@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="104" viewBox="0 0 640 104" role="img" aria-label="OXOS Boot Manager">
+<!-- oxos_boot_manager.xbe's logo: the OXOS letters and X of kernel/splash/oxos_splash.svg over "BOOT MANAGER" (the lettering of the trainers menu's
+     and XODK Dash's logos). Drawn into oxos_boot_manager_logo_480.png (640x104) and _720.png (960x156) with XODK's svg_to_png, as XODK Dash's logo is
+     (Makefile: make logo); the rules beside "BOOT MANAGER" are drawn by the app (screen.cpp RULE_*). -->
+<defs>
+<linearGradient id="metal" x1="0" y1="284" x2="0" y2="426" gradientUnits="userSpaceOnUse">
+<stop offset="0" stop-color="#C9D3C2"/><stop offset="0.45" stop-color="#5E6B58"/><stop offset="0.5" stop-color="#2A3326"/><stop offset="1" stop-color="#6F7D67"/>
+</linearGradient>
+<linearGradient id="xg" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#F4FFE6"/><stop offset="0.5" stop-color="#C9F58A"/><stop offset="0.5" stop-color="#8BE31F"/><stop offset="1" stop-color="#3C7A0C"/>
+</linearGradient>
+<linearGradient id="line" x1="0" y1="0" x2="1" y2="0">
+<stop offset="0" stop-color="#8BE31F" stop-opacity="0"/><stop offset="1" stop-color="#8BE31F" stop-opacity="1"/>
+</linearGradient>
+<linearGradient id="lineR" x1="0" y1="0" x2="1" y2="0">
+<stop offset="0" stop-color="#8BE31F" stop-opacity="1"/><stop offset="1" stop-color="#8BE31F" stop-opacity="0"/>
+</linearGradient>
+<filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+<feGaussianBlur stdDeviation="9" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+</filter>
+<filter id="softGlow" x="-50%" y="-50%" width="200%" height="200%">
+<feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+</filter>
+<filter id="bigGlow" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="30"/></filter>
+</defs>
+<g transform="translate(190.40 8) scale(0.36) translate(-278 -289)">
+<g id="letters" fill="url(#metal)" stroke="#8BE31F" stroke-width="2" stroke-opacity="0.8">
+<path id="O1" d="M367.5 329.1Q367.5 317.7 356.1 317.7H323.8Q312.4 317.7 312.4 329.1V389.9Q312.4 401.3 323.8 401.3H356.1Q367.5 401.3 367.5 389.9ZM401.8 389.9Q401.8 409.9 392.7 418.9Q383.7 427.9 363.8 427.9H316.2Q296.3 427.9 287.3 418.9Q278.2 409.9 278.2 389.9V329.1Q278.2 309.1 287.3 300.1Q296.3 291.1 316.2 291.1H363.8Q383.7 291.1 392.7 300.1Q401.8 309.1 401.8 329.1Z"/>
+<path id="O2" d="M767.5 329.1Q767.5 317.7 756.1 317.7H723.9Q712.4 317.7 712.4 329.1V389.9Q712.4 401.3 723.9 401.3H756.1Q767.5 401.3 767.5 389.9ZM801.8 389.9Q801.8 409.9 792.7 418.9Q783.7 427.9 763.8 427.9H716.2Q696.3 427.9 687.3 418.9Q678.2 409.9 678.2 389.9V329.1Q678.2 309.1 687.3 300.1Q696.3 291.1 716.2 291.1H763.8Q783.7 291.1 792.7 300.1Q801.8 309.1 801.8 329.1Z"/>
+<path id="S" d="M883.8 398.4Q935.8 401.3 954.2 401.3Q958.6 401.3 961.2 398.7Q963.8 396.2 963.8 391.8V374.7H920.1Q900.1 374.7 891.1 365.7Q882.1 356.6 882.1 336.7V331Q882.1 311.1 891.1 302Q900.1 293 920.1 293H986.7V319.6H927.6Q916.2 319.6 916.2 331V334.8Q916.2 346.2 927.6 346.2H961.9Q980.5 346.2 989.2 354.9Q998 363.7 998 382.3V391.8Q998 410.4 989.2 419.2Q980.5 427.9 961.9 427.9Q952.2 427.9 941.3 427.5L923.9 426.8Q904.5 425.8 883.8 424.1Z"/>
+</g>
+<g id="X" data-oxos-phase="end" fill="url(#xg)" stroke="#0B1F04" stroke-width="3" stroke-linejoin="round" filter="url(#glow)">
+<polygon transform="translate(540 360) rotate(45)" points="-100,0 -83,-17 83,-17 100,0 83,17 -83,17" stroke="none"/>
+<polygon transform="translate(540 360) rotate(-45)" points="-100,0 -83,-17 83,-17 100,0 83,17 -83,17" stroke="none"/>
+<polygon transform="translate(540 360)" points="70.71,46.67 70.71,70.71 46.67,70.71 0,24.04 -46.67,70.71 -70.71,70.71 -70.71,46.67 -24.04,0 -70.71,-46.67 -70.71,-70.71 -46.67,-70.71 0,-24.04 46.67,-70.71 70.71,-70.71 70.71,-46.67 24.04,0" fill="none"/>
+</g>
+</g>
+<g id="BOOT_MANAGER" fill="url(#xg)" filter="url(#softGlow)">
+<path transform="translate(186.03 70) scale(1.15)" d="M0.00 0.00 L11.80 0.00 L15.00 3.20 L15.00 8.80 L13.40 11.00 L15.00 13.20 L15.00 18.80 L11.80 22.00 L0.00 22.00 Z M4.60 4.60 L4.60 8.70 L10.40 8.70 L10.40 4.60 Z M4.60 13.30 L4.60 17.40 L10.40 17.40 L10.40 13.30 Z M23.20 0.00 L31.80 0.00 L35.00 3.20 L35.00 18.80 L31.80 22.00 L23.20 22.00 L20.00 18.80 L20.00 3.20 Z M24.60 4.60 L24.60 17.40 L30.40 17.40 L30.40 4.60 Z M43.20 0.00 L51.80 0.00 L55.00 3.20 L55.00 18.80 L51.80 22.00 L43.20 22.00 L40.00 18.80 L40.00 3.20 Z M44.60 4.60 L44.60 17.40 L50.40 17.40 L50.40 4.60 Z M60.00 0.00 L75.00 0.00 L75.00 4.60 L69.80 4.60 L69.80 22.00 L65.20 22.00 L65.20 4.60 L60.00 4.60 Z M98.00 22.00 L98.00 0.00 L102.60 0.00 L105.50 7.00 L108.40 0.00 L113.00 0.00 L113.00 22.00 L108.40 22.00 L108.40 10.00 L105.50 16.00 L102.60 10.00 L102.60 22.00 Z M118.00 22.00 L118.00 3.20 L121.20 0.00 L129.80 0.00 L133.00 3.20 L133.00 22.00 L128.40 22.00 L128.40 14.30 L122.60 14.30 L122.60 22.00 Z M122.60 9.70 L128.40 9.70 L128.40 4.60 L122.60 4.60 Z M138.00 22.00 L138.00 3.20 L141.20 0.00 L148.88 0.00 L153.00 3.20 L153.00 22.00 L148.40 22.00 L148.40 4.60 L142.60 4.60 L142.60 22.00 Z M158.00 22.00 L158.00 3.20 L161.20 0.00 L169.80 0.00 L173.00 3.20 L173.00 22.00 L168.40 22.00 L168.40 14.30 L162.60 14.30 L162.60 22.00 Z M162.60 9.70 L168.40 9.70 L168.40 4.60 L162.60 4.60 Z M193.00 0.00 L181.20 0.00 L178.00 3.20 L178.00 18.80 L181.20 22.00 L189.80 22.00 L193.00 18.80 L193.00 9.40 L185.80 9.40 L185.80 13.80 L188.40 13.80 L188.40 17.40 L182.60 17.40 L182.60 4.60 L193.00 4.60 Z M201.20 0.00 L211.50 0.00 L211.50 4.60 L202.60 4.60 L202.60 8.70 L209.00 8.70 L209.00 13.30 L202.60 13.30 L202.60 17.40 L211.50 17.40 L211.50 22.00 L201.20 22.00 L198.00 18.80 L198.00 3.20 Z M218.00 22.00 L218.00 0.00 L229.80 0.00 L233.00 3.20 L233.00 8.80 L229.80 12.00 L229.00 12.00 L233.00 22.00 L227.80 22.00 L226.10 12.00 L222.60 12.00 L222.60 22.00 Z M222.60 7.40 L228.40 7.40 L228.40 4.60 L222.60 4.60 Z"/>
+</g>
+<g id="rules">
+<polygon fill="#C9F58A" points="176.03,82.90 180.03,78.90 184.03,82.90 180.03,86.90"/>
+<polygon fill="#C9F58A" points="455.98,82.90 459.98,78.90 463.98,82.90 459.98,86.90"/>
+</g>
+</svg>

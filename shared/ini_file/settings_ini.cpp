@@ -177,4 +177,25 @@ void ReadKernelFromDiskSettings(const char *Text, uint32_t Length, KERNEL_FROM_D
     }
 }
 
+void ReadBootOnce(const char *Text, uint32_t Length, KERNEL_FROM_DISK_SETTINGS *Settings) {
+    const char *end = static_cast<const char *>(memchr(Text, '\n', Length));
+    uint32_t length = end ? static_cast<uint32_t>(end - Text) : Length;
+    while (length && (Text[length - 1] == '\r' || Text[length - 1] == ' ' || Text[length - 1] == '\t'))
+        length--;
+    while (length && (*Text == ' ' || *Text == '\t')) {
+        Text++;
+        length--;
+    }
+    Unquote(Text, length);
+    Settings->BootOnce = true;
+    Settings->File[0] = Settings->Path[0] = 0;
+    Settings->Enabled = !(length == 5 && strncasecmp(Text, "flash", 5) == 0);
+    if (!Settings->Enabled || !length || length > INI_REDIRECT_MAX_PATH || !RedirectDevicePath(Text, length, Settings->Path)) {
+        Settings->Path[0] = 0;
+        return;
+    }
+    memcpy(Settings->File, Text, length);
+    Settings->File[length] = 0;
+}
+
 } // namespace oxos::ini_file

@@ -4,6 +4,20 @@ Status: **proposal**, not implemented (user, 2026-11-15: "an oxos custom global 
 into our setup/config/dash where you can manage all kinds of kernel options like the enabling of extensions, trainers, primary dashboard (we hardcode them
 now)"). Nothing here is decided until the user says so.
 
+**Update (user, 2026-12-05): OXOS Setup becomes the OXOS Boot Manager**, `C:\OXOS\apps\oxos_boot_manager.xbe`. Safe mode (B held at power-on)
+starts it instead of the dashboard (`C:\xboxdash.xbe` when it is missing), and the dashboards can start it like any app. A at power-on (§1.1) is skipped
+for now.
+Besides the pages below it gets:
+| Page | What it manages | Stored in |
+|---|---|---|
+| Kernels | shows the OXOS in flash, the OXOS booted last and the OXOS running now; a file browser over the OXOS images on the disk (release and serial builds); per image "Set as default" and "Boot once"; a warning when an older kernel is picked (extensions may not work with it) | `oxos_settings.ini`, the images on the disk |
+| Download kernels | OXOS's BIOS images from its GitHub releases (updating all of `C:\OXOS` automatically comes later, maybe as its own app) | the images on the disk |
+| Shortcuts | the in-game shortcuts (spec 48) | `extensions\oxos_igs.ini` |
+| Debugger and crash dumps | `oxos_gdb` on/off, serial or network, crash dumps (specs 51-53) | `oxos_extensions.ini`, `extensions\oxos_gdb.ini` |
+| XODK Dash | "Launch XODK Dash", for its FTP server (no FTP server of its own) | |
+
+Booting OXOS images from the disk (the Kernels and Updates pages) is a feature of its own and gets its own spec when it is built.
+
 OXOS's settings are plain files in `C:\OXOS\` today, edited by hand over FTP or the File Manager: `oxos_settings.ini` (the dashboards, spec 19; the boot
 video, spec 38), `oxos_extensions.ini`, `oxos_title_patches.ini`, and soon each extension's own ini file in
 `C:\OXOS\extensions\` (spec 34 §3.1). OXOS Setup is one screen for all of them, opened by holding a button at boot.
@@ -40,7 +54,7 @@ so skipping the splash adds no wait (and they would work without an AV pack too,
 | **X** only | the File Manager (spec 32) at once |
 | **B** | **safe boot:** every customization is skipped: no extensions, none of OXOS's ini files (`oxos_settings.ini`, `oxos_extensions.ini` and the extensions' own, `oxos_title_patches.ini`), and OXOS's EEPROM settings ignored. The standard splash shows, with **`[ SAFE MODE ]`** in yellow at the top centre; the dashboards are tried in the built-in order (spec 19). Safe boot lasts until the next cold boot (as safe mode does today, spec 34 §3.3) |
 | **B**, then **X** held during the safe boot's splash | safe boot, then the File Manager |
-| **B**, then **A** held during the safe boot's splash | safe boot, then OXOS Setup (`C:\OXOS\apps\oxos_settings.xbe`), to put a setting right |
+| **B**, then **A** held during the safe boot's splash | safe boot, then OXOS Setup (`C:\OXOS\apps\oxos_boot_manager.xbe`), to put a setting right |
 | **A** | OXOS Setup |
 
 Safe boot is wider than today's safe mode, which skips only the extensions and keeps launch redirects (spec 34 §3.3, §10): with B, nothing OXOS reads from the
@@ -65,14 +79,14 @@ section checksum (factory or user settings reset, wrong video standard or region
   Wear is no concern: EEPROMs are rated for about a million writes per byte.
 
 ## 2. How it could be built
-| | Built into the kernel (as the File Manager is) | An XBE in `C:\OXOS\apps\` (`oxos_settings.xbe`), started by the kernel |
+| | Built into the kernel (as the File Manager is) | An XBE in `C:\OXOS\apps\` (`oxos_boot_manager.xbe`), started by the kernel |
 |---|---|---|
 | Works on a blank or broken disk | yes | no: the File Manager stays the way out (spec 32) |
 | Kernel size and title memory | grows the kernel; the code must be boot-only (freed before titles, spec 18) | none |
 | Look and abilities | the kernel's own text screens | nxdk + SDL3 (`tools/sdl_screen`), like the other OXOS apps: richer, quicker to build |
 | Updating it | a BIOS flash | copy a file |
 
-The XBE is the likely choice, with the kernel's part kept small: read A at boot, start `C:\OXOS\apps\oxos_settings.xbe`, and fall back to the File Manager when it is
+The XBE is the likely choice, with the kernel's part kept small: read A at boot, start `C:\OXOS\apps\oxos_boot_manager.xbe`, and fall back to the File Manager when it is
 missing. The release zip would ship it in `OXOS\apps\`, next to the FTP server (`xodk_dash.xbe`).
 
 ## 3. Kernel changes it needs

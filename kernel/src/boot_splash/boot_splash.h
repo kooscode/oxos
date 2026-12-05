@@ -11,8 +11,6 @@ void TakeSplashRecord(bool QuickReboot);
 bool IsSplashPage(ULONG pfn);
 // Until the splash has ended (at once without one); its controller read is final then (cold boot).
 void WaitForSplash();
-// The version line under the File Manager hint, once the kernel that runs the console is known (spec/oxos_internal/54 §7).
-void ShowSplashVersion();
 void StopSplash();    // the splash ends; the boot-only pages stay
 // Kernel From Disk (spec/oxos_internal/54 §4): the flashed kernel's splash frame, left on screen for the disk kernel (HandOverSplash), which takes it at its
 // entry (TakeHandedScreen, before the memory manager) and starts its own splash from it.

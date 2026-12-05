@@ -117,6 +117,10 @@ decoders and the rest) is listed in `XODK_LICENSES\XODK_THIRD_PARTY.md`, with XO
 it in `XODK_LICENSES\` (each bundled library's own in `third_party\`), next to this file in the release zip (XODK's `LICENSE`, `THIRD_PARTY.md` and
 `LICENSES/`, unchanged).
 
+The OXOS Boot Manager ([`apps/oxos_boot_manager`](apps/oxos_boot_manager)) carries a copy of XODK Dash's own drawing, screen and controller code
+(`canvas.cpp`, `canvas.hpp`, `debug_font.inc`, `pad.cpp`, `pad.hpp`, and the helpers in `screen.cpp`; Copyright 2026 XODK contributors, `canvas.cpp` also
+2025 Ryan Wendland; MIT, XODK's licence above), so it looks and works as XODK Dash does. Each copied file keeps its licence and copyright lines.
+
 ## Game trainers (`OXOS/trainers/`)
 
 From v0.4.10 the release zip holds the trainers of `third_party/xbox_trainers/trainers/` in `OXOS/trainers/`, for Universal Trainers; up to v0.4.9 the

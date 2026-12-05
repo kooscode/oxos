@@ -119,10 +119,12 @@ regression. Where a piece of kernel code goes decides what it costs:
 ## Settings files on the console
 OXOS's own files are in `C:\OXOS\` (exFAT disk: `/C/OXOS/`), shipped from `kernel/settings/` in the release zip; formats in the specs:
 - `oxos_settings.ini`: `[dashboard]` (`dashboard_1..8`, spec 19), `[launch_redirect]` (`name = SOURCE >> TARGET`, spec 33, `docs/launch_redirect.md`),
-  `[boot_video]` (spec 38), `[toasts]` (spec 36) and `[storage]` (`show_exfat_as_fatx`, spec 05 §3.1), the last three read at a cold boot only. Read by
+  `[boot_video]` (spec 38), `[toasts]` (spec 36) and `[storage]` (`show_exfat_as_fatx`, spec 05 §3.1), the last three read at a cold boot only;
+  `[kernel_from_disk]` (spec 54) and `[live_update]` (`live_update_repo`, the Boot Manager's release source, spec 54 §13). Read by
   the kernel modules with the parsers in `shared/ini_file/` (host unit tests in `tests/unit/`).
 - `oxos_title_patches.ini` (per-game fixes, spec 25 §3); `oxos_extensions.ini` and `extensions\oxos_NAME.ini` (spec 34 §3).
-- Safe boot (B held at power-on): no extensions, no boot video, and only `C:\xboxdash.xbe` as the dashboard; launch redirects and title patches still apply.
+- Safe boot (B held at power-on): no extensions, no boot video, and the OXOS Boot Manager (`C:\OXOS\apps\oxos_boot_manager.xbe`, spec 54 §12) as the
+  dashboard, else `C:\xboxdash.xbe`; launch redirects and title patches still apply.
 
 ## Kernel extensions and the SDK
 - An extension is a 32-bit PE `.xos` built against `sdk/` (C or C++; `sdk/README.md` walks through one; examples in `sdk/examples/`, OXOS's own in

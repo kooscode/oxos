@@ -1,0 +1,109 @@
+// The OXOS Boot Manager's screen, XODK Dash's (sdk/tools/xodk_dash/screen.hpp in XODK, MIT) with the Boot Manager's tabs: the OXOS logo over "BOOT
+// MANAGER", the console card on the left, six tabs (LIVE UPDATE, BOOT, SETTINGS, EXTENSIONS, FTP, EXIT; it opens on BOOT) with the rest of the screen
+// each, questions, the install box and the delete box over the tab, the buttons' legend at the bottom. Drawn on the GPU with canvas.hpp in SDL's debug
+// font, on a canvas 480 units tall: 640 wide at 480p, 854 at 720p (when the console offers it).
+#pragma once
+
+#include "boot_data.hpp"
+#include "live_update.hpp"
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace boot_manager::screen {
+
+enum class Tab : uint8_t {
+    LIVE_UPDATE,
+    BOOT, // the tab the Boot Manager opens on
+    SETTINGS,
+    EXTENSIONS,
+    FTP,
+    EXIT,
+};
+inline constexpr int TAB_COUNT = 6;
+
+// The EXIT tab's buttons.
+enum class ExitAction : uint8_t {
+    REBOOT,
+    POWER_OFF,
+};
+inline constexpr int EXIT_ACTION_COUNT = 2;
+
+// A row of the BOOT tab: a source's heading (CONSOLE FLASH, HDD KERNELS, HDD KERNELS (SERIAL)) or a kernel in it.
+struct KernelRow {
+    bool heading = false;
+    std::string label; // a heading's text
+    int count = 0;     // a heading's kernels
+    int image = -1;    // a kernel: its image (View::images), -1 for the flashed kernel
+};
+
+// The columns of a row with two choices: a switch's ON and OFF, and the buttons' APPLY and RESET.
+inline constexpr int FIRST_COLUMN = 0;
+inline constexpr int SECOND_COLUMN = 1;
+
+// A tab of switches (SETTINGS, EXTENSIONS): the rows as the file has them, the radio buttons as set, the selection.
+struct SwitchList {
+    std::vector<boot_data::Switch> rows;
+    std::vector<bool> wanted;     // each row's radio buttons
+    int selected = 0;             // the selected row; one past the rows: the buttons (while a change is pending)
+    int column = FIRST_COLUMN;    // ON or OFF on a row, APPLY or RESET on the buttons
+};
+
+// Whether any radio button differs from the file.
+[[nodiscard]] bool HasChanges(const SwitchList &list);
+// Whether the row's switch works: the row it needs is set to on (as its radio buttons are set).
+[[nodiscard]] bool IsUsable(const SwitchList &list, int row);
+
+// What the main thread decides the screen shows.
+struct View {
+    Tab tab = Tab::BOOT;
+    boot_data::Kernels kernels;
+    boot_data::Console console;
+    std::vector<boot_data::Image> images; // the OXOS images on the disk
+    std::vector<KernelRow> kernelRows;    // the BOOT tab's rows (BuildKernelRows)
+    int kernelSelected = 0;               // a kernel's row, never a heading's
+    live_update::Status update;           // the LIVE UPDATE tab's releases and the install under way (live_update::GetStatus, every frame)
+    int updateSelected = 0;               // the selected release
+    bool installing = false;              // the install box is up, over the tab
+    SwitchList settings;
+    SwitchList extensions;
+    int exitSelected = 0;          // the selected ExitAction
+    bool confirmingDelete = false; // the BOOT tab asks whether to delete the selected image
+    std::string question;          // a question answered with A (yes) or B (no) over the tab, empty when none
+    bool questionIsNotice = false; // the question is a notice: A or B closes it
+    std::string questionDetail;    // a line under it in small text, empty when none
+    std::string questionWarning;   // a line under that in amber (an older kernel's extensions), empty when none
+    bool launching = false;
+    std::string message;           // what is starting, while launching
+};
+
+// The BOOT tab's rows from view.images: CONSOLE FLASH and the flashed kernel, HDD KERNELS (C:\OXOS\bios\), HDD KERNELS (SERIAL)
+// (C:\OXOS\bios\serial_debug_bios\) and any other folder there, each with its kernels.
+void BuildKernelRows(View &view);
+// The row's image (nullptr: the flashed kernel, or a heading).
+[[nodiscard]] const boot_data::Image *RowImage(const View &view, int row);
+[[nodiscard]] int CountKernelRows(const View &view);
+// The kernel row next to row in direction (-1 up, 1 down), past headings; row itself when there is none.
+[[nodiscard]] int NextKernelRow(const View &view, int row, int direction);
+// The LIVE UPDATE tab: whether a release can be installed (it boots from disk), and the badges' facts.
+[[nodiscard]] bool IsInstallable(const live_update::Release &release);
+[[nodiscard]] bool IsOnDisk(const View &view, const live_update::Release &release);
+[[nodiscard]] bool IsRunning(const View &view, const live_update::Release &release);
+
+// Whether the row's kernel boots at the next power-on, and whether it booted last.
+[[nodiscard]] bool IsDefault(const View &view, int row);
+[[nodiscard]] bool IsBooted(const View &view, int row);
+
+// Sets the video mode (720p when offered, else 640 x 480), starts the GPU and makes the logo. False when the screen cannot be shown.
+[[nodiscard]] bool Open();
+
+// Destroys what Open made and stops the GPU, before a launch.
+void Close();
+
+[[nodiscard]] bool IsOpen();
+
+// Draws view (animated: call it every frame) and shows it at the next vertical blank.
+void Draw(const View &view);
+
+} // namespace boot_manager::screen

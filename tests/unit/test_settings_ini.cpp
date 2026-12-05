@@ -201,3 +201,24 @@ TEST(SettingsIni, KernelFromDiskFileMustNameAKnownDrive) {
     EXPECT_STREQ(settings.File, "F:\\b.bin") << "the last one counts";
     EXPECT_STREQ(settings.Path, "\\Device\\Harddisk0\\Partition6\\b.bin");
 }
+
+TEST(SettingsIni, BootOnceNamesAnImageOrTheFlash) {
+    KERNEL_FROM_DISK_SETTINGS settings;
+    const std::string off = "[kernel_from_disk]\nkernel_from_disk_enabled = no\n";
+    oxos::ini_file::ReadKernelFromDiskSettings(off.data(), (uint32_t)off.size(), &settings);
+    const std::string image = "  C:\\OXOS\\bios\\bios_v0.6.8_256k.bin \r\nignored\r\n";
+    oxos::ini_file::ReadBootOnce(image.data(), (uint32_t)image.size(), &settings);
+    EXPECT_TRUE(settings.Enabled);
+    EXPECT_TRUE(settings.BootOnce);
+    EXPECT_STREQ(settings.File, "C:\\OXOS\\bios\\bios_v0.6.8_256k.bin");
+    EXPECT_STREQ(settings.Path, "\\Device\\Harddisk0\\Partition2\\OXOS\\bios\\bios_v0.6.8_256k.bin");
+    const std::string flash = "Flash\n";
+    oxos::ini_file::ReadBootOnce(flash.data(), (uint32_t)flash.size(), &settings);
+    EXPECT_FALSE(settings.Enabled) << "flash: the kernel in flash boots itself";
+    EXPECT_TRUE(settings.BootOnce);
+    EXPECT_STREQ(settings.File, "");
+    const std::string bad = "Q:\\x.bin";
+    oxos::ini_file::ReadBootOnce(bad.data(), (uint32_t)bad.size(), &settings);
+    EXPECT_TRUE(settings.Enabled);
+    EXPECT_STREQ(settings.Path, "") << "a drive OXOS does not know: no file";
+}
