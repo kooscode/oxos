@@ -346,7 +346,28 @@ NTSTATUS CachedRead(FSCACHE_EXTENSION *ext, UCHAR fileFlags, LONGLONG offset, UL
 
 // --- Size
 
+// Waits (lock dropped) until no buffer is being read, and returns with the lock held. A reader keeps a pointer to its element while its read runs without the
+// lock, so the element array may only be moved (GrowCache, ShrinkCache) when none is: a moved element's FSC_READ_IN_PROGRESS would never be cleared, and every
+// later lookup of that block would wait for ever (seen as a self-test hang, 2026-12-04).
+static void WaitForCacheReads() {
+    for (;;) {
+        FSC_ELEMENT *reading = nullptr;
+        for (ULONG i = 0; i < CachePages && !reading; i++) {
+            if (CacheElementArray[i].CacheBuffer & FSC_READ_IN_PROGRESS)
+                reading = &CacheElementArray[i];
+        }
+        if (!reading)
+            return;
+        reading->CacheBuffer |= FSC_READ_WAITERS;
+        KeResetEvent(&CacheReadComplete);
+        Unlock();
+        KeWaitForSingleObject(&CacheReadComplete, Executive, KernelMode, FALSE, nullptr);
+        Lock();
+    }
+}
+
 static NTSTATUS GrowCache(ULONG pages) {
+    WaitForCacheReads();
     auto elements = (FSC_ELEMENT *)ExAllocatePoolWithTag(pages * sizeof(FSC_ELEMENT), 'AcsF');
     if (!elements)
         return STATUS_INSUFFICIENT_RESOURCES;
@@ -392,6 +413,7 @@ static NTSTATUS ShrinkCache(ULONG pages) {
             Lock();
         }
     }
+    WaitForCacheReads(); // the lock is not dropped again until the array has moved
     ULONG kept = 0;
     for (ULONG i = 0; i < CachePages; i++) {
         FSC_ELEMENT *e = &CacheElementArray[i];
