@@ -682,8 +682,8 @@ APPS_BUILD := $(abspath $(ROOT)/build)
 # anonymous download fails, and `gh release download` (the user's GitHub login) takes over. XODK_ZIP=FILE uses a local copy of that zip (checked all the
 # same), XODK_SDK=DIR an SDK unpacked elsewhere (its xodk.mk is included as it is; for working on XODK itself).
 include $(ROOT)/tools/xodk_version.mk
-XODK_URL      := https://github.com/kooscode/xodk/releases/download/v$(XODK_VERSION)/$(XODK_PACKAGE).zip
-XODK_ZIP      ?= $(ROOT)/third_party/$(XODK_PACKAGE).zip
+XODK_URL      := https://github.com/kooscode/xodk/releases/download/v$(XODK_VERSION)/$(XODK_ASSET).zip
+XODK_ZIP      ?= $(ROOT)/third_party/$(XODK_ASSET).zip
 XODK_UNPACKED := $(abspath $(ROOT)/third_party/$(XODK_PACKAGE))
 XODK_SDK      ?= $(XODK_UNPACKED)/xodk
 XODK_READY    := $(XODK_SDK)/xodk.mk
@@ -694,7 +694,7 @@ XODK_APP_FILES := $(addprefix $(ROOT)/tools/,xodk_app.mk xodk_version.mk sdl_scr
 
 $(XODK_UNPACKED)/xodk/xodk.mk:
 	set -e; [ -f $(XODK_ZIP) ] || curl -fsSL --connect-timeout 20 --max-time 600 -o $(XODK_ZIP) $(XODK_URL) || \
-	    timeout 600 gh release download v$(XODK_VERSION) --repo kooscode/xodk --pattern $(XODK_PACKAGE).zip --output $(XODK_ZIP)
+	    timeout 600 gh release download v$(XODK_VERSION) --repo kooscode/xodk --pattern $(XODK_ASSET).zip --output $(XODK_ZIP)
 	echo "$(XODK_SHA256)  $(XODK_ZIP)" | sha256sum -c --quiet || { rm -f $(XODK_ZIP); echo "$(XODK_ZIP): not XODK v$(XODK_VERSION) (sha256)"; exit 1; }
 	rm -rf $(XODK_UNPACKED)
 	unzip -q -o $(XODK_ZIP) -d $(ROOT)/third_party
