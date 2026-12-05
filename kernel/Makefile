@@ -359,8 +359,9 @@ release:
 # among them (XODK_LICENSES\: XODK's own licence XODK_LICENSE, XODK_THIRD_PARTY.md listing what its programs link, and the licence
 # texts). XODK itself (the SDK) is not in the zip.
 # The SDK is its own zip, and so are the debug symbols (oxos_vVERSION_debug_symbols.zip, tools/make_debug_symbols.py: every kernel's and shipped extension's
-# DWARF, for crash dumps; settings/debug_symbols_readme.md is its README). make release VERSION=X.Y.Z builds everything first; then the three zips and their
-# SHA-256 sums are in build/kernel/release/dist.
+# DWARF, for crash dumps; settings/debug_symbols_readme.md is its README), and so is a ready-to-boot xemu disk made from the release zip
+# (oxos_vVERSION_xemu_disk.zip, tools/make_xemu_disk.py: C:\OXOS as shipped, booting into XODK Dash, for XODK's `xodk xemu setup`). make release VERSION=X.Y.Z
+# builds everything first; then the four zips and their SHA-256 sums are in build/kernel/release/dist.
 RELEASE_DIST := $(RELEASE_BUILD)/dist
 RELEASE_OXOS := $(RELEASE_DIST)/zip/OXOS
 release_zip: $(XODK_READY)
@@ -399,7 +400,8 @@ release_zip: $(XODK_READY)
 	    --kernel bios_v$(VERSION)=$(RELEASE_BUILD) --kernel bios_1.6_v$(VERSION)=$(RELEASE16_BUILD) \
 	    --kernel bios_v$(VERSION)_serial=$(RELEASE_SERIAL_BUILD) --kernel bios_1.6_v$(VERSION)_serial=$(RELEASE16_SERIAL_BUILD) \
 	    $(foreach name,$(SHIPPED_EXTENSIONS),--extension $(SHIPPED_EXTENSIONS_DIR)/$(name)/$(name).dwarf.elf)
-	cd $(RELEASE_DIST) && sha256sum oxos_v$(VERSION).zip oxos_sdk_v$(VERSION).zip oxos_v$(VERSION)_debug_symbols.zip \
+	python3 -I $(ROOT)/tools/make_xemu_disk.py $(RELEASE_DIST)/oxos_v$(VERSION).zip $(RELEASE_DIST)/oxos_v$(VERSION)_xemu_disk.zip
+	cd $(RELEASE_DIST) && sha256sum oxos_v$(VERSION).zip oxos_sdk_v$(VERSION).zip oxos_v$(VERSION)_debug_symbols.zip oxos_v$(VERSION)_xemu_disk.zip \
 	    zip/OXOS/bios/*.bin zip/OXOS/bios/serial_debug_bios/*.bin zip/OXOS/oxos_title_patches.ini zip/OXOS/apps/*.xbe
 
 # The image to flash once for network boots (tools/netboot/README.md): its 2BL asks tools/netboot/netboot.py for a kernel at every power-on and boots its own (a

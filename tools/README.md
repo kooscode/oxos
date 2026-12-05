@@ -8,6 +8,7 @@ Python scripts for the PC (the `kernel/Makefile` targets call them; details in e
 | `xemu_screenshot.py` | boots a BIOS, presses buttons, saves 640x480 PNGs, with nobody at the PC: `--steps wait:30,shot,DOWN:3,shot` (held together: `BLACK+WHITE`, `LT+RT+BACK+BLACK@3.5`), `--put`, `--serial FILE`, `--avpack hdtv` |
 | `oxos_crash_dump.py` | a console's crash dump (`C:\OXOS\crash\`, spec oxos_internal/53): `info`, `core -o` (an ELF core for gdb), `report --symbols ZIP_OR_BUILD --source CHECKOUT` (the cause, every frame with source lines and variables, every thread) |
 | `make_debug_symbols.py` | a release's debug symbols zip (`make release`): every kernel's and shipped extension's DWARF, the dump reader, its README |
+| `make_xemu_disk.py` | a release's ready-to-boot xemu disk (`make release`): an 8 GB exFAT qcow2 with the release's `C:\OXOS`, booting into XODK Dash, the boot video off (for XODK's `xodk xemu setup`) |
 | `trace.py` | the title's last kernel calls, from a running xemu (`make print_trace_dump`) or a saved dump (`--load`); `--last`, `--only`, `--hide`, `--all`, `--thread` |
 | `debug_app.py` | an app's debug build (XODK: `make XODK_DEBUG=yes`, its `build/debug`) in xemu, paused for gdb; `--stop` closes it |
 | `debug_console.py` | the same on a console of the Modxo rig: netboot, power cycle, gdb on `localhost:2159`. `--console SERIAL`, `--release` (with `oxos_gdb.xos`), `--remove`, `--mcpx16`, `--stop`, `--check` |
