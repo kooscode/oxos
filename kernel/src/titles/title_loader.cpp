@@ -917,10 +917,11 @@ bool ServeFileManager() {
 }
 
 // Boot flag 0x40 (the tray was opened during boot, spec/stock/05 §3): wait while the tray is closing or settling, then the disc if one is in, otherwise the
-// dashboard.
+// dashboard. Deviation (spec/oxos_internal/08 §2): no wait without a DVD drive (its tray state stays 0, so the reference's wait would never end), and at most
+// 30 s with one.
 static void WaitForTray() {
-    ULONG state;
-    for (;;) {
+    ULONG state = 0;
+    for (ULONG waited = 0; !hardware::ide::DvdAbsentReason && waited < 30000; waited += 250) {
         if (!NT_SUCCESS(HalReadSMBusValue(0x20, 0x03, FALSE, &state))) {
             state = 0x10;
             break;
@@ -933,7 +934,7 @@ static void WaitForTray() {
         KeDelayExecutionThread(KernelMode, FALSE, &t);
     }
     if (state == 0x60) {
-        if (hardware::ide::DvdDeviceObject) // none on a console without a DVD drive
+        if (hardware::ide::DvdDeviceObject)
             IoDismountVolume(hardware::ide::DvdDeviceObject);
         LaunchTitle(0);
     } else {

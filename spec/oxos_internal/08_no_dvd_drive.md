@@ -20,10 +20,13 @@ It counts as absent when:
   fatal-error reboot (`HalReturnToFirmware(4)`, then fatal error 21) when that link cannot be made.
 - The device acts as a drive with an empty tray: reads and every device control (CHECK_VERIFY, geometry, TOC, pass- through, DVD structure, disc authentication)
   complete at once with STATUS_NO_MEDIA_IN_DEVICE (0xC0000013), and the bus is never touched.
-- The title launcher's disc attempt (`\Device\CdRom0\default.xbe`) therefore fails as with an empty drive and the dashboard starts. The tray wait after a boot
-  with the eject flag skips its dismount when there is no device object.
+- The title launcher's disc attempt (`\Device\CdRom0\default.xbe`) therefore fails as with an empty drive and the dashboard starts.
+- **The tray wait after a boot with the eject button** (boot flag 0x40, stock spec 05 §3: the tray state polled every 250 ms while it reads 0 or 0x50, with no
+  limit) is skipped without a drive (`hardware::ide::DvdAbsentReason` set): the dashboard starts at once. Without a drive the tray state stays 0, so the
+  wait never ended: a 1.6 without a drive switched on with its eject button stopped before its first title (2026-12-04). With a drive OXOS waits at most
+  30 s, then starts the dashboard.
 
 ## 3. Checks
 - In xemu (which always has a drive) a test build that forces step 1 boots to the stock dashboard and stays there (no bug check, no reboot) with
-  `storage::DvdAbsentReason` = 1.
+  `hardware::ide::DvdAbsentReason` = 1.
 - With a drive present: `make test` (DVD checks), `make test_dash` and `make test_udf` pass unchanged.

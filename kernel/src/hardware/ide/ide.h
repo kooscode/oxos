@@ -133,6 +133,7 @@ PCSZ FolderOfPartition(PDEVICE_OBJECT Device); // "E", "C", ... for a folder par
 // The DVD drive (dvd_drive.cpp, spec/stock/04 §3), with the virtual disc driver's needs (storage/virtual_disc.cpp).
 void InitDvdDrive();
 extern PDEVICE_OBJECT DvdDeviceObject;
+extern volatile ULONG DvdAbsentReason; // 0: a DVD drive; else why none was found (spec/oxos_internal/08 §1): CdRom0 then acts as an empty tray
 void EmulatedDvdSecurityReply(const UCHAR *cdb, PUCHAR data, ULONG length, NTSTATUS *status, ULONG *got);
 bool IsDvdSecurityCommand(const UCHAR *cdb, const UCHAR *data, ULONG length);
 
