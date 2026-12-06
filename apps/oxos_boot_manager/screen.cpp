@@ -7,6 +7,7 @@
 // oxos_boot_manager_logo.svg, drawn into PNG files at both screen sizes (Makefile: make logo). Everything is drawn with canvas.hpp.
 
 #include "screen.hpp"
+#include "boot_manager_version.h"
 
 #include <xodk/console/storage.hpp>
 

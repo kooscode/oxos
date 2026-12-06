@@ -106,7 +106,7 @@ from what they describe and what the pads did on a console; no code of theirs is
 The video encoder and NV2A memory pad calibration tables are functional hardware constants taken from retail BIOS images; see
 [`dmca_compliance.md`](dmca_compliance.md).
 
-## The programs built with XODK (`oxos_boot_video.xbe`, `oxos_trainers.xbe`, `xodk_dash.xbe`)
+## The programs built with XODK (`oxos_boot_video.xbe`, `oxos_boot_manager.xbe`, `oxos_trainers.xbe`, `xodk_dash.xbe`)
 
 OXOS's console programs are built with [XODK](https://github.com/kooscode/xodk), the Xbox Open Development Kit (MIT), in the version
 `make -C kernel xodk` downloads at build time (pinned by version and SHA-256 in `tools/xodk_version.mk`; XODK itself is not in OXOS's repository or release

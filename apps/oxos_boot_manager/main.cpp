@@ -13,6 +13,7 @@
 #include <xodk/title/title.hpp>
 
 #include "boot_data.hpp"
+#include "boot_manager_version.h"
 #include "live_update.hpp"
 #include "pad.hpp"
 #include "screen.hpp"

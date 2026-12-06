@@ -8,13 +8,7 @@
 #include <xodk/runtime/files/json.hpp>
 #include <xodk/runtime/files/zip.hpp>
 
-// XODK's download call and SHA-256 (XODK 0.1.9): until the SDK has them, the list works and installing says it cannot download.
-#if __has_include(<xodk/crypto/hash.hpp>)
 #include <xodk/crypto/hash.hpp>
-#define OXOS_BOOT_MANAGER_DOWNLOADS 1
-#else
-#define OXOS_BOOT_MANAGER_DOWNLOADS 0
-#endif
 
 #include <strings.h>
 #include <sys/stat.h>
@@ -184,7 +178,6 @@ void FinishInstall(InstallStage stage, const std::string &error, const std::stri
 // The release zip at UPDATE_ZIP, checked against GitHub's SHA-256 as it arrives; an error to show, empty when it is there.
 std::string Download(const Release &release)
 {
-#if OXOS_BOOT_MANAGER_DOWNLOADS
     namespace hash = xodk::crypto::hash;
     const tls::ClientSettings *settings = GetClientSettings();
     if (!settings)
@@ -208,10 +201,6 @@ std::string Download(const Release &release)
     if (got == tls::Result::HTTP_ERROR_STATUS)
         return "GitHub answered " + std::to_string(httpStatus);
     return std::string("The download failed: ") + tls::DescribeResult(got);
-#else
-    static_cast<void>(release);
-    return "This Boot Manager can't download yet (it needs XODK 0.1.9)";
-#endif
 }
 
 // Makes every folder of path that is not there ("C:\OXOS\apps\x.xbe": C:\OXOS and C:\OXOS\apps; path ending in '\': that folder too).

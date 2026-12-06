@@ -202,8 +202,8 @@ it commits, and hands the next kernel a record instead of a command line. OXOS's
 ## 12. Phase 2: the OXOS Boot Manager (user, 2026-12-05)
 `C:\OXOS\apps\oxos_boot_manager.xbe` (`apps/oxos_boot_manager/`), built with XODK. It is spec 39's "OXOS Setup", in XODK Dash's look: its screen, canvas
 and controller code are copied from XODK Dash (MIT, `screen.cpp`, `canvas.cpp`, `pad.cpp`, credited in each file and in THIRD_PARTY_NOTICES.md), with the
-Boot Manager's tabs. It edits the ini files with XODK's ini module, which keeps every line it does not change; it needs XODK 0.1.9 or later for that module,
-so it is not in `make apps` or the release until OXOS pins that release (`make -C apps/oxos_boot_manager XODK_SDK=...` builds it meanwhile).
+Boot Manager's tabs. It edits the ini files with XODK's ini module, which keeps every line it does not change, and needs XODK 0.1.9 or later; `make -C kernel
+apps` builds it and the release zip ships it in `OXOS\apps\` (from 0.6.7).
 
 ### 12.1 What it shows
 | Part | Contents |
@@ -267,4 +267,3 @@ Then, with a progress box over the tab (each step's share done):
 
 - The release's ini files replace the console's: every setting and extension switch is back to the release's.
 - To go back: unpack `C:\oxos_backup.zip`'s `OXOS` folder over `C:\OXOS` (FTP from a PC), or choose another kernel in BOOT.
-- Until the Boot Manager is built with XODK 0.1.9 (its download call), step 1 fails with "This Boot Manager can't download yet".

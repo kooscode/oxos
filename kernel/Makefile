@@ -351,8 +351,8 @@ release:
 	$(if $(VERSION),$(MAKE) release_zip VERSION=$(VERSION))
 
 # The release zip, oxos_vVERSION.zip (spec/oxos_disk_layout.md, "The release zip"): OXOS\ as it goes on the console's C:\ (C:\OXOS), with the three BIOS
-# images in OXOS\bios\ (and the same three with the debug serial log in OXOS\bios\serial_debug_bios\, bios_vVERSION_serial.bin and so on), OXOS's apps in OXOS\apps\ (the boot video player oxos_boot_video.xbe, and XODK Dash, the FTP server and debug dashboard,
-# xodk_dash.xbe with its xodk_dash.ini, taken from the pinned XODK download, user 2026-11-30), the settings
+# images in OXOS\bios\ (and the same three with the debug serial log in OXOS\bios\serial_debug_bios\, bios_vVERSION_serial.bin and so on), OXOS's apps in OXOS\apps\ (the boot video player oxos_boot_video.xbe, the OXOS Boot Manager oxos_boot_manager.xbe, and XODK Dash, the FTP server and debug dashboard,
+# xodk_dash.xbe with its xodk_dash.ini, taken from the pinned XODK download, user 2026-11-30; the ini with C:\OXOS added as title_folder2), the settings
 # (oxos_settings.ini with the boot video on, oxos_title_patches.ini), the OXOS boot video in OXOS\boot_videos\ (splash/oxos_boot_video.mpg), the extensions
 # OXOS ships (oxos_extensions.ini listing them: the in-game shortcuts on, the trainers off), the trainer pack in OXOS\trainers\ and the folders the kernel
 # makes; beside it README.txt (how to install: settings/release_readme.txt, the version filled in, Windows line ends), OXOS's licence (LICENSE, GPL-2.0) and the third-party notices, XODK's
@@ -364,7 +364,7 @@ release:
 # builds everything first; then the four zips and their SHA-256 sums are in build/kernel/release/dist.
 RELEASE_DIST := $(RELEASE_BUILD)/dist
 RELEASE_OXOS := $(RELEASE_DIST)/zip/OXOS
-release_zip: $(XODK_READY)
+release_zip: $(XODK_READY) $(XODK_DASH_XBE)
 	$(if $(VERSION),,$(error release_zip needs VERSION))
 	rm -rf $(RELEASE_DIST)
 	mkdir -p $(RELEASE_OXOS)/bios/debugger_symbols $(RELEASE_OXOS)/apps $(RELEASE_OXOS)/extensions $(RELEASE_OXOS)/trainers $(RELEASE_OXOS)/log $(RELEASE_OXOS)/cache
@@ -384,7 +384,8 @@ release_zip: $(XODK_READY)
 	    if [ -f $$file ]; then cp $$file $(RELEASE_OXOS)/extensions/; fi; done; done
 	cp $(ROOT)/third_party/xbox_trainers/trainers/*.etm $(RELEASE_OXOS)/trainers/
 	cp $(OXOS_BOOT_VIDEO_XBE) $(RELEASE_OXOS)/apps/oxos_boot_video.xbe
-	cp $(XODK_DASH_SDK)/xodk_dash.xbe $(XODK_DASH_SDK)/xodk_dash.ini $(RELEASE_OXOS)/apps/
+	cp $(OXOS_BOOT_MANAGER_XBE) $(RELEASE_OXOS)/apps/oxos_boot_manager.xbe
+	cp $(XODK_DASH_SDK)/xodk_dash.xbe $(XODK_DASH_DIR)/xodk_dash.ini $(RELEASE_OXOS)/apps/
 	cp $(ROOT)/LICENSE $(ROOT)/THIRD_PARTY_NOTICES.md $(RELEASE_DIST)/zip/
 	cp -r $(XODK_SDK)/LICENSES $(RELEASE_DIST)/zip/XODK_LICENSES
 	cp $(XODK_SDK)/THIRD_PARTY.md $(RELEASE_DIST)/zip/XODK_LICENSES/XODK_THIRD_PARTY.md
@@ -812,10 +813,13 @@ title_launcher: $(TITLE_LAUNCHER_XBE)
 XODK_DASH_SDK := $(XODK_SDK)/tools/xodk_dash
 XODK_DASH_DIR := $(APPS_BUILD)/apps/xodk_dash
 XODK_DASH_XBE := $(XODK_DASH_DIR)/default.xbe
+# Its settings are XODK's, with C:\OXOS as the second title folder (after title_folder1), so the TITLES tab lists OXOS's apps (the Boot Manager)
+# (user, 2026-12-05).
 $(XODK_DASH_XBE): $(XODK_READY)
 	mkdir -p $(XODK_DASH_DIR)
 	cp $(XODK_DASH_SDK)/xodk_dash.xbe $@
-	cp $(XODK_DASH_SDK)/xodk_dash.ini $(XODK_DASH_DIR)/
+	awk '{ print } /^title_folder1 *=/ { print "title_folder2 = C:\\OXOS" }' $(XODK_DASH_SDK)/xodk_dash.ini > $(XODK_DASH_DIR)/xodk_dash.ini
+	grep -q '^title_folder2 = C:\\OXOS' $(XODK_DASH_DIR)/xodk_dash.ini
 xodk_dash: $(XODK_DASH_XBE)
 # Any XODK app's debug build (XODK_DEBUG=yes, into build/<its folder>/debug: xbox/default.xbe, bin/main.elf for gdb), for VS Code's debug configurations:
 # make xodk_app_debug APP=../kernel/extensions/oxos_trainers/app.
@@ -918,7 +922,14 @@ $(OXOS_BOOT_VIDEO_XBE): $(XODK_READY) $(OXOS_BOOT_VIDEO_DIR)/oxos_boot_video.cpp
                         $(wildcard $(ROOT)/shared/graphics/*) splash/oxos_splash.svg
 	$(XODK_ENV) $(MAKE) -C $(OXOS_BOOT_VIDEO_DIR) -j8
 oxos_boot_video: $(OXOS_BOOT_VIDEO_XBE)
-apps: oxos_boot_video xodk_dash
+
+# The OXOS Boot Manager (apps/oxos_boot_manager, spec/oxos_internal/54 §12, §13): the kernel that boots, OXOS's settings and extensions, Live Update; safe
+# mode starts it. VERSION (make release) is the release it belongs to.
+OXOS_BOOT_MANAGER_DIR := $(ROOT)/apps/oxos_boot_manager
+OXOS_BOOT_MANAGER_XBE := $(APPS_BUILD)/apps/oxos_boot_manager/xbox/default.xbe
+oxos_boot_manager: $(XODK_READY)
+	$(XODK_ENV) $(MAKE) -C $(OXOS_BOOT_MANAGER_DIR) -j8 $(if $(VERSION),VERSION=$(VERSION))
+apps: oxos_boot_video oxos_boot_manager xodk_dash
 
 # The OXOS test video (spec/oxos_internal/38 §6), made from OXOS's own boot splash: its picture (splash/oxos_splash.svg, drawn by tools/vsplash) fading in and
 # out over 8 s with a 440 Hz tone, in the boot video format (16:9 at 848x480 with the 640x480 picture in its middle; MPEG-2 video, MP2 sound at 48 kHz). The
@@ -971,4 +982,4 @@ run_stock: $(PLAY_FETCH)
 clean:
 	rm -rf $(OUT)
 
-.PHONY: all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test_crash_dump test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_usb test_memory test_gdb test_gdb_extension test_gdb_network regression extensions release_zip xodk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher apps xodk_dash oxos_boot_video oxos_intro_video test_boot_video test_iso iso_disc run_iso xodk_app_debug
+.PHONY: all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test_crash_dump test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_usb test_memory test_gdb test_gdb_extension test_gdb_network regression extensions release_zip xodk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher apps xodk_dash oxos_boot_video oxos_boot_manager oxos_intro_video test_boot_video test_iso iso_disc run_iso xodk_app_debug
