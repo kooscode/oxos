@@ -48,7 +48,7 @@ constexpr USHORT HUB_CONNECTION = 0x01, HUB_LOW_SPEED = 0x200, HUB_C_CONNECTION 
 constexpr USHORT FEATURE_PORT_RESET = 4, FEATURE_PORT_POWER = 8, FEATURE_C_CONNECTION = 16, FEATURE_C_RESET = 20;
 
 // --- GIP (the Xbox One / Series pad protocol)
-constexpr UCHAR GIP_ACK = 0x01, GIP_INPUT = 0x20, GIP_OPTION_ACK = 0x10;
+constexpr UCHAR GIP_ACK = 0x01, GIP_ANNOUNCE = 0x02, GIP_INPUT = 0x20, GIP_OPTION_ACK = 0x10;
 constexpr ULONG OUT_QUEUE = 8;
 
 constexpr ULONG MAX_DEVICES = 12, MAX_HUB_PORTS = 7;
@@ -405,13 +405,21 @@ void HandleInput(PAD &Pad, const UCHAR *Data, ULONG Length) {
         ConvertGipInput(Data, Pad.Report);
         Pad.Seen = true;
         Pad.InReports++;
-    } else if (Data[1] & GIP_OPTION_ACK) { // a frame that asks for an acknowledgement (the guide button's, the announce)
+        return;
+    }
+    if (Data[1] & GIP_OPTION_ACK) { // a frame that asks for an acknowledgement (the guide button's, the announce)
         const UCHAR ack[9] = {0x00, Data[0], 0x20, (UCHAR)(Length - 4), 0x00, 0x00, 0x00, 0x00, 0x00};
         UCHAR frame[13] = {GIP_ACK, 0x20, Data[2], 0x09};
         for (ULONG i = 0; i < 9; i++) {
             frame[4 + i] = ack[i];
         }
         QueueFrame(Pad, frame, sizeof(frame));
+    }
+    // The pad announces itself when it starts, and again when it wakes from standby (its Xbox button after a quick reboot stopped the bus, 1.6,
+    // 2026-12-05: it then flashes until it is started): the start-up again. A start-up sent before the announce is ignored.
+    if (Data[0] == GIP_ANNOUNCE) {
+        oxos_log("Real USB0: a GIP pad announced itself: started.");
+        StartGip(Pad);
     }
 }
 

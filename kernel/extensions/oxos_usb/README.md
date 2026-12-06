@@ -35,4 +35,4 @@ Xbox One / Series pad on the console; this extension's Series X support follows 
 
 ## Limits
 - Memory units and headsets in original controllers do not work while it is on; Xbox 360 pads are not supported.
-- A wired Xbox One / Series pad that gets stuck (seen but no buttons) needs to be unplugged and plugged in again.
+- After a quick reboot (in-game reset) a wired Xbox One / Series pad can stay dark: press its Xbox button.

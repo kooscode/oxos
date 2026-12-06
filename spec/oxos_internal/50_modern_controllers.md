@@ -127,6 +127,7 @@ how to start the pad on the console) and the Linux xpad driver (GPL-2.0), checke
 | After SET_CONFIGURATION | SET_INTERFACE(interface 1, alternate 0) (the audio interface; a pad without it stalls, and starts all the same) |
 | Start-up, one frame at a time | power-on `05 20 s 01 00`; the S init `05 20 s 0F 06 00 00 00 00 00 00 55 53 00 00 00 00 00 00` (switches a pad last used over Bluetooth to USB); LED `0A 20 s 03 00 01 14`; motors off `09 00 s 09 00 0F 00 00 00 00 00 00 00` |
 | A frame with option bit 0x10 (the guide button's, the announce) | acknowledged: `01 20 s' 09 00 cmd 20 len 00 00 00 00 00`, s' its own sequence |
+| The pad's announce (command 0x02) | the start-up again (user, 2026-12-05): a pad announces itself when it starts and when it wakes from standby, and ignores a start-up sent before. After a quick reboot the bus stops, the pad goes dark; its Xbox button wakes it, and without a new start-up it flashed without end (1.6, Series pad 045E:0B12) |
 | Input frame 0x20 | byte 4: Menu 0x04, View 0x08, A 0x10, B 0x20, X 0x40, Y 0x80; byte 5: d-pad up/down/left/right 0x01-0x08, LB 0x10, RB 0x20, stick presses 0x40/0x80; LT and RT 10 bits at 6 and 8; LX LY RX RY 16-bit at 10-17 (up positive). The pad sends one when something changes |
 | As an original pad | A B X Y as they are; LB = WHITE, RB = BLACK (user, 2026-12-02); Menu = START, View = BACK; triggers 10 to 8 bits; the guide button unused |
 | Rumble | `09 00 s 09 00 0F 00 00 L R FF 00 FF`: L and R the original pad's left and right speeds' top 7 bits (>> 9) |
