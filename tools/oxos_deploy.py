@@ -10,7 +10,8 @@ replacing what was there.
      debugger starts it (gdb's `monitor launch`), with `monitor title NAME` and `monitor wait on` so the title then waits for gdb at its start
      (--no-wait: it does not);
   2. DIR is uploaded over FTP and NAME\\default.xbe started (SITE LAUNCH);
-  3. the script returns once the debugger answers again, so gdb attaches straight after (`target extended-remote HOST:2159`).
+  3. the script returns once the debugger answers again, so gdb attaches straight after (`target extended-remote HOST:2159`); with --no-wait it returns
+     after the launch (a title that runs on its own, also on a console without oxos_gdb).
 The app's symbols for gdb: .oxos/main.elf in the app's build folder (an XODK debug build's bin/main.elf, or main.exe converted).
 Python's standard library only.
 """
@@ -181,7 +182,7 @@ def main():
     ap.add_argument("host", help="the console's debug name (NAME.local) or debug IP")
     ap.add_argument("dir", help="the folder to send (an XODK title's xbox/)")
     ap.add_argument("--name", help="its folder in E:\\oxos_dev\\ (default: from DIR)")
-    ap.add_argument("--no-wait", action="store_true", help="the title does not wait for gdb at its start")
+    ap.add_argument("--no-wait", action="store_true", help="the title does not wait for gdb at its start, and the script not for the debugger")
     a = ap.parse_args()
     name = a.name or title_name(a.dir)
     if not os.path.isfile(os.path.join(a.dir, "default.xbe")):
@@ -236,6 +237,8 @@ def main():
     ftp.sendcmd(f"SITE LAUNCH {target}/default.xbe")
     ftp.close()
     print(f"started E:\\oxos_dev\\{name}\\default.xbe")
+    if a.no_wait:
+        return
     if not wait_for_port(a.host, GDB_PORT, DEBUGGER_TIMEOUT):
         sys.exit(f"the debugger did not answer at {a.host}:{GDB_PORT} after the launch")
     print(f"debugger ready at {a.host}:{GDB_PORT}")
