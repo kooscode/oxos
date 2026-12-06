@@ -263,9 +263,22 @@ NTSTATUS EXFATNextEntry(HDDFS_VOLUME *v, HDDFS_FCB *dir, ULONG *Index, HDDFS_ENT
     }
 }
 
+// A set whose stream entry gives another name length cannot match: it is skipped without being read whole, its checksum checked or its name converted,
+// which keeps a lookup in a folder of a thousand files (the trainers) from costing a thousand full reads (each new file looks its name up several times).
 NTSTATUS EXFATLookup(HDDFS_VOLUME *v, HDDFS_FCB *dir, const OBJECT_STRING *Name, HDDFS_ENTRY *Found, ULONG *Index) {
     for (ULONG i = 0;; i++) {
-        NTSTATUS status = EXFATNextEntry(v, dir, &i, Found);
+        PUCHAR e;
+        LONGLONG block;
+        NTSTATUS status = EXFATMapSlot(v, dir, i, &e, &block);
+        if (!NT_SUCCESS(status))
+            return status == STATUS_END_OF_FILE ? STATUS_OBJECT_NAME_NOT_FOUND : status;
+        if (e[0] == EXFAT_ENTRY_END)
+            return STATUS_OBJECT_NAME_NOT_FOUND;
+        if (e[0] != EXFAT_ENTRY_FILE)
+            continue;
+        if (NT_SUCCESS(EXFATMapSlot(v, dir, i + 1, &e, &block)) && e[0] == EXFAT_ENTRY_STREAM && e[3] != Name->Length)
+            continue;
+        status = EXFATNextEntry(v, dir, &i, Found);
         if (status == STATUS_END_OF_FILE)
             return STATUS_OBJECT_NAME_NOT_FOUND;
         if (!NT_SUCCESS(status))
