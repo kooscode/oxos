@@ -95,7 +95,7 @@ Flash OXOS **0.6.7 or newer once**: later releases boot from the hard disk and i
 <td align="center"><em>2. No dashboard yet: press X</em></td>
 </tr>
 <tr>
-<td width="50%"><img width="100%" src="docs/oxos_file_manager_Xbox.png" alt="The OXOS File Manager screen on the Xbox, with its web address"></td>
+<td width="50%"><img width="100%" src="docs/oxos_file_manager_xbox.png" alt="The OXOS File Manager screen on the Xbox, with its web address"></td>
 <td width="50%"><img width="100%" src="docs/oxos_file_manager_browser.jpg" alt="The OXOS File Manager in a browser"></td>
 </tr>
 <tr>
@@ -147,7 +147,7 @@ Start a game that has a trainer, from any dashboard, launcher or disc: the train
   are folders at its root: `/C`, `/E`, `/F`, ... ([details](spec/oxos_internal/30_disk_format.md)).
 - **Game folders:** [`tools/oxos_isonator`](tools/oxos_isonator) turns a disc image into a folder dashboards list as the game.
 - **Trainers:** [Universal Trainers](#universal-trainers); XBMC4Gamers trainers (.etm, .xbtf) work as on a modded stock BIOS
-  ([the pack](third_party/Xbox_trainers/README.md)).
+  ([the pack](third_party/xbox_trainers/README.md)).
 
 OXOS includes no games: make the images from discs you own.
 
