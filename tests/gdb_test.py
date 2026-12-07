@@ -19,6 +19,7 @@ Checks, in order (the boot stop's checks 1-3 only with a GDB_WAIT=1 kernel; the 
   5a. memory search on the console (qSearch:memory, gdb's `find`) finds the XBE header at the title's base and the counter's value at its address, and nothing
       in a range without it; the library list (qXfer:libraries:read) names the kernel (oxoskrnl.elf; with --extension also oxos_gdb.xos), and the title once
       `monitor symbols main.exe` names its file, at its first section; `monitor info` answers oxos_gdb's status line (a GDB=1 kernel: that it has none);
+      `monitor display` answers the frame buffer on screen in its one-line form, its first pixels readable at 0xF0000000 + its address;
       watchpoints in pieces: an unaligned one takes three debug registers, one too long for the four is refused
   5b. vRun with no path starts the title again: the stop reply comes at once, and after 'c' a library stop (T05 library:) as the console comes back with
       the title; then the title breakpoint, set again, is hit in the new launch (gdb follows the console from one title into the next)
@@ -431,6 +432,39 @@ def run(a, work, report):
         if a.extension:  # title= is the running title's XBE (spec/oxos_internal/52 §4.5), as title_id and title_name are
             report("monitor info: title= the running title's path", any(line.rstrip().endswith(" title=\\Device\\CdRom0\\default.xbe") for line in info),
                    info[-1][-80:] if info else "no line")
+        # monitor display (spec/oxos_internal/51 §6.3): the frame buffer on screen, in the one-line form screenshot tools parse.
+        lines_before = len(stub.lines)
+        answer = stub.command(b"qRcmd," + b"display".hex().encode())
+        display = [line for line in stub.lines[lines_before:] if line.startswith("framebuffer ")]
+        shown = re.fullmatch(r"framebuffer (none|0x[0-9a-f]+ width \d+ height \d+ pitch \d+ format (X8R8G8B8|R5G6B5|X1R5G5B5) gpu (idle|busy put 0x[0-9a-f]+ get 0x[0-9a-f]+ status 0x[0-9a-f]+))", display[-1].rstrip()) \
+            if display else None
+        report("monitor display: the frame buffer's address, size, pitch and format", answer == b"OK" and shown is not None,
+               display[-1].rstrip() if display else "no line")
+        if display:
+            print(f"    {display[-1].rstrip()}", flush=True)
+        if shown and shown.group(2):  # a screenshot tool's read: the first pixels through the GPU's view, 0xF0000000 + the address
+            pixels = stub.command(b"m%x,40" % (0xF0000000 + int(display[-1].split()[1], 16)))
+            report("monitor display: its pixels readable at 0xF0000000 + the address", len(pixels) == 128 and not pixels.startswith(b"E"), pixels[:16])
+            if a.network:  # a screenshot's read speed (informational): 256 KB of the frame in the largest 'm' reads the stub takes
+                base, total, chunk, started = 0xF0000000 + int(display[-1].split()[1], 16), 256 * 1024, 0xFFE, time.time()
+                for offset in range(0, total, chunk):
+                    stub.command(b"m%x,%x" % (base + offset, min(chunk, total - offset)))
+                print(f"    'm' reads: {total // 1024 / (time.time() - started):.0f} KB/s", flush=True)
+                # 'x' (binary, network only, qSupported binary-upload): the same bytes as 'm', faster.
+                supported = stub.command(b"qSupported")
+                first = bytes.fromhex(stub.command(b"m%x,1000" % base).decode())
+                binary = stub.command(b"x%x,1000" % base)
+                unescaped, i = bytearray(), 1
+                while i < len(binary):
+                    unescaped.append(binary[i + 1] ^ 0x20 if binary[i] == 0x7D else binary[i])
+                    i += 2 if binary[i] == 0x7D else 1
+                report("binary memory reads (x): offered over the network, the same bytes as m", b"binary-upload+" in supported and binary[:1] == b"b"
+                       and len(first) == 0x1000 and first.startswith(bytes(unescaped)) and len(unescaped) > 0, f"{supported!r} {binary[:16]!r}")
+                started, offset = time.time(), 0
+                while offset < total:
+                    reply = stub.command(b"x%x,%x" % (base + offset, min(0x2000, total - offset)))
+                    offset += len(reply) - 1 - reply.count(b"}")
+                print(f"    'x' reads: {total // 1024 / (time.time() - started):.0f} KB/s", flush=True)
         pieces = stub.command(b"Z2,%x,4" % (counter + 1))
         too_long = stub.command(b"Z2,%x,10" % (counter + 1))
         removed = stub.command(b"z2,%x,4" % (counter + 1))

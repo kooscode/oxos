@@ -5,8 +5,9 @@
 // meanwhile. Break-in: the clock interrupt polls the transport once a millisecond; a byte from gdb (Ctrl-C, or the first packet of a gdb that attaches) sets
 // the trap flag of the interrupted code, whose single-step trap then stops it with its own registers.
 //
-// The Modxo's COM1 shares its USB stream with the modchip's own markers (0xFC, 0xFE to the PC; 0xFD from it), so everything here is plain ASCII: memory goes
-// as hex (`m`/`M`; binary `X` is refused), and acks stay on (a packet hit by a status line or emptied by a boot is sent again).
+// The Modxo's COM1 shares its USB stream with the modchip's own markers (0xFC, 0xFE to the PC; 0xFD from it), so everything there is plain ASCII: memory
+// goes as hex (`m`/`M`; binary `X` is refused, binary `x` reads only over the network), and acks stay on (a packet hit by a status line or emptied by a boot
+// is sent again).
 #include <gdb_stub/gdb_stub.h>
 
 // One byte copied with a recovery point: a fault on its read or its write resumes at the fault label, which returns 0 (HandleTrap moves eip there).
@@ -25,6 +26,21 @@ __asm__(".text\n"
         "    ret\n"
         "_GdbStubCopyByteFault:\n"
         "    xorl %eax, %eax\n"
+        "    ret\n");
+
+// Four bytes read at once with a recovery point (a fault on the read resumes at GdbStubCopyByteFault, which returns 0): memory reads for gdb a dword at a
+// time, a quarter of the bus transactions (each one through the GPU at 0xF0000000, where a screenshot reads).
+extern "C" uint32_t GdbStubReadDword(uint32_t *Destination, const volatile uint32_t *Source);
+extern "C" char GdbStubReadDwordRead[];
+__asm__(".text\n"
+        ".globl _GdbStubReadDword, _GdbStubReadDwordRead\n"
+        "_GdbStubReadDword:\n"
+        "    movl 8(%esp), %ecx\n"
+        "    movl 4(%esp), %edx\n"
+        "_GdbStubReadDwordRead:\n"
+        "    movl (%ecx), %eax\n"
+        "    movl %eax, (%edx)\n"
+        "    movl $1, %eax\n"
         "    ret\n");
 
 // Function on the stack whose top is StackTop, and back.
@@ -81,7 +97,8 @@ namespace oxos::gdb_stub {
 
 namespace {
 
-constexpr uint32_t PACKET_SIZE = 4096;         // the largest packet either side sends (qSupported PacketSize)
+constexpr uint32_t PACKET_SIZE = 8192;         // the largest packet either side sends (qSupported PacketSize): 'm' and 'x' reads of 4 or 8 KB
+constexpr uint32_t LIBRARY_LIST_SIZE = 4096;   // the library list's XML
 constexpr uint32_t EFLAGS_TF = 0x100;          // trap flag: a single-step trap after the next instruction
 constexpr uint32_t EFLAGS_IF = 0x200;          // interrupts on
 constexpr uint32_t EFLAGS_RF = 0x10000;        // resume flag: an instruction breakpoint does not trap again on the instruction it stopped at
@@ -129,6 +146,7 @@ OXOS_TRAP_FRAME StoppedFrame;            // the stopped code's registers, as gdb
 uint32_t StoppedEsp;                     // its stack pointer (gdb may move it: `call`)
 STUB_BUFFER char Packet[PACKET_SIZE + 1]; // the packet being read, NUL-terminated
 STUB_BUFFER char Reply[PACKET_SIZE + 1];  // the reply being built
+uint32_t ReplyLength;                    // a binary reply's length ('x'); 0: Reply is text, up to its NUL
 char StopReply[96];                      // the last stop reply, for '?'
 uint32_t SelectedThread;                 // 'Hg': the thread whose registers 'g' reads (0: the stopped one)
 
@@ -166,6 +184,12 @@ uint32_t ElapsedMs(uint32_t Start) {
 const OXOS_DEBUG_TRANSPORT &Transport() {
     const OXOS_DEBUG_TRANSPORT *registered = Port->Transport();
     return registered ? *registered : *OwnTransport;
+}
+
+// gdb talks over the network (not the serial port): binary replies may go ('x').
+bool IsNetworkTransport() {
+    const char *name = Transport().Name;
+    return name && !strcmp(name, "network");
 }
 
 bool TakeByte(uint8_t &Byte) {
@@ -210,13 +234,16 @@ int ParseHexDigit(char Digit) {
 
 // "$data#cs"; with WaitForAck, sent again until gdb acks it (eight tries, 330 ms each: not a multiple of the Modxo's 0.5 s status lines, so a packet they
 // cut is not cut again on every try).
-void SendPacket(const char *Data, bool WaitForAck = true) {
+// Length: a binary packet's ('x'); 0 for text, up to its NUL.
+void SendPacket(const char *Data, bool WaitForAck = true, uint32_t Length = 0) {
+    if (!Length)
+        Length = strlen(Data);
     for (int attempt = 0; attempt < 8; attempt++) {
         uint8_t sum = 0;
         WriteByte('$');
-        for (const char *p = Data; *p; p++) {
-            WriteByte(*p);
-            sum += (uint8_t)*p;
+        for (uint32_t i = 0; i < Length; i++) {
+            WriteByte(Data[i]);
+            sum += (uint8_t)Data[i];
         }
         WriteByte('#');
         WriteByte(HEX_DIGITS[sum >> 4]);
@@ -745,7 +772,7 @@ constexpr uint32_t TITLE_IMAGE_BASE = 0x10000;     // the title's XBE header
 constexpr uint32_t XBE_MAGIC = 0x48454258;         // "XBEH"
 constexpr uint32_t MAX_LISTED_IMAGES = 20;         // the kernel modules and the extensions listed at most
 
-STUB_BUFFER char LibraryList[PACKET_SIZE]; // the library list's XML, built when gdb reads it from its start
+STUB_BUFFER char LibraryList[LIBRARY_LIST_SIZE]; // the library list's XML, built when gdb reads it from its start
 
 bool ReadMemoryWord(uint32_t Address, uint32_t &Value) {
     Value = 0;
@@ -952,6 +979,68 @@ bool ContainsText(const char *Path, const char *Part) {
     return false;
 }
 
+// The NV2A's CRTC register Index, through the VGA index and data ports in PRMCIO (0xFD6013D4 / 0xFD6013D5); the index register is put back. Interrupts
+// disabled.
+uint8_t ReadCrtcRegister(uint8_t Index) {
+    auto ports = (volatile uint8_t *)0xFD6013D4;
+    uint8_t saved = ports[0];
+    ports[0] = Index;
+    uint8_t value = ports[1];
+    ports[0] = saved;
+    return value;
+}
+
+// Before a screenshot: the GPU's work done, the command FIFO read to its end (PFIFO CACHE1 DMA_GET = DMA_PUT, 0x3244 / 0x3240, as XODK's GPU code reads
+// them) and the graphics engine idle (PGRAPH status 0x400700 = 0, spec/oxos_internal/24), then 40 ms, two frames at 50 Hz, so a flip waiting for the
+// vertical blank is on screen. It gives up after 1 s, or once GET has not moved for 50 ms: the stop holds every interrupt and DPC (all-stop, spec 52 §4.2),
+// so a FIFO waiting on one (XODK's frame end: a software interrupt its DPC services, then a flip stall its DPC releases at the vertical blank) never drains;
+// the picture on screen is then the last finished frame (the GPU draws into another buffer). Busy: ` gpu busy put P get G status S`. Only reads.
+bool WaitForGpu(char *Busy, uint32_t Size) {
+    auto nv2a = (volatile uint32_t *)0xFD000000;
+    uint32_t start = ReadPmTimer(), moved = start, put, get = nv2a[0x3244 / 4], status;
+    bool idle = false;
+    for (;;) {
+        uint32_t last = get;
+        put = nv2a[0x3240 / 4];
+        get = nv2a[0x3244 / 4];
+        status = nv2a[0x400700 / 4];
+        idle = get == put && status == 0;
+        if (get != last)
+            moved = ReadPmTimer();
+        if (idle || ElapsedMs(start) >= 1000 || ElapsedMs(moved) >= 50)
+            break;
+        __asm__ volatile("pause");
+    }
+    for (uint32_t settle = ReadPmTimer(); idle && ElapsedMs(settle) < 40;)
+        __asm__ volatile("pause");
+    snprintf(Busy, Size, idle ? "idle" : "busy put 0x%lx get 0x%lx status 0x%lx", (unsigned long)put, (unsigned long)get, (unsigned long)status);
+    return idle;
+}
+
+// `monitor display` (spec/oxos_internal/51 §6.3): what the display scans out, read from the NV2A's registers (spec/stock/22 §2), one line for a screenshot
+// tool: the frame buffer's physical address (PCRTC_START), the active size (FP_HDISPLAY_END / FP_VDISPLAY_END + 1), the pitch (CR13, CR19 bits 5-7 and CR25
+// bit 5, in 8-byte units) and the pixel format (CR28's depth; 16 bits: PRAMDAC general control bit 12 for 5:6:5). The tool reads the pixels at 0xF0000000
+// + the address, where the GPU untiles a tiled frame buffer. `framebuffer none` while the display is off; the line ends `gpu idle`, or `gpu busy` with the
+// GPU's registers when WaitForGpu gave up.
+void DescribeDisplay(char *Out, uint32_t Size) {
+    char gpu[64];
+    WaitForGpu(gpu, sizeof(gpu));
+    auto nv2a = (volatile uint32_t *)0xFD000000;
+    uint32_t start = nv2a[0x600800 / 4] & 0x0FFFFFFF, width = (nv2a[0x680820 / 4] & 0xFFF) + 1, height = (nv2a[0x680800 / 4] & 0xFFF) + 1;
+    uint32_t control = nv2a[0x680600 / 4];
+    uint32_t flags = SaveFlagsAndDisableInterrupts();
+    uint32_t pitch = (ReadCrtcRegister(0x13) | (ReadCrtcRegister(0x19) & 0xE0) << 3 | (ReadCrtcRegister(0x25) & 0x20) << 6) * 8;
+    uint8_t depth = ReadCrtcRegister(0x28) & 3;
+    RestoreFlags(flags);
+    const char *format = depth == 3 ? "X8R8G8B8" : depth == 2 ? (control & 0x1000 ? "R5G6B5" : "X1R5G5B5") : nullptr;
+    if (!format || !start || !pitch) {
+        snprintf(Out, Size, "framebuffer none\n");
+        return;
+    }
+    snprintf(Out, Size, "framebuffer 0x%lx width %lu height %lu pitch %lu format %s gpu %s\n", (unsigned long)start, (unsigned long)width,
+             (unsigned long)height, (unsigned long)pitch, format, gpu);
+}
+
 // 'qRcmd,hex': gdb's `monitor` commands. Output goes as O packets before the final "OK".
 void HandleMonitorCommand(const char *Hex) {
     char command[128];
@@ -975,6 +1064,9 @@ void HandleMonitorCommand(const char *Hex) {
         } else {
             message = "no status line here\n";
         }
+    } else if (!strncmp(command, "display", 7)) { // read-only: the frame buffer on screen, for screenshots
+        DescribeDisplay(status, sizeof(status));
+        message = status;
     } else if (!strncmp(command, "title", 5)) {
         strlcpy(Session->TitleFilter, argument, sizeof(Session->TitleFilter));
         message = Session->TitleFilter[0] ? "title breakpoints: only in the title whose path has that name\n" : "title breakpoints: in any title\n";
@@ -987,7 +1079,7 @@ void HandleMonitorCommand(const char *Hex) {
         Session->WaitAsked = Session->WaitAtTitle = strncmp(argument, "off", 3) != 0;
         message = Session->WaitAtTitle ? "the title waits for gdb at its start (while gdb is not attached)\n" : "titles start without waiting for gdb\n";
     } else {
-        message = "monitor commands: info, title [NAME], symbols [FILE], launch [PATH], wait [on|off]\n";
+        message = "monitor commands: info, display, title [NAME], symbols [FILE], launch [PATH], wait [on|off]\n";
     }
     char *out = Reply;
     *out++ = 'O';
@@ -1000,7 +1092,8 @@ void HandleMonitorCommand(const char *Hex) {
 
 void HandleQuery(const char *Query) {
     if (!strncmp(Query, "qSupported", 10)) {
-        SetReply("PacketSize=1000;swbreak+;hwbreak+;qXfer:libraries:read+;qXfer:features:read+");
+        snprintf(Reply, sizeof(Reply), "PacketSize=%lx;swbreak+;hwbreak+;qXfer:libraries:read+;qXfer:features:read+%s", (unsigned long)PACKET_SIZE,
+                 IsNetworkTransport() ? ";binary-upload+" : "");
     } else if (!strcmp(Query, "qAttached")) {
         SetReply("1");
     } else if (!strcmp(Query, "qC")) {
@@ -1076,6 +1169,37 @@ bool WriteOneRegister(OXOS_TRAP_FRAME *Frame, uint32_t Number, const char *Hex) 
 }
 
 // 'm': memory into Reply as hex.
+// Up to Count bytes from Address into Out, as many as are readable from the start: the page table checked once a page, aligned dwords read whole.
+uint32_t ReadMemoryBlock(uint32_t Address, uint8_t *Out, uint32_t Count) {
+    uint32_t done = 0, page = 0;
+    bool checked = false;
+    while (done < Count) {
+        uint32_t at = Address + done;
+        if (!checked || at >> 12 != page) {
+            if (!IsAccessible(at))
+                break;
+            checked = true;
+            page = at >> 12;
+        }
+        if (!(at & 3) && Count - done >= 4) {
+            uint32_t value;
+            InMemoryAccess = true;
+            bool read = GdbStubReadDword(&value, (const volatile uint32_t *)at) != 0;
+            InMemoryAccess = false;
+            if (!read)
+                break;
+            memcpy(Out + done, &value, 4);
+            done += 4;
+        } else {
+            if (!CopyByte(Out + done, (const volatile uint8_t *)at))
+                break;
+            done++;
+        }
+    }
+    return done;
+}
+
+// 'm addr,length': the bytes as hex, as many as are readable from the start.
 void ReadMemory(const char *Arguments) {
     uint32_t address = ParseHexNumber(Arguments);
     Arguments++;
@@ -1083,15 +1207,50 @@ void ReadMemory(const char *Arguments) {
     if (count > PACKET_SIZE / 2)
         count = PACKET_SIZE / 2;
     char *out = Reply;
-    for (uint32_t i = 0; i < count; i++) {
-        uint8_t value;
-        if (!ReadMemoryByte(address + i, value))
+    uint8_t chunk[256];
+    for (uint32_t done = 0; done < count;) {
+        uint32_t asked = count - done < sizeof(chunk) ? count - done : sizeof(chunk), got = ReadMemoryBlock(address + done, chunk, asked);
+        for (uint32_t i = 0; i < got; i++)
+            out = AppendHexByte(out, chunk[i]);
+        done += got;
+        if (got < asked)
             break;
-        out = AppendHexByte(out, value);
     }
     *out = 0;
     if (out == Reply)
         SetReply("E14");
+}
+
+// 'x addr,length' (over the network only: qSupported's binary-upload; the Modxo's serial stream keeps its marker bytes to itself, so serial stays hex): 'b'
+// and the bytes as they are, '#', '$', '}' and '*' escaped as '}' and the byte ^ 0x20. As many as fit: fewer when escapes take room (gdb asks for the rest).
+void ReadMemoryBinary(const char *Arguments) {
+    uint32_t address = ParseHexNumber(Arguments);
+    Arguments++;
+    uint32_t count = ParseHexNumber(Arguments);
+    char *out = Reply, *end = Reply + PACKET_SIZE;
+    *out++ = 'b';
+    uint8_t chunk[256];
+    uint32_t done = 0;
+    while (done < count) {
+        uint32_t asked = count - done < sizeof(chunk) ? count - done : sizeof(chunk), got = ReadMemoryBlock(address + done, chunk, asked), i = 0;
+        for (; i < got && out + 2 <= end; i++) {
+            uint8_t c = chunk[i];
+            if (c == '#' || c == '$' || c == '}' || c == '*') {
+                *out++ = '}';
+                *out++ = (char)(c ^ 0x20);
+            } else {
+                *out++ = (char)c;
+            }
+        }
+        done += i;
+        if (i < asked)
+            break;
+    }
+    if (count && !done) {
+        SetReply("E14");
+        return;
+    }
+    ReplyLength = (uint32_t)(out - Reply);
 }
 
 // 'M': memory from hex; false when a byte could not be written.
@@ -1172,6 +1331,7 @@ bool ServeDebugger(OXOS_TRAP_FRAME *Frame) {
         Session->Attached = true;
         const char *p = Packet + 1;
         Reply[0] = 0;
+        ReplyLength = 0;
         switch (Packet[0]) {
         case '?':
             SetReply(StopReply);
@@ -1217,6 +1377,10 @@ bool ServeDebugger(OXOS_TRAP_FRAME *Frame) {
         case 'm':
             ReadMemory(p);
             break;
+        case 'x':
+            if (IsNetworkTransport())
+                ReadMemoryBinary(p);
+            break; // over the serial port: the empty reply (not supported)
         case 'M':
             SetReply(WriteMemory(p) ? "OK" : "E14");
             break;
@@ -1271,7 +1435,7 @@ bool ServeDebugger(OXOS_TRAP_FRAME *Frame) {
         default:
             break; // not supported: the empty reply
         }
-        SendPacket(Reply);
+        SendPacket(Reply, true, ReplyLength);
     }
 }
 
@@ -1384,7 +1548,7 @@ bool StopOnWatchpoint(OXOS_TRAP_FRAME *Frame, uint32_t Dr6) {
 BOOLEAN HandleTrap(OXOS_TRAP_FRAME *Frame) {
     uint32_t vector = Frame->Vector;
     if (InMemoryAccess && (vector == 13 || vector == 14) &&
-        (Frame->Eip == (uint32_t)GdbStubCopyByteRead || Frame->Eip == (uint32_t)GdbStubCopyByteWrite)) {
+        (Frame->Eip == (uint32_t)GdbStubCopyByteRead || Frame->Eip == (uint32_t)GdbStubCopyByteWrite || Frame->Eip == (uint32_t)GdbStubReadDwordRead)) {
         Frame->Eip = (uint32_t)GdbStubCopyByteFault;
         return TRUE;
     }

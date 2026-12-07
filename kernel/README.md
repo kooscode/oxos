@@ -136,6 +136,7 @@ scripts, and on the Modxo rig:
 | `set var *(short*)0x82e42b0c = 99` | change a value |
 | `monitor launch E:\Games\X\default.xbe` | start another XBE (gdb follows it) |
 | `monitor info` | the debugger's name, address, transport and running title |
+| `monitor display` | the frame buffer on screen: its physical address, size, pitch and pixel format |
 
 To find a value (the ammo in a game): `find` the number on screen, change it in the game, search the hits again, until one is left; then `watch` it.
 

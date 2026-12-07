@@ -107,8 +107,9 @@ port      = 2159           ; the TCP port gdb connects to
 
 ### 4.2 The stop model: all-stop, polled
 gdb stops the whole console, as over serial (spec 51 §4: a transport works with interrupts off, at any IRQL, from a trap). The transport drives the card
-**polled** (`shared/gdb_stub/network_transport.cpp`): bytes the stub writes wait in a 512-byte buffer and go out as one TCP segment at the next read, so a
-packet is not one segment per byte.
+**polled** (`shared/gdb_stub/network_transport.cpp`): bytes the stub writes wait in an 8 KB buffer (a whole reply; 512 bytes until 2026-12-07) and go to TCP
+at the next read, which sends them in full segments, so a packet is not one segment per byte. While stopped a byte goes into the buffer without the stack
+(the connection is looked up at the next push), and binary `x` reads halve what a screenshot sends (spec 51 §6).
 - **While gdb has the target stopped** (`gdb_stub::IsStopped`), `ReadByte` polls the card itself; a title's frames are dropped then (the title is frozen).
 - **While the title runs**, the clock tick's break-in check (`PollBreakIn`, every millisecond) only queues the extension's DPC; the DPC polls the card at
   DISPATCH_LEVEL (`network_transport::Service`), where the title's frames may reach its callbacks (§6.1). A busy flag keeps the clock tick out of the stack

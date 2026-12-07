@@ -17,7 +17,7 @@ static BOOLEAN ExtensionStart(void);
 static void ExtensionRunLoop(void);
 static void ExtensionTerminate(void);
 
-OXOS_DEFINE_EXTENSION(.Name = "oxos_gdb", .Version = "1.1.0", .Start = ExtensionStart, .RunLoop = ExtensionRunLoop, .Terminate = ExtensionTerminate);
+OXOS_DEFINE_EXTENSION(.Name = "oxos_gdb", .Version = "1.2.0", .Start = ExtensionStart, .RunLoop = ExtensionRunLoop, .Terminate = ExtensionTerminate);
 
 // The state page: what outlives a launch.
 struct GDB_STATE {

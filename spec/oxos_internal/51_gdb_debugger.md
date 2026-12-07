@@ -101,9 +101,10 @@ Detaches, then takes every int3 out of memory (the session keeps them, pending) 
 nothing may trap into it.
 
 ### 3.4 Costs
-The extension's image and buffers (its code, a 4 KB packet buffer and a 4 KB reply buffer, an 8 KB stack of its own for stops, a 512-byte FXSAVE buffer)
-while enabled. Nothing in the extension runs while no gdb talks to it except one transport poll per millisecond (one port read). The kernel's debug port
-costs about 1 KB of code and 16 bytes of data; `test_memory` keeps 15 968 free pages (2026-11-27, as before it).
+The extension's image and buffers (its code, an 8 KB packet buffer and an 8 KB reply buffer (4 KB each until 2026-12-07), a 4 KB library list, an 8 KB stack
+of its own for stops, a 512-byte FXSAVE buffer) while enabled. Nothing in the extension runs while no gdb talks to it except one transport poll per
+millisecond (one port read). The kernel's debug port costs about 1 KB of code and 16 bytes of data; `test_memory` keeps 15 968 free pages (2026-11-27, as
+before it).
 
 
 ### 3.5 Its state in the extension list (2026-11-29)
@@ -166,13 +167,14 @@ launcher's `SwitchTitle`, as an extension's `oxos_title_launch` does.
 ## 6. The protocol
 The GDB remote serial protocol, from the public GDB documentation ("Remote Protocol"). All-stop on the one processor: a stop runs inside the trap with
 interrupts off, on the stub's own 8 KB stack (so gdb may write below the stopped stack pointer, as `call` does), until gdb resumes or detaches.
-- **Packets served:** `?`, `qSupported` (`PacketSize=1000;swbreak+;hwbreak+;qXfer:libraries:read+;qXfer:features:read+`), `qAttached`, `qC`,
-  `qfThreadInfo`/`qsThreadInfo`, `qThreadExtraInfo`, `qSymbol`, `qXfer:libraries:read` (§6.1), `qXfer:features:read:target.xml` (§6.1), `qSearch:memory` (§6.2), `qRcmd` (gdb's
-  `monitor`: `title [NAME]`, `symbols [FILE]`, `launch [PATH]`), `H`g, `T`, `g`/`G` (16 registers, gdb's i386 order), `p`/`P` (also 16-40: st0-st7, the x87
-  control registers, xmm0-xmm7, mxcsr; 41 orig_eax, -1), `m`/`M` (hex), `Z0`-`Z4`/`z0`-`z4`, `c`, `s`, `C`, `S`, `D`, `k`, `!` (extended-remote mode),
-  `vRun` (§6.3), `vKill`. Anything else gets the empty reply. Binary `X` is not offered: the Modxo's stream carries its own marker bytes (0xFC, 0xFE,
-  0xFD), so everything is plain ASCII. Acks stay on: a packet emptied by a boot (the SuperIO's set-up empties the Modxo's buffers) is sent again (eight
-  tries, 330 ms apart).
+- **Packets served:** `?`, `qSupported` (`PacketSize=2000;swbreak+;hwbreak+;qXfer:libraries:read+;qXfer:features:read+`, and `;binary-upload+` over the
+  network), `qAttached`, `qC`, `qfThreadInfo`/`qsThreadInfo`, `qThreadExtraInfo`, `qSymbol`, `qXfer:libraries:read` (§6.1), `qXfer:features:read:target.xml`
+  (§6.1), `qSearch:memory` (§6.2), `qRcmd` (gdb's `monitor`: `title [NAME]`, `symbols [FILE]`, `launch [PATH]`), `H`g, `T`, `g`/`G` (16 registers, gdb's i386
+  order), `p`/`P` (also 16-40: st0-st7, the x87 control registers, xmm0-xmm7, mxcsr; 41 orig_eax, -1), `m`/`M` (hex; reads take aligned dwords whole and check
+  the page table once a page, 2026-12-07), `x` (binary reads, over the network only: `b` and the bytes, `#$}*` escaped), `Z0`-`Z4`/`z0`-`z4`, `c`, `s`, `C`,
+  `S`, `D`, `k`, `!` (extended-remote mode), `vRun` (§6.3), `vKill`. Anything else gets the empty reply. Over the serial port nothing binary (`X`, `x`) is
+  offered: the Modxo's stream carries its own marker bytes (0xFC, 0xFE, 0xFD), so everything there is plain ASCII. Acks stay on: a packet emptied by a boot
+  (the SuperIO's set-up empties the Modxo's buffers) is sent again (eight tries, 330 ms apart).
 - **Stops:** `T05` with `swbreak:`, `hwbreak:`, `watch:ADDR`, `rwatch:`, `awatch:`, `library:`, the thread, and esp, ebp, eip expedited; `T02` for a
   break-in; `T0b`, `T04`, `T07`, `T08` for the unhandled exceptions (by vector); `T06` after a bug check.
 - **Watchpoints of any size:** a debug register watches an aligned 1, 2 or 4 bytes, so a watchpoint is split into the fewest such pieces (an unaligned
@@ -224,6 +226,18 @@ again in the next launch's `ExtensionStart`.
 - **`monitor info`** (2026-11-29): read-only, the debugger's status line as discovery answers it (spec/oxos_internal/52 §4.5: name, address, transport,
   title...), then OK; for a host on the serial port, which gets no discovery. A `$` with no gdb attached stops the title (§4), so a host asks once (XODK's
   serial bridge when it opens the port, and on Refresh), then detaches (`D`) and the title runs on. A `GDB=1` kernel's own stub has no line to give.
+- **`monitor display`** (2026-12-07, `oxos_gdb` 1.2.0): read-only, the frame buffer on screen, for screenshot tools (XODK's): one line, `framebuffer 0xPHYS
+  width W height H pitch P format F gpu idle` (or `gpu busy put 0xP get 0xG status 0xS`), then OK. First the stub waits for the GPU (2026-12-07, the user: a
+  fast-moving title's frame half drawn otherwise): the command FIFO read to its end (PFIFO CACHE1 DMA_GET 0x3244 = DMA_PUT 0x3240) and PGRAPH status 0x400700
+  = 0, then 40 ms (two frames at 50 Hz) so a flip queued for the vertical blank is on screen; the registers are only read. It gives up after 1 s, or once GET
+  has not moved for 50 ms (`gpu busy` and the three registers): the stop holds every interrupt and DPC (§4), and a FIFO waiting on one never drains (on the
+  1.6, an XODK title's frame end waits on its GPU DPC: `put 0x3f1a848 get 0x3f14900 status 0x1`, the same seconds apart); the picture on screen is then the
+  last finished frame, which the GPU does not draw into. PHYS is the physical address PCRTC_START (0xFD600800) scans out; W and H the active size
+  (FP_HDISPLAY_END 0x680820 and FP_VDISPLAY_END 0x680800, plus 1); P the pitch in bytes (CR13, CR19 bits 5-7 and CR25 bit 5, in 8-byte units: spec/stock/22
+  §2, spec 02 §2a); F `X8R8G8B8` (CR28 depth 3), `R5G6B5` or `X1R5G5B5` (depth 2; PRAMDAC general control 0x680600 bit 12 set for 5:6:5). `framebuffer none`
+  while the display is off. The CRTC registers are read through PRMCIO's index and data ports with interrupts off, the index put back. The tool then reads the
+  pixels with `m` packets at 0xF0000000 + PHYS, where the GPU untiles a tiled frame buffer; gdb asks only while the target is stopped (title threads stopped;
+  the display keeps scanning out).
 - PATH is a `\Device\...` path, or a drive letter as the title loader's users write it (C: Partition2, D: the disc, E: Partition1, F: Partition6, G:
   Partition7, X:/Y:/Z: Partition3-5); `/` stands for `\`. A launch is started at passive level by `oxos_gdb.xos`'s run loop or a `GDB=1` kernel's launcher
   thread (§5), through the title launcher (`SwitchTitle`: the title's threads suspended, the launch data page, the quick reboot).

@@ -1,4 +1,4 @@
-// The GDB stub's network transport (network_transport.h, spec/oxos_internal/52 §4). Bytes the stub writes wait in a small buffer and go out as one TCP segment
+// The GDB stub's network transport (network_transport.h, spec/oxos_internal/52 §4). Bytes the stub writes wait in a buffer and go to TCP (full segments)
 // at the next read (the stub reads after every packet: the ack, or the clock tick's break-in poll), so a packet is not one segment per byte. The stack runs
 // only in one caller at a time: a clock tick that arrives while the stub's own code is inside it skips its poll (the next tick does it).
 #include <gdb_stub/network_transport.h>
@@ -8,7 +8,7 @@ namespace oxos::gdb_stub::network_transport {
 
 namespace {
 
-constexpr uint32_t PENDING_SIZE = 512;   // bytes the stub writes before they go to TCP
+constexpr uint32_t PENDING_SIZE = 8192;  // bytes the stub writes before they go to TCP: a whole reply, which TCP sends in full segments
 constexpr uint32_t ROOM_WAIT_MS = 2000;  // how long a write waits for room in TCP's send buffer before it gives the byte up
 constexpr uint32_t FLUSH_WAIT_MS = 1000; // how long Flush and Stop wait for gdb to acknowledge what was sent
 
@@ -83,6 +83,12 @@ BOOLEAN ReadByte(UCHAR *Byte) {
 }
 
 BOOLEAN WriteByte(UCHAR Byte) {
+    // While stopped (interrupts off: no DPC can be in the stack), the common case skips the stack: room in Pending and a connection already open.
+    // Connection() looks for new and closed ones on every call, too much for every byte of an 8 KB reply; the next push or read does it.
+    if (State && !InStack && IsStopped() && PendingCount < PENDING_SIZE && State->Connection >= 0) {
+        Pending[PendingCount++] = Byte;
+        return TRUE;
+    }
     if (!State || !EnterStack())
         return FALSE;
     bool queued = false;
