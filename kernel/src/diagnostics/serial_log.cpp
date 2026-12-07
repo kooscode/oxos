@@ -30,22 +30,34 @@ ULONG StopLogCapture() {
     return CaptureLength;
 }
 
-// Writes Length characters to the ring and the serial port, as one piece.
-static void WriteLogText(const char *Text, ULONG Length) {
-    ULONG flags = save_flags_cli(); // whole lines: another processor or interrupt does not cut into one
+// Copies Length characters into the ring and, while gdb waits for the target, sends them to it as an O packet (shown by gdb and the bridge); false when no
+// debugger took them. Interrupts disabled.
+static bool KeepLogText(const char *Text, ULONG Length) {
     for (ULONG i = 0; i < Length; i++)
         DebugLog[(DebugLogPosition + i) % sizeof(DebugLog)] = Text[i];
     DebugLogPosition = DebugLogPosition + Length;
-    if (!debugger::PrintDebugText(Text, Length)) // while gdb waits for the target: an O packet, shown by gdb and the bridge
+    return debugger::PrintDebugText(Text, Length);
+}
+
+// Writes Length characters to the ring and the serial port, as one piece.
+static void WriteLogText(const char *Text, ULONG Length) {
+    ULONG flags = save_flags_cli(); // whole lines: another processor or interrupt does not cut into one
+    if (!KeepLogText(Text, Length))
         hardware::chipset::WriteSerial(Text, Length);
     restore_flags(flags);
 }
 
+// A line at a time into the ring, then to the serial port with interrupts enabled between its bytes: a hang dump (up to 16 KB) takes the port for over a
+// second, and with interrupts off for each whole line (about 10 ms) a title running normally lost frames.
 void PrintLogText(const char *Text, ULONG Length) {
     ULONG start = 0;
     for (ULONG i = 0; i < Length; i++) {
         if (Text[i] == '\n' || i + 1 == Length) {
-            WriteLogText(Text + start, i + 1 - start);
+            ULONG flags = save_flags_cli();
+            bool kept = KeepLogText(Text + start, i + 1 - start);
+            restore_flags(flags);
+            if (!kept)
+                hardware::chipset::WriteSerialWithInterruptsOn(Text + start, i + 1 - start);
             start = i + 1;
         }
     }

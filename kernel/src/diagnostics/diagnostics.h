@@ -53,7 +53,7 @@ extern volatile ULONG DebugLogPosition;                        // characters wri
 // low priority with PrintLogText (the hang dump: a snapshot taken quickly, printed slowly).
 void StartLogCapture(char *Buffer, ULONG Size);
 ULONG StopLogCapture(); // the characters captured
-void PrintLogText(const char *Text, ULONG Length); // to the ring and the serial port, a line at a time with interrupts enabled in between
+void PrintLogText(const char *Text, ULONG Length); // to the ring and the serial port, interrupts enabled between bytes
 #endif
 
 // --- Log files (file_log.cpp)

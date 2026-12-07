@@ -101,8 +101,8 @@ XBAPI void FASTCALL HalClearSoftwareInterrupt(KIRQL RequestIrql) {
 }
 
 #if XK_DEBUG_SERIAL
-// Hang dump (serial builds): when the sampler finds the idle thread three times in a row (15 s with nothing to run at every sample), every thread's state, what
-// it waits on, and the first return addresses into the title's image found on its stack, so a title that waits for ever names its call site and the object.
+// Hang dump (serial builds): when the sampler finds a stall three times in a row (15 s, CheckForStall), every thread's state, what it waits on, and the
+// first return addresses into the title's image found on its stack, so a title that waits for ever names its call site and the object.
 static void DumpThreads() {
     PLIST_ENTRY head = &SystemProcess.ThreadListHead;
     ULONG count = 0;
@@ -167,15 +167,37 @@ static void DumpThreads() {
 }
 
 // The hang dump runs on its own thread at priority 1: printed from the clock interrupt, it held up every thread for as long as the serial port took (a
-// title that only looked idle lost its sound). The sampler queues HangDumpDpc, which wakes the thread; the thread takes the snapshot at DISPATCH_LEVEL into
-// HangDumpText, where nothing changes meanwhile, and prints it at PASSIVE_LEVEL, where every other thread comes first.
-static KDPC HangDumpDpc;         // queued by the sampler
-static KEVENT HangDumpEvent;     // set by HangDumpDpc, waited for by the thread
+// title that only looked idle lost its sound). The sampler queues HangCheckDpc, which wakes the thread on a stall; the thread takes the snapshot at
+// DISPATCH_LEVEL into HangDumpText, where nothing changes meanwhile, and prints it at PASSIVE_LEVEL, where every other thread comes first.
+static KDPC HangCheckDpc;        // queued by the sampler at each sample
+static KEVENT HangDumpEvent;     // set by HangCheckDpc on a stall, waited for by the thread
 static bool HangDumpThreadReady; // StartHangDumps has run (before it, the sampler dumps in place)
 static char HangDumpText[16384]; // the snapshot
+PKTHREAD TitleMainThread;        // the thread that entered the running title (titles::TitleThread)
 
-static void NTAPI WakeHangDumpThread(PKDPC, PVOID, PVOID, PVOID) {
-    KeSetEvent(&HangDumpEvent, 0, FALSE);
+// Context switches to the title's threads so far: those started in title code (below 0x80000000; an XODK title's entry thread starts its main thread
+// there and ends) and the thread that entered the title. DISPATCH_LEVEL, where the thread list does not change.
+static ULONG CountTitleThreadSwitches() {
+    ULONG switches = 0, count = 0;
+    for (PLIST_ENTRY e = SystemProcess.ThreadListHead.Flink; e != &SystemProcess.ThreadListHead && count < 64; e = e->Flink, count++) {
+        PKTHREAD t = CONTAINING_RECORD(e, KTHREAD, ThreadListEntry);
+        if ((ULONG)((PETHREAD)t)->StartAddress < 0x80000000 || t == TitleMainThread)
+            switches += t->ContextSwitches;
+    }
+    return switches;
+}
+
+// A stall: nothing to run at the sample (Idle), and none of the title's threads has run since the last one; three in a row (15 s) wake the dump thread,
+// and twelve once more. Idle alone was not enough: a title that sleeps until the next frame is idle at most samples, and got a dump every 15 s while it
+// held 60 frames a second. Kernel threads (an extension's run loop) do not count: they run on while a title waits for ever.
+static void NTAPI CheckForStall(PKDPC, PVOID, PVOID Idle, PVOID) {
+    static ULONG stalledSamples, titleSwitches;
+    ULONG switches = CountTitleThreadSwitches();
+    bool stalled = Idle && switches == titleSwitches;
+    titleSwitches = switches;
+    stalledSamples = stalled ? stalledSamples + 1 : 0;
+    if (stalledSamples == 3 || stalledSamples == 12)
+        KeSetEvent(&HangDumpEvent, 0, FALSE);
 }
 
 static void NTAPI RunHangDumps(PVOID) {
@@ -191,7 +213,7 @@ static void NTAPI RunHangDumps(PVOID) {
 }
 
 void StartHangDumps() {
-    KeInitializeDpc(&HangDumpDpc, WakeHangDumpThread, nullptr);
+    KeInitializeDpc(&HangCheckDpc, CheckForStall, nullptr);
     KeInitializeEvent(&HangDumpEvent, SynchronizationEvent, FALSE);
     HangDumpThreadReady = CreateSystemThread(RunHangDumps, nullptr, 0, 1) != nullptr;
 }
@@ -209,12 +231,13 @@ extern "C" void KiDispatchHardwareInterrupt(ULONG irq) {
     // Sampler (serial builds): every 5 s, where the processor was interrupted, so a hang names its code.
     if (irq == 0 && KeTickCount % 5000 == 0) {
         XK_SERIAL("sample: eip %08lx irql %u thread %p\n", ((PULONG)__builtin_frame_address(0) + 3)[9], (unsigned)KiPcr.Irql, KiPcr.PrcbData.CurrentThread);
-        static ULONG idleSamples;
-        idleSamples = KiPcr.PrcbData.CurrentThread == &IdleThreadObject ? idleSamples + 1 : 0;
-        if (idleSamples == 3 || idleSamples == 12) {
-            if (HangDumpThreadReady)
-                KeInsertQueueDpc(&HangDumpDpc, nullptr, nullptr);
-            else
+        bool idle = KiPcr.PrcbData.CurrentThread == &IdleThreadObject;
+        if (HangDumpThreadReady) {
+            KeInsertQueueDpc(&HangCheckDpc, (PVOID)(ULONG)idle, nullptr);
+        } else {
+            static ULONG idleSamples; // before the first title: idle at three samples in a row is the stall
+            idleSamples = idle ? idleSamples + 1 : 0;
+            if (idleSamples == 3 || idleSamples == 12)
                 DumpThreads();
         }
     }

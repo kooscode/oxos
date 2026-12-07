@@ -59,6 +59,37 @@ static bool PutSerialByte(UCHAR c) {
     return false;
 }
 
+// Waits, interrupts enabled, until the UART takes a byte; false when it stopped (SerialPresent then false).
+static bool WaitForSerial() {
+    for (ULONG i = 0; i < SERIAL_TIMEOUT; i++) {
+        if (inb(UART_LSR) & 0x20)
+            return true;
+    }
+    SerialPresent = FALSE;
+    return false;
+}
+
+// One byte, interrupts disabled only while it goes in; an interrupt's own line may have filled the UART since the wait, so PutSerialByte checks again.
+static bool PutSerialByteWithInterruptsOn(UCHAR c) {
+    if (!WaitForSerial())
+        return false;
+    ULONG flags = save_flags_cli();
+    bool written = PutSerialByte(c);
+    restore_flags(flags);
+    return written;
+}
+
+void WriteSerialWithInterruptsOn(const char *Text, ULONG Length) {
+    if (!SerialPresent)
+        return;
+    for (ULONG i = 0; i < Length; i++) {
+        if (Text[i] == '\n' && !PutSerialByteWithInterruptsOn('\r'))
+            break;
+        if (!PutSerialByteWithInterruptsOn((UCHAR)Text[i]))
+            break;
+    }
+}
+
 void WriteSerial(const char *Text, ULONG Length) {
     if (!SerialPresent)
         return;

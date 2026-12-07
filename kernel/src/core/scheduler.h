@@ -13,6 +13,7 @@ void CheckTimers();
 void DumpTimers(); // the hang dump (interrupts.cpp): the timer list and the expiry DPC
 #if XK_DEBUG_SERIAL
 void StartHangDumps(); // serial builds: starts the hang dump's thread (interrupts.cpp), before the first title
+extern PKTHREAD TitleMainThread; // serial builds: the thread that entered the running title, one of the title threads the hang detector watches
 #endif
 #endif
 void DispatchInterrupt();

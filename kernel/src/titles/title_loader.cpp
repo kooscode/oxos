@@ -9,6 +9,7 @@
 #include <ini_file/launch_redirect_ini.h>
 #include <ini_file/title_patcher_ini.h>
 #include <core/core.h>
+#include <core/scheduler.h> // TitleMainThread (serial builds)
 #include <runtime/runtime.h>
 #include <titles/title_start_call.h>
 #include <hardware/chipset/chipset.h>
@@ -1090,6 +1091,7 @@ static void NTAPI TitleThread(PVOID, PVOID) {
     diagnostics::BootMarksDone();
 #if XK_DEBUG_SERIAL
     memory::CountUnmovablePagesForTitle(AvGetSavedDataAddress());
+    core::TitleMainThread = KeGetCurrentThread(); // the hang detector counts it among the title threads (core/interrupts.cpp)
 #endif
     debugger::TitleLoaded(XeImageFileName.Buffer); // breakpoints gdb set in the title before it was here go in now
     CallTitleEntry(); // exactly `call [0x00010128]`, which trainer loaders hook (spec/oxos_internal/23)
