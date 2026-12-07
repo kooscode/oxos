@@ -75,6 +75,23 @@ TEST(InGameShortcuts, ReadsTheShippedShortcuts) {
     ASSERT_EQ(ReadShortcut("quick", {"a + b", "warmboot", nullptr, "Resetting", "5", "0"}, shortcut), nullptr);
     EXPECT_EQ(shortcut.ToastSeconds, 5u);
     EXPECT_EQ(shortcut.LaunchDelaySeconds, 0u) << "0: at once";
+    ASSERT_EQ(ReadShortcut("shot", {"lthumb + rthumb", "Screenshot", nullptr, "Screenshot Saved", nullptr, nullptr}, shortcut), nullptr);
+    EXPECT_EQ(shortcut.Action, SHORTCUT_ACTION::SCREENSHOT);
+    EXPECT_STREQ(shortcut.ToastMessage, "Screenshot Saved");
+    EXPECT_STREQ(shortcut.ScreenshotFolder, "\\Device\\Harddisk0\\Partition2\\OXOS\\screenshots") << "the default folder";
+    ASSERT_EQ(ReadShortcut("shot", {"lthumb + rthumb", "screenshot", nullptr, nullptr, nullptr, nullptr, "F:\\Pictures\\Xbox\\"}, shortcut), nullptr);
+    EXPECT_STREQ(shortcut.ScreenshotFolder, "\\Device\\Harddisk0\\Partition6\\Pictures\\Xbox") << "a trailing \\ dropped";
+    ASSERT_EQ(ReadShortcut("shot", {"lthumb + rthumb", "screenshot", nullptr, nullptr, nullptr, nullptr, "e:/shots"}, shortcut), nullptr);
+    EXPECT_STREQ(shortcut.ScreenshotFolder, "\\Device\\Harddisk0\\Partition1\\shots");
+    ASSERT_EQ(ReadShortcut("cold", {"a + b", "coldboot", nullptr, nullptr, nullptr, nullptr, "E:\\shots"}, shortcut), nullptr);
+    EXPECT_STREQ(shortcut.ScreenshotFolder, "") << "only a screenshot has a folder";
+    EXPECT_TRUE(shortcut.Enabled) << "without enabled =: on";
+    ASSERT_EQ(ReadShortcut("shot", {"lthumb + rthumb", "screenshot", nullptr, nullptr, nullptr, nullptr, nullptr, "no"}, shortcut), nullptr);
+    EXPECT_FALSE(shortcut.Enabled) << "the shipped [screenshot]: off";
+    ASSERT_EQ(ReadShortcut("shot", {"lthumb + rthumb", "screenshot", nullptr, nullptr, nullptr, nullptr, nullptr, "Yes"}, shortcut), nullptr);
+    EXPECT_TRUE(shortcut.Enabled);
+    EXPECT_STREQ(ReadShortcut("shot", {"lthumb + rthumb", "screenshot", nullptr, nullptr, nullptr, nullptr, nullptr, "off"}, shortcut),
+                 "enabled: not yes or no");
 }
 
 TEST(InGameShortcuts, ReadsEveryButtonNameInAnyCaseAndSpacing) {
@@ -96,8 +113,14 @@ TEST(InGameShortcuts, LeavesOutBrokenShortcuts) {
     EXPECT_STREQ(ReadShortcut("s", {"black white", "coldboot", nullptr, nullptr, nullptr, nullptr}, shortcut), "buttons: a name that is not a button");
     EXPECT_STREQ(ReadShortcut("s", {"black + ", "coldboot", nullptr, nullptr, nullptr, nullptr}, shortcut), "buttons: a name that is not a button");
     EXPECT_STREQ(ReadShortcut("s", {"black + black", "coldboot", nullptr, nullptr, nullptr, nullptr}, shortcut), "buttons: fewer than two");
-    EXPECT_STREQ(ReadShortcut("s", {"black + white", "reboot", nullptr, nullptr, nullptr, nullptr}, shortcut), "action: not coldboot, warmboot or direct");
-    EXPECT_STREQ(ReadShortcut("s", {"black + white", nullptr, nullptr, nullptr, nullptr, nullptr}, shortcut), "action: not coldboot, warmboot or direct");
+    EXPECT_STREQ(ReadShortcut("s", {"black + white", "reboot", nullptr, nullptr, nullptr, nullptr}, shortcut),
+                 "action: not coldboot, warmboot, direct or screenshot");
+    EXPECT_STREQ(ReadShortcut("s", {"black + white", nullptr, nullptr, nullptr, nullptr, nullptr}, shortcut),
+                 "action: not coldboot, warmboot, direct or screenshot");
+    EXPECT_STREQ(ReadShortcut("s", {"black + white", "screenshot", nullptr, nullptr, nullptr, nullptr, "Q:\\shots"}, shortcut),
+                 "screenshot_folder: not on a drive OXOS knows (C D E F G X Y Z), or too long");
+    EXPECT_STREQ(ReadShortcut("s", {"black + white", "screenshot", nullptr, nullptr, nullptr, nullptr, "shots"}, shortcut),
+                 "screenshot_folder: not on a drive OXOS knows (C D E F G X Y Z), or too long");
     EXPECT_STREQ(ReadShortcut("s", {"black + white", "direct", "Q:\\a.xbe", nullptr, nullptr, nullptr}, shortcut),
                  "target: not on a drive OXOS knows (C D E F G X Y Z), or too long");
     EXPECT_STREQ(ReadShortcut("s", {"black + white", "direct", "apps\\a.xbe", nullptr, nullptr, nullptr}, shortcut),

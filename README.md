@@ -75,13 +75,16 @@ Flash OXOS **0.6.7 or newer once**: later releases boot from the hard disk and i
 - **Boot video:** Use OXOS's intro video or replace with your own. (`[boot_video]`; [make your own](docs/boot_video.md)).
 - **Launch redirects:** `[launch_redirect]` starts another XBE in place of one a title launches ([how](docs/launch_redirect.md)). i.e. Title Update and Xbox Live XBE's can be redirected.
 - **Kernel extensions + SDK:** Hook any kernel function and title events (like launch, exit, etc.)
-- **In-game shortcuts:** LT + RT + BACK + BLACK resets, and your own combinations start any XBE (`C:\OXOS\extensions\oxos_igs.ini`).
+- **In-game shortcuts (IGS):** button combos in any game (`C:\OXOS\extensions\oxos_igs.ini`):
+  - **In-game reset:** LT + RT + BACK + BLACK.
+  - **[Screenshots](#screenshots):** LThumb + RThumb saves the screen as a PNG in `C:\OXOS\screenshots` (Off by default).
+  - **Your own combos:** start any XBE.
 - **Video mode toast:** each title's video mode shows briefly ("Video Mode: 720p"; `show_video_mode = no` under `[toasts]` turns it off).
 - **Saves, System Link, Xbox Live:** compatible with stock consoles and XB Live / Insignia.
 - **Error screens that explain themselves:** what happened and what to try; a kernel crash shows its code for a bug report.
 - **Crash dumps:** a kernel crash saves the console's memory for a bug report, read back to the exact line of code ([how](kernel/README.md#crash-dumps-the-consoles-memory-at-a-crash)).
 - **XODK Homebrew:** Tight integration with latest [Xbox Open Development Kit (XODK)](https://github.com/kooscode/xodk) to build your own games and apps.
-- **GDB debugger:** Remotely debug homebrew, any running title or even the kernel on a real console from gdb or VS Code via LAN or Serial. ([how](kernel/README.md#debugging-with-gdb-or-vs-code)).
+- **GDB debugger:** Remotely debug homebrew, any running title or even the kernel on a real console from gdb or VS Code via LAN or Serial, and take screenshots from XODK's tools. ([how](kernel/README.md#debugging-with-gdb-or-vs-code)).
 - **Release testing:** 1,080 automated tests (host + xemu) plus hardware boots.
 
 ## OXOS File Manager
@@ -141,6 +144,22 @@ Start a game that has a trainer, from any dashboard, launcher or disc: the train
 - **Title updates** are recognized and get the trainer for the updated version.
 - **Works everywhere:** every dashboard, disc images, original discs, xemu (also **Load Disc**); XBMC4Gamers' own trainers keep working.
 - [Details](spec/oxos_internal/37_universal_trainers.md).
+
+## Screenshots
+- Enable screenshots in `C:\OXOS\extensions\oxos_igs.ini` by setting `enabled = yes` under `[screenshot]` (off by default).
+- Default button combo is LThumb + RThumb (change `buttons` in the same `.ini` if needed).
+- Default screenshot location is `C:\OXOS\screenshots` (change `screenshot_folder` in the same `.ini` if needed).
+
+<table>
+<tr>
+<td width="50%"><img width="100%" src="docs/oxos_screenshot_toast.png" alt="Halo 2 on the TV, captured over HDMI, with the Screenshot Saved toast at the bottom"></td>
+<td width="50%"><img width="100%" src="docs/oxos_screenshot_saved.png" alt="The 640x480 PNG the console saved of the same Halo 2 moment"></td>
+</tr>
+<tr>
+<td align="center"><em>On the TV: the toast after the shot</em></td>
+<td align="center"><em>The PNG saved on the console</em></td>
+</tr>
+</table>
 
 ## Games and disks
 - **exFAT:** format the disk on a PC, or let OXOS: a blank or non-Xbox disk is formatted at boot after a 30 s countdown (power off to keep it). The drives

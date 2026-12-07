@@ -3,11 +3,12 @@
 # next to it. The GDB stub and its serial transport are the ones GDB=1 kernels build in (shared/gdb_stub); the network transport runs on the network stack
 # the kernel's File Manager uses (shared/network).
 NAME := oxos_gdb
-SOURCES := oxos_gdb.cpp crash_dump.cpp title_network.cpp gdb_stub.cpp serial_transport.cpp network_transport.cpp card.cpp ip.cpp mdns.cpp tcp.cpp
+SOURCES := oxos_gdb.cpp crash_dump.cpp title_network.cpp gdb_stub.cpp serial_transport.cpp network_transport.cpp card.cpp ip.cpp mdns.cpp tcp.cpp \
+           screen_capture.cpp display_registers.cpp
 SHARED := ../../../shared
-vpath %.cpp $(SHARED)/gdb_stub $(SHARED)/network
+vpath %.cpp $(SHARED)/gdb_stub $(SHARED)/network $(SHARED)/screen_capture
 # No frame over 4 KB: oxos_gdb runs on the kernel's small stacks without stack probes (the crash dump header once took 6.8 KB there and overran one).
 EXTRA_OXOS_CXXFLAGS := -DOXOS_EXTENSION_BUILD -I$(SHARED) -Wframe-larger-than=4096
-EXTRA_OXOS_HEADERS := $(wildcard *.h $(SHARED)/c_library.h $(SHARED)/gdb_stub/*.h $(SHARED)/network/*.h)
+EXTRA_OXOS_HEADERS := $(wildcard *.h $(SHARED)/c_library.h $(SHARED)/gdb_stub/*.h $(SHARED)/network/*.h $(SHARED)/screen_capture/*.h)
 OXOS_SDK_PACKAGE ?= ../../../build/sdk/oxos_sdk
 include $(OXOS_SDK_PACKAGE)/oxos_extension.mk

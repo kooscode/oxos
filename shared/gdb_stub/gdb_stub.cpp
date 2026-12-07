@@ -9,6 +9,7 @@
 // goes as hex (`m`/`M`; binary `X` is refused, binary `x` reads only over the network), and acks stay on (a packet hit by a status line or emptied by a boot
 // is sent again).
 #include <gdb_stub/gdb_stub.h>
+#include <screen_capture/screen_capture.h>
 
 // One byte copied with a recovery point: a fault on its read or its write resumes at the fault label, which returns 0 (HandleTrap moves eip there).
 extern "C" uint32_t GdbStubCopyByte(volatile uint8_t *Destination, const volatile uint8_t *Source);
@@ -979,66 +980,32 @@ bool ContainsText(const char *Path, const char *Part) {
     return false;
 }
 
-// The NV2A's CRTC register Index, through the VGA index and data ports in PRMCIO (0xFD6013D4 / 0xFD6013D5); the index register is put back. Interrupts
-// disabled.
-uint8_t ReadCrtcRegister(uint8_t Index) {
-    auto ports = (volatile uint8_t *)0xFD6013D4;
-    uint8_t saved = ports[0];
-    ports[0] = Index;
-    uint8_t value = ports[1];
-    ports[0] = saved;
-    return value;
-}
+// The stub's clock for WaitForGpu: the ACPI PM timer, 24 bits.
+const screen_capture::GPU_WAIT_CLOCK PM_TIMER_CLOCK = {ReadPmTimer, 0xFFFFFF, PM_TICKS_PER_MS};
 
-// Before a screenshot: the GPU's work done, the command FIFO read to its end (PFIFO CACHE1 DMA_GET = DMA_PUT, 0x3244 / 0x3240, as XODK's GPU code reads
-// them) and the graphics engine idle (PGRAPH status 0x400700 = 0, spec/oxos_internal/24), then 40 ms, two frames at 50 Hz, so a flip waiting for the
-// vertical blank is on screen. It gives up after 1 s, or once GET has not moved for 50 ms: the stop holds every interrupt and DPC (all-stop, spec 52 §4.2),
-// so a FIFO waiting on one (XODK's frame end: a software interrupt its DPC services, then a flip stall its DPC releases at the vertical blank) never drains;
-// the picture on screen is then the last finished frame (the GPU draws into another buffer). Busy: ` gpu busy put P get G status S`. Only reads.
-bool WaitForGpu(char *Busy, uint32_t Size) {
-    auto nv2a = (volatile uint32_t *)0xFD000000;
-    uint32_t start = ReadPmTimer(), moved = start, put, get = nv2a[0x3244 / 4], status;
-    bool idle = false;
-    for (;;) {
-        uint32_t last = get;
-        put = nv2a[0x3240 / 4];
-        get = nv2a[0x3244 / 4];
-        status = nv2a[0x400700 / 4];
-        idle = get == put && status == 0;
-        if (get != last)
-            moved = ReadPmTimer();
-        if (idle || ElapsedMs(start) >= 1000 || ElapsedMs(moved) >= 50)
-            break;
-        __asm__ volatile("pause");
-    }
-    for (uint32_t settle = ReadPmTimer(); idle && ElapsedMs(settle) < 40;)
-        __asm__ volatile("pause");
-    snprintf(Busy, Size, idle ? "idle" : "busy put 0x%lx get 0x%lx status 0x%lx", (unsigned long)put, (unsigned long)get, (unsigned long)status);
-    return idle;
-}
-
-// `monitor display` (spec/oxos_internal/51 §6.3): what the display scans out, read from the NV2A's registers (spec/stock/22 §2), one line for a screenshot
-// tool: the frame buffer's physical address (PCRTC_START), the active size (FP_HDISPLAY_END / FP_VDISPLAY_END + 1), the pitch (CR13, CR19 bits 5-7 and CR25
-// bit 5, in 8-byte units) and the pixel format (CR28's depth; 16 bits: PRAMDAC general control bit 12 for 5:6:5). The tool reads the pixels at 0xF0000000
-// + the address, where the GPU untiles a tiled frame buffer. `framebuffer none` while the display is off; the line ends `gpu idle`, or `gpu busy` with the
-// GPU's registers when WaitForGpu gave up.
+// `monitor display` (spec/oxos_internal/51 §6.3): the frame buffer on screen, one line for a screenshot tool (XODK's), from the NV2A's registers
+// (shared/screen_capture): `framebuffer 0xPHYS width W height H pitch P format F gpu idle`, the tool then reading the pixels at 0xF0000000 + PHYS, where the
+// GPU untiles a tiled frame buffer; `framebuffer none` while the display is off. First the GPU's wait: at most 1 s, given up once the FIFO has not moved for
+// 50 ms (the stop holds every interrupt and DPC, so a FIFO waiting on one never drains: the picture on screen is then the last finished frame), then
+// `gpu busy put 0xP get 0xG status 0xS`.
 void DescribeDisplay(char *Out, uint32_t Size) {
-    char gpu[64];
-    WaitForGpu(gpu, sizeof(gpu));
-    auto nv2a = (volatile uint32_t *)0xFD000000;
-    uint32_t start = nv2a[0x600800 / 4] & 0x0FFFFFFF, width = (nv2a[0x680820 / 4] & 0xFFF) + 1, height = (nv2a[0x680800 / 4] & 0xFFF) + 1;
-    uint32_t control = nv2a[0x680600 / 4];
-    uint32_t flags = SaveFlagsAndDisableInterrupts();
-    uint32_t pitch = (ReadCrtcRegister(0x13) | (ReadCrtcRegister(0x19) & 0xE0) << 3 | (ReadCrtcRegister(0x25) & 0x20) << 6) * 8;
-    uint8_t depth = ReadCrtcRegister(0x28) & 3;
-    RestoreFlags(flags);
-    const char *format = depth == 3 ? "X8R8G8B8" : depth == 2 ? (control & 0x1000 ? "R5G6B5" : "X1R5G5B5") : nullptr;
-    if (!format || !start || !pitch) {
+    screen_capture::GPU_STATE gpu;
+    screen_capture::WaitForGpu(gpu, PM_TIMER_CLOCK, 1000, 50, 40);
+    char state[64];
+    if (gpu.Idle)
+        snprintf(state, sizeof(state), "idle");
+    else
+        snprintf(state, sizeof(state), "busy put 0x%lx get 0x%lx status 0x%lx", (unsigned long)gpu.Put, (unsigned long)gpu.Get, (unsigned long)gpu.Status);
+    screen_capture::DISPLAY_REGISTERS registers;
+    screen_capture::DISPLAY display;
+    screen_capture::ReadDisplayRegisters(registers);
+    if (!screen_capture::DecodeDisplay(registers, display)) {
         snprintf(Out, Size, "framebuffer none\n");
         return;
     }
-    snprintf(Out, Size, "framebuffer 0x%lx width %lu height %lu pitch %lu format %s gpu %s\n", (unsigned long)start, (unsigned long)width,
-             (unsigned long)height, (unsigned long)pitch, format, gpu);
+    snprintf(Out, Size, "framebuffer 0x%lx width %lu height %lu pitch %lu format %s gpu %s\n", (unsigned long)display.Physical,
+             (unsigned long)display.Width, (unsigned long)display.Height, (unsigned long)display.Pitch, screen_capture::PixelFormatName(display.Format),
+             state);
 }
 
 // 'qRcmd,hex': gdb's `monitor` commands. Output goes as O packets before the final "OK".

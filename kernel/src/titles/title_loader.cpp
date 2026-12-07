@@ -818,26 +818,47 @@ static void PrepareToEnterTitle() {
 
 static void NTAPI TitleThread(PVOID, PVOID);
 
-// Suspends every thread of the running title (spec/oxos_internal/22 §9.3): those started in title code (below 0x80000000), and the title's main thread (the
-// title launcher's thread, which entered the title). Then 50 ms, so each takes the suspend at its next safe point. Without it a title's own code ran on
-// during the quick reboot and wrote to memory already given back.
-static void SuspendTitleThreads() {
-    PKTHREAD self = KeGetCurrentThread(), threads[64];
+// The running title's threads, not the caller's (spec/oxos_internal/22 §9.3): those started in title code (below 0x80000000), and the title's main thread
+// (the title launcher's thread, which entered the title). Up to Max of them in Threads.
+static ULONG ListTitleThreads(PKTHREAD *Threads, ULONG Max) {
+    PKTHREAD self = KeGetCurrentThread();
     ULONG count = 0;
     KIRQL old = KeRaiseIrqlToDpcLevel();
-    for (PLIST_ENTRY e = core::SystemProcess.ThreadListHead.Flink; e != &core::SystemProcess.ThreadListHead && count < 64; e = e->Flink) {
+    for (PLIST_ENTRY e = core::SystemProcess.ThreadListHead.Flink; e != &core::SystemProcess.ThreadListHead && count < Max; e = e->Flink) {
         auto t = CONTAINING_RECORD(e, KTHREAD, ThreadListEntry);
         auto start = ((PETHREAD)t)->StartAddress;
         if (t != self && ((ULONG)start < 0x80000000 || start == (PVOID)TitleThread))
-            threads[count++] = t;
+            Threads[count++] = t;
     }
     KfLowerIrql(old);
+    return count;
+}
+
+// Suspends every thread of the running title, then 50 ms, so each takes the suspend at its next safe point. Without it a title's own code ran on during the
+// quick reboot and wrote to memory already given back.
+static void SuspendTitleThreads() {
+    PKTHREAD threads[64];
+    ULONG count = ListTitleThreads(threads, 64);
     for (ULONG i = 0; i < count; i++)
         KeSuspendThread(threads[i]);
     LARGE_INTEGER wait;
     wait.QuadPart = -50 * 10000;
     KeDelayExecutionThread(KernelMode, FALSE, &wait);
-    XK_SERIAL("launch: %lu title threads suspended\n", count);
+    XK_SERIAL("title: %lu title threads suspended\n", count);
+}
+
+NTSTATUS PauseTitle(BOOLEAN Pause) {
+    if (KeGetCurrentIrql() != PASSIVE_LEVEL)
+        return (NTSTATUS)0xC0000184; // STATUS_INVALID_DEVICE_STATE
+    if (Pause) {
+        SuspendTitleThreads();
+        return STATUS_SUCCESS;
+    }
+    PKTHREAD threads[64];
+    ULONG count = ListTitleThreads(threads, 64);
+    for (ULONG i = 0; i < count; i++)
+        KeResumeThread(threads[i]);
+    return STATUS_SUCCESS;
 }
 
 NTSTATUS SwitchTitle(const char *Path) {

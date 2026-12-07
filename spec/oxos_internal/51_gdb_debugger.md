@@ -226,18 +226,18 @@ again in the next launch's `ExtensionStart`.
 - **`monitor info`** (2026-11-29): read-only, the debugger's status line as discovery answers it (spec/oxos_internal/52 §4.5: name, address, transport,
   title...), then OK; for a host on the serial port, which gets no discovery. A `$` with no gdb attached stops the title (§4), so a host asks once (XODK's
   serial bridge when it opens the port, and on Refresh), then detaches (`D`) and the title runs on. A `GDB=1` kernel's own stub has no line to give.
-- **`monitor display`** (2026-12-07, `oxos_gdb` 1.2.0): read-only, the frame buffer on screen, for screenshot tools (XODK's): one line, `framebuffer 0xPHYS
-  width W height H pitch P format F gpu idle` (or `gpu busy put 0xP get 0xG status 0xS`), then OK. First the stub waits for the GPU (2026-12-07, the user: a
-  fast-moving title's frame half drawn otherwise): the command FIFO read to its end (PFIFO CACHE1 DMA_GET 0x3244 = DMA_PUT 0x3240) and PGRAPH status 0x400700
-  = 0, then 40 ms (two frames at 50 Hz) so a flip queued for the vertical blank is on screen; the registers are only read. It gives up after 1 s, or once GET
-  has not moved for 50 ms (`gpu busy` and the three registers): the stop holds every interrupt and DPC (§4), and a FIFO waiting on one never drains (on the
-  1.6, an XODK title's frame end waits on its GPU DPC: `put 0x3f1a848 get 0x3f14900 status 0x1`, the same seconds apart); the picture on screen is then the
-  last finished frame, which the GPU does not draw into. PHYS is the physical address PCRTC_START (0xFD600800) scans out; W and H the active size
-  (FP_HDISPLAY_END 0x680820 and FP_VDISPLAY_END 0x680800, plus 1); P the pitch in bytes (CR13, CR19 bits 5-7 and CR25 bit 5, in 8-byte units: spec/stock/22
-  §2, spec 02 §2a); F `X8R8G8B8` (CR28 depth 3), `R5G6B5` or `X1R5G5B5` (depth 2; PRAMDAC general control 0x680600 bit 12 set for 5:6:5). `framebuffer none`
-  while the display is off. The CRTC registers are read through PRMCIO's index and data ports with interrupts off, the index put back. The tool then reads the
-  pixels with `m` packets at 0xF0000000 + PHYS, where the GPU untiles a tiled frame buffer; gdb asks only while the target is stopped (title threads stopped;
-  the display keeps scanning out).
+- **`monitor display`** (2026-12-07, `oxos_gdb` 1.2.0; `shared/screen_capture`, which `oxos_igs`'s screenshot shares, spec 48 §3.5): read-only, the frame
+  buffer on screen, for screenshot tools (XODK's): one line, `framebuffer 0xPHYS width W height H pitch P format F gpu idle` (or `gpu busy put 0xP get 0xG
+  status 0xS`), then OK. First the stub waits for the GPU (2026-12-07, the user: a fast-moving title's frame half drawn otherwise): the command FIFO read to
+  its end (PFIFO CACHE1 DMA_GET 0x3244 = DMA_PUT 0x3240) and PGRAPH status 0x400700 = 0, then 40 ms (two frames at 50 Hz) so a flip queued for the vertical
+  blank is on screen; the registers are only read. It gives up after 1 s, or once GET has not moved for 50 ms (`gpu busy` and the three registers): the stop
+  holds every interrupt and DPC (§4), and a FIFO waiting on one never drains (on the 1.6, an XODK title's frame end waits on its GPU DPC: `put 0x3f1a848 get
+  0x3f14900 status 0x1`, the same seconds apart); the picture on screen is then the last finished frame, which the GPU does not draw into. PHYS is the
+  physical address PCRTC_START (0xFD600800) scans out; W and H the active size (FP_HDISPLAY_END 0x680820 and FP_VDISPLAY_END 0x680800, plus 1); P the pitch in
+  bytes (CR13, CR19 bits 5-7 and CR25 bit 5, in 8-byte units: spec/stock/22 §2, spec 02 §2a); F `X8R8G8B8` (CR28 depth 3), `R5G6B5` or `X1R5G5B5` (depth 2;
+  PRAMDAC general control 0x680600 bit 12 set for 5:6:5). `framebuffer none` while the display is off. The CRTC registers are read through PRMCIO's index and
+  data ports with interrupts off, the index put back. The tool then reads the pixels with `m` packets at 0xF0000000 + PHYS, where the GPU untiles a tiled
+  frame buffer; gdb asks only while the target is stopped (title threads stopped; the display keeps scanning out).
 - PATH is a `\Device\...` path, or a drive letter as the title loader's users write it (C: Partition2, D: the disc, E: Partition1, F: Partition6, G:
   Partition7, X:/Y:/Z: Partition3-5); `/` stands for `\`. A launch is started at passive level by `oxos_gdb.xos`'s run loop or a `GDB=1` kernel's launcher
   thread (§5), through the title launcher (`SwitchTitle`: the title's threads suspended, the launch data page, the quick reboot).

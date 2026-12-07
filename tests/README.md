@@ -20,7 +20,7 @@ Each phase boots xemu on a copy of the default hard disk (the xemu-dashboard ima
 | `make test_upload` | the File Manager: page, listings, upload, folders, launching an XBE |
 | `make test_iso` | the ISO launcher: plain, split, CCI, split CCI, over 4 GB (spec oxos_internal/16) |
 | `make test_encoders` | the encoder tables up to date; probe, flags and mode sets on Conexant, Focus and Xcalibur |
-| `make test_controller` | every input of a virtual pad reaches an XODK title; in-game shortcuts and the reset combination (spec oxos_internal/48) |
+| `make test_controller` | every input of a virtual pad reaches an XODK title; in-game shortcuts, a screenshot (a PNG on the disk) and the reset combination (spec oxos_internal/48) |
 | `make test_usb` | the same through `oxos_usb.xos`: the title reads the pad through the extension's virtual USB controller; the shortcuts still see it (spec oxos_internal/50) |
 | `make test_boot_video` | the boot video plays, is skipped, a missing file or player, switched off (spec oxos_internal/38) |
 | `make test_gdb` | a `GDB=1` kernel's stub driven as gdb does: breakpoints, Ctrl-C, threads, steps, watchpoints, `vRun`, a crash, a bug check (about 10 s) |

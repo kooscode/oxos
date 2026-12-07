@@ -8,7 +8,9 @@ pmemsave) and then reads it through its virtual address after each press.
 With --igs (oxos_igs.xos, a FATX --hdd), also the in-game shortcuts (spec/oxos_internal/48) on the same pad: the disk gets the extension with one shortcut,
 BLACK + WHITE -> coldboot at once (launch_delay = 0); pressing it must power the console off and on (the title starts again: its report count starts over)
 and log its line in C:\\OXOS\\log\\extensions.log. Then LT + RT + BACK + BLACK held 3.5 s, which no shortcut uses, must do the same through the kernel's last
-resort (spec/oxos_internal/48 §5).
+resort (spec/oxos_internal/48 §5). Before them a second shortcut, LTHUMB + RTHUMB -> screenshot (§3.5): the title must go on afterwards, and once xemu has
+stopped its screenshot_folder (C:\\OXOS\\test_shots\\one\\: two levels made, the trailing \\ dropped) must hold a 640x480 PNG of more than one
+colour (every chunk's CRC checked, the image data inflated).
 
 With --usb (oxos_usb.xos, a FATX --hdd; spec/oxos_internal/50), the extension takes the USB controller over: the title then reads xemu's controller through
 the extension's own driver and the virtual controller it drives, so every check above goes through them; the shortcuts check that the kernel still sees the
@@ -16,7 +18,7 @@ pads' reports (oxos_pad_report).
 
 usage: controller_test.py --bios BIOS --iso controller_test_title.iso [--mcpx-rom MCPX] [--hdd HDD] [--igs oxos_igs.xos] [--usb oxos_usb.xos] [--xemu PATH]
 """
-import argparse, json, os, shutil, socket, struct, subprocess, sys, tempfile, time
+import argparse, json, os, re, shutil, socket, struct, subprocess, sys, tempfile, time, zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from virtual_gamepad import VPAD_PRODUCT, VPAD_VENDOR, XEMU_PORT1_BINDING, VirtualPad  # noqa: E402
@@ -133,7 +135,10 @@ class PadState:
 # The in-game shortcuts' test set-up (--igs): the extension, listed and logging, with one shortcut; with --usb, oxos_usb listed and logging too.
 IGS_EXTENSIONS_INI = "[oxos_igs]\r\nextension = oxos_igs.xos\r\nenabled = yes\r\nlogging_enabled = yes\r\n"
 USB_EXTENSIONS_INI = "[oxos_usb]\r\nextension = oxos_usb.xos\r\nenabled = yes\r\nlogging_enabled = yes\r\n"
-IGS_INI = "[test]\r\nbuttons = black + white\r\naction = coldboot\r\nlaunch_delay = 0\r\n"
+IGS_INI = ("[test]\r\nbuttons = black + white\r\naction = coldboot\r\nlaunch_delay = 0\r\n"
+           "[shot]\r\nbuttons = lthumb + rthumb\r\naction = screenshot\r\nscreenshot_folder = C:\\OXOS\\test_shots\\one\\\r\n"
+           "toast_message = Screenshot Saved\r\n")
+SHOT_FOLDER = "OXOS\\test_shots\\one"  # its screenshot_folder on C: (two levels made, the trailing \ dropped)
 IGS_LOG_LINE = "[oxos_igs] [test] black + white: coldboot"
 
 
@@ -211,6 +216,20 @@ def check_shortcuts(pad, state, slot):
     """The in-game shortcut and the kernel's last resort (--igs); True when both power-cycled the console (the log line is checked once xemu has stopped,
     check_shortcut_log)."""
     ok = True
+    # The screenshot shortcut first (the title is held still for it, then goes on): the pad must still reach the title afterwards.
+    for control in ("LS", "RS"):
+        pad.set(control, 1)
+    time.sleep(0.5)
+    for control in ("LS", "RS"):
+        pad.set(control, 0)
+    time.sleep(4)
+    pad.set("A", 1)
+    time.sleep(0.5)
+    resumed = "A" in decode(state.slots()[slot]["last"])
+    pad.set("A", 0)
+    time.sleep(0.5)
+    ok &= resumed
+    print(f"  [{'PASS' if resumed else 'FAIL'}] in-game shortcut LTHUMB + RTHUMB -> screenshot: the title goes on afterwards (A reaches it)")
     for name, controls, hold in (("in-game shortcut BLACK + WHITE -> coldboot", ("RB", "LB"), 0.5),
                                  ("the kernel's last resort: LT + RT + BACK + BLACK held 3 s", ("LT", "RT", "BACK", "RB"), 3.5)):
         for control in controls:
@@ -228,12 +247,42 @@ def check_shortcuts(pad, state, slot):
     return ok
 
 
+def read_png(data):
+    """(width, height, rows of RGB bytes) of a PNG as oxos_igs writes it (8-bit RGB, filter 0), every chunk's CRC checked; None when it is not one."""
+    if not data or data[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    at, idat, width, height = 8, b"", 0, 0
+    while at < len(data):
+        length, kind = struct.unpack(">I4s", data[at:at + 8])
+        body = data[at + 8:at + 8 + length]
+        if struct.unpack(">I", data[at + 8 + length:at + 12 + length])[0] != zlib.crc32(kind + body):
+            return None
+        if kind == b"IHDR":
+            width, height = struct.unpack(">II", body[:8])
+        elif kind == b"IDAT":
+            idat += body
+        at += 12 + length
+    raw = zlib.decompress(idat)
+    rows = [raw[y * (1 + width * 3) + 1:(y + 1) * (1 + width * 3)] for y in range(height)]
+    return width, height, rows
+
+
 def check_shortcut_log(hdd):
-    """The shortcut's line in C:\\OXOS\\log\\extensions.log, read once xemu has written the disk and stopped."""
-    log = (FATX(Qcow2(hdd), "C").read_file("OXOS\\log\\extensions.log") or b"").decode("latin-1").split("\r\n")
+    """The shortcuts' lines in C:\\OXOS\\log\\extensions.log and the screenshot's PNG in its folder, read once xemu has written the disk and
+    stopped."""
+    disk = FATX(Qcow2(hdd), "C")
+    log = (disk.read_file("OXOS\\log\\extensions.log") or b"").decode("latin-1").split("\r\n")
     logged = IGS_LOG_LINE in log
     print(f"  [{'PASS' if logged else 'FAIL'}] C:\\OXOS\\log\\extensions.log: '{IGS_LOG_LINE}'")
-    return logged
+    shots = [e for e in (disk.listdir(disk.lookup(SHOT_FOLDER)[2]) if disk.lookup(SHOT_FOLDER) else [])
+             if re.fullmatch(r"oxos_screenshot_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d[b-z]?\.png", e[0])]
+    picture = read_png(disk.read_file(SHOT_FOLDER + "\\" + shots[0][0])) if shots else None
+    colours = len({bytes(row[x:x + 3]) for row in picture[2][::8] for x in range(0, len(row), 24)}) if picture else 0
+    saved = picture is not None and picture[:2] == (640, 480) and colours > 1
+    shot_line = [line for line in log if line.startswith("[oxos_igs] [shot] screenshot ")]
+    print(f"  [{'PASS' if saved else 'FAIL'}] C:\\{SHOT_FOLDER}: {shots[0][0] if shots else 'no PNG'}"
+          f"{f', {picture[0]}x{picture[1]}, {colours} colours sampled' if picture else ''}; log: {shot_line[-1] if shot_line else 'no line'}")
+    return logged and saved
 
 
 def main():

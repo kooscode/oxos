@@ -27,7 +27,10 @@ void HDDFSInitialize() {
     HDDFSHeldCount = 0;
 }
 
+// The lock is held inside a critical region (normal kernel APCs off), as NT's file systems hold theirs: a thread suspended while it holds the lock (a
+// launch's or a screenshot's pause of the title, spec/oxos_internal/22 §9.3) would leave every other file call waiting for ever.
 void HDDFSAcquireVolume(HDDFS_VOLUME *) {
+    KeEnterCriticalRegion();
     KeWaitForSingleObject(&HDDFSLock, Executive, KernelMode, FALSE, nullptr);
 }
 
@@ -35,6 +38,7 @@ void HDDFSReleaseVolume(HDDFS_VOLUME *) {
     while (HDDFSHeldCount)
         UnmapCacheBuffer(HDDFSHeld[--HDDFSHeldCount].Buffer);
     KeSetEvent(&HDDFSLock, 0, FALSE);
+    KeLeaveCriticalRegion();
 }
 
 NTSTATUS HDDFSDeviceIo(HDDFS_VOLUME *v, UCHAR Major, LONGLONG Offset, PVOID Buffer, ULONG Length) {

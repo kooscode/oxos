@@ -407,6 +407,7 @@ ordinal  name                                 convention  arg_bytes  kind   kern
 413      oxos_trap_handler                    cdecl       -          func   xk::core::SetTrapHandler
 414      oxos_bug_check_status                cdecl       -          func   xk::user_interface::ShowBugCheckStatus
 415      oxos_file_sectors                    cdecl       -          func   xk::filesystems::GetFileSectors
+416      oxos_title_pause                     cdecl       -          func   xk::titles::PauseTitle
 438      oxos_extension_log                   stdcall     8          func   xk::extensions::WriteExtensionLog
 439      oxos_extension_set_state             cdecl       -          func   xk::extensions::SetExtensionState
 440      oxos_extension_count                 cdecl       -          func   xk::extensions::GetExtensionCount

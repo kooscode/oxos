@@ -109,7 +109,7 @@ Each part is explained where `include/oxos_sdk.h` declares it.
 | Hooks | `oxos_hook(NtOpenFile, My_NtOpenFile)`, `oxos_next(NtOpenFile)(...)` (in `ExtensionStart`) |
 | Title events | `oxos_on_title_loading`, `oxos_on_title_loaded`, `oxos_on_title_exiting` (in `ExtensionStart`); `oxos_title_redirect` starts another XBE instead |
 | Toasts | `oxos_toast_enqueue` (any IRQL, hooks too; never waits), `oxos_toast_enqueue_wait`, `oxos_toast("...")`, `oxos_on_toast` (C++; `examples/example_toast`) |
-| Pads, launches, resets | `oxos_on_pad_changed`, `oxos_pad_state`; `oxos_title_launch` (an XBE or the dashboard), `oxos_console_reset` (C++; used by `oxos_igs`) |
+| Pads, launches, resets | `oxos_on_pad_changed`, `oxos_pad_state`; `oxos_title_launch` (an XBE or the dashboard), `oxos_console_reset`, `oxos_title_pause` (hold the title still a moment) (C++; used by `oxos_igs`) |
 | Debuggers | `oxos_debug_port()`: attach a debugger to the kernel's traps, or register a debug transport for `oxos_gdb.xos`; polled, interrupts off (`oxos_sdk.h` §9); for a crash dump, `oxos_bug_check_status` (the bug-check screen's status lines) and `oxos_file_sectors` (a file's sectors on the disk) |
 | Extension list | `oxos_extension_count()`, `oxos_extension_info()`: every extension of this launch with its state bits; `oxos_extension_set_state()` sets your own (high 16) bits |
 | The C library | `strlen`, `strcmp`, `strcasecmp`, `strchr`, `strstr`, `strlcpy`, `snprintf`, `strtoul`, `memcpy`, `memset`, `toupper`, `isdigit`, ... |

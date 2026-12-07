@@ -271,6 +271,10 @@ void oxos_pad_report(ULONG Buffer, const UCHAR *Report);
 NTSTATUS oxos_title_launch(const char *Path);
 // Resets the console (OXOS_RESET_COLD or OXOS_RESET_WARM); returns only on failure (STATUS_INVALID_PARAMETER, STATUS_DEVICE_BUSY).
 NTSTATUS oxos_console_reset(ULONG Kind);
+// API 1.3: holds the running title still (Pause TRUE: its threads suspended, not the caller's; it returns once each has stopped, about 50 ms) or lets it
+// go on (FALSE), for a moment's work on what the title shows, as oxos_igs's screenshot (spec/oxos_internal/48 §3.5). Interrupts, DPCs and the kernel's own
+// threads go on meanwhile; the title's sound loops what it last queued. At passive level only; STATUS_INVALID_DEVICE_STATE otherwise.
+NTSTATUS oxos_title_pause(BOOLEAN Pause);
 
 // --- 8. Toasts: a short message over the running title (spec/oxos_internal/36)
 //
@@ -462,7 +466,7 @@ void oxos_extension_set_status(const OXOS_CONTEXT *Context, const char *Text);
 // --- How the macros above work: nothing here to use
 
 #define OXOS_EXTENSION_MAGIC 0x58534F58UL         // "XOSX"
-#define OXOS_API_VERSION ((1UL << 16) | 2)         // major << 16 | minor: 1.2 added oxos_extension_set_status and OXOS_EXTENSION_INFO's StatusText
+#define OXOS_API_VERSION ((1UL << 16) | 3)         // major << 16 | minor: 1.2 added oxos_extension_set_status (and StatusText), 1.3 oxos_title_pause
 #define OXOS_API_OLDEST_MINOR 1                    // the oldest minor the kernel loads: 1.0 had other export ordinals (spec/oxos_internal/34 §9.1)
 #define OXOS_EXTENSION_EXPORT_NAME "oxos_extension" // the descriptor's export
 

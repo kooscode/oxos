@@ -11,9 +11,10 @@ constexpr ULONG TARGET_MAX = 360;        // a target's \Device\ path, with its 0
 constexpr ULONG TOAST_MESSAGE_MAX = 43;  // a toast message, with its 0: one line of a toast (OXOS_TOAST_LINE_MAX)
 constexpr ULONG LAUNCH_DELAY_DEFAULT = 1, LAUNCH_DELAY_MAX = 5; // launch_delay: seconds from the toast showing (or the press) to the action; 0 at once
 constexpr ULONG TOAST_TIMEOUT_DEFAULT = 2, TOAST_TIMEOUT_MAX = 30;          // toast_timeout: seconds the toast stays up
+constexpr const char *SCREENSHOT_FOLDER_DEFAULT = "C:\\OXOS\\screenshots"; // screenshot_folder without one
 
 // What a shortcut does (`action =`).
-enum class SHORTCUT_ACTION { COLD_BOOT, WARM_BOOT, DIRECT };
+enum class SHORTCUT_ACTION { COLD_BOOT, WARM_BOOT, DIRECT, SCREENSHOT };
 
 // One shortcut: one section of the file.
 struct SHORTCUT {
@@ -21,9 +22,11 @@ struct SHORTCUT {
     ULONG Buttons;                        // OXOS_PAD_* bits, all held together to fire
     SHORTCUT_ACTION Action;
     char Target[TARGET_MAX];              // DIRECT: the XBE as a \Device\ path; empty: the dashboard
-    char ToastMessage[TOAST_MESSAGE_MAX]; // shown before the action; empty: none
+    char ScreenshotFolder[TARGET_MAX];    // SCREENSHOT: where the PNGs go, as a \Device\ path (made when missing)
+    char ToastMessage[TOAST_MESSAGE_MAX]; // shown before the action (a screenshot: after it, when it was saved); empty: none
     ULONG ToastSeconds;                   // how long the toast stays up
-    ULONG LaunchDelaySeconds;             // from the toast showing (without one: from the press) to the action; 0: at once, no toast
+    ULONG LaunchDelaySeconds;             // from the toast showing (without one: from the press) to the action; 0: at once, no toast; not for a screenshot
+    bool Enabled;                         // enabled = no: read and checked, but left out (the shipped [screenshot] is off)
 };
 
 // One section's values as the file gives them (null for a key it does not have).
@@ -34,6 +37,8 @@ struct SHORTCUT_TEXT {
     const char *ToastMessage;
     const char *ToastTimeout;
     const char *LaunchDelay;
+    const char *ScreenshotFolder;
+    const char *Enabled;
 };
 
 // The button names of `buttons =`, in OXOS_PAD_* bit order (bit 0 = padup).
@@ -191,17 +196,36 @@ inline const char *ReadShortcut(const char *Name, const SHORTCUT_TEXT &Text, SHO
         Shortcut.Action = SHORTCUT_ACTION::WARM_BOOT;
     else if (Text.Action && IsWord(Text.Action, actionLength, "direct"))
         Shortcut.Action = SHORTCUT_ACTION::DIRECT;
+    else if (Text.Action && IsWord(Text.Action, actionLength, "screenshot"))
+        Shortcut.Action = SHORTCUT_ACTION::SCREENSHOT;
     else
-        return "action: not coldboot, warmboot or direct";
+        return "action: not coldboot, warmboot, direct or screenshot";
     if (Shortcut.Action == SHORTCUT_ACTION::DIRECT && Text.Target && Text.Target[0] &&
         !ReadTarget(Text.Target, Shortcut.Target, sizeof(Shortcut.Target)))
         return "target: not on a drive OXOS knows (C D E F G X Y Z), or too long";
+    if (Shortcut.Action == SHORTCUT_ACTION::SCREENSHOT &&
+        !ReadTarget(Text.ScreenshotFolder && Text.ScreenshotFolder[0] ? Text.ScreenshotFolder : SCREENSHOT_FOLDER_DEFAULT, Shortcut.ScreenshotFolder,
+                    sizeof(Shortcut.ScreenshotFolder)))
+        return "screenshot_folder: not on a drive OXOS knows (C D E F G X Y Z), or too long";
+    if (Shortcut.Action == SHORTCUT_ACTION::SCREENSHOT) {
+        ULONG end = 0;
+        while (Shortcut.ScreenshotFolder[end])
+            end++;
+        while (end > 0 && Shortcut.ScreenshotFolder[end - 1] == '\\')
+            Shortcut.ScreenshotFolder[--end] = 0; // C:\shots\ as C:\shots
+    }
     if (Text.ToastMessage && !CopyText(Shortcut.ToastMessage, sizeof(Shortcut.ToastMessage), Text.ToastMessage))
         return "toast_message: longer than 42 characters";
     if (Text.ToastTimeout && (!ReadNumber(Text.ToastTimeout, Shortcut.ToastSeconds) || !Shortcut.ToastSeconds || Shortcut.ToastSeconds > TOAST_TIMEOUT_MAX))
         return "toast_timeout: not 1 to 30 (seconds)";
     if (Text.LaunchDelay && (!ReadNumber(Text.LaunchDelay, Shortcut.LaunchDelaySeconds) || Shortcut.LaunchDelaySeconds > LAUNCH_DELAY_MAX))
         return "launch_delay: not 0 to 5 (seconds)";
+    ULONG enabledLength = 0;
+    while (Text.Enabled && Text.Enabled[enabledLength])
+        enabledLength++;
+    Shortcut.Enabled = !Text.Enabled || IsWord(Text.Enabled, enabledLength, "yes"); // without the key: on
+    if (Text.Enabled && !Shortcut.Enabled && !IsWord(Text.Enabled, enabledLength, "no"))
+        return "enabled: not yes or no";
     return nullptr;
 }
 

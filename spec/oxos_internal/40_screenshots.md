@@ -1,6 +1,8 @@
 # 40. Screenshots: a kernel extension that saves what is on screen (proposal)
 
-Status: **proposal**, not implemented (user, 2026-11-15: "a screenshot kernel extension"). Nothing here is decided until the user says so.
+Status: **superseded** (2026-12-07): screenshots came as an in-game shortcut's action instead of an extension of their own, `action = screenshot` in
+`oxos_igs.ini` (spec 48 §3.5: a PNG in `screenshot_folder`, default `C:\OXOS\screenshots\`), and from a PC through the debugger (`monitor display`, spec 51
+§6.3). This proposal (user, 2026-11-15: "a screenshot kernel extension") is kept as it was written.
 
 While any title runs, a button combination (or a command from a PC, spec 41) saves the picture on screen as an image file on the hard disk, without the
 title's help and without changing it. OXOS would read the frame the display is showing, which needs nothing from the title (no hook in its graphics

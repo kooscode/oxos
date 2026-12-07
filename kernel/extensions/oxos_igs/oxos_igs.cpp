@@ -1,8 +1,10 @@
 // oxos_igs.xos: in-game shortcuts (spec/oxos_internal/48_in_game_shortcuts.md). Each section of C:\OXOS\extensions\oxos_igs.ini is a shortcut: buttons held
 // together on a pad, in any title, power the console off and on, reset it, or start an XBE (or the dashboard) at once, after a toast saying so when the
-// section has a toast_message. The pads' state comes from the kernel (oxos_on_pad_changed), for every title however it was built.
+// section has a toast_message, or save the picture on screen as a PNG (screenshot.cpp), the toast after it. The pads' state comes from the kernel
+// (oxos_on_pad_changed), for every title however it was built.
 #include <oxos_sdk.h>
 
+#include "screenshot.h"
 #include "shortcuts.h"
 
 using namespace oxos::igs;
@@ -11,7 +13,7 @@ static BOOLEAN ExtensionStart(void);
 static void ExtensionRunLoop(void);
 static void ExtensionTerminate(void);
 
-OXOS_DEFINE_EXTENSION(.Name = "oxos_igs", .Version = "1.0.0", .Start = ExtensionStart, .RunLoop = ExtensionRunLoop, .Terminate = ExtensionTerminate);
+OXOS_DEFINE_EXTENSION(.Name = "oxos_igs", .Version = "1.1.0", .Start = ExtensionStart, .RunLoop = ExtensionRunLoop, .Terminate = ExtensionTerminate);
 
 // --- The shortcuts, read from oxos_igs.ini at each start (each title's launch)
 
@@ -23,7 +25,7 @@ static ULONG ShortcutCount;
 // §9.2).
 static ULONG Blocked;          // the shortcuts that fired, until their buttons are released
 
-// Reads every section of the file into Shortcuts; a section that is not valid is logged and left out.
+// Reads every section of the file into Shortcuts; a section that is not valid, or is off (enabled = no), is logged and left out.
 static void ReadShortcuts() {
     char **names;
     uint32_t count;
@@ -44,12 +46,15 @@ static void ReadShortcuts() {
         SHORTCUT &shortcut = Shortcuts[ShortcutCount];
         SHORTCUT_TEXT text = {oxos_ini_value(keys, keyCount, "buttons"),       oxos_ini_value(keys, keyCount, "action"),
                               oxos_ini_value(keys, keyCount, "target"),        oxos_ini_value(keys, keyCount, "toast_message"),
-                              oxos_ini_value(keys, keyCount, "toast_timeout"), oxos_ini_value(keys, keyCount, "launch_delay")};
+                              oxos_ini_value(keys, keyCount, "toast_timeout"), oxos_ini_value(keys, keyCount, "launch_delay"),
+                              oxos_ini_value(keys, keyCount, "screenshot_folder"), oxos_ini_value(keys, keyCount, "enabled")};
         const char *why = ReadShortcut(names[i], text, shortcut);
-        if (!why && shortcut.Target[0] && !oxos_file_exists(shortcut.Target))
+        if (!why && shortcut.Enabled && shortcut.Target[0] && !oxos_file_exists(shortcut.Target))
             why = "target: no such file";
         if (why)
             oxos_log("[%s] left out: %s.", names[i], why);
+        else if (!shortcut.Enabled)
+            oxos_log("[%s] off (enabled = no).", names[i]);
         else
             ShortcutCount++;
         oxos_ini_free(keys);
@@ -77,10 +82,25 @@ static void RunShortcut(const SHORTCUT &Shortcut) {
     oxos_log("[%s] failed: 0x%08lX.", Shortcut.Name, (ULONG)status);
 }
 
+// A screenshot, at once (the toast's box is on the video overlay, never in the picture), then its toast: toast_message when it was saved, a failure always.
+static void RunScreenshot(const SHORTCUT &Shortcut) {
+    char name[SCREENSHOT_NAME_MAX] = {};
+    NTSTATUS status = TakeScreenshot(Shortcut.ScreenshotFolder, name, sizeof(name));
+    oxos_log("[%s] screenshot %s: 0x%08lX.", Shortcut.Name, name, (ULONG)status);
+    if (NT_SUCCESS(status) && !Shortcut.ToastMessage[0])
+        return;
+    OXOS_TOAST toast = {NT_SUCCESS(status) ? Shortcut.ToastMessage : "Screenshot Failed", OXOS_TOAST_BOTTOM_CENTRE, Shortcut.ToastSeconds, 0};
+    oxos_toast_enqueue(toast);
+}
+
 // Shortcut Index fired: the action comes launch_delay seconds after its toast shows (RunPendingShortcut), or after the press without a toast_message;
-// launch_delay = 0: at once, without the toast.
+// launch_delay = 0: at once, without the toast. A screenshot: at once.
 static void FireShortcut(int Index) {
     const SHORTCUT &shortcut = Shortcuts[Index];
+    if (shortcut.Action == SHORTCUT_ACTION::SCREENSHOT) {
+        RunScreenshot(shortcut);
+        return;
+    }
     const char *title = oxos_title_path();
     if (shortcut.Action == SHORTCUT_ACTION::DIRECT && shortcut.Target[0] && title && strcasecmp(shortcut.Target, title) == 0) {
         oxos_log("[%s] %s is already running.", shortcut.Name, shortcut.Target);

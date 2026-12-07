@@ -141,7 +141,7 @@ KERNEL_HEADERS += $(COMPILER_STAMP)
 # The folders of shared/ the kernel builds (graphics and network boot-only; shared/ini_file goes into the kernel modules); GDB=1 kernels also build the
 # GDB stub (shared/gdb_stub, spec/oxos_internal/51 §5).
 # src/runtime/c_library_extensions.cpp is not in the kernel: the SDK's library has it (tools/gen_oxos_sdk.py).
-KERNEL_SHARED_DIRS := graphics network $(if $(filter 1,$(GDB)),gdb_stub)
+KERNEL_SHARED_DIRS := graphics network $(if $(filter 1,$(GDB)),gdb_stub screen_capture)
 # shared/gdb_stub/network_transport.cpp is oxos_gdb.xos's only: a GDB=1 kernel's stub talks over the serial port (the kernel's network stack is boot-only).
 CXX_SRCS := $(filter-out $(if $(filter 0,$(TRACE_IMPORTS)),src/titles/title_tracer.cpp) src/runtime/c_library_extensions.cpp \
                          $(ROOT)/shared/gdb_stub/network_transport.cpp, \

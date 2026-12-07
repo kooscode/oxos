@@ -46,6 +46,9 @@ NTSTATUS LoadImage(PCSZ Path, BOOLEAN Dashboard, char *Target = nullptr); // loa
 // Exported as oxos_title_launch (spec/oxos_internal/34 §7.3): stops the running title (its threads suspended) and starts Path (a \Device\ path to an XBE),
 // or the dashboard when Path is null, through the launch data page and a quick reboot. Returns only on failure.
 NTSTATUS SwitchTitle(const char *Path);
+// Export 416 (oxos_title_pause, API 1.3): Pause suspends the running title's threads, not the caller's, and waits 50 ms for each to stop at a safe point;
+// FALSE resumes them. For an extension that holds the title still for a moment (a screenshot, spec/oxos_internal/48 §3.5). PASSIVE_LEVEL only.
+NTSTATUS PauseTitle(BOOLEAN Pause);
 // A new launch data page the kernel makes (the dashboard's launch, SwitchTitle, the sound recovery's relaunch): low from the start, below the kernel, else
 // below the stock kernel's image end, free pages only (a running title's stay put), anywhere only as the last resort; not persisted (the caller does). Null
 // without memory (titles/title_loader.cpp).
