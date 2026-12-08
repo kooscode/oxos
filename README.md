@@ -85,6 +85,8 @@ Flash OXOS **0.6.7 or newer once**: later releases boot from the hard disk and i
 - **Crash dumps:** a kernel crash saves the console's memory for a bug report, read back to the exact line of code ([how](kernel/README.md#crash-dumps-the-consoles-memory-at-a-crash)).
 - **XODK Homebrew:** Tight integration with latest [Xbox Open Development Kit (XODK)](https://github.com/kooscode/xodk) to build your own games and apps.
 - **GDB debugger:** Remotely debug homebrew, any running title or even the kernel on a real console from gdb or VS Code via LAN or Serial, and take screenshots from XODK's tools. ([how](kernel/README.md#debugging-with-gdb-or-vs-code)).
+  - **Remote pads:** a PC presses a pad's buttons over the network, in any title, with no controller plugged in (with modern controllers on).
+  - **Debug text from a PC:** a title's debug output read over the network without stopping the console.
 - **Release testing:** 1,080 automated tests (host + xemu) plus hardware boots.
 
 ## OXOS File Manager

@@ -390,6 +390,14 @@ uint32_t ReceiveTcp(int32_t Id, void * Buffer, uint32_t Size) {
     return n;
 }
 
+bool GetTcpPeerAddress(int32_t Id, uint8_t Ip[4]) {
+    NETP_CONNECTION *c = ConnectionOf(Id);
+    if (!c)
+        return false;
+    memcpy(Ip, c->PeerIp, 4);
+    return true;
+}
+
 bool TcpPeerClosed(int32_t Id) {
     NETP_CONNECTION *c = ConnectionOf(Id);
     return !c || (c->PeerFin && !c->RxCount);

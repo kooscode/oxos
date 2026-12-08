@@ -67,6 +67,7 @@ Threads are KTHREAD addresses; the stub's thread ids are those / 4 (1 before the
 | `DescribeThread(Thread, State, Priority)` | its state (0 new ... 5 waiting) and priority |
 | `FloatOwnerThread()`, `FloatArea(Thread)` | the thread whose x87/SSE state is in the processor (lazy switching), and where another thread's FXSAVE image is (StackBase − 0x210) |
 | `ListImages(Images, Max)` | the images besides the kernel and the title (`OXOS_DEBUG_IMAGE`: name, base, kind): the kernel modules while mapped (`kernel_modules`, 0xB0000000, only during a launch), then each loaded extension (its `oxos_extensions.ini` section), in load order. Their PE headers are at their bases |
+| `IsDisplayModeChanging()` | kernels after 0.6.8 (`Size` covers it): a mode change (`AvSetDisplayMode`) holds the display lock (spec 48 §3.5), so the display's registers may be half set |
 
 ## 3. `oxos_gdb.xos`
 `C:\OXOS\extensions\oxos_gdb.xos`, shipped off (`[oxos_gdb] enabled = no` in `oxos_extensions.ini`). Its own `oxos_gdb.ini`:
@@ -168,7 +169,7 @@ launcher's `SwitchTitle`, as an extension's `oxos_title_launch` does.
 The GDB remote serial protocol, from the public GDB documentation ("Remote Protocol"). All-stop on the one processor: a stop runs inside the trap with
 interrupts off, on the stub's own 8 KB stack (so gdb may write below the stopped stack pointer, as `call` does), until gdb resumes or detaches.
 - **Packets served:** `?`, `qSupported` (`PacketSize=2000;swbreak+;hwbreak+;qXfer:libraries:read+;qXfer:features:read+`, and `;binary-upload+` over the
-  network), `qAttached`, `qC`, `qfThreadInfo`/`qsThreadInfo`, `qThreadExtraInfo`, `qSymbol`, `qXfer:libraries:read` (§6.1), `qXfer:features:read:target.xml`
+  network, also with `transport = both` while gdb talks over the network, 2026-12-07), `qAttached`, `qC`, `qfThreadInfo`/`qsThreadInfo`, `qThreadExtraInfo`, `qSymbol`, `qXfer:libraries:read` (§6.1), `qXfer:features:read:target.xml`
   (§6.1), `qSearch:memory` (§6.2), `qRcmd` (gdb's `monitor`: `title [NAME]`, `symbols [FILE]`, `launch [PATH]`), `H`g, `T`, `g`/`G` (16 registers, gdb's i386
   order), `p`/`P` (also 16-40: st0-st7, the x87 control registers, xmm0-xmm7, mxcsr; 41 orig_eax, -1), `m`/`M` (hex; reads take aligned dwords whole and check
   the page table once a page, 2026-12-07), `x` (binary reads, over the network only: `b` and the bytes, `#$}*` escaped), `Z0`-`Z4`/`z0`-`z4`, `c`, `s`, `C`,
@@ -221,10 +222,11 @@ again in the next launch's `ExtensionStart`.
   again (the path `TitleLoaded` gave). The reply is a stop where the target is now; the launch follows when gdb resumes it (gdb's `run` does at once), and
   §6.2's library stop comes with the new title.
 - **`monitor launch [PATH]`**: the same, started when gdb continues.
-- **`monitor wait on|off`** (2026-11-28): `wait_for_gdb` for the session, kept across launches until `off` whatever `oxos_gdb.ini` says: the title (`monitor
-  title`) stops at its start until gdb attaches (spec/oxos_internal/52 §7 uses it for F5).
+- **`monitor wait on|off`** (2026-11-28): `wait_for_gdb` for the session, kept across launches until a cold boot whatever `oxos_gdb.ini` says: the title
+  (`monitor title`) stops at its start until gdb attaches (spec/oxos_internal/52 §7 uses it for F5). Until 2026-12-07 (`oxos_gdb` 1.2.1) `off` did not
+  hold over `wait_for_gdb = yes`, which the next launch read again (XODK); the session now keeps the choice (`WaitChoice`: none, on, off).
 - **`monitor info`** (2026-11-29): read-only, the debugger's status line as discovery answers it (spec/oxos_internal/52 §4.5: name, address, transport,
-  title...), then OK; for a host on the serial port, which gets no discovery. A `$` with no gdb attached stops the title (§4), so a host asks once (XODK's
+  gdb's address, the wait setting and whether a title is held now, title...), then OK; for a host on the serial port, which gets no discovery. A `$` with no gdb attached stops the title (§4), so a host asks once (XODK's
   serial bridge when it opens the port, and on Refresh), then detaches (`D`) and the title runs on. A `GDB=1` kernel's own stub has no line to give.
 - **`monitor display`** (2026-12-07, `oxos_gdb` 1.2.0; `shared/screen_capture`, which `oxos_igs`'s screenshot shares, spec 48 §3.5): read-only, the frame
   buffer on screen, for screenshot tools (XODK's): one line, `framebuffer 0xPHYS width W height H pitch P format F gpu idle` (or `gpu busy put 0xP get 0xG
@@ -238,6 +240,13 @@ again in the next launch's `ExtensionStart`.
   PRAMDAC general control 0x680600 bit 12 set for 5:6:5). `framebuffer none` while the display is off. The CRTC registers are read through PRMCIO's index and
   data ports with interrupts off, the index put back. The tool then reads the pixels with `m` packets at 0xF0000000 + PHYS, where the GPU untiles a tiled
   frame buffer; gdb asks only while the target is stopped (title threads stopped; the display keeps scanning out).
+  - **`framebuffer changing`** (2026-12-07, `oxos_gdb` 1.2.1, kernels after 0.6.8): the stop came in the middle of a mode change (the debug port's
+    `IsDisplayModeChanging`): the registers may be half set; the tool asks again once the target has run (the change then finishes; spec 48 §3.5's lock
+    makes a mode change and a picture wait for each other, and a stopped console starts no mode change). On the 1.4, screenshots back to back while
+    titles switched between 720p and 1080i got it in most of the 20 windows of 20 s, and never a half-set frame.
+  - **Nothing past the RAM:** a frame buffer that ends past the console's RAM is answered `framebuffer none`, and no read through the GPU's view
+    (0xF0000000-0xF7FFFFFF) past the RAM's end is made (`E` replies): there the read never completes and the console locks up. The RAM's size comes from
+    `MmQueryStatistics` (oxos_gdb) or the kernel's page count (a `GDB=1` kernel), and is in the status line as `ram_mb` (spec 52 §4.5).
 - PATH is a `\Device\...` path, or a drive letter as the title loader's users write it (C: Partition2, D: the disc, E: Partition1, F: Partition6, G:
   Partition7, X:/Y:/Z: Partition3-5); `/` stands for `\`. A launch is started at passive level by `oxos_gdb.xos`'s run loop or a `GDB=1` kernel's launcher
   thread (§5), through the title launcher (`SwitchTitle`: the title's threads suspended, the launch data page, the quick reboot).

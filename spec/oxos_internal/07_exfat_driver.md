@@ -123,6 +123,22 @@ bit 7 clear is a deleted entry.
   emptying X: took 7.3 s and creating the files about 17 s, a 25 s black screen (about 23,000 one-sector writes). With batches: 9 ms and under 1 s; the game
   reads its controllers 9.4 s after the launch instead of 33 s.
 
+### 2.0c An entry set is written at once, and one with a stale checksum is still read (2026-12-07)
+- **Seen on a 1.6:** a title appending to `pacbro.log` when the console hung. Afterwards its folder listed as empty, `DELE pacbro.log` answered "no such
+  file" and `RMD` "folder not empty". The folder's directory, read through the debugger, held an in-use set for `pacbro.log` whose checksum (0xB985) was not
+  the sum of its slots (0x2D84). Each of a set's slots went to the disk in a write of its own; the file entry, with the checksum of the new length, was
+  written, and the stream entry with that length was not. The lookup and the listing skip a set whose checksum fails; the emptiness check counted any file
+  entry.
+- **Writes:** a set's slots are written in one batch (§2.0b, `EXFATWriteSlots`): each block the set touches goes to the disk once, whole, so a set inside one
+  block can no longer be half written. Marking a set deleted is batched the same way.
+- **Reads:** a set whose checksum fails is still read when its stream entry and every name entry are in place (`EXFATReadSet`); it is listed, opened and
+  deleted as any other, with the length its stream entry holds (the last one written). Its next change writes the checksum again. A set without them stays
+  unreadable.
+- **The emptiness check** counts only sets the listing shows, so the two cannot disagree: a set that cannot be read no longer keeps its folder from being
+  deleted (its clusters stay allocated until a PC's check frees them).
+- **Checked by** `test_exfat`: `E:\XkTorn\stuck.torn` (`tests/exfat.py` gives a `*.torn` file the checksum of 99 bytes more, as the 1.6's disk had it) is
+  listed, read, deleted, and then its folder; the checker then finds the volume consistent.
+
 ### 2.1 Volume handle (cache formatting, storage spec §5)
 - **Cluster size:** a folder partition shows the FATX cluster size of its last format (the header's sectors per cluster, 8 to 128: 4 to 64 KB), 16 KB until it
   has been formatted. Titles choose it: Halo 2 formats Z: with 64 KB clusters and then checks that the volume it mounts has that cluster size and only its root

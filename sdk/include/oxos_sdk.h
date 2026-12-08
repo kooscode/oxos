@@ -406,6 +406,9 @@ typedef struct OXOS_DEBUG_PORT {
     // The images loaded besides the kernel and the title, Count of them in Images (up to Max): the kernel modules while they are mapped (during a
     // launch), then each loaded extension, in oxos_extensions.ini's order.
     ULONG (*ListImages)(OXOS_DEBUG_IMAGE *Images, ULONG Max);
+    // Kernels after 0.6.8 (Size covers it): a mode change (AvSetDisplayMode) is under way, so the display's registers may be half set; a debugger stopped
+    // there does not read the screen (spec/oxos_internal/51 §6.3).
+    BOOLEAN (*IsDisplayModeChanging)(void);
 } OXOS_DEBUG_PORT;
 
 // The kernel's debug port (kernels after 0.5.9; an older one has no such export and does not load the extension).

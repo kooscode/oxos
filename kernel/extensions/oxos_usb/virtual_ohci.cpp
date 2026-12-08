@@ -6,6 +6,7 @@
 #include "virtual_ohci.h"
 #include "real_usb.h"
 #include "register_trap.h"
+#include "remote_pad.h"
 
 extern "C" OXOS_IMPORT ULONG XboxHardwareInfo; // its first field, Flags (bit 0: an MCPX of revision 0xB3 or older, the 1.0 console)
 
@@ -146,10 +147,12 @@ void WritePhysical(ULONG Physical, const void *Buffer, ULONG Bytes) {
     register_trap::WritePhysical(Physical, Buffer, Bytes);
 }
 
-// --- The player's pad as an original pad's 20-byte report (0x00 0x14, digital buttons, 0, 8 analog buttons, four 16-bit sticks): neutral until it reports
+// --- The player's pad as an original pad's 20-byte report (0x00 0x14, digital buttons, 0, 8 analog buttons, four 16-bit sticks): neutral until it reports;
+// a remote pad's report merged in (remote_pad.h)
 
 void BuildReport(ULONG Player, UCHAR *Report) {
-    if (real_usb::GetDukeReport(Player, Report))
+    bool real = real_usb::GetDukeReport(Player, Report);
+    if (remote_pad::MergeReport(Player, Report, real) || real)
         return;
     for (ULONG i = 0; i < REPORT_BYTES; i++) {
         Report[i] = 0;
@@ -506,7 +509,7 @@ void SetRootConnection(ULONG Port, bool Connected) {
     Hc.InterruptStatus |= INT_RHSC;
 }
 
-// Each player's virtual controller plugged in while a real pad runs for the player (the test pattern: player 1 only), and out when it goes.
+// Each player's virtual controller plugged in while a real or a remote pad runs for the player (the test pattern: player 1 only), and out when it goes.
 void UpdatePlugs() {
     if (UseInternalHub && !InternalHubPlugged) {
         InternalHubPlugged = true;
@@ -515,7 +518,7 @@ void UpdatePlugs() {
     }
     for (ULONG player = 0; player < PLAYERS; player++) {
         CONTROLLER &controller = Controllers[player];
-        bool want = real_usb::HasPad(player);
+        bool want = real_usb::HasPad(player) || remote_pad::HasPad(player);
         if (want == controller.Connected)
             continue;
         controller.Connected = want;

@@ -31,6 +31,9 @@ volatile ULONG KiTestEXFATStaleOk, KiTestEXFATPreallocOk;
 volatile ULONG KiTestEXFATLargeOk;
 // exFAT: names of 255 characters, Latin-1 ones among them, created, listed, opened in another case, renamed and deleted (EXFATLongNameTest).
 volatile ULONG KiTestEXFATLongNameOk;
+// exFAT: E:\XkTorn\stuck.torn's entry set has a checksum for a length it never got (a hang between the set's slots): listed, read, deleted, and its
+// folder then deleted (EXFATTornSetTest).
+volatile ULONG KiTestEXFATTornOk;
 // exFAT: X:'s format kept in C:\OXOS\cache\oxos_cache_partitions.cache, and X: mounted with it again after the kernel forgot it, as after a power-off.
 volatile ULONG KiTestEXFATKeptFormatOk;
 
@@ -68,6 +71,7 @@ static void EXFATCrossFolderTest(PUCHAR buf);
 static void EXFATLengthTest(PUCHAR buf);
 static void EXFATLargeFileTest(PUCHAR buf);
 static void EXFATLongNameTest(PUCHAR buf);
+static void EXFATTornSetTest(PUCHAR buf);
 
 static void NTAPI FATXControllerThread(PVOID) {
     while (!KiTestIdexDone)
@@ -267,6 +271,7 @@ static void NTAPI FATXControllerThread(PVOID) {
         EXFATLengthTest(buf);
         EXFATLargeFileTest(buf);
         EXFATLongNameTest(buf);
+        EXFATTornSetTest(buf);
     }
     ExFreePool(buf);
     KiTestFATXDone = 1;
@@ -565,4 +570,30 @@ static void EXFATLongNameTest(PUCHAR buf) {
     ok &= Open(&h, path, GENERIC_READ, FILE_OPEN, FILE_NON_DIRECTORY_FILE) == STATUS_OBJECT_NAME_NOT_FOUND;
     ok &= NT_SUCCESS(io::DeleteFile(renamed)) && Open(&h, renamed, GENERIC_READ, FILE_OPEN, 0) == STATUS_OBJECT_NAME_NOT_FOUND;
     KiTestEXFATLongNameOk = ok;
+}
+
+// E:\XkTorn\stuck.torn (tests/exfat.py's "*.torn"): an entry set whose checksum is for 99 bytes more than its stream entry holds, as a console that hung
+// between a set's slot writes left one (spec/oxos_internal/07_exfat_driver.md §2.0c). Before OXOS 0.6.9 the file could not be listed, opened or deleted,
+// and its folder could not be deleted either ("not empty").
+static void EXFATTornSetTest(PUCHAR buf) {
+    static const char TEXT[] = "torn entry set test";
+    constexpr ULONG LENGTH = sizeof(TEXT) - 1;
+    HANDLE h;
+    IO_STATUS_BLOCK iosb;
+    bool listed = false;
+    if (Open(&h, "\\Device\\Harddisk0\\Partition1\\XkTorn\\", GENERIC_READ, FILE_OPEN, FILE_DIRECTORY_FILE) == 0) {
+        if (NT_SUCCESS(NtQueryDirectoryFile(h, nullptr, nullptr, nullptr, &iosb, buf, 0x1000, FileDirectoryInformation, nullptr, TRUE)))
+            listed = *(PULONG)(buf + 0x3C) == 10 && memcmp(buf + 0x40, "stuck.torn", 10) == 0 && *(PULONG)(buf + 0x28) == LENGTH;
+        NtClose(h);
+    }
+    bool ok = listed && Open(&h, "\\Device\\Harddisk0\\Partition1\\XkTorn\\stuck.torn", GENERIC_READ, FILE_OPEN, FILE_NON_DIRECTORY_FILE) == 0;
+    if (ok) {
+        LARGE_INTEGER at = {};
+        ok = NT_SUCCESS(NtReadFile(h, nullptr, nullptr, nullptr, &iosb, buf, 0x100, &at)) && iosb.Information == LENGTH && memcmp(buf, TEXT, LENGTH) == 0;
+        NtClose(h);
+    }
+    ok &= NT_SUCCESS(io::DeleteFile("\\Device\\Harddisk0\\Partition1\\XkTorn\\stuck.torn"));
+    ok &= NT_SUCCESS(io::DeleteFile("\\Device\\Harddisk0\\Partition1\\XkTorn"));
+    ok &= Open(&h, "\\Device\\Harddisk0\\Partition1\\XkTorn", GENERIC_READ, FILE_OPEN, 0) == STATUS_OBJECT_NAME_NOT_FOUND;
+    KiTestEXFATTornOk = ok;
 }

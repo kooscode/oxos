@@ -9,6 +9,8 @@
 #include <network/network_card.h>
 #include "title_network.h"
 #include "crash_dump.h"
+#include "debug_text.h"
+#include "remote_pad.h"
 #include <gdb_stub/serial_transport.h>
 
 using namespace oxos;
@@ -17,12 +19,14 @@ static BOOLEAN ExtensionStart(void);
 static void ExtensionRunLoop(void);
 static void ExtensionTerminate(void);
 
-OXOS_DEFINE_EXTENSION(.Name = "oxos_gdb", .Version = "1.2.0", .Start = ExtensionStart, .RunLoop = ExtensionRunLoop, .Terminate = ExtensionTerminate);
+OXOS_DEFINE_EXTENSION(.Name = "oxos_gdb", .Version = "1.2.1", .Start = ExtensionStart, .RunLoop = ExtensionRunLoop, .Terminate = ExtensionTerminate);
 
 // The state page: what outlives a launch.
 struct GDB_STATE {
     gdb_stub::SESSION Session;                   // gdb's session: attached, breakpoints, watchpoints, the title
     gdb_stub::network_transport::STATE Network; // the network connection and address
+    bool GdbOnSerial;                            // transport = both: gdb last talked over the serial port (SerialActive, kept across launches)
+    ULONG DebugTextNext;                         // the position of the next byte of debug text since the cold boot (debug_text.h)
 };
 static_assert(sizeof(GDB_STATE) <= 4096, "the session and the connection live in the state page");
 
@@ -56,6 +60,7 @@ static volatile ULONG SerialHeardAt; // KeTickCount when the serial port last br
 static bool LinkUp = true;          // the network card's link at the last check (ExtensionRunLoop, once a second)
 static ULONG LinkCheckedAt;         // KeTickCount of that check
 static char StatusShown[64];        // the status line last given to the extension list (oxos_extension_set_status)
+static ULONG MemoryMegabytes;       // the console's RAM: 64, or 128 on a debug kit (0: MmQueryStatistics failed)
 
 // The debugger's own bits in the extension list's State (spec/oxos_internal/51 §3.5; oxos_extension_set_state), for titles such as XODK Dash.
 constexpr ULONG OXOS_GDB_ATTACHED = 0x00010000;  // gdb is attached
@@ -148,6 +153,22 @@ static void FlushEither() {
 static const OXOS_DEBUG_TRANSPORT BOTH_TRANSPORTS = {sizeof(OXOS_DEBUG_TRANSPORT), "serial and network", ReadEitherByte, WriteEitherByte,
                                                      IsEitherHostPresent, FlushEither};
 
+// gdb's TCP connection ended without a detach (closed, reset, replaced): the session detaches (gdb_stub::EndClient), unless gdb talks over the serial port.
+static void NetworkClientEnded() {
+    if (!SerialActive)
+        gdb_stub::EndClient();
+}
+
+// gdb talks over the network now (gdb_stub::TRANSPORT_FACTS): binary replies may go.
+static bool IsGdbOnNetwork() {
+    return NetworkRunning && !SerialActive && gdb_stub::network_transport::Transport().IsHostPresent();
+}
+
+// The bytes the transport gdb talks on takes now without waiting (gdb_stub::TRANSPORT_FACTS): the network's room; the serial port's writes never wait long.
+static uint32_t TextRoom() {
+    return IsGdbOnNetwork() ? gdb_stub::network_transport::Room() : 0xFFFFFFFF;
+}
+
 // Whether the setting Key says yes.
 static bool IsSettingOn(const char *Key) {
     const char *value = oxos_setting(Key);
@@ -189,7 +210,7 @@ static void RequestService() {
 }
 
 // Discovery (spec/oxos_internal/52 §4.5): "OXOS-GDB?" to UDP 2161 (a broadcast, the port XODK Dash answers too) gets one line of facts back,
-// for PCs that cannot resolve NAME.local. From the network's DPC.
+// for PCs that cannot resolve NAME.local; "OXOS-LOG? N" the debug text (§4.6), "OXOS-PAD ..." a remote pad (§4.7). From the network's DPC.
 constexpr USHORT DISCOVERY_PORT = 2161;
 static UCHAR DebugMac[6];      // the debugger's MAC address
 static bool BothTransports;    // transport = both (else network alone)
@@ -231,18 +252,31 @@ static uint32_t BuildStatusLine(char *Out, uint32_t Size) {
     if (TitleId)
         snprintf(titleId, sizeof(titleId), "%08lX", TitleId);
     PercentEncode(TitleName, titleName, sizeof(titleName));
+    // gdb's end: its address over the network, "serial" over the serial port, "" while none is attached.
+    bool attached = gdb_stub::IsClientAttached();
+    char peer[16] = "";
+    if (attached && IsGdbOnNetwork())
+        gdb_stub::network_transport::PeerAddressText(peer, sizeof(peer));
+    else if (attached)
+        strlcpy(peer, "serial", sizeof(peer));
     int n = snprintf(Out, Size,
-                     "oxos_gdb name=%s ip=%s mac=%02X:%02X:%02X:%02X:%02X:%02X port=%u transport=%s attached=%d waiting=%d kernel=%s title_id=%s "
-                     "title_name=%s title=%s",
+                     "oxos_gdb name=%s ip=%s mac=%02X:%02X:%02X:%02X:%02X:%02X port=%u transport=%s attached=%d peer=%s waiting=%d held=%d "
+                     "ram_mb=%lu kernel=%s title_id=%s title_name=%s title=%s",
                      HostName, address, DebugMac[0], DebugMac[1], DebugMac[2], DebugMac[3], DebugMac[4], DebugMac[5], TcpPort,
-                     BothTransports ? "both" : NetworkRunning ? "network" : "serial", gdb_stub::IsClientAttached() ? 1 : 0, session.WaitAtTitle ? 1 : 0,
-                     oxos_kernel_version(), titleId, titleName, TitlePath);
+                     BothTransports ? "both" : NetworkRunning ? "network" : "serial", attached ? 1 : 0, peer, session.WaitAtTitle ? 1 : 0,
+                     gdb_stub::IsHeld() ? 1 : 0, MemoryMegabytes, oxos_kernel_version(), titleId, titleName, TitlePath);
     return n > 0 && (uint32_t)n < Size ? (uint32_t)n : 0;
 }
 
 static uint32_t AnswerDiscovery(const uint8_t *Query, uint32_t Length, uint8_t *Answer, uint32_t Size) {
     while (Length && (Query[Length - 1] == '\n' || Query[Length - 1] == '\r'))
         Length--;
+    uint32_t text = debug_text::Answer(Query, Length, Answer, Size); // "OXOS-LOG? N": the debug text (spec/oxos_internal/52 §4.6)
+    if (text)
+        return text;
+    uint32_t pad = remote_pad::Answer(Query, Length, Answer, Size); // "OXOS-PAD ...": a remote pad (§4.7)
+    if (pad)
+        return pad;
     if (Length != 9 || memcmp(Query, "OXOS-GDB?", 9) != 0)
         return 0;
     return BuildStatusLine((char *)Answer, Size);
@@ -314,6 +348,9 @@ static bool StartNetwork(GDB_STATE &State, const OXOS_DEBUG_TRANSPORT &Registere
     NetworkRunning = true;
     KeInitializeDpc((PKDPC)ServiceDpcStorage, ServiceNetwork, nullptr);
     gdb_stub::network_transport::SetServiceRequest(RequestService);
+    gdb_stub::network_transport::SetConnectionEnded(NetworkClientEnded);
+    if (!SerialActive && !gdb_stub::network_transport::Transport().IsHostPresent())
+        gdb_stub::EndClient(); // gdb's connection did not outlive the last launch: a session it left attached detaches
     title_network::Publish(s.TitleMac);
     oxos_log("Network: gdb on %s port %u (debug MAC %02x:%02x:%02x:%02x:%02x:%02x).", HostName, s.TcpPort, s.Mac[0], s.Mac[1], s.Mac[2], s.Mac[3],
              s.Mac[4], s.Mac[5]);
@@ -342,6 +379,12 @@ static void GrowFrameBuffers() {
     FramesSize = size;
     ReceiveBuffers = RECEIVE_BUFFERS;
     oxos_log("Network: %lu receive and %lu transmit buffers now%s.", RECEIVE_BUFFERS, TRANSMIT_BUFFERS, started ? "" : " (the card waits for the link)");
+}
+
+// Debug text (DbgPrint, OutputDebugString, oxos_log) kept for a PC that reads it over UDP, then to gdb as the stub sends it.
+static BOOLEAN PrintDebugTextHook(const char *Text, ULONG Length) {
+    debug_text::Keep(Text, Length);
+    return StubHooks.PrintDebugText(Text, Length);
 }
 
 static void TitleLoadedHook(const char *Path) {
@@ -376,6 +419,7 @@ static BOOLEAN ExtensionStart(void) {
     }
     auto &state = *static_cast<GDB_STATE *>(oxos_state());
     auto &session = state.Session;
+    SerialActive = state.GdbOnSerial;
     const char *transportSetting = oxos_setting("transport");
     // serial, network, or both (the default: also when the setting is missing or empty).
     bool serialOnly = transportSetting && strcasecmp(transportSetting, "serial") == 0;
@@ -385,11 +429,18 @@ static BOOLEAN ExtensionStart(void) {
     gdb_stub::serial_transport::Start();
     gdb_stub::Start(session, *Port, SERIAL_TRANSPORT);
     gdb_stub::SetStatusLine(BuildStatusLine);
+    gdb_stub::SetTransportFacts({IsGdbOnNetwork, TextRoom});
+    MM_STATISTICS memory = {sizeof(memory)};
+    if (NT_SUCCESS(MmQueryStatistics(&memory))) {
+        gdb_stub::SetMemorySize(memory.TotalPhysicalPages * 4096);
+        MemoryMegabytes = memory.TotalPhysicalPages / 256;
+    }
     BothTransports = both;
     oxos_on_title_loaded(RememberTitle, nullptr);
     if (network)
         StartNetwork(state, both ? BOTH_TRANSPORTS : gdb_stub::network_transport::Transport());
-    session.WaitAtTitle = IsSettingOn("wait_for_gdb") || session.WaitAsked;
+    // `monitor wait on|off` over the setting, until a cold boot.
+    session.WaitAtTitle = session.WaitChoice == gdb_stub::WAIT_NOT_ASKED ? IsSettingOn("wait_for_gdb") : session.WaitChoice == gdb_stub::WAIT_ASKED_ON;
     const char *title = oxos_setting("title");
     if (title && title[0] && !session.TitleFilter[0])
         strlcpy(session.TitleFilter, title, sizeof(session.TitleFilter));
@@ -406,7 +457,11 @@ static BOOLEAN ExtensionStart(void) {
     Hooks.StopOnUnhandledException = StopOnUnhandledExceptionHook;
     Hooks.StopOnBugCheck = StopOnBugCheckHook;
     Hooks.WaitAfterBugCheck = WaitAfterBugCheckHook;
+    Hooks.PrintDebugText = PrintDebugTextHook;
+    if (!debug_text::Start(state.DebugTextNext))
+        oxos_log("No memory for the debug text ring: OXOS-LOG? gets no answer.");
     if (!NT_SUCCESS(Port->AttachDebugger(&Hooks))) {
+        debug_text::Stop();
         gdb_stub::PrepareForUnload();
         oxos_log("Another debugger is attached (a GDB=1 kernel's own).");
         return FALSE;
@@ -483,7 +538,9 @@ static void ExtensionRunLoop(void) {
 // The title ends: the stub's int3s and debug registers come out of memory before its code goes away; the session keeps them for the next title.
 static void ExtensionTerminate(void) {
     Port->DetachDebugger(&Hooks);
+    static_cast<GDB_STATE *>(oxos_state())->GdbOnSerial = SerialActive;
     crash_dump::Release();
+    debug_text::Stop();
     gdb_stub::PrepareForUnload();
     if (NetworkRunning) {
         title_network::Withdraw(); // before the title's shutdown routines, which call its drain method (spec/oxos_internal/34 §4.3)
@@ -493,6 +550,7 @@ static void ExtensionTerminate(void) {
         else if (use.Attached)
             oxos_log("Network: the title shared the card: %lu frames to it, %lu from it.", use.FramesIn, use.FramesOut);
         gdb_stub::network_transport::SetServiceRequest(nullptr);
+        gdb_stub::network_transport::SetConnectionEnded(nullptr);
         KeRemoveQueueDpc((PKDPC)ServiceDpcStorage);
         Port->UnregisterTransport(Port->Transport());
         gdb_stub::network_transport::Stop();

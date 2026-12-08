@@ -1,6 +1,6 @@
 // OXOS gdb test title (XODK): code with known names for tests/gdb_test.py, which drives the kernel's GDB stub (GDB=1 builds, kernel/src/debugger) over
-// xemu's serial port. A function to break in, a variable to watch, floating-point work, a debug line per round, and an access violation in the fourth
-// round. The names are C
+// xemu's serial port. A function to break in, a variable to watch, floating-point work, a debug line per round, and an access violation at the end of the
+// fourth round (GdbTestCrashRound). The names are C
 // names (extern "C"), so the test finds them in the symbol table as _StepGdbTest and _GdbTestCounter.
 #include <oxos_kernel.h>
 
@@ -10,6 +10,8 @@ volatile int GdbTestCounter;
 // Halved and added to every round, after the counter: floating-point work, so from then on the thread owns the FPU and the stub reads its float registers
 // from the processor (before it, from the thread's save area).
 volatile float GdbTestAverage;
+// The round whose end makes the access violation: 3, unless the test moves it (it lets the title run on without gdb for a while, then brings it back).
+volatile int GdbTestCrashRound = 3;
 
 // One round: adds Value to the counter and the average, returns twice the counter. Not inlined, so the test's breakpoint at its address is hit every round.
 __attribute__((noinline)) int StepGdbTest(int Value) {
@@ -60,7 +62,7 @@ int main() {
     for (int round = 0;; round++) {
         int result = StepGdbTest(round);
         DbgPrint("gdb test: round %d result %d debugger %08lx\n", round, result, DebuggerState());
-        if (round == 3) {
+        if (round >= GdbTestCrashRound) {
             volatile int *nothing = reinterpret_cast<volatile int *>(0x10);
             *nothing = 1; // an access violation: the stub's exception stop
         }

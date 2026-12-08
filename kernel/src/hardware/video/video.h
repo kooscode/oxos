@@ -27,6 +27,13 @@ void SmcSetOutputs(bool Enable);
 // A frame buffer on screen that its owner has handed over (the boot splash's, kept for the boot video player): freed by the next AvSetDisplayMode that
 // scans out another one.
 void KeepScreenUntilNextMode(PVOID Screen);
+// The display for one user at a time (spec/oxos_internal/48 §3.5): a mode change (AvSetDisplayMode) or a picture of the screen (a screenshot, the title
+// paused: titles::PauseTitle). LockDisplay waits, at PASSIVE_LEVEL, while the other one has it; above PASSIVE_LEVEL it does not wait and returns false
+// (not locked: no UnlockDisplay then). A debugger stopped in the middle of a mode change cannot wait for it: it asks IsDisplayModeChanging.
+constexpr LONG DISPLAY_FREE = 0, DISPLAY_MODE_CHANGE = 1, DISPLAY_PICTURE = 2;
+bool LockDisplay(LONG User);
+void UnlockDisplay(LONG User);
+bool IsDisplayModeChanging();
 // Before each title: moves the saved display (a dashboard's persisted last picture) below 16 MB, out of the way of the title's allocations.
 void MoveSavedDisplay();
 extern volatile UCHAR EncoderAddress;

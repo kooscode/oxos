@@ -32,7 +32,7 @@ usage: gdb_test.py --bios BIOS --map oxoskrnl.map --title DIR --hdd HDD [--exten
 DIR is the gdb test title's XODK debug build folder: xbox/default.xbe and bin/main.exe (with its symbol table). --bridge goes through
 tools/gdb_bridge.py, as gdb on the Modxo rig does (console.py log --gdb): the bridge passes gdb's bytes on only once the stub has said it is ready.
 """
-import argparse, os, re, shutil, socket, subprocess, sys, tempfile, time
+import argparse, os, re, shutil, socket, struct, subprocess, sys, tempfile, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
@@ -310,6 +310,62 @@ def discover(port):
     return ""
 
 
+def read_debug_text(port, start, seconds):
+    """The debugger's debug text from position start on, asked with "OXOS-LOG? N" on its discovery port for `seconds` (spec/oxos_internal/52 §4.6): the text
+    and the headers of the answers."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.settimeout(0.5)
+    text, headers, position, deadline = b"", [], start, time.time() + seconds
+    try:
+        while time.time() < deadline:
+            s.sendto(b"OXOS-LOG? %d" % position, ("127.0.0.1", port))
+            try:
+                answer = s.recvfrom(2048)[0]
+            except socket.timeout:
+                continue
+            header, _, data = answer.partition(b"\n")
+            m = re.fullmatch(rb"OXOS-LOG from=(\d+) next=(\d+) dropped=(\d+)", header)
+            if not m:
+                headers.append(header)
+                break
+            headers.append(header)
+            text += data
+            position = int(m.group(2))
+            if not data:
+                time.sleep(0.2)
+    finally:
+        s.close()
+    return text.decode("ascii", "replace"), headers
+
+
+def gone_client_checks(stub, net_port, discovery_port, step, crash_round, report):
+    """A gdb that goes without detaching (killed, a tool that gives up: its connection reset) while it waits for the title with a breakpoint set: the session
+    detaches, so the title runs on past the breakpoint instead of stopping for nobody; the debug text can be read meanwhile without stopping the console;
+    `monitor wait off` held over oxos_gdb.ini's wait_for_gdb. Then a new connection takes the console, with the crash round brought back. Returns its
+    Stub."""
+    answer = discover(discovery_port)
+    report("monitor wait off over wait_for_gdb = yes: the new launch does not wait (waiting=0)", " waiting=0 " in answer, answer)
+    report("discovery while gdb is attached: peer= its address, held=0", re.search(r" attached=1 peer=\d+\.\d+\.\d+\.\d+ waiting=0 held=0 ", answer)
+           is not None, answer)
+    stub.command(b"M%x,4:%s" % (crash_round, (1000).to_bytes(4, "little").hex().encode()))  # no access violation while gdb is gone
+    stub.command(b"s")  # off the breakpoint's address: the title hits it again in its next round, 100 ms on, after the connection is gone
+    stub.command(b"Z0,%x,1" % step)
+    stub.send(b"c")
+    stub.sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))  # closed with a reset, no D
+    stub.sock.close()
+    text, headers = read_debug_text(discovery_port, 0, 3.0)
+    rounds = [int(n) for n in re.findall(r"gdb test: round (\d+) ", text)]
+    report("gdb gone without a detach: the title runs on past its breakpoint (its rounds, read with OXOS-LOG? while it runs)",
+           len(rounds) >= 5, f"rounds {rounds[:3]}...{rounds[-3:]} in {len(text)} bytes, {headers[:2]}")
+    answer = discover(discovery_port)
+    report("discovery after it: attached=0 peer= held=0", " attached=0 peer= waiting=0 held=0 " in answer, answer)
+    stub = Stub(net_port, network=True)
+    stop = stub.command(b"?")
+    report("a new connection stops the running title (SIGINT)", stop.startswith(b"T02"), stop[:40].decode(errors="replace"))
+    stub.command(b"M%x,4:%s" % (crash_round, (0).to_bytes(4, "little").hex().encode()))  # the access violation at the end of this round (step 7)
+    return stub
+
+
 def write_extension(hdd, extension, network=False):
     """oxos_gdb.xos on the test disk, enabled in C:\\OXOS\\oxos_extensions.ini, with its oxos_gdb.ini: the title from the disc waits for gdb at its start
     (over the network with network: transport = network)."""
@@ -327,7 +383,7 @@ def run(a, work, report):
     kernel_map = a.map
     wait_after = None if a.extension else map_symbol(kernel_map, "?WaitAfterBugCheck@?A0x*")
     title = title_symbols(os.path.join(a.title, "bin", "main.exe"), work)
-    step, counter, main_at = title["StepGdbTest"], title["GdbTestCounter"], title["main"]
+    step, counter, main_at, crash_round = title["StepGdbTest"], title["GdbTestCounter"], title["main"], title["GdbTestCrashRound"]
     text_start = first_section(os.path.join(a.title, "bin", "main.exe"))
 
     iso, cfg, hdd = (os.path.join(work, n) for n in ("test.iso", "xemu.toml", "hdd.qcow2"))
@@ -358,6 +414,8 @@ def run(a, work, report):
             report("discovery: 'OXOS-GDB?' on UDP 2161 answers the name, port, transport and kernel (spec/oxos_internal/52 §4.5)",
                    answer.startswith("oxos_gdb name=oxos-gdb ip=") and " port=2159 transport=network " in answer and " kernel=" in answer and
                    " title_id=" in answer and " title_name=" in answer, answer)
+            report("discovery: the title held at its start for gdb (waiting=1 held=1), no gdb attached yet (attached=0 peer=)",
+                   " attached=0 peer= waiting=1 held=1 " in answer, answer)
         elif a.bridge:  # gdb's side as on the Modxo rig: gdb_bridge.py between gdb and the serial port
             gdb_port, bridge_log = free_port(), os.path.join(work, "bridge.log")
             bridge = subprocess.Popen([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "gdb_bridge.py"),
@@ -402,6 +460,22 @@ def run(a, work, report):
         stop = stub.command(b"s")
         eip = stop_eip(stop)
         report("single step", stop.startswith(b"T05") and eip is not None and eip != step, f"eip {eip and hex(eip)}")
+
+        # A step over pushf (a break-in's or gdb's) must not leave the trap flag in the flags it pushed: popf would bring it back and trap with no step
+        # asked for (an unhandled single step, a bug check: 2026-12-08). pushf; popf written below the stack pointer, stepped, everything put back.
+        saved = stub.command(b"g")
+        esp = int.from_bytes(bytes.fromhex(saved[32:40].decode()), "little")
+        code = (esp - 0x800) & ~15
+        old_code = stub.memory(code, 4)
+        stub.command(b"M%x,4:9c9d9090" % code)
+        stub.command(b"P8=%s" % code.to_bytes(4, "little").hex().encode())
+        stop = stub.command(b"s")
+        pushed = stub.memory(esp - 4, 4)
+        flags = int.from_bytes(pushed, "little") if pushed else 0
+        stub.command(b"G" + saved)
+        stub.command(b"M%x,4:%s" % (code, old_code.hex().encode()))
+        report("a step over pushf leaves no trap flag in the flags it pushed", stop_eip(stop) == code + 1 and pushed is not None and not flags & 0x100,
+               f"eip {stop_eip(stop) and hex(stop_eip(stop))}, pushed {flags:#x}")
 
         # 5a. Memory search on the console (qSearch:memory, gdb's `find`): the XBE header's magic at the title's base, the counter's value (100) at its
         # address, and a range without it; patterns are escaped as gdb sends them.
@@ -471,6 +545,8 @@ def run(a, work, report):
         report("watchpoints in pieces (unaligned: three registers; 16 bytes unaligned: refused)", pieces == b"OK" and too_long.startswith(b"E")
                and removed == b"OK", f"{pieces!r} {too_long!r} {removed!r}")
 
+        if a.network:  # `monitor wait off` over oxos_gdb.ini's wait_for_gdb = yes: the next launch does not wait (checked in 5c)
+            stub.command(b"qRcmd," + b"wait off".hex().encode())
         # 5b. Start the title again (vRun, no path): the console comes back with it, a library stop, and the breakpoint in the new launch.
         stub.command(b"Z0,%x,1" % step)
         answer = stub.command(b"vRun;")
@@ -484,6 +560,8 @@ def run(a, work, report):
         report("the title breakpoint hit in the new launch", stop.startswith(b"T05") and b"swbreak" in stop and eip == step,
                f"{stop[:60]!r}, eip {eip and hex(eip)}")
         stub.command(b"z0,%x,1" % step)
+        if a.network:
+            stub = gone_client_checks(stub, net_port, discovery_port, step, crash_round, report)
 
         # 6. A write watchpoint.
         answer = stub.command(b"Z2,%x,4" % counter)
@@ -501,9 +579,11 @@ def run(a, work, report):
         eip = stop_eip(stop)
         report("access violation: SIGSEGV in main", stop.startswith(b"T0b") and eip is not None and main_at <= eip < main_at + 0x200,
                f"{stop[:40]!r}, eip {eip and hex(eip)}")
-        report("title's DbgPrint as O packets", any("gdb test: round 2 result 6" in line for line in stub.lines))  # the new launch's rounds
+        # The new launch's rounds (over the network, those after 5c's new connection, whichever they are).
+        printed = "gdb test: round " if a.network else "gdb test: round 2 result 6"
+        report("title's DbgPrint as O packets", any(printed in line for line in stub.lines))
         if a.extension:  # oxos_gdb's entry in the extension list (spec/oxos_internal/34 §4.5, 51 §3.5): installed, listed, enabled, loaded, gdb attached
-            line = next((line for line in stub.lines if "gdb test: round 2 result 6 debugger" in line), "")
+            line = next((line for line in stub.lines if printed in line and " debugger " in line), "")
             state = int(line.split()[-1], 16) if line else 0
             report("extension list: oxos_gdb loaded with gdb attached (OXOS_GDB_ATTACHED)", state & 0x1000F == 0x1000F, line or "no round 2 line")
             on, other = (0x00100000, 0x00200000) if a.network else (0x00200000, 0x00100000)  # OXOS_GDB_ON_NETWORK, OXOS_GDB_ON_SERIAL

@@ -135,7 +135,8 @@ scripts, and on the Modxo rig:
 | `x/6i $pc-14` | the instructions just before the stop |
 | `set var *(short*)0x82e42b0c = 99` | change a value |
 | `monitor launch E:\Games\X\default.xbe` | start another XBE (gdb follows it) |
-| `monitor info` | the debugger's name, address, transport and running title |
+| `monitor info` | the debugger's name, address, transport, gdb's address (`peer=`), the wait setting (`waiting=`), a title held for gdb now (`held=`), the running title |
+| `monitor wait on` / `off` | each title waits for gdb at its start, or not, until a cold boot (over `wait_for_gdb` in `oxos_gdb.ini`) |
 | `monitor display` | the frame buffer on screen: its physical address, size, pitch and pixel format |
 
 To find a value (the ammo in a game): `find` the number on screen, change it in the game, search the hits again, until one is left; then `watch` it.
@@ -145,6 +146,8 @@ To find a value (the ammo in a game): `find` the number on screen, change it in 
   their run, and the debugger is back at the next title.
 - The debugger ships off.
 - Pausing stops the whole console; Ctrl-C (F6) breaks into a running title.
+- A gdb that quits or is killed without detaching detaches anyway: its breakpoints come out and the title runs on.
+- The title's debug text without stopping it: `OXOS-LOG? N` on UDP 2161 (XODK's `xodk log`; spec/oxos_internal/52 §4.6).
 - How it works: spec/oxos_internal/51 (the debugger) and 52 (the network).
 
 ## Crash dumps: the console's memory at a crash

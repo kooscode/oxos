@@ -16,7 +16,12 @@ With --usb (oxos_usb.xos, a FATX --hdd; spec/oxos_internal/50), the extension ta
 the extension's own driver and the virtual controller it drives, so every check above goes through them; the shortcuts check that the kernel still sees the
 pads' reports (oxos_pad_report).
 
-usage: controller_test.py --bios BIOS --iso controller_test_title.iso [--mcpx-rom MCPX] [--hdd HDD] [--igs oxos_igs.xos] [--usb oxos_usb.xos] [--xemu PATH]
+With --remote-pad (oxos_gdb.xos, with --usb; spec/oxos_internal/50 §8.4, 52 §4.7), remote pads over the network with nothing at the PC's pad: xemu gets
+a network with the debugger's discovery port forwarded, and "OXOS-PAD ..." datagrams alone must plug a second controller in (player 2), press A and move
+its left stick, and unplug it ("off"); on player 1, the virtual gamepad's, a remote B must merge into that pad's reports.
+
+usage: controller_test.py --bios BIOS --iso controller_test_title.iso [--mcpx-rom MCPX] [--hdd HDD] [--igs oxos_igs.xos] [--usb oxos_usb.xos]
+       [--remote-pad oxos_gdb.xos] [--xemu PATH]
 """
 import argparse, json, os, re, shutil, socket, struct, subprocess, sys, tempfile, time, zlib
 
@@ -142,12 +147,20 @@ SHOT_FOLDER = "OXOS\\test_shots\\one"  # its screenshot_folder on C: (two levels
 IGS_LOG_LINE = "[oxos_igs] [test] black + white: coldboot"
 
 
-def install_extensions(hdd, igs, usb):
-    """oxos_igs.xos with its oxos_igs.ini (igs) and oxos_usb.xos (usb), and an oxos_extensions.ini listing them, on C: of the FATX disk hdd."""
+GDB_EXTENSIONS_INI = "[oxos_gdb]\r\nextension = oxos_gdb.xos\r\nenabled = yes\r\nlogging_enabled = yes\r\n"
+
+
+def install_extensions(hdd, igs, usb, gdb=None):
+    """oxos_igs.xos with its oxos_igs.ini (igs), oxos_usb.xos (usb) and oxos_gdb.xos over the network (gdb), and an oxos_extensions.ini listing them, on
+    C: of the FATX disk hdd."""
     q = Qcow2(hdd)
     w = FATXWriter(q, "C")
     w.makedirs("OXOS\\extensions")
-    w.write_file("OXOS\\oxos_extensions.ini", ((IGS_EXTENSIONS_INI if igs else "") + (USB_EXTENSIONS_INI if usb else "")).encode())
+    w.write_file("OXOS\\oxos_extensions.ini", ((IGS_EXTENSIONS_INI if igs else "") + (USB_EXTENSIONS_INI if usb else "") +
+                                               (GDB_EXTENSIONS_INI if gdb else "")).encode())
+    if gdb:
+        w.write_file("OXOS\\extensions\\oxos_gdb.ini", b"transport = network\r\n")
+        w.write_file("OXOS\\extensions\\oxos_gdb.xos", open(gdb, "rb").read())
     if igs:
         w.write_file("OXOS\\extensions\\oxos_igs.ini", IGS_INI.encode())
         w.write_file("OXOS\\extensions\\oxos_igs.xos", open(igs, "rb").read())
@@ -285,6 +298,62 @@ def check_shortcut_log(hdd):
     return logged and saved
 
 
+def send_pad(port, request, seconds=1.0):
+    """request ("port=2 buttons=a") sent as OXOS-PAD every 50 ms for seconds, as a tool holds a state; the last answer."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.settimeout(0.05)
+    answer, deadline = "", time.time() + seconds
+    try:
+        while time.time() < deadline:
+            s.sendto(b"OXOS-PAD " + request.encode(), ("127.0.0.1", port))
+            try:
+                answer = s.recvfrom(512)[0].decode(errors="replace").strip()
+            except socket.timeout:
+                pass
+    finally:
+        s.close()
+    return answer
+
+
+def check_remote_pad(state, slot, port):
+    """Remote pads through the debugger's OXOS-PAD (spec/oxos_internal/52 §4.7): a second controller from datagrams alone, and a merge into the real pad."""
+    ok = True
+    deadline = time.time() + 90  # the debugger's network: DHCP from xemu's NAT
+    while time.time() < deadline and not send_pad(port, "port=2", 1.0).endswith(" ok"):
+        pass
+    answer = send_pad(port, "port=2 buttons=a", 2.0)
+    others = [i for i, sl in enumerate(state.slots()) if sl["present"] and i != slot]
+    held = decode(state.slots()[others[0]]["last"]) if others else set()
+    passed = answer == "OXOS-PAD port=2 ok" and len(others) == 1 and held == {"A"}
+    ok &= passed
+    print(f"  [{'PASS' if passed else 'FAIL'}] OXOS-PAD port=2 buttons=a: a second controller plugged in, A held ({answer!r}, slots {others}, {sorted(held)})")
+    if others:
+        send_pad(port, "port=2 lx=-32768", 1.0)
+        held = decode(state.slots()[others[0]]["last"])
+        passed = held == {"LX-"}
+        ok &= passed
+        print(f"  [{'PASS' if passed else 'FAIL'}] OXOS-PAD port=2 lx=-32768: its left stick ({sorted(held)})")
+    answer = send_pad(port, "port=2 off", 0.2)
+    time.sleep(2)
+    gone = not any(sl["present"] for i, sl in enumerate(state.slots()) if i != slot)
+    ok &= gone and answer == "OXOS-PAD port=2 off"
+    print(f"  [{'PASS' if gone and answer == 'OXOS-PAD port=2 off' else 'FAIL'}] OXOS-PAD port=2 off: unplugged ({answer!r})")
+    send_pad(port, "port=1 buttons=b", 1.5)
+    held = decode(state.slots()[slot]["last"])
+    send_pad(port, "port=1 off", 0.2)
+    time.sleep(0.5)
+    released = decode(state.slots()[slot]["last"])
+    passed = held == {"B"} and not released and state.slots()[slot]["present"]
+    ok &= passed
+    print(f"  [{'PASS' if passed else 'FAIL'}] OXOS-PAD port=1 buttons=b: merged into the virtual gamepad's reports (held {sorted(held)}, after off "
+          f"{sorted(released) or '-'})")
+    answer = send_pad(port, "port=9 buttons=a", 0.2)
+    passed = answer.startswith("OXOS-PAD error")
+    ok &= passed
+    print(f"  [{'PASS' if passed else 'FAIL'}] a bad request answered with an error ({answer!r})")
+    return ok
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bios", required=True)
@@ -295,19 +364,25 @@ def main():
     ap.add_argument("--hold", type=float, default=0.3, help="seconds each input is held")
     ap.add_argument("--igs", metavar="XOS", help="oxos_igs.xos: also test the in-game shortcuts and the kernel's last resort (needs --hdd)")
     ap.add_argument("--usb", metavar="XOS", help="oxos_usb.xos: the title reads the pad through the extension's virtual controller (needs --hdd)")
+    ap.add_argument("--remote-pad", metavar="XOS", help="oxos_gdb.xos: also remote pads over the network (OXOS-PAD; needs --usb)")
     a = ap.parse_args()
 
     work = tempfile.mkdtemp(prefix="xk-pad-")
     sock, cfg, hdd = (os.path.join(work, n) for n in ("qmp.sock", "xemu.toml", "hdd.qcow2"))
+    with socket.socket() as probe:  # the host's end of xemu's forward to the debugger's discovery port (--remote-pad)
+        probe.bind(("127.0.0.1", 0))
+        discovery = probe.getsockname()[1]
     if a.hdd:
         shutil.copyfile(a.hdd, hdd)
         if a.igs or a.usb:
-            install_extensions(hdd, a.igs, a.usb)
+            install_extensions(hdd, a.igs, a.usb, a.remote_pad)
     open(cfg, "w").write(
         "[general]\nshow_welcome = false\nskip_boot_anim = true\n\n" + XEMU_UNATTENDED_DISPLAY + "[sys.files]\n"
         f"bootrom_path = '{os.path.abspath(a.mcpx_rom) if a.mcpx_rom else ''}'\nflashrom_path = '{os.path.abspath(a.bios)}'\n"
         f"eeprom_path = '{os.path.join(work, 'eeprom.bin')}'\ndvd_path = '{os.path.abspath(a.iso)}'\n"
-        + (f"hdd_path = '{hdd}'\n" if a.hdd else "") + XEMU_PORT1_BINDING)
+        + (f"hdd_path = '{hdd}'\n" if a.hdd else "") + XEMU_PORT1_BINDING
+        + (f"\n[net]\nenable = true\nbackend = 'nat'\n[net.nat]\nforward_ports = [{{host = {discovery}, guest = 2161, protocol = 'udp'}}]\n"
+           if a.remote_pad else ""))
     pad = VirtualPad()  # before xemu starts, so it is bound to a controller port at startup
     log = open(os.path.join(work, "xemu.log"), "w")
     env = xemu_env()
@@ -361,6 +436,8 @@ def main():
             print(f"  [{'PASS' if passed else 'FAIL'}] {control}={value} -> {expected}{note}")
         reports = state.slots()[slot]["reports"]
         print(f"  {reports} input reports received")
+        if a.remote_pad and a.usb and a.hdd:
+            ok &= check_remote_pad(state, slot, discovery)
         if a.igs and a.hdd:
             ok &= check_shortcuts(pad, state, slot)
     finally:

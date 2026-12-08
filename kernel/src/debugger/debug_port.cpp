@@ -5,6 +5,7 @@
 #include <arch/arch.h>
 #include <memory/memory.h>
 #include <extensions/extension_state.h>
+#include <hardware/video/video.h>
 #include <kernel_modules/kernel_modules.h>
 
 namespace xk::debugger {
@@ -137,9 +138,13 @@ static ULONG ListImages(OXOS_DEBUG_IMAGE *Images, ULONG Max) {
     return count;
 }
 
+static BOOLEAN IsDisplayModeChanging() {
+    return hardware::video::IsDisplayModeChanging();
+}
+
 static const OXOS_DEBUG_PORT DEBUG_PORT = {sizeof(OXOS_DEBUG_PORT), AttachDebugger, DetachDebugger, RegisterTransport, UnregisterTransport, GetTransport,
                                            MmIsAddressValid, GetCurrentThread, ListThreads, ReadThreadRegisters, DescribeThread, GetFloatOwnerThread,
-                                           GetFloatArea, ListImages};
+                                           GetFloatArea, ListImages, IsDisplayModeChanging};
 
 const OXOS_DEBUG_PORT *GetDebugPort() {
     return &DEBUG_PORT;

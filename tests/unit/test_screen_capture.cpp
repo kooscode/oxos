@@ -139,6 +139,21 @@ TEST(ScreenCapture, RefusesADisplayThatIsOff) {
     EXPECT_FALSE(DecodeDisplay(MakeRegisters(0xED4000, 640, 480, 1280, 3, 0x00100030), display)) << "a pitch too small for 640 32-bit pixels";
 }
 
+TEST(ScreenCapture, KeepsTheFrameBufferInsideTheMemory) {
+    constexpr uint32_t MB64 = 64 << 20;
+    DISPLAY display;
+    ASSERT_TRUE(DecodeDisplay(MakeRegisters(0x37CC000, 1280, 720, 5120, 3, 0x00100030), display)); // the 1.6's XODK Dash at 720p
+    EXPECT_TRUE(FitsInMemory(display, MB64));
+    ASSERT_TRUE(DecodeDisplay(MakeRegisters(0x3F00000, 1280, 720, 2560, 2, 0x00101030), display)); // 1.8 MB from 63 MB: past 64 MB
+    EXPECT_FALSE(FitsInMemory(display, MB64));
+    EXPECT_TRUE(FitsInMemory(display, 128u << 20)) << "a debug kit's 128 MB";
+    ASSERT_TRUE(DecodeDisplay(MakeRegisters(0x8000000, 640, 480, 2560, 3, 0x00100030), display)); // an address above the RAM (a mode half set)
+    EXPECT_FALSE(FitsInMemory(display, MB64));
+    // Exactly up to the end: the last pixel's last byte is the RAM's last byte.
+    ASSERT_TRUE(DecodeDisplay(MakeRegisters(MB64 - 2560 * 480, 640, 480, 2560, 3, 0x00100030), display));
+    EXPECT_TRUE(FitsInMemory(display, MB64));
+}
+
 TEST(ScreenCapture, ConvertsEveryFormatToRgb) {
     uint8_t rgb[6];
     const uint8_t argb[8] = {0x30, 0x20, 0x10, 0xFF, 0xFF, 0xFE, 0xFD, 0x00}; // B G R X, twice

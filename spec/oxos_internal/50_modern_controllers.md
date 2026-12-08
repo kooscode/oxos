@@ -147,6 +147,30 @@ Observed on the pad (descriptors, the HID report descriptor, raw reports while e
 | At start | the light bar handed over, then the player's colour (players 1-4: green, blue, red, white; user, 2026-12-02) and dots, the motors off |
 | Rumble | the original pad's left and right speeds' top 8 bits to bytes 4 and 3 |
 
+### 8.4 Remote pads (2026-12-08, `oxos_usb` 1.0.1)
+A pad a PC drives over the network, for titles tested with nobody at the console (user: "100% automated lights out build testing, i.e. basic controller
+functions + screenshots"; XODK's `xodk pad`). The PC sends `OXOS-PAD ...` to the debugger (spec 52 §4.7); `oxos_gdb` turns it into an original pad report
+(§8.1) and hands it to `oxos_usb` (`remote_pad.cpp`):
+- **The handover:** `oxos_usb` exports `oxos_usb_remote_pad(Player, Report)` (its image's export table; `Report` null unplugs at once; any IRQL: the
+  report is copied with interrupts off). `oxos_gdb` asks the kernel's extension list (`oxos_extension_info`) at every request whether `oxos_usb` is
+  loaded and finds the export in the image the list gives, every offset checked against the image's size; it never keeps the address (user: "we dont try
+  and call an unmapped function"). Requests are answered in the network's DPC and extensions are unloaded at passive level, so the image stays mapped
+  from the check to the call. No kernel change.
+- **A player's remote pad** plugs in the player's virtual Controller S as a real pad does (§6.2), on any title (XDK titles through XAPI, XODK titles
+  through their own stack: both drive the virtual controller). It stays while reports keep coming and unplugs `REMOTE_TIMEOUT_MS` (5 s) after the last
+  one, or at once with `off`. A PC holds a state by sending it again (every 50 ms is plenty).
+- **With a real pad on the same player** the reports are merged: digital buttons OR'd, analog buttons the larger, each stick the remote one when it is
+  off centre (all four bytes of the stick). The real pad keeps working; the PC adds presses.
+- **Timing:** the report is taken at the next 1 ms frame; a title polls its pads every 4-16 ms. The in-game shortcuts see remote presses as any others
+  (a scripted LThumb + RThumb takes a screenshot).
+- **The first presses:** a remote pad that has just plugged in is a new controller to the title, whose USB code takes a second or so to set it up; presses
+  in that time are lost (XODK's pad test title on the 1.4, 2026-12-08, lost an A, a stick and a trigger). A PC plugs the pad in first (a neutral state)
+  and waits 2 s before its first press; with that, the title read every button, both analog buttons, both sticks in every direction and both triggers
+  (19 of 19, through `xodk pad --console`).
+- **Needs** `oxos_usb` and `oxos_gdb` both on (both ship off); without `oxos_usb` the debugger answers `OXOS-PAD error oxos_usb is not running`.
+- **Checked by** `test_usb` (`tests/controller_test.py --remote-pad`): a second controller plugged in from datagrams alone, A and its left stick, unplugged
+  with `off`; a remote B merged into the virtual gamepad's reports on player 1; a bad request answered with an error.
+
 ## 9. Tests and checks
 | Check | Where | Result |
 |---|---|---|

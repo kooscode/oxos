@@ -416,6 +416,8 @@ def exfat_format_checks(mon, q):
             mon.read("KiTestEXFATLargeOk") == 1,
         "exFAT names: 255 characters, Latin-1 too, listed whole, opened in capitals, renamed, deleted; 256 refused (43 on FATX)":
             mon.read("KiTestEXFATLongNameOk") == 1,
+        "a file whose entry set kept a stale checksum (a hang between its writes) is listed, read and deleted, and then its folder":
+            mon.read("KiTestEXFATTornOk") == 1,
     }
 
 

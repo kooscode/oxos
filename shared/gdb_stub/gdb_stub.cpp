@@ -105,6 +105,7 @@ constexpr uint32_t EFLAGS_IF = 0x200;          // interrupts on
 constexpr uint32_t EFLAGS_RF = 0x10000;        // resume flag: an instruction breakpoint does not trap again on the instruction it stopped at
 constexpr uint32_t DR6_BS = 0x4000;            // DR6: the trap was a single step
 constexpr uint32_t FIRST_IO_ADDRESS = 0xFD000000; // NV2A, MCPX and flash registers: reads can have side effects, so gdb gets an error there
+constexpr uint32_t GPU_MEMORY_VIEW = 0xF0000000, GPU_MEMORY_VIEW_SIZE = 0x8000000; // the RAM as the GPU sees it, untiled (128 MB, past 64 MB of RAM too)
 constexpr int SIGINT_ = 2, SIGILL_ = 4, SIGTRAP_ = 5, SIGABRT_ = 6, SIGBUS_ = 7, SIGFPE_ = 8, SIGSEGV_ = 11;
 constexpr uint32_t KERNEL_DATA_SEGMENT = 0x10; // ss: the one data segment
 
@@ -112,6 +113,7 @@ constexpr uint32_t KERNEL_DATA_SEGMENT = 0x10; // ss: the one data segment
 constexpr uint16_t ACPI_PM_TIMER = 0x8008;
 constexpr uint32_t PM_TICKS_PER_MS = 3375;
 constexpr uint32_t WAIT_FOREVER = 0xFFFFFFFF;
+constexpr int CLIENT_ENDED = -2; // ReadByte and ReadPacket: gdb's connection ended without a detach (EndClient)
 
 // The stub's large buffers. In a GDB=1 kernel they go to the end of .bss (a grouped section, sorted after the others), so they do not move the kernel's own
 // data from where the other builds have it: the bus master's tables must not cross 64 KB (tools/check_kernel_layout.py).
@@ -136,8 +138,13 @@ bool LibraryStop;                        // the next int3 that is not a breakpoi
 bool AfterBugCheck;                      // the console bug-checked: every int3 of WaitAfterBugCheck is a stop
 bool ReportedException;                  // a stop for an unhandled exception was reported: its bug check (0x1E) does not stop again
 volatile uint8_t BreakInByte;            // the byte the clock interrupt took from gdb (0x03 or '$'), until its single-step trap stops the target
+uint32_t StepFromEip;                    // the instruction the trap flag was set to step over (a break-in's, gdb's step): ClearPushedTrapFlag
 uint32_t (*BuildStatusLine)(char *Out, uint32_t Size); // `monitor info`'s line (SetStatusLine), or null
 bool PacketStarted;                      // the '$' of the next packet was already read (by the break-in)
+volatile bool ClientEnded;               // EndClient: gdb's connection ended without a detach; the session detaches at the next safe point (ForgetEndedClient)
+bool HeldStop;                           // the stop in progress holds the target for gdb (a title at its start, a bug check), not for a request
+TRANSPORT_FACTS Facts;                   // SetTransportFacts: what the caller knows about its transports
+uint32_t MemorySize;                     // SetMemorySize: the console's RAM in bytes (0: not known, nothing refused)
 bool InMemoryAccess;                     // GdbStubCopyByte is running for the stub: a fault there resumes at its recovery label
 uint32_t StoppedStackTop;                // while stopped: the stopped code's stack pointer at the stop; the trap frame and the stub's caller lie just below it
 uint32_t StoppedFramesBottom;            // while stopped: the lowest address of those frames (a normal resume returns through them)
@@ -189,6 +196,8 @@ const OXOS_DEBUG_TRANSPORT &Transport() {
 
 // gdb talks over the network (not the serial port): binary replies may go ('x').
 bool IsNetworkTransport() {
+    if (Facts.OnNetwork)
+        return Facts.OnNetwork();
     const char *name = Transport().Name;
     return name && !strcmp(name, "network");
 }
@@ -201,10 +210,12 @@ bool TakeByte(uint8_t &Byte) {
     return true;
 }
 
-// The next byte from gdb, or -1 when none came within TimeoutMs.
+// The next byte from gdb, -1 when none came within TimeoutMs, CLIENT_ENDED once gdb's connection has ended.
 int ReadByte(uint32_t TimeoutMs) {
     uint32_t start = ReadPmTimer();
     for (;;) {
+        if (ClientEnded)
+            return CLIENT_ENDED;
         uint8_t byte;
         if (TakeByte(byte))
             return byte;
@@ -259,19 +270,23 @@ void SendPacket(const char *Data, bool WaitForAck = true, uint32_t Length = 0) {
                 PacketStarted = true;
                 return;
             }
+            if (c == CLIENT_ENDED)
+                return; // nobody to send it to
             if (c == '-' || c < 0)
                 break; // send it again
         }
     }
 }
 
-// The next packet's data in Packet (acked), its length; -1 for a Ctrl-C between packets.
+// The next packet's data in Packet (acked), its length; -1 for a Ctrl-C between packets, CLIENT_ENDED when gdb's connection ended.
 int ReadPacket() {
     for (;;) {
         int c = PacketStarted ? '$' : ReadByte(WAIT_FOREVER);
         PacketStarted = false;
         if (c == 0x03)
             return -1;
+        if (c == CLIENT_ENDED)
+            return CLIENT_ENDED;
         if (c != '$')
             continue; // acks and noise between packets
         uint32_t length = 0;
@@ -351,7 +366,10 @@ uint32_t ParseRegister(const char *Text) {
 
 // --- Memory: page-table checked, I/O space refused, and every byte copied with a recovery point
 
+// Past the RAM's end the GPU's view is mapped too, but a read there never completes: the console locks up (screen_capture.h FitsInMemory).
 bool IsAccessible(uint32_t Address) {
+    if (MemorySize && Address - GPU_MEMORY_VIEW < GPU_MEMORY_VIEW_SIZE && Address - GPU_MEMORY_VIEW >= MemorySize)
+        return false;
     return Address >= 0x1000 && Address < FIRST_IO_ADDRESS && Port->IsAddressValid((PVOID)Address);
 }
 
@@ -970,6 +988,20 @@ void DetachDebugger() {
     Session->Stepping = false;
 }
 
+// gdb's connection ended without a detach (EndClient: gdb killed, a tool that gave up): the session detaches as gdb's D would, so no breakpoint, library
+// stop or debug text waits for a gdb that is gone. Interrupts off while it does. True when a session was attached.
+bool ForgetEndedClient() {
+    if (!ClientEnded)
+        return false;
+    uint32_t flags = SaveFlagsAndDisableInterrupts();
+    ClientEnded = false;
+    bool attached = Session->Attached;
+    if (attached)
+        DetachDebugger();
+    RestoreFlags(flags);
+    return attached;
+}
+
 // Whether Path contains Part, in any case.
 bool ContainsText(const char *Path, const char *Part) {
     uint32_t length = strlen(Path), partLength = strlen(Part);
@@ -996,11 +1028,16 @@ void DescribeDisplay(char *Out, uint32_t Size) {
         snprintf(state, sizeof(state), "idle");
     else
         snprintf(state, sizeof(state), "busy put 0x%lx get 0x%lx status 0x%lx", (unsigned long)gpu.Put, (unsigned long)gpu.Get, (unsigned long)gpu.Status);
+    // Stopped in a mode change (AvSetDisplayMode), the registers may be half set: the tool asks again once the target has run (kernels after 0.6.8).
+    if (Port->Size >= __builtin_offsetof(OXOS_DEBUG_PORT, IsDisplayModeChanging) + sizeof(Port->IsDisplayModeChanging) && Port->IsDisplayModeChanging()) {
+        snprintf(Out, Size, "framebuffer changing\n");
+        return;
+    }
     screen_capture::DISPLAY_REGISTERS registers;
     screen_capture::DISPLAY display;
     screen_capture::ReadDisplayRegisters(registers);
-    if (!screen_capture::DecodeDisplay(registers, display)) {
-        snprintf(Out, Size, "framebuffer none\n");
+    if (!screen_capture::DecodeDisplay(registers, display) || (MemorySize && !screen_capture::FitsInMemory(display, MemorySize))) {
+        snprintf(Out, Size, "framebuffer none\n"); // off, or half set up (a mode change): nothing to read
         return;
     }
     snprintf(Out, Size, "framebuffer 0x%lx width %lu height %lu pitch %lu format %s gpu %s\n", (unsigned long)display.Physical,
@@ -1021,7 +1058,7 @@ void HandleMonitorCommand(const char *Hex) {
     while (*argument == ' ')
         argument++;
     const char *message;
-    char status[320];
+    char status[512];
     if (!strncmp(command, "info", 4)) { // read-only: the debugger's status line, as discovery answers it
         uint32_t n = BuildStatusLine ? BuildStatusLine(status, sizeof(status) - 1) : 0;
         if (n) {
@@ -1042,9 +1079,11 @@ void HandleMonitorCommand(const char *Hex) {
         message = Session->TitleSymbols[0] ? "the library list names the title by that file\n" : "the title is not in the library list\n";
     } else if (!strncmp(command, "launch", 6)) {
         message = RequestLaunch(argument) ? "starts when the target continues\n" : "no such path: give C:\\..., E:\\... or \\Device\\...\n";
-    } else if (!strncmp(command, "wait", 4)) { // as oxos_gdb.ini's wait_for_gdb: the title (`monitor title`) stops at its start until gdb attaches
-        Session->WaitAsked = Session->WaitAtTitle = strncmp(argument, "off", 3) != 0;
-        message = Session->WaitAtTitle ? "the title waits for gdb at its start (while gdb is not attached)\n" : "titles start without waiting for gdb\n";
+    } else if (!strncmp(command, "wait", 4)) { // over oxos_gdb.ini's wait_for_gdb: the title (`monitor title`) stops at its start until gdb attaches
+        Session->WaitAtTitle = strncmp(argument, "off", 3) != 0;
+        Session->WaitChoice = Session->WaitAtTitle ? WAIT_ASKED_ON : WAIT_ASKED_OFF;
+        message = Session->WaitAtTitle ? "the title waits for gdb at its start (while gdb is not attached), until a cold boot\n"
+                                       : "titles start without waiting for gdb, until a cold boot\n";
     } else {
         message = "monitor commands: info, display, title [NAME], symbols [FILE], launch [PATH], wait [on|off]\n";
     }
@@ -1293,6 +1332,13 @@ void SearchMemory(const char *Arguments, uint32_t Length) {
 bool ServeDebugger(OXOS_TRAP_FRAME *Frame) {
     for (;;) {
         int length = ReadPacket();
+        if (length == CLIENT_ENDED) {
+            ForgetEndedClient();
+            if (HeldStop)
+                continue; // still waiting for gdb: the next one to connect
+            Frame->EFlags &= ~EFLAGS_TF;
+            return false; // as a detach
+        }
         if (length < 0)
             continue; // Ctrl-C while stopped
         Session->Attached = true;
@@ -1373,6 +1419,7 @@ bool ServeDebugger(OXOS_TRAP_FRAME *Frame) {
             if (*p)
                 Frame->Eip = ParseHexNumber(p);
             Session->Stepping = Packet[0] == 's' || Packet[0] == 'S';
+            StepFromEip = Frame->Eip;
             InsertPendingBreakpoints(); // those whose pages came since they were set
             Frame->EFlags = Session->Stepping ? Frame->EFlags | EFLAGS_TF : Frame->EFlags & ~EFLAGS_TF;
             Session->WaitingForStop = true;
@@ -1510,6 +1557,19 @@ bool StopOnWatchpoint(OXOS_TRAP_FRAME *Frame, uint32_t Dr6) {
     return true;
 }
 
+// A step over pushf (0x9C, after any 0x66 prefix) pushed the trap flag too: it is taken off the stack, or the popf that restores those flags would trap again
+// with no step asked for, which nothing handles (a bug check: 2026-12-08 on the 1.4, a screenshot's break-in on XODK Dash's FlushWriteCombining).
+void ClearPushedTrapFlag(const OXOS_TRAP_FRAME *Frame) {
+    uint32_t at = StepFromEip;
+    uint8_t code = 0;
+    for (int i = 0; i < 4 && ReadMemoryByte(at, code) && code == 0x66; i++)
+        at++;
+    uint32_t top = (uint32_t)(&Frame->EFlags + 1); // the stepped code's stack pointer: the flags pushf put there
+    uint8_t flags;
+    if (code == 0x9C && Frame->Eip == at + 1 && ReadMemoryByte(top + 1, flags))
+        WriteMemoryByte(top + 1, flags & ~(EFLAGS_TF >> 8));
+}
+
 // --- The debugger's functions (OXOS_DEBUGGER)
 
 BOOLEAN HandleTrap(OXOS_TRAP_FRAME *Frame) {
@@ -1519,6 +1579,7 @@ BOOLEAN HandleTrap(OXOS_TRAP_FRAME *Frame) {
         Frame->Eip = (uint32_t)GdbStubCopyByteFault;
         return TRUE;
     }
+    bool detached = ForgetEndedClient();
     if (vector == 13 && Session->Attached && FinishReturnToBreakpoint(Frame))
         return TRUE;
     if (vector == 3) {
@@ -1529,6 +1590,11 @@ BOOLEAN HandleTrap(OXOS_TRAP_FRAME *Frame) {
             StopTarget(Frame, SIGTRAP_, "swbreak:;", Session->WaitingForStop);
             return TRUE;
         }
+        uint8_t now;
+        if (detached && ReadMemoryByte(address, now) && now != 0xCC) { // a breakpoint the detach just above took out: its own instruction runs
+            Frame->Eip = address;
+            return TRUE;
+        }
         if (LibraryStop) {
             LibraryStop = false;
             StopTarget(Frame, SIGTRAP_, "library:;", true); // gdb reads the library list and goes on by itself
@@ -1536,7 +1602,9 @@ BOOLEAN HandleTrap(OXOS_TRAP_FRAME *Frame) {
         }
         if (WaitingForGdb || AfterBugCheck) {
             WaitingForGdb = false;
+            HeldStop = true;
             StopTarget(Frame, AfterBugCheck ? SIGABRT_ : SIGTRAP_, "", Session->WaitingForStop); // a gdb that connects asks with '?'
+            HeldStop = false;
             return TRUE;
         }
         if (Session->Attached) {
@@ -1552,11 +1620,12 @@ BOOLEAN HandleTrap(OXOS_TRAP_FRAME *Frame) {
     __asm__ volatile("mov %0, %%dr6" ::"r"(0u));
     uint8_t breakIn = BreakInByte;
     if (dr6 & 0xF)
-        return StopOnWatchpoint(Frame, dr6);
+        return StopOnWatchpoint(Frame, dr6) || detached; // after the detach just above, the watchpoint is off: the target runs on
     if (!(dr6 & DR6_BS) || (!Session->Stepping && !breakIn))
         return FALSE;
     Frame->EFlags &= ~EFLAGS_TF;
     BreakInByte = 0;
+    ClearPushedTrapFlag(Frame);
     if (Session->Stepping) {
         Session->Stepping = false;
         StopTarget(Frame, SIGTRAP_, "", Session->WaitingForStop);
@@ -1568,6 +1637,7 @@ BOOLEAN HandleTrap(OXOS_TRAP_FRAME *Frame) {
 }
 
 BOOLEAN StopOnUnhandledException(OXOS_TRAP_FRAME *Frame) {
+    ForgetEndedClient();
     if (!Session->Attached)
         return FALSE;
     int signal;
@@ -1586,6 +1656,7 @@ BOOLEAN StopOnUnhandledException(OXOS_TRAP_FRAME *Frame) {
 }
 
 void StopOnBugCheck(ULONG Code) {
+    ForgetEndedClient();
     if (!Session->Attached || (Code == 0x1E && ReportedException))
         return;
     __asm__ volatile("int3"); // stops as a breakpoint in KeBugCheckEx: gdb shows the caller's stack
@@ -1604,11 +1675,13 @@ void PollBreakIn(PULONG InterruptedFrame) {
         return;
     if (byte == 0x03 || byte == '$') {
         BreakInByte = byte;
+        StepFromEip = InterruptedFrame[0];
         InterruptedFrame[2] |= EFLAGS_TF;
     }
 }
 
 void TitleLoaded(const char *Path) {
+    ForgetEndedClient();
     // Only the title gdb debugs (`monitor title`; any title without one): another one (the boot video player, a dashboard) has other code there.
     InTitle = !Session->TitleFilter[0] || (Path && ContainsText(Path, Session->TitleFilter));
     if (!InTitle)
@@ -1628,11 +1701,16 @@ void TitleLoaded(const char *Path) {
 }
 
 BOOLEAN PrintDebugText(const char *Text, ULONG Length) {
-    if (!Session->Attached || !Session->WaitingForStop)
+    if (ClientEnded || !Session->Attached || !Session->WaitingForStop)
         return FALSE;
-    // "O" + hex: half a packet of text each; not acked (gdb acks, the next poll drops it), so a running title is never held up by the round trip.
+    // "O" + hex: half a packet of text each; not acked (gdb acks, the next poll drops it), so a running title is never held up by the round trip. Text the
+    // transport cannot take now goes nowhere (a gdb that does not read): it never waits for room.
+    constexpr uint32_t CHUNK = (PACKET_SIZE - 2) / 2;
+    uint32_t bytes = 2 * Length + 5 * ((Length + CHUNK - 1) / CHUNK); // '$', 'O', the hex, '#' and the checksum
+    if (Facts.TextRoom && Facts.TextRoom() < bytes)
+        return FALSE;
     while (Length) {
-        uint32_t chunk = Length < (PACKET_SIZE - 2) / 2 ? Length : (PACKET_SIZE - 2) / 2;
+        uint32_t chunk = Length < CHUNK ? Length : CHUNK;
         char *out = Reply;
         *out++ = 'O';
         for (uint32_t i = 0; i < chunk; i++)
@@ -1677,7 +1755,23 @@ bool IsStopped() {
 }
 
 bool IsClientAttached() {
-    return Session && Session->Attached && Transport().IsHostPresent();
+    return Session && Session->Attached && !ClientEnded && Transport().IsHostPresent();
+}
+
+void EndClient() {
+    ClientEnded = true;
+}
+
+bool IsHeld() {
+    return HeldStop;
+}
+
+void SetTransportFacts(const TRANSPORT_FACTS &TransportFacts) {
+    Facts = TransportFacts;
+}
+
+void SetMemorySize(uint32_t Bytes) {
+    MemorySize = Bytes;
 }
 
 const OXOS_DEBUGGER &Debugger() {

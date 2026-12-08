@@ -5,7 +5,9 @@ Writer: Builder(size).add(path, data) ... .write(out.qcow2). The disk gets a pro
 and an exFAT volume in it. Files are stored contiguously (NoFatChain) unless their name ends with ".frag", which are spread over every other cluster with a FAT
 chain (to exercise both kinds). A file named "*.stale" (at most one cluster of data) gets a FAT chain that runs two clusters past its length into clusters the
 bitmap marks free, as an old OXOS preallocation looks after a PC's check freed the rest: FAT entries past a file's length mean nothing, and a driver must not
-follow them. The retail reserved area (Partition0 bytes 0-0x7FFFF: refurb record, cache database) is kept at sectors 1024-2047, before the partition.
+follow them. A file named "*.torn" gets an entry set whose checksum was computed for 99 bytes more than its stream entry says, as a console that hung
+between writing a set's slots left one (a file entry with the checksum of its next length, the stream entry still with the old one; the 1.6, 2026-12-07). The
+retail reserved area (Partition0 bytes 0-0x7FFFF: refurb record, cache database) is kept at sectors 1024-2047, before the partition.
 
 Reader: EXFAT(Qcow2(path)) finds the volume through the GPT (or an MBR), and .check() verifies the boot checksums, the up-case table checksum, every entry set's
 checksum and name hash, FAT chains, that no cluster is used twice, and that the allocation bitmap marks exactly the clusters in use.
@@ -210,7 +212,12 @@ class Builder:
             chunk = name[15 * i:15 * i + 15].encode("utf-16-le")
             e[2:2 + len(chunk)] = chunk
             out += e
-        struct.pack_into("<H", out, 2, sum16(out, (2, 3)))
+        if name.lower().endswith(".torn"):  # the checksum of the next length, which never reached the stream entry
+            grown = bytearray(out)
+            struct.pack_into("<QIIQ", grown, 40, length + 99, 0, first, length + 99)
+            struct.pack_into("<H", out, 2, sum16(grown, (2, 3)))
+        else:
+            struct.pack_into("<H", out, 2, sum16(out, (2, 3)))
         return bytes(out)
 
     def write(self, path, reserved=None, raw=False, whole_disk=False, part_start=PART_START):

@@ -105,6 +105,11 @@ bool DecodeDisplay(const DISPLAY_REGISTERS &Registers, DISPLAY &Display) {
     return Display.Physical && Display.Pitch >= Display.Width * BytesPerPixel(Display.Format);
 }
 
+bool FitsInMemory(const DISPLAY &Display, uint32_t MemorySize) {
+    uint64_t end = (uint64_t)Display.Physical + (uint64_t)Display.Pitch * (Display.Height - 1) + (uint64_t)Display.Width * BytesPerPixel(Display.Format);
+    return Display.Height && end <= MemorySize;
+}
+
 const char *PixelFormatName(PIXEL_FORMAT Format) {
     return Format == PIXEL_FORMAT::X8R8G8B8 ? "X8R8G8B8" : Format == PIXEL_FORMAT::R5G6B5 ? "R5G6B5" : "X1R5G5B5";
 }

@@ -15,6 +15,7 @@ namespace oxos::gdb_stub {
 constexpr uint32_t MAX_BREAKPOINTS = 64;       // software breakpoints gdb can have set at once
 constexpr uint32_t SESSION_MAGIC = 0x33424447; // "GDB3": SESSION::Magic of a session that has started (with this layout)
 constexpr uint32_t PATH_LENGTH = 360;          // an XBE's \Device\ path, as the title loader takes it
+constexpr uint8_t WAIT_NOT_ASKED = 0, WAIT_ASKED_ON = 1, WAIT_ASKED_OFF = 2; // SESSION::WaitChoice: no `monitor wait` yet (the settings decide), on, off
 
 // A software breakpoint: an int3 in place of the byte at Address.
 struct BREAKPOINT {
@@ -41,7 +42,7 @@ struct SESSION {
     bool WaitingForStop;  // gdb resumed the target and waits for a stop reply
     bool Stepping;        // the last resume was a single step: the next single-step trap ends it
     bool WaitAtTitle;     // TitleLoaded stops (as at a breakpoint) until gdb has attached: the title's first instruction can be debugged
-    bool WaitAsked;       // `monitor wait on`: WaitAtTitle for every launch until `monitor wait off`, whatever the settings say
+    uint8_t WaitChoice;   // `monitor wait on|off` (WAIT_ASKED_ON, WAIT_ASKED_OFF): WaitAtTitle for every launch, whatever the settings say
     bool LaunchRequested; // gdb asked for LaunchPath to start (vRun, `monitor launch`): TakeLaunchRequest hands it on once the target runs
     BREAKPOINT Breakpoints[MAX_BREAKPOINTS];
     WATCHPOINT Watchpoints[4];
@@ -59,6 +60,20 @@ bool IsStopped();
 // gdb is attached: it has talked to the stub, not detached (D, k, vKill), and its transport still has its host (a gdb that quit without detaching drops
 // its TCP connection; the serial port's bridge stays up between gdb sessions, so there only a detach counts).
 bool IsClientAttached();
+// gdb's connection ended without a detach (the transport saw it closed, reset or replaced): the session detaches at the next safe point, as at gdb's D.
+// Only takes note: callable from anywhere, the transport's code included.
+void EndClient();
+// The target is stopped and held for gdb (a title waiting at its start for gdb, a bug check), not stopped by a client's request.
+bool IsHeld();
+// What only the caller knows about its transports (oxos_gdb.xos: the network, the serial port, or both); a null member keeps the stub's default.
+struct TRANSPORT_FACTS {
+    bool (*OnNetwork)();    // gdb talks over the network now: binary replies ('x') may go (default: the transport is named "network")
+    uint32_t (*TextRoom)(); // bytes the transport takes now without waiting: debug text that does not fit is dropped (default: no limit)
+};
+void SetTransportFacts(const TRANSPORT_FACTS &Facts);
+// The console's RAM in bytes: no memory read through the GPU's view of it (0xF0000000 + an address) past its end, and no `monitor display` frame buffer
+// that ends past it (a read there locks the console up: screen_capture.h FitsInMemory).
+void SetMemorySize(uint32_t Bytes);
 // The stub's functions, for the port's AttachDebugger.
 const OXOS_DEBUGGER &Debugger();
 // Stops here, as at a breakpoint, until gdb resumes the target: a cold boot waiting for gdb (GDB_WAIT=1). Announcement goes to the host as plain text first

@@ -850,7 +850,9 @@ static void SuspendTitleThreads() {
 NTSTATUS PauseTitle(BOOLEAN Pause) {
     if (KeGetCurrentIrql() != PASSIVE_LEVEL)
         return (NTSTATUS)0xC0000184; // STATUS_INVALID_DEVICE_STATE
+    // The display stays as it is while paused (a screenshot): a mode change under way finishes first, and one asked for waits until the title resumes.
     if (Pause) {
+        hardware::video::LockDisplay(hardware::video::DISPLAY_PICTURE);
         SuspendTitleThreads();
         return STATUS_SUCCESS;
     }
@@ -858,6 +860,7 @@ NTSTATUS PauseTitle(BOOLEAN Pause) {
     ULONG count = ListTitleThreads(threads, 64);
     for (ULONG i = 0; i < count; i++)
         KeResumeThread(threads[i]);
+    hardware::video::UnlockDisplay(hardware::video::DISPLAY_PICTURE);
     return STATUS_SUCCESS;
 }
 

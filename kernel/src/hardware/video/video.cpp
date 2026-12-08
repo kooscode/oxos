@@ -65,7 +65,8 @@ void InitVideo() {
     XK_SERIAL("av: AV pack %u, encoder at %#x\n", HalBootSMCVideoMode, EncoderAddress);
 }
 
-// The tables of the encoder found (the Conexant's when none is: the display mode code falls back to them).
+// The tables of the encoder found (the Conexant's when none is: the display mode code falls back to them). Resident: the boot pages are freed before each
+// title (boot_splash/splash.cpp HalpFreeBootPages), after the first one too.
 void VideoTablesInUse(ULONG_PTR *Start, ULONG_PTR *End) {
     const UCHAR *start = ConexantTablesStart, *end = FocusTablesStart;
     if (EncoderAddress == AV_ENCODER_FOCUS) {
@@ -789,7 +790,8 @@ ULONG BootModeWord() {
 
 // The reference graphics library's device set-up as far as the display needs it (spec/stock/22 §7), in its order: every title repeats it before its first mode
 // set, and the reference's boot animation does it before the boot picture. OXOS shows its splash without a title, so it does this once at cold boot before the
-// first mode set. The colour table (step 9) is loaded once the display runs: LoadBootGamma.
+// first mode set. The colour table (step 9) is loaded once the display runs: LoadBootGamma. Both cold boot only (the splash), boot-only code.
+#pragma code_seg(".xkb")
 void PrepareBootDisplay() {
     auto regs = (volatile UCHAR *)0xFD000000;
     auto reg32 = [&](ULONG offset) -> volatile ULONG & { return *(volatile ULONG *)(regs + offset); };
@@ -842,10 +844,12 @@ void LoadBootGamma() {
             regs[0x6813C9] = (UCHAR)i;
     }
 }
+#pragma code_seg()
 
 // --- Mode set (spec/stock/22 §2)
 
 volatile ULONG SetDisplayModeCalls; // diagnostics: AvSetDisplayMode calls (tests/boot_test.py)
+static volatile LONG DisplayUser;   // who has the display now (LockDisplay): DISPLAY_FREE, DISPLAY_MODE_CHANGE or DISPLAY_PICTURE
 volatile ULONG ScreenWidth;         // the frame's width in pixels as the CRTC scans it out, from the last mode set; 0 before
 volatile bool ScreenInterlaced;     // the CRTC scans out fields, from the last mode set
 
@@ -987,8 +991,27 @@ static void NoteScreenWidth(volatile UCHAR *regs) {
     ScreenInterlaced = regs[0x6013D5] != 0xFF;
 }
 
-XBAPI ULONG NTAPI AvSetDisplayMode(PVOID RegisterBase, ULONG Step, ULONG Mode, ULONG Format, ULONG Pitch, ULONG FrameBuffer) {
-    auto regs = (volatile UCHAR *)RegisterBase;
+bool LockDisplay(LONG User) {
+    while (InterlockedCompareExchange(&DisplayUser, User, DISPLAY_FREE) != DISPLAY_FREE) {
+        if (KeGetCurrentIrql() != PASSIVE_LEVEL)
+            return false;
+        LARGE_INTEGER wait;
+        wait.QuadPart = -10000; // 1 ms
+        KeDelayExecutionThread(KernelMode, FALSE, &wait);
+    }
+    return true;
+}
+
+void UnlockDisplay(LONG User) {
+    InterlockedCompareExchange(&DisplayUser, DISPLAY_FREE, User);
+}
+
+bool IsDisplayModeChanging() {
+    return DisplayUser == DISPLAY_MODE_CHANGE;
+}
+
+// AvSetDisplayMode's work, with the display locked.
+static ULONG ChangeDisplayMode(volatile UCHAR *regs, ULONG Mode, ULONG Format, ULONG Pitch, ULONG FrameBuffer) {
     SetDisplayModeCalls = SetDisplayModeCalls + 1;
     if (!Mode)
         Mode = 0x0F010101;
@@ -1064,6 +1087,15 @@ XBAPI ULONG NTAPI AvSetDisplayMode(PVOID RegisterBase, ULONG Step, ULONG Mode, U
     FreeKeptScreen(FrameBuffer);
     NoteScreenWidth(regs);
     return 0;
+}
+
+// A mode change waits while a picture of the screen is being taken (the title paused for a screenshot), and holds one off until it is done.
+XBAPI ULONG NTAPI AvSetDisplayMode(PVOID RegisterBase, ULONG Step, ULONG Mode, ULONG Format, ULONG Pitch, ULONG FrameBuffer) {
+    bool locked = LockDisplay(DISPLAY_MODE_CHANGE);
+    ULONG result = ChangeDisplayMode((volatile UCHAR *)RegisterBase, Mode, Format, Pitch, FrameBuffer);
+    if (locked)
+        UnlockDisplay(DISPLAY_MODE_CHANGE);
+    return result;
 }
 
 } // namespace xk::hardware::video

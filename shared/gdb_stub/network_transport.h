@@ -32,6 +32,13 @@ const OXOS_DEBUG_TRANSPORT &Transport();
 // dropped) and otherwise asks for the DPC, whose routine calls Service. Inside runs under the stack's lock, after the poll (the title's completions).
 void SetServiceRequest(void (*Request)());
 void Service(void (*Inside)());
+// Ended is called when gdb's connection ends without the stub having closed it: the peer closed or reset it, or a new connection replaced it (from inside
+// the transport, under the stack's lock: it may only take note).
+void SetConnectionEnded(void (*Ended)());
+// The bytes a write takes now without waiting (0 without a connection, or while the stack is in use): debug text that does not fit is dropped.
+uint32_t Room();
+// gdb's address as text ("" without a connection).
+void PeerAddressText(char *Text, size_t Size);
 bool InService();  // Service is running: calls from inside it (the title's, from its callbacks) use the stack under Service's lock
 bool LockStack();  // the stack for a caller outside Service (a title's thread); false while someone else has it
 void UnlockStack();

@@ -78,6 +78,7 @@ int32_t AcceptTcp();                                        // a connection esta
 bool IsTcpOpen(int32_t Id);                                 // still connected (not reset or closed)
 uint32_t ReceiveTcp(int32_t Id, void *Buffer, uint32_t Size); // bytes received so far, up to Size
 bool TcpPeerClosed(int32_t Id);                             // the peer has sent everything (FIN) and it has been read
+bool GetTcpPeerAddress(int32_t Id, uint8_t Ip[4]);          // the peer's address, while the connection is open
 uint32_t SendTcp(int32_t Id, const void *Data, uint32_t Size); // bytes queued (fewer while the send buffer is full)
 bool TcpAllSent(int32_t Id);                                // everything queued has been acknowledged
 void CloseTcp(int32_t Id);                                  // FIN after the queued data; the connection then ends

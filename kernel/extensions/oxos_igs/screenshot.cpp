@@ -147,7 +147,9 @@ NTSTATUS TakeScreenshot(const char *Folder, char *Name, ULONG NameSize) {
         DISPLAY_REGISTERS registers;
         DISPLAY display;
         ReadDisplayRegisters(registers);
-        if (!DecodeDisplay(registers, display) || display.Width > WIDTH_MAX) {
+        MM_STATISTICS statistics = {sizeof(statistics)};
+        bool known = NT_SUCCESS(MmQueryStatistics(&statistics));
+        if (!DecodeDisplay(registers, display) || display.Width > WIDTH_MAX || (known && !FitsInMemory(display, statistics.TotalPhysicalPages * 4096))) {
             status = DISPLAY_NOT_READY;
         } else {
             FILE_SINK sink = {nullptr, memory + lineBytes, writeSize, 0, 0, STATUS_SUCCESS};

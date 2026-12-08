@@ -68,6 +68,13 @@ namespace xk::extensions {
 XK_EXTENSIONS_STATE *LoadedExtensions;
 } // namespace xk::extensions
 
+// The debug port's display question (hardware/video/video.cpp): no mode change in host tests.
+namespace xk::hardware::video {
+bool IsDisplayModeChanging() {
+    return false;
+}
+} // namespace xk::hardware::video
+
 namespace xk::diagnostics {
 void LogLineArgs(const char *Format, va_list Args) {
     char line[256];

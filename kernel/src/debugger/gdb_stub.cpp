@@ -7,6 +7,7 @@
 #include <diagnostics/diagnostics.h>
 #include <gdb_stub/gdb_stub.h>
 #include <gdb_stub/serial_transport.h>
+#include <memory/memory.h>
 #include <runtime/runtime.h>
 #include <titles/titles.h>
 
@@ -20,6 +21,7 @@ void InitGdbStub(bool QuickBoot) {
     const OXOS_DEBUG_PORT &port = *GetDebugPort();
     oxos::gdb_stub::serial_transport::Start();
     oxos::gdb_stub::Start(Session, port, oxos::gdb_stub::serial_transport::Transport());
+    oxos::gdb_stub::SetMemorySize((memory::HighestPhysicalPage + 1) * 4096);
     AttachKernelDebugger(&oxos::gdb_stub::Debugger());
     XK_SERIAL("gdb: stub ready\n"); // the bridge forwards gdb's bytes from here on
     if (XK_GDB_WAIT && !QuickBoot) {

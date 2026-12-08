@@ -30,6 +30,10 @@ struct DISPLAY {
 
 // Registers into Display; false while the display is off or shows something else (an unknown depth, no address, a pitch too small for the width).
 bool DecodeDisplay(const DISPLAY_REGISTERS &Registers, DISPLAY &Display);
+// The frame buffer's last byte lies inside the console's RAM (MemorySize bytes: 64 MB, or 128 MB on a debug kit). A display half set up (a title changing
+// its mode) can name an address or a size past it, and a read there through the GPU's view (0xF0000000 + the address) never completes: the console locks
+// up (the 1.6, 2026-12-07: screenshots taken while a title switched to 720p).
+bool FitsInMemory(const DISPLAY &Display, uint32_t MemorySize);
 const char *PixelFormatName(PIXEL_FORMAT Format); // "X8R8G8B8", "R5G6B5", "X1R5G5B5"
 uint32_t BytesPerPixel(PIXEL_FORMAT Format);
 

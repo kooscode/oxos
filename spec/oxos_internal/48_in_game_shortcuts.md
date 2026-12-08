@@ -98,13 +98,19 @@ The picture on screen as a PNG, at once (no `launch_delay`; the toast's box is o
 2. **The title held still:** `oxos_title_pause(TRUE)` (export 416, API 1.3): the kernel suspends the title's threads as before a launch (spec 22 §9.3),
    not the caller's, and waits 50 ms for each to stop. Interrupts, DPCs and the kernel's threads go on, so the GPU finishes what it was given (unlike the
    debugger's all-stop, spec 51 §6.3); the title's sound loops what it last queued until it goes on.
+   - **The display held too** (2026-12-07, user: "if a screenshot request comes in before a video switch, the video mode switch should wait until
+     screenshot is done and vice versa"): the kernel has one display lock, for a mode change (`AvSetDisplayMode`) or a picture (`oxos_title_pause`, from
+     the pause to the resume). Each waits, at passive level (1 ms sleeps), while the other has it: a mode change under way finishes before the pause,
+     and one asked for during the picture (a thread the pause does not suspend) waits until the title resumes. Above passive level a mode change does not
+     wait (it cannot sleep). A quick reboot clears the lock with the rest of `.bss`.
    - **No thread is held with the disk's lock:** the hard disk's file systems take their lock inside a critical region (`HDDFSAcquireVolume`, normal kernel
      APCs off, as NT's file systems hold theirs), so the suspend waits until a title thread has left the file system; the screenshot's own writes (and a
      launch's reading of the next XBE) never wait on a suspended thread.
 3. **The GPU waited for** (`shared/screen_capture`'s `WaitForGpu`): the command FIFO read to its end and PGRAPH idle, at most 500 ms, given up once the
    FIFO has not moved for 50 ms; then 40 ms so a flip waiting for the vertical blank is on screen.
 4. **What is on screen:** the NV2A's registers decoded as `monitor display`'s (spec 51 §6.3): the frame buffer's physical address, size, pitch and
-   format (X8R8G8B8, R5G6B5, X1R5G5B5). The display off or another format: no file, the toast `Screenshot Failed`.
+   format (X8R8G8B8, R5G6B5, X1R5G5B5). The display off, another format, or a frame buffer that ends past the console's RAM (`MmQueryStatistics`: a
+   read there through the GPU's view never completes, `screen_capture::FitsInMemory`): no file, the toast `Screenshot Failed`.
 5. **The file:** `oxos_screenshot_YYYY-MM-DD_HH-MM-SS.png` (the console's clock, UTC, as the crash dumps' names, spec 53 §4; a letter after the seconds
    when that second has one: 41 characters at most, inside FATX's 42) in the shortcut's `screenshot_folder` (2026-12-07, user: "an igs setting for
    screenshot location with default being c:\oxos\screenshots": a drive letter as `target`'s, a trailing `\` dropped, the folder and every one above it
@@ -121,7 +127,8 @@ Measured in xemu (`test_controller`): the 640x480 PNG of the controller test tit
 ## 4. What the kernel provides (spec 34)
 - The pads' state from the USB host controllers' done lists (spec 22 §9.2), and change events to extensions.
 - `oxos_title_launch(Path)`: spec 22 §9.3's steps; `oxos_console_reset(Kind)`: spec 22 §6's power cycle and §7's reset.
-- `oxos_title_pause(Pause)` (export 416, API 1.3, §3.5): the title's threads suspended (as §9.3's step) or resumed, not the caller's.
+- `oxos_title_pause(Pause)` (export 416, API 1.3, §3.5): the title's threads suspended (as §9.3's step) or resumed, not the caller's; the display lock
+  held from the pause to the resume (kernels after 0.6.8).
 
 ## 5. The kernel's last resort
 IGS is an extension: in safe boot (B held, spec 34 §3.3), without the kernel modules' cache, or with a broken `oxos_extensions.ini`, it is not loaded. The

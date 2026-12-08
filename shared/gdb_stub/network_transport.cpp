@@ -9,7 +9,7 @@ namespace oxos::gdb_stub::network_transport {
 namespace {
 
 constexpr uint32_t PENDING_SIZE = 8192;  // bytes the stub writes before they go to TCP: a whole reply, which TCP sends in full segments
-constexpr uint32_t ROOM_WAIT_MS = 2000;  // how long a write waits for room in TCP's send buffer before it gives the byte up
+constexpr uint32_t ROOM_WAIT_MS = 2000;  // how long a write waits, while the target is stopped, for room in TCP's send buffer before it gives the byte up
 constexpr uint32_t FLUSH_WAIT_MS = 1000; // how long Flush and Stop wait for gdb to acknowledge what was sent
 
 STATE *State;                    // the caller's, from Start
@@ -17,6 +17,7 @@ bool StaticAddress;              // this launch's address is the caller's own (K
 volatile bool InStack;           // the stack is in use (a clock tick that finds it so leaves it alone)
 volatile bool Servicing;         // Service is running (its DPC)
 void (*ServiceRequest)();        // SetServiceRequest's: polling is deferred to the caller's DPC while the target runs
+void (*ConnectionEnded)();       // SetConnectionEnded's: told when gdb's connection ends
 uint8_t Pending[PENDING_SIZE];   // written, not yet handed to TCP
 uint32_t PendingCount;           // bytes in Pending
 uint32_t ClockLast, ClockTicks;  // the PM timer's last reading, and its ticks counted since Start (24-bit timer, extended)
@@ -33,23 +34,32 @@ void LeaveStack() {
     InStack = false;
 }
 
+// gdb's connection ends (closed, reset, or replaced): its bytes still waiting are dropped, and the caller is told.
+void EndConnection() {
+    State->Connection = -1;
+    PendingCount = 0;
+    if (ConnectionEnded)
+        ConnectionEnded();
+}
+
 // gdb's connection: a newly accepted one replaces the old (gdb started again on the PC: the old connection is closed). gdb's FIN (it detached, quit or was
 // killed) closes our side too, once everything gdb sent has been read: the connection ends instead of staying half open, and the host is gone.
 int32_t Connection() {
     int32_t accepted = network::AcceptTcp();
     if (accepted >= 0) {
-        if (State->Connection >= 0 && State->Connection != accepted)
+        if (State->Connection >= 0 && State->Connection != accepted) {
             network::CloseTcp(State->Connection);
+            EndConnection();
+        }
         State->Connection = accepted;
         PendingCount = 0; // bytes meant for the old connection
     }
     if (State->Connection >= 0 && network::IsTcpOpen(State->Connection) && network::TcpPeerClosed(State->Connection)) {
         network::CloseTcp(State->Connection);
-        State->Connection = -1;
-        PendingCount = 0;
+        EndConnection();
     }
     if (State->Connection >= 0 && !network::IsTcpOpen(State->Connection))
-        State->Connection = -1;
+        EndConnection();
     return State->Connection;
 }
 
@@ -93,8 +103,11 @@ BOOLEAN WriteByte(UCHAR Byte) {
         return FALSE;
     bool queued = false;
     if (Connection() >= 0) {
-        // Full: hand what is there to TCP, waiting (polling the stack, for gdb's acknowledgements) until its send buffer has room.
-        for (uint32_t start = Milliseconds(); PendingCount == PENDING_SIZE && Milliseconds() - start < ROOM_WAIT_MS && Connection() >= 0;) {
+        // Full: hand what is there to TCP. While stopped, wait (polling the stack, for gdb's acknowledgements) until its send buffer has room; while the
+        // target runs (debug text), never: a gdb that does not read must not hold the title up, so the byte is given up.
+        if (PendingCount == PENDING_SIZE && !IsStopped())
+            PushPending();
+        for (uint32_t start = Milliseconds(); PendingCount == PENDING_SIZE && IsStopped() && Milliseconds() - start < ROOM_WAIT_MS && Connection() >= 0;) {
             if (!PushPending())
                 network::PollNetwork();
         }
@@ -183,6 +196,24 @@ const OXOS_DEBUG_TRANSPORT &Transport() {
 
 void SetServiceRequest(void (*Request)()) {
     ServiceRequest = Request;
+}
+
+void SetConnectionEnded(void (*Ended)()) {
+    ConnectionEnded = Ended;
+}
+
+uint32_t Room() {
+    if (!State || InStack || State->Connection < 0)
+        return 0;
+    return PENDING_SIZE - PendingCount;
+}
+
+void PeerAddressText(char *Text, size_t Size) {
+    uint8_t ip[4];
+    if (State && State->Connection >= 0 && network::GetTcpPeerAddress(State->Connection, ip))
+        snprintf(Text, Size, "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
+    else if (Size)
+        Text[0] = 0;
 }
 
 void Service(void (*Inside)()) {

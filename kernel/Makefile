@@ -477,8 +477,9 @@ EXFAT_HDD   := $(EXFAT_STATE)/hdd.qcow2
 $(EXFAT_HDD): $(HDD_FETCH)
 	mkdir -p $(EXFAT_STATE)
 	printf 'stale FAT tail test' > $(EXFAT_STATE)/stale.bin
+	mkdir -p $(EXFAT_STATE)/torn && printf 'torn entry set test' > $(EXFAT_STATE)/torn/stuck.torn
 	python3 -I $(ROOT)/tests/exfat.py --from-fatx $(HDD_IMAGE) $@ --size 256G --cluster 16K --part-start 34 \
-	    --add /E/XkStale.stale=$(EXFAT_STATE)/stale.bin
+	    --add /E/XkStale.stale=$(EXFAT_STATE)/stale.bin --add /E/XkTorn=$(EXFAT_STATE)/torn
 # Then a cold boot of the disk the first run left, with the release kernel (no self-tests to format X: again): the title finds X:'s format from the first
 # boot, kept in C:\OXOS\cache\oxos_cache_partitions.cache (spec/oxos_internal/05 §5).
 test_exfat: $(BUILD)/bios.bin $(TEST_TITLE).xbe $(EXFAT_HDD)
@@ -753,7 +754,8 @@ test_usb: $(CONTROLLER_ISO) $(HDD_FETCH)
 	$(MAKE) BUILD=$(RELEASE_BUILD) SELFTEST=0 $(RELEASE_BUILD)/bios.bin
 	$(MAKE) extensions
 	python3 -I $(ROOT)/tests/controller_test.py --bios $(RELEASE_BUILD)/bios.bin $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) --hdd $(HDD_IMAGE) \
-		--iso $(CONTROLLER_ISO) --igs $(SHIPPED_EXTENSIONS_DIR)/oxos_igs/oxos_igs.xos --usb $(SHIPPED_EXTENSIONS_DIR)/oxos_usb/oxos_usb.xos
+		--iso $(CONTROLLER_ISO) --igs $(SHIPPED_EXTENSIONS_DIR)/oxos_igs/oxos_igs.xos --usb $(SHIPPED_EXTENSIONS_DIR)/oxos_usb/oxos_usb.xos \
+		--remote-pad $(SHIPPED_EXTENSIONS_DIR)/oxos_gdb/oxos_gdb.xos
 
 # Run an XBE from the hard disk, e.g. a homebrew app copied to F: on an exFAT disk: a disc with the XBE launcher (tools/xbe_launcher, XODK) and launch.txt = XBE
 # boots, and the launcher starts that XBE the way a dashboard does (the XBE then runs from the disk, with D: its folder). XBE='F:\apps\demo\default.xbe'

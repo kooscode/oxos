@@ -72,20 +72,33 @@ static NTSTATUS EXFATReadSet(HDDFS_VOLUME *v, HDDFS_FCB *dir, ULONG Slot, EXFAT_
             return status == STATUS_END_OF_FILE ? STATUS_FILE_CORRUPT_ERROR_ : status;
         memcpy(Set->e[i], e, 32);
     }
-    if (Set->e[1][0] != EXFAT_ENTRY_STREAM ||
-        EXFATSetChecksum(Set->e[0], Set->Count * 32) != *(USHORT *)(Set->e[0] + 2))
+    if (Set->e[1][0] != EXFAT_ENTRY_STREAM)
         return STATUS_FILE_CORRUPT_ERROR_;
+    // A set whose checksum was not written with its last change (a console that hung between its slots' writes, before a set was written at once,
+    // 2026-12-07 on a 1.6: the file entry's new checksum on the disk, the stream entry's new length not) is read as it is when its name entries are whole:
+    // otherwise the file can be neither listed, opened nor deleted, yet keeps its folder from being deleted. Its next change writes the checksum again.
+    if (EXFATSetChecksum(Set->e[0], Set->Count * 32) != *(USHORT *)(Set->e[0] + 2)) {
+        for (ULONG i = 2; i < Set->Count; i++) {
+            if (Set->e[i][0] != EXFAT_ENTRY_NAME)
+                return STATUS_FILE_CORRUPT_ERROR_;
+        }
+    }
     return STATUS_SUCCESS;
+}
+
+// The set's slots written together (a batch: each block it touches goes to the disk once, whole), so a console that stops between them does not leave a file
+// entry whose checksum is for slots that never reached the disk.
+static NTSTATUS EXFATWriteSlots(HDDFS_VOLUME *v, HDDFS_FCB *dir, ULONG Slot, EXFAT_SET *Set) {
+    NTSTATUS status = STATUS_SUCCESS;
+    HDDFSBeginBatch();
+    for (ULONG i = 0; i < Set->Count && NT_SUCCESS(status); i++)
+        status = EXFATWriteSlot(v, dir, Slot + i, Set->e[i]);
+    return HDDFSEndBatch(status);
 }
 
 static NTSTATUS EXFATWriteSet(HDDFS_VOLUME *v, HDDFS_FCB *dir, ULONG Slot, EXFAT_SET *Set) {
     *(USHORT *)(Set->e[0] + 2) = EXFATSetChecksum(Set->e[0], Set->Count * 32);
-    for (ULONG i = 0; i < Set->Count; i++) {
-        NTSTATUS status = EXFATWriteSlot(v, dir, Slot + i, Set->e[i]);
-        if (!NT_SUCCESS(status))
-            return status;
-    }
-    return STATUS_SUCCESS;
+    return EXFATWriteSlots(v, dir, Slot, Set);
 }
 
 // A set as the kernel shows it: an exFAT-valid name (HDDFSIsValidName) whose characters are all Latin-1, since the kernel's names are 8-bit. Files of 4 GB or
@@ -318,11 +331,9 @@ NTSTATUS EXFATRemoveDirent(HDDFS_VOLUME *v, HDDFS_FCB *f) {
     NTSTATUS status = EXFATReadSet(v, parent, f->DirentIndex, &set);
     if (!NT_SUCCESS(status))
         return status;
-    for (ULONG i = 0; NT_SUCCESS(status) && i < set.Count; i++) {
+    for (ULONG i = 0; i < set.Count; i++)
         set.e[i][0] &= 0x7F; // not in use
-        status = EXFATWriteSlot(v, parent, f->DirentIndex + i, set.e[i]);
-    }
-    return status;
+    return EXFATWriteSlots(v, parent, f->DirentIndex, &set);
 }
 
 NTSTATUS EXFATFlushFcb(HDDFS_VOLUME *v, HDDFS_FCB *f) {
@@ -357,7 +368,8 @@ NTSTATUS EXFATIsDirectoryEmpty(HDDFS_VOLUME *v, HDDFS_FCB *dir) {
             return STATUS_SUCCESS;
         if (!NT_SUCCESS(status))
             return status;
-        if (e[0] == EXFAT_ENTRY_FILE) // any file, also one titles cannot see
+        EXFAT_SET set;
+        if (e[0] == EXFAT_ENTRY_FILE && EXFATReadSet(v, dir, slot, &set) != STATUS_FILE_CORRUPT_ERROR_) // any file a listing shows, also one titles cannot see
             return (NTSTATUS)0xC0000101; // STATUS_DIRECTORY_NOT_EMPTY
     }
 }
@@ -441,10 +453,10 @@ NTSTATUS EXFATWalk(HDDFS_VOLUME *v, HDDFS_FCB *dir, bool Delete, ULONG Depth, UL
         *Used += clusters;
         if (Delete) {
             status = EXFATFreeFile(v, &child);
-            for (ULONG i = 0; NT_SUCCESS(status) && i < set.Count; i++) {
+            for (ULONG i = 0; i < set.Count; i++)
                 set.e[i][0] &= 0x7F;
-                status = EXFATWriteSlot(v, dir, slot + i, set.e[i]);
-            }
+            if (NT_SUCCESS(status))
+                status = EXFATWriteSlots(v, dir, slot, &set);
             if (!NT_SUCCESS(status))
                 return status;
         }
