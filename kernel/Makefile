@@ -610,7 +610,9 @@ $(FATX16_HDD): $(XDASH_HDD)
 UPLOAD_FATX_TEST = python3 -I $(ROOT)/tests/boot_test.py --bios $(RELEASE_BUILD)/bios.bin \
     $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) --map $(RELEASE_BUILD)/oxoskrnl.map --no-disc --boot-wait 2 \
     --upload 18080 --upload-xbe $(XODK_DASH_XBE)
-test_upload: $(XODK_DASH_XBE) $(XDASH_HDD) $(FATX16_HDD)
+# XODK Dash is made from the recipe: XODK_DASH_XBE is defined further down, so as a prerequisite here it would be empty (a fresh tree failed without it).
+test_upload: $(XDASH_HDD) $(FATX16_HDD)
+	$(MAKE) xodk_dash
 	$(MAKE) BUILD=$(RELEASE_BUILD) SELFTEST=0 $(RELEASE_BUILD)/bios.bin
 	$(FORMAT_TEST) --blank-marker 0 --upload 18080 --upload-xbe $(XODK_DASH_XBE)
 	$(UPLOAD_FATX_TEST) --hdd $(XDASH_HDD)
