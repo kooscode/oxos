@@ -1,8 +1,8 @@
 # 28. The 1.6 console: bring-up status
 
 OXOS addition. Started 2026-11-07 on a 1.6 console (NV2A revision D3, MCPX D5, Xcalibur encoder) with an RP2040 Modxo on a rebuilt LPC header (LFRAME on the
-Pico's GPIO 5, two grounds, short wires: longer wires gave corrupted LPC cycles and FRAG). Images: `make bios MCPX16=1` (separate 1.6 build;
-one hybrid image for 1.0-1.6 is the plan after it, §4.5 step 6).
+Pico's GPIO 5, two grounds, short wires: longer wires gave corrupted LPC cycles and FRAG). Images: since 2026-12-08 one image for 1.0-1.6 (§5); `make bios
+MCPX16=1` still builds the earlier 1.6-only image.
 
 ## 1. Status (2026-11-07)
 The 1.6 boots OXOS to the dashboard from OXOS's own code, 3 of 3 cold boots (POST 0x20 → 0x32 → 0x23 → 0x21 → 0x22, then the kernel to idle 0x30):
@@ -90,9 +90,69 @@ in G0.
    test stays in start.S (B5).
 4. Kernel flag 0x10 on a 1.6 (K1).
 5. Optional: 128 MB MTRR (B3). Done in the kernel (spec/stock/09 §10).
-6. Future (decided 2026-11-07, after steps 1-4): one hybrid image for 1.0-1.6, the X-codes detecting a 1.6 at run time (as EvoX M8+ does with an SMBus read of
-   0xE1, spec 24 §7, stock spec 22 §6) instead of the MCPX16 build switch.
+6. Done 2026-12-08: one image for 1.0-1.6 (§5), the X-codes and the 2BL detecting a 1.6 at run time, by its GPU's revision, instead of the MCPX16 build
+   switch.
 
 G0 (reference snapshot, for step 1): extend the serial build's entry snapshot with 0x101000, 0x10B8, 0x10D4, 0x10C4, 0x10C8, 0x10DC, 0x1210, 0x1214, 0x1218,
 0x122C, 0x1250, 0x1002C4, 0x100204, host 0x84, 0:0:3 0x344/0x35C, PCI 0:2:0 and 0:3:0 0x3C (the masks); and log EEPROM 0xC0-0xC3 and PCI 0:1:0 0x08 from the
 kernel. Record it with the 5838 bytes.
+
+## 5. One image for 1.0-1.6 (2026-12-08)
+Every image (`UNIVERSAL=1`, the default; `MCPX16=1` builds the older 1.6-only image) carries both X-code programs, and the X-codes and the 2BL choose at run
+time. The kernel was always the same for both.
+
+### 5.1 How a 1.6 is told apart
+| Where | Test | Why this one |
+|---|---|---|
+| X-codes (boot ROM) | the GPU's revision, PMC boot ID (NV2A 0x000000) low byte, after the GPU's registers are mapped at 0x0F000000: 0xDx is the 1.6's NV2A (0xD3 on this console), any other a 1.0-1.5 console (0xA3 on the 1.4 and the 1.0 debug kit, below) | no SMBus traffic: the SMC of early consoles resets the console when the first SMBus transfer it sees is not to the video encoder (Cromwell's note at its Conexant writes) |
+| 2BL | the same register, read at its start | the same answer as the X-codes, before the SMC's challenge is answered, without SMBus traffic |
+| Our reset code (no boot ROM: MCPX X2 debug kits) | none: Cromwell's program, as in a 1.0-1.5 image | debug kits are never 1.6 (below) |
+Measured here (2026-12-08, the kernel's XboxHardwareInfo read through the debugger):
+| Console | NV2A PMC boot ID | MCPX PCI revision |
+|---|---|---|
+| 1.6 | 0xD3 | 0xD5 |
+| 1.4 | 0xA3 | 0xD4 |
+| 1.0 debug kit | 0xA3 | 0xB2 |
+The retail references agree on the GPU: the 1.6 is "NV2A revision D3 or later" (spec stock/24), the 1.6 values are those for NV2A D3 and later (spec
+stock/22 §6), and the 1.0-1.5 X-codes test only for revision A1 (spec stock/22 §6). The MCPX revision would separate these three too (0xD5 only on the 1.6)
+but is not tied to the 1.6's memory set-up in any reference. EvoX M8+ reads the Xcalibur (SMBus slave 0x70) first instead (spec stock/22 §6).
+
+### 5.2 The bank
+| Offset | What |
+|---|---|
+| 0x0000-0x007F | the header: the 1.0-1.5 values (0x1C-0x28, 0x78 0x12D10070, 0x7C 0xC90), which the 1.6 boots with too (§5.5) |
+| 0x0080 | Cromwell's first 15 X-codes (power management, AGP bridge, the GPU's registers), the revision test; a 1.0-1.5 console goes on at Cromwell's 16th X-code, so each of its writes is made once |
+| 0x012B (`XK_RESET_XCODES`) | Cromwell's program, with its write checks (spec 27), up to 0xC23; where our reset code starts |
+| 0x0C90 | the 1.0-1.5 pad calibration table (header 0x7C) |
+| 0x1000-0x5FFF | the 2BL |
+| 0x6000-0x6110 | the payload header, version record and key block, as in every image |
+| 0x6200 (`XK_XCODES_16`) | the 1.6 program (boot/xcodes_1_6.inc) with its write checks, up to 0x7046; reached by a jump from 0x80 (the boot ROM follows jumps past the first 4 KB: the 1.6 runs this program through its MCPX boot ROM, §5.5) |
+| 0x7100 | the 1.6 pad calibration breakpoints (5838's) |
+| 0x7110 (`XK_UNIVERSAL_END`) | the kernel stream (0x6110 in earlier images): every reader finds it through the payload header's offset (the 2BL, netboot, Kernel From Disk of every version, spec 54 §3) |
+The 1.6 program could not go in the 2BL's room: the netboot 2BL is 0x42A4 bytes. 256 KB images keep about 42 KB free (the boot splash's copy included).
+
+### 5.3 What the 2BL does differently on a 1.6
+The X-code check list (§4.3 B2), the memory interface repair list (B1) and the pad calibration method (B4: EEPROM rows and the 5838 breakpoints at 0x7100 on a
+1.6; the flash table's row set by the board straps otherwise) are chosen at run time by the test of §5.1.
+
+### 5.4 What the 1.0 debug kit did not survive (2026-12-08)
+The debug kit (MCPX X2, no boot ROM) runs the X-codes from our reset code the moment the CPU starts. With anything ahead of Cromwell's program it reset about
+0.4 s after power-on, right after the 2BL's POST 0x23, and booted again, in a loop:
+| X-codes ahead of Cromwell's | Cold boots that reached the kernel |
+|---|---|
+| none (a 1.0-1.5 image; or the universal layout with the 1.6 program and the moved kernel stream) | 11 of 11 |
+| Cromwell's first 15 run once, no GPU read, then its 16th | 7 of 8 |
+| the same with the GPU revision read | 6 of 8 |
+| Cromwell's first 15 run twice (with or without the GPU read) | 0 of 6 |
+| an SMBus read of the Xcalibur first, or a Conexant write then the Xcalibur | 0 of 3 each |
+| the revision test after Cromwell's first GPU write | 1 of 3 |
+| Cromwell's 16th X-code turned into a jump to the test at 0x6200 | 0 of 8 |
+So our reset code starts at Cromwell's program (`XK_RESET_XCODES`): 8 of 8, and the kit boots as with a 1.0-1.5 image. Why the X-codes ahead matter on this
+kit is not known; the consoles with a boot ROM showed nothing of it.
+
+### 5.5 Tested (2026-12-08)
+- xemu: the release image on the Conexant, Focus and Xcalibur encoders, without a boot ROM and with the MCPX 1.0 and 1.1 ROMs (9 boots). xemu's NV2A reads
+  revision 0xA3, so xemu always takes the 1.0-1.5 programs.
+- Consoles, flashed (Modxo): the 1.6 (EEPROM pad method, Halo 2's title screen at 720p), the 1.4 (table method, Halo 2) and the debug kit, each with 3 or
+  more cold boots; the flashed standard image hands over to the serial image on the disk (spec 54), and the earlier flashed images (1.6 v0.6.7, 1.4 v0.6.8)
+  hand over to a universal disk image.

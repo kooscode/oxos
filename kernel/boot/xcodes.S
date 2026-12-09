@@ -60,7 +60,7 @@
     .long 0x01010101
     .long 0x08080808
     .long 0x00000801
-#ifndef MCPXREVD5
+#if !defined(MCPXREVD5) || XK_UNIVERSAL
     .long 0xc8fc7c8a
     .long 0x44290213
     .long 0x90004998
@@ -82,7 +82,7 @@
     .long 0x40004400
     // 0x78: its low byte is the flash byte the kernel reads for its encoder flags (0x90 = 1.6, spec/stock/24 §6.1). 0x7C: the offset of the pad calibration
     // table below, read by the 2BL.
-#ifndef MCPXREVD5
+#if !defined(MCPXREVD5) || XK_UNIVERSAL
     .long 0x12d10070
     .long 0x00000c90
 #else
@@ -92,6 +92,47 @@
     // 0x80: the X-code program, run by the MCPX ROM or our reset code (reset.S): Cromwell's for 1.0-1.5, ours for the 1.6 (spec/oxos_internal/28).
     // tools/harden_xcodes.py adds write checks after assembly (spec/oxos_internal/27).
     .org 0x80
+#if XK_UNIVERSAL
+#include "universal_layout.h"
+#define xcode_ifgoto_to(v, label) .byte 0x08; .long v; .long (label) - (. + 4);
+#define xcode_goto_to(label) .byte 0x09; .long 0; .long (label) - (. + 4);
+    // Universal image (spec/oxos_internal/28 §5), run by the MCPX boot ROM: Cromwell's first 15 X-codes (power management, AGP bridge, the GPU's registers
+    // at 0x0F000000), then the GPU's revision (PMC boot ID, low byte): 0xDx is the 1.6's NV2A, which runs the 1.6 program at XK_XCODES_16 (it starts with the
+    // same writes but 0:1:0 0x10); any other goes on with Cromwell's program at its 16th X-code, so Cromwell's writes are each made once. Our own reset code
+    // (boot/reset.S, consoles without a boot ROM) starts at Cromwell's program instead (XK_RESET_XCODES). What the 1.0 debug kit (no boot ROM) did not
+    // survive (2026-12-08): any X-codes ahead of Cromwell's (1-3 cold boots in 8 reset), Cromwell's first writes made twice, SMBus traffic ahead of
+    // Cromwell's (its SMC resets the console when the first transfer it sees is not to the video encoder, Cromwell's note).
+    xcode_pciout(0x80000884, 0x00008001)
+    xcode_pciout(0x80000810, 0x00008001)
+    xcode_pciout(0x80000804, 0x00000003)
+    xcode_outb(0x00008049, 0x00000008)
+    xcode_outb(0x000080D9, 0x00000000)
+    xcode_outb(0x00008026, 0x00000001)
+    xcode_pciout(0x8000F04C, 0x00000001)
+    xcode_pciout(0x8000F018, 0x00010100)
+    xcode_pciout(0x80000084, 0x07FFFFFF)
+    xcode_pciout(0x8000F020, 0x0FF00F00)
+    xcode_pciout(0x8000F024, 0xF7F0F000)
+    xcode_pciout(0x80010010, 0x0F000000)
+    xcode_pciout(0x80010014, 0xF0000000)
+    xcode_pciout(0x80010004, 0x00000007)
+    xcode_pciout(0x8000F004, 0x00000007)
+    xcode_peek(0x0F000000)
+    xcode_bittoggle(0x000000F0, 0)
+    xcode_ifgoto_to(XK_GPU_REVISION_16, program_pre16 + 15 * 9)
+    xcode_goto_to(xcodes_16)
+program_pre16: // Cromwell's program; its first 15 X-codes are the ones above (tools/harden_xcodes.py checks it)
+#include "Xcodes.h"
+    .org 0xc90
+#include "padcal_table.inc"
+    .org XK_XCODES_16
+xcodes_16:
+#include "xcodes_1_6.inc"
+    .org XK_PAD_TABLE_16
+#define PADCAL_TABLE_16
+#include "padcal_table.inc"
+    .org XK_UNIVERSAL_END
+#else
 #ifndef MCPXREVD5
 #include "Xcodes.h"
 #else
@@ -103,6 +144,8 @@
     .org 0xc90
 #else
     .org 0xecb
+#define PADCAL_TABLE_16
 #endif
 #include "padcal_table.inc"
     .org 0x1000
+#endif

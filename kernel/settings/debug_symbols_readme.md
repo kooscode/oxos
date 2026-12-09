@@ -9,8 +9,7 @@ and the tool that reads a dump. Users never need this zip; whoever reads their c
 |---|---|
 | `oxos_crash_dump.py` | the dump reader (Python 3; `report` also needs gdb: `gdb-multiarch` on Linux) |
 | `kernels/bios_v@VERSION@/` | the kernel of `bios_v@VERSION@.bin` and `bios_v@VERSION@_256k.bin`, with its kernel modules: `*.dwarf.elf` (source lines and variables, for gdb) and the link maps |
-| `kernels/bios_1.6_v@VERSION@/` | the 1.6 console's kernel |
-| `kernels/bios_v@VERSION@_serial/`, `kernels/bios_1.6_v@VERSION@_serial/` | the kernels of the serial debug BIOS images |
+| `kernels/bios_v@VERSION@_serial/` | the kernel of the serial debug BIOS images |
 | `extensions/NAME.dwarf.elf` | the extensions OXOS ships |
 | `symbols.json` | which kernel is which: each one's PE time stamp, which every crash dump records |
 

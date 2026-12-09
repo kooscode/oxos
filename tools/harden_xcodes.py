@@ -28,31 +28,35 @@ CHECKED = {
 PEEK, POKE, AND_OR, IFGOTO, GOTO, END = 0x02, 0x03, 0x06, 0x08, 0x09, 0xEE
 
 
-def harden(bank):
-    limit = struct.unpack_from("<I", bank, 0x7C)[0]
-    ops, off = [], START
+SECOND_START, SECOND_END = 0x6200, 0x7100  # universal images: the 1.6 program, up to its pad table (boot/universal_layout.h)
+RESET_ENTRY = 0x12B  # boot/universal_layout.h XK_RESET_XCODES: where boot/reset.S starts (Cromwell's program)
+
+
+def decode(bank, start):
+    """The X-codes from start to its END: [op, a, v, old offset]."""
+    ops, off = [], start
     while True:
         op, a, v = struct.unpack_from("<BII", bank, off)
-        ops.append([op, a, v, None])
+        ops.append([op, a, v, off])
         off += 9
         if op == END:
-            break
-    old_end = off
-    if any(bank[old_end:limit]):
-        sys.exit(f"harden_xcodes: bytes {old_end:#x}-{limit:#x} after the program are not free")
-    for i, o in enumerate(ops):
-        if o[0] in (IFGOTO, GOTO):
-            rel = o[2] - (1 << 32) if o[2] & 0x80000000 else o[2]
-            assert rel % 9 == 0, f"jump at X-code {i} is not a whole number of X-codes"
-            o[3] = ("old", i + 1 + rel // 9)
-    new, moved, waited = [], {}, False
-    for i, (op, a, v, _) in enumerate(ops):
-        moved[i] = len(new)
-        new.append(ops[i])
+            return ops, off
+
+
+def harden_ops(ops, waited):
+    """The program with its checks: [op, a, v, target], target ("old", old offset) for the program's own jumps or ("new", index) for the checks'."""
+    new, moved = [], {}
+    for op, a, v, off in ops:
+        moved[off] = len(new)
+        target = None
+        if op in (IFGOTO, GOTO):
+            rel = v - (1 << 32) if v & 0x80000000 else v
+            target = ("old", off + 9 + rel)
+        new.append([op, a, v, target])
         if op != POKE or a not in CHECKED:
             continue
-        if a == WAIT_REGISTER and v in WAIT_VALUES and not waited:
-            waited = True
+        if a == WAIT_REGISTER and v in WAIT_VALUES and not waited.get(v):
+            waited[v] = True
             # held: on to the single retry below; 0 with xemu's GPU id: xemu, also on; anything else: write again
             w = len(new) - 1
             new += [[PEEK, a, 0, None], [IFGOTO, v, 9, None], [GOTO, 0, 0, ("new", w + 8)], [IFGOTO, 0, 0, ("new", w)], [PEEK, XEMU_ID_REGISTER, 0, None],
@@ -63,25 +67,59 @@ def harden(bank):
             new.append([AND_OR, mask, 0, None])
         # differs: skip the goto and write again; holds: skip the write
         new += [[IFGOTO, v & mask, 9, None], [GOTO, 0, 9, None], [POKE, a, v, None]]
+    return new, moved
+
+
+def harden(bank):
+    """Each program region hardened in place: 0x80 up to the pad table (header 0x7C), and in a universal image (a bank longer than 0x1000 with X-codes at
+    0x6200) the 1.6 program there. Jumps from one region into the other are moved too."""
+    regions = [(START, struct.unpack_from("<I", bank, 0x7C)[0])]
+    if len(bank) > SECOND_START and bank[SECOND_START] not in (0, 0xFF):
+        regions.append((SECOND_START, SECOND_END))
+    if len(regions) == 2:
+        # Universal image (boot/xcodes.S): its first 15 X-codes are Cromwell's first 15, which its 1.0-1.5 path skips (it jumps to Cromwell's 16th)
+        ops, _ = decode(bank, START)
+        cromwell = next(i for i, o in enumerate(ops) if o[0] == GOTO) + 1
+        if [o[:3] for o in ops[:15]] != [o[:3] for o in ops[cromwell:cromwell + 15]]:
+            sys.exit("harden_xcodes: the universal image's first 15 X-codes are not Cromwell's first 15")
+        if START + 9 * cromwell != RESET_ENTRY:
+            sys.exit(f"harden_xcodes: Cromwell's program starts at {START + 9 * cromwell:#x}, not at XK_RESET_XCODES {RESET_ENTRY:#x}")
+    decoded, waited, moved_all = [], {}, {}
+    for start, limit in regions:
+        ops, old_end = decode(bank, start)
+        if any(bank[old_end:limit]):
+            sys.exit(f"harden_xcodes: bytes {old_end:#x}-{limit:#x} after the program at {start:#x} are not free")
+        new, moved = harden_ops(ops, waited)
+        end = start + 9 * len(new)
+        if end > limit:
+            sys.exit(f"harden_xcodes: the program at {start:#x} would end at {end:#x}, past {limit:#x}")
+        moved_all.update({off: start + 9 * i for off, i in moved.items()})
+        decoded.append((start, old_end, ops, new, end))
+    for start, old_end, ops, new, end in decoded:
+        for op, a, v, target in new:
+            if target and target[0] == "old" and target[1] not in moved_all:
+                sys.exit(f"harden_xcodes: a jump to {target[1]:#x}, which is not the start of an X-code")
     out = bytearray(bank)
-    end = START + 9 * len(new)
-    if end > limit:
-        sys.exit(f"harden_xcodes: the program would end at {end:#x}, past the table at {limit:#x}")
-    for j, (op, a, v, target) in enumerate(new):
-        if target:
-            kind, t = target
-            v = ((moved[t] if kind == "old" else t) - (j + 1)) * 9 & 0xFFFFFFFF
-        struct.pack_into("<BII", out, START + 9 * j, op, a, v)
-    if end < old_end:
-        out[end:old_end] = bytes(old_end - end)
-    return bytes(out), len(ops), len(new), end
+    report = []
+    for start, old_end, ops, new, end in decoded:
+        for j, (op, a, v, target) in enumerate(new):
+            here = start + 9 * j
+            if target:
+                kind, t = target
+                dest = moved_all[t] if kind == "old" else start + 9 * t
+                v = (dest - (here + 9)) & 0xFFFFFFFF
+            struct.pack_into("<BII", out, here, op, a, v)
+        if end < old_end:
+            out[end:old_end] = bytes(old_end - end)
+        report.append((len(ops), len(new), end))
+    return bytes(out), report
 
 
 def main():
     bank = open(sys.argv[1], "rb").read()
-    out, n_old, n_new, end = harden(bank)
+    out, report = harden(bank)
     open(sys.argv[2], "wb").write(out)
-    print(f"harden_xcodes: {n_old} -> {n_new} X-codes, end {end:#x}")
+    print("harden_xcodes: " + "; ".join(f"{n_old} -> {n_new} X-codes, end {end:#x}" for n_old, n_new, end in report))
 
 
 if __name__ == "__main__":

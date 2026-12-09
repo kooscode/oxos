@@ -53,7 +53,9 @@ In `titles::LaunchAtColdBoot`, boot-only code, after the OXOS folders, the kerne
 - Only the image's payload is used, as netboot does (spec 09 §4): the kernel stream, the key block and the splash. Its X-codes, 2BL and reset code are not:
   the flash's own set the hardware up at power-on, so a fix to them needs a flash.
 - Any OXOS image works as a disk kernel on any console: the generic and 1.6 images carry the same kernel stream and key block (checked for v0.6.6); MCPX 1.6
-  changes only the X-codes, the 2BL and its pad calibration.
+  changes only the X-codes, the 2BL and its pad calibration. Since 2026-12-08 every image is universal (spec 28 §5): its kernel stream starts at 0x7110
+  instead of 0x6110, which every version reads through the payload header's offset; checked both ways on the 1.6, the 1.4 and the debug kit (a universal
+  flash handing over to a 0.6.9 or universal disk image, the 1.6's v0.6.7 and the 1.4's v0.6.8 flash handing over to a universal one).
 - An eject-button power-on is a normal boot: Kernel From Disk as set, then the dashboard instead of the disc (user, 2026-12-05).
 - Cost: the image is read and unpacked during the splash's X/B window, so the boot waits no longer there; the disk kernel's start-up to its title launcher
   takes about 1 s (1.6, serial log).
@@ -259,7 +261,7 @@ Then, with a progress box over the tab (each step's share done):
 | Step | What | On failure |
 |---|---|---|
 | 1 download | the zip to `C:\oxos_update.zip` (through a `.tmp` file), its SHA-256 checked against the asset's `digest` from the list as it arrives; B cancels | nothing changed; the zip deleted |
-| 2 check | the zip opened, every entry's CRC-32 checked; it must hold `OXOS/bios/bios_vX.Y.Z_256k.bin` (`bios_1.6_vX.Y.Z_256k.bin` on a 1.6: the encoder is Xcalibur) | nothing changed |
+| 2 check | the zip opened, every entry's CRC-32 checked; it must hold `OXOS/bios/bios_vX.Y.Z_256k.bin` (`bios_1.6_vX.Y.Z_256k.bin` on a 1.6: the encoder is Xcalibur; releases from 0.6.10 on ship the universal image under both names, so Boot Managers of 0.6.9 and older keep working) | nothing changed |
 | 3 backup | `C:\OXOS` to `C:\oxos_backup.zip`, under `OXOS/`, replacing the last backup, compressed fast; without `crash\` (crash dumps, 67 MB each), `cache\` (made again at each cold boot) and `trainers\` (a thousand files the install leaves alone) | nothing changed |
 | 4 unpack | each file under the zip's `OXOS/` over `C:\OXOS\` (folders made; each file written through a temporary file and renamed); the zip's other top-level files (README, licences) are for the PC and skipped, and so is its `OXOS/trainers/` (the console keeps its own trainers). Files in `C:\OXOS` that the release does not have stay | stops at the file; the notice names it and points to the backup |
 | 5 default | `[kernel_from_disk]` in the release's own `oxos_settings.ini`: enabled, the image of step 2 | the notice says so |

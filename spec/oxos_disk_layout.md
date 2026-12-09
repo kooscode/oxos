@@ -96,9 +96,9 @@ are the defaults.
 oxos_vX.Y.Z.zip
 ├── README.txt                            how to install: flash the image, copy the OXOS folder as it is to C:\ (kernel/settings/release_readme.txt)
 ├── OXOS\
-│   ├── bios\                             bios_vX.Y.Z.bin (1 MB), bios_vX.Y.Z_256k.bin, bios_1.6_vX.Y.Z_256k.bin: to flash, not used from the disk
-│   │   ├── debugger_symbols\             oxoskrnl_vX.Y.Z.elf, oxoskrnl_1.6_vX.Y.Z.elf: names for gdb (spec 51 §7.1)
-│   │   └── serial_debug_bios\            bios_vX.Y.Z_serial.bin, bios_vX.Y.Z_serial_256k.bin, bios_1.6_vX.Y.Z_serial_256k.bin: the same kernels with the debug serial log
+│   ├── bios\                             bios_vX.Y.Z.bin (1 MB), bios_vX.Y.Z_256k.bin (every console, 1.0-1.6), bios_1.6_vX.Y.Z_256k.bin (the same image, its old name): to flash, or Kernel From Disk
+│   │   ├── debugger_symbols\             oxoskrnl_vX.Y.Z.elf: names for gdb (spec 51 §7.1)
+│   │   └── serial_debug_bios\            bios_vX.Y.Z_serial.bin, bios_vX.Y.Z_serial_256k.bin, bios_1.6_vX.Y.Z_serial_256k.bin (the same image): the same kernel with the debug serial log
 │   ├── apps\                             oxos_boot_video.xbe (the boot video player), xodk_dash.xbe and .ini (XODK Dash, the FTP server)
 │   ├── oxos_settings.ini                 the dashboard order, launch redirects (none), the boot video on (kernel/settings/)
 │   ├── oxos_extensions.ini               the shipped extensions, listed, off (kernel/extensions/oxos_extensions.ini)

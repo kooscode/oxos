@@ -36,7 +36,14 @@ pm32:
 
     // X-code interpreter (spec/oxos_internal/27 §5.3). %esi = next X-code, %edi = accumulator. Each X-code is 9 bytes, {u8 op, u32 a, u32 b}, with Cromwell's
     // op numbers. The table starts at bank offset 0x80, where the MCPX ROM reads it too.
+#if XK_UNIVERSAL
+#include "universal_layout.h"
+    // A universal image's 1.6 test is for consoles with a boot ROM; without one (MCPX X2 debug kits, never a 1.6) Cromwell's program runs as in a 1.0-1.5
+    // image: the debug kit reset now and then with the test ahead of it (spec/oxos_internal/28 §5).
+    movl $(BANK + XK_RESET_XCODES), %esi
+#else
     movl $(BANK + 0x80), %esi
+#endif
     xorl %edi, %edi
 next:
     movzbl (%esi), %ebp

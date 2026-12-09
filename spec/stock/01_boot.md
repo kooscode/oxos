@@ -89,8 +89,8 @@ Bank 1 holds the splash instead (spec/oxos_internal/00_boot_splash.md). `make bi
 
 - **With an MCPX ROM** (a console, or xemu given a ROM dump): the ROM runs the X-codes. Their last two write `mov eax, 0xFFFC1000; jmp eax` to RAM address 0
   (Cromwell's "overflow trick"). The ROM's check of the Microsoft 2BL then fails; it hides itself, and execution runs on from address 0 into our 2BL. No MCPX
-  key is involved, so the same image serves MCPX 1.0 and 1.1 (console revisions 1.0-1.5). `MCPX16=1` selects Cromwell's header and X-code values for the 1.6's
-  MCPX.
+  key is involved, so the same image serves MCPX 1.0 and 1.1 (console revisions 1.0-1.5), and since 2026-12-08 the 1.6 too: the X-codes test the GPU's
+  revision and run the 1.6 program there (spec oxos/28 §5). `MCPX16=1` still builds the earlier 1.6-only image.
 - **Without a ROM** (debug kits with the MCPX X2, and xemu with an empty `bootrom_path`): the CPU starts at 0xFFFFFFF0, in our reset code. It enters flat
   protected mode, interprets the same X-code table and jumps to 0xFFFC1000. On a retail console the MCPX ROM covers this range, so the code never runs there.
   - **MCPX X2** (2026-11-10, green debug kit): the CPU's reads of 0xFFFFFE00-0xFFFFFFFF reach the flash (seen on the LPC bus). Retail 4627 and 5838 images have

@@ -2,7 +2,7 @@
 A clean-room C++ reimplementation of the original Xbox kernel, ABI-compatible with retail 1.0.4627.1, built as `oxoskrnl.exe`.
 - Written from the behavioural specs in `../spec/stock/`: no Microsoft code. The only Microsoft data: the video encoder and pad calibration tables
   ([`../dmca_compliance.md`](../dmca_compliance.md)).
-- Runs on console revisions 1.0–1.6 with all three video encoders; the 1.6 has its own image (`MCPX16=1`).
+- Runs on console revisions 1.0–1.6 with all three video encoders, from one image (spec [oxos/28 §5](../spec/oxos_internal/28_1_6_console.md)).
 - Builds on Linux with clang and lld-link.
 
 ## Setting up
@@ -32,7 +32,7 @@ Microsoft dashboard as `xbox_files/hdd/msdash.qcow2` is what `make run` then use
 | Controller test | `sudo apt install cmake flex bison`; `sudo setfacl -m u:$USER:rw /dev/uinput` |
 | Debugging | `sudo apt install gdb-multiarch binutils`; apps: `make xodk` |
 | 256 KB flash chips | `make bios_256k` |
-| The 1.6 | `MCPX16=1`, e.g. `make bios_256k MCPX16=1 BUILD=../build/kernel/release_1_6 SELFTEST=0` (spec [oxos/28](../spec/oxos_internal/28_1_6_console.md)) |
+| The 1.6 | every image runs on it (spec [oxos/28 §5](../spec/oxos_internal/28_1_6_console.md)); `MCPX16=1` still builds the older 1.6-only image, for comparison |
 | Your own boot splash | `make bios SPLASH=my-logo.svg` (spec oxos/00) |
 | Stock BIOS comparisons | your BIOS dump in `xbox_files/bios/` and the MCPX boot ROM (`MCPX_ROM=...`): `make run_stock`, `make test_mcpx` |
 
@@ -42,7 +42,7 @@ Microsoft dashboard as `xbox_files/hdd/msdash.qcow2` is what `make run` then use
 | `make` | the self-test kernel, `../build/kernel/self_tests/oxoskrnl.exe` |
 | `make bios` | its BIOS image, `../build/kernel/self_tests/bios.bin` |
 | `make SELFTEST=0` | without the boot self-tests |
-| `make release SKIP_TESTS=1` | the release images (1 MB, 256 KB, the 1.6's), quickly |
+| `make release SKIP_TESTS=1` | the release images (1 MB, 256 KB), quickly |
 | `make release VERSION=X.Y.Z` | unit tests and `test_dash`, then `../build/kernel/release/dist/oxos_vX.Y.Z.zip` (`C:\OXOS` as it goes on a console) and the SDK zip |
 | `make extensions` | the kernel extensions OXOS ships |
 | `make apps` | OXOS's console apps (`../apps/`) |
@@ -101,8 +101,8 @@ Breakpoints, steps, watchpoints, threads, memory and memory search in any title 
 2. In `C:\OXOS\oxos_extensions.ini`, under `[oxos_gdb]`: `enabled = yes`.
 3. Start any title. The console answers as `oxos-gdb.local` (settings: `C:\OXOS\extensions\oxos_gdb.ini`).
 4. Connect:
-   - gdb: `gdb-multiarch OXOS/bios/debugger_symbols/oxoskrnl_vX.Y.Z.elf -ex 'target extended-remote oxos-gdb.local:2159'` (`oxoskrnl_1.6_vX.Y.Z.elf`
-     for a 1.6; `set solib-search-path OXOS/extensions` adds the extensions' names)
+   - gdb: `gdb-multiarch OXOS/bios/debugger_symbols/oxoskrnl_vX.Y.Z.elf -ex 'target extended-remote oxos-gdb.local:2159'` (`set solib-search-path
+     OXOS/extensions` adds the extensions' names)
    - VS Code, in the OXOS folder: set `oxos.consoleAddress` and `oxos.consoleKernel` in `.vscode/settings.json`, F5 on "Any title: attach over the network".
 
 Over the serial port instead (a Modxo): run `python3 -I ../tools/modxo/console.py log SERIAL --gdb 2159`, connect to `localhost:2159` ("Any title: attach

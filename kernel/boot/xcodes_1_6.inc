@@ -12,8 +12,10 @@
 // 11 | function << 8 | register.
 
 // Jumps to a label: the offset counts from the next X-code (`.` is 4 bytes before it while operand 2 is assembled).
+#ifndef xcode_goto_to
 #define xcode_ifgoto_to(v, label) .byte 0x08; .long v; .long (label) - (. + 4);
 #define xcode_goto_to(label) .byte 0x09; .long 0; .long (label) - (. + 4);
+#endif
 
 #define NV(offset) (0x0F000000 + (offset))
 #define STRAP NV(0x101000)

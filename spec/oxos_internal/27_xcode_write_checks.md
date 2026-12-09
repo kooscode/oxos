@@ -22,7 +22,10 @@ registers every time, not the ~150 X-codes evenly, so they are not flash read er
 
 ## 2. The checks
 `harden_xcodes.py` decodes the X-code program from bank offset 0x80 to its END, inserts checks after writes, and moves every goto/ifgoto to its original target,
-so Cromwell's branches are unchanged. The program grows from 228 to 312 X-codes and ends at 0xB78, below the pad calibration table at 0xC90.
+so Cromwell's branches are unchanged. The program grows from 228 to 312 X-codes and ends at 0xB78, below the pad calibration table at 0xC90. A universal
+image (spec 28 §5) has a second program, the 1.6's, at 0x6200: it is checked the same way (up to its breakpoints at 0x7100), with its own wait for its own
+0x10B0 value, and jumps from one program into the other are moved too. The tool also checks that the universal image's first 15 X-codes are Cromwell's first
+15 and that Cromwell's program starts where our reset code starts it (`XK_RESET_XCODES`, 0x12B).
 1. **Waiting for the GPU** (the 1.0-1.5 value of 0x10B0 only): after the first write to 0x10B0, until it reads back the value written, write it again. While the
    GPU does not take writes, 0x10B0 reads its power-on value (0x76086673); while it does not even claim its registers, the cycles go to the LPC bus (the Modxo
    logs the writes) and reads return whatever the bus returns, so only the written value ends the wait on hardware. xemu reads 0x10B0 as 0: a 0 while PMC 0x0
@@ -68,6 +71,8 @@ The processor fetches its first instruction from 0xFFFFFFF0. Which device answer
 4. CR0.PE set; a far jump to 0x08 continues in 32-bit code; DS, ES, SS ← 0x10, FS, GS ← 0.
 5. Not set: no IDT, no stack (nothing uses one), caches and MTRRs as the processor leaves reset (CR0.CD and NW set, MTRRs off): every access goes to the bus
    uncached.
+6. The first X-code: bank offset 0x80, as the boot ROM; in a universal image (spec 28 §5) Cromwell's program at `XK_RESET_XCODES` (0x12B), after the 1.6
+   test, which only consoles with a boot ROM run: without one (MCPX X2 debug kits, never a 1.6) the X-codes ahead of Cromwell's made the 1.0 debug kit reset.
 
 ### 5.3 The interpreter
 - Program pointer: **0xFFFC0080**, bank offset 0x80: the same table the ROM reads at 0xFF000080. Accumulator ← 0.

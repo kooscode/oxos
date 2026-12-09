@@ -11,7 +11,7 @@ Python scripts for the PC (the `kernel/Makefile` targets call them; details in e
 | `make_xemu_disk.py` | a release's ready-to-boot xemu disk (`make release`): an 8 GB exFAT qcow2 with the release's `C:\OXOS`, booting into XODK Dash, the boot video off (for XODK's `xodk xemu setup`) |
 | `trace.py` | the title's last kernel calls, from a running xemu (`make print_trace_dump`) or a saved dump (`--load`); `--last`, `--only`, `--hide`, `--all`, `--thread` |
 | `debug_app.py` | an app's debug build (XODK: `make XODK_DEBUG=yes`, its `build/debug`) in xemu, paused for gdb; `--stop` closes it |
-| `debug_console.py` | the same on a console of the Modxo rig: netboot, power cycle, gdb on `localhost:2159`. `--console SERIAL`, `--release` (with `oxos_gdb.xos`), `--remove`, `--mcpx16`, `--stop`, `--check` |
+| `debug_console.py` | the same on a console of the Modxo rig: netboot, power cycle, gdb on `localhost:2159`. `--console SERIAL`, `--release` (with `oxos_gdb.xos`), `--remove`, `--mcpx16` (the older 1.6-only build; every image runs on a 1.6 now), `--stop`, `--check` |
 | `gdb_bridge.py` | gdb to the console's debugger over a serial port (xemu's, or a USB serial adapter); the log in the terminal |
 | `oxos_deploy.py` | F5 over the network: an app's `xbox/` to `E:\oxos_dev\NAME\` through the console's FTP server, then started waiting for gdb (`--no-wait`: just started; spec/oxos_internal/52 §7) |
 | `vscode/` | `launch.json`, `tasks.json`, `settings.json` for an XODK app's `.vscode/` ([`kernel/README.md`](../kernel/README.md), "Debugging with gdb or VS Code") |

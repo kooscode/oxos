@@ -7,7 +7,7 @@ consoles, from a **fully open BIOS image**: no Microsoft code or boot-ROM dump i
 
 **Original Xbox Console (Physical Hardware)**
 1. Download `oxos_vX.Y.Z.zip` from the [latest release](https://github.com/kooscode/oxos/releases/latest) and unzip it.
-2. Flash the BIOS image from `OXOS/bios/` that fits your console.
+2. Flash the BIOS image from `OXOS/bios/` (`bios_vX.Y.Z_256k.bin`, or the 1 MB `bios_vX.Y.Z.bin`): one image for every console, 1.0 to 1.6.
 3. Copy the whole `OXOS` folder to `C:\` (exFAT: `/C/`):
    - Hold **X** at boot and upload OXOS folder from a browser ([OXOS File Manager](#oxos-file-manager)), or
    - Launch `OXOS/apps/xodk_dash.xbe` from the browser if you want a fast FTP server to copy data
@@ -63,7 +63,7 @@ Flash OXOS **0.6.7 or newer once**: later releases boot from the hard disk and i
 ## OXOS Highlights
 - **Modern controllers:** Xbox One / Series and PS5 pads in every game, natively (Off by default).
 - **[Kernel From Disk (KFD) + Live Update](#kernel-from-disk-and-live-updates-via-internet):** flash once, then install new OXOS releases over the internet.
-- **Every console revision, 1.0 to 1.6:** Conexant, Focus and Xcalibur video encoders, composite to 1080i.
+- **Every console revision, 1.0 to 1.6, one image:** Conexant, Focus and Xcalibur video encoders, composite to 1080i.
 - **Complete kernel:** every function and variable of the retail kernel, written [clean-room](dmca_compliance.md).
 - **Open source BIOS:** OXOS's own code from the first instruction at boot to running any Xbox title.
 - **Big disks:** exFAT (no size limits) and LBA48; FATX disks with extra F:/G: partitions keep working.
@@ -179,7 +179,6 @@ OXOS includes no games: make the images from discs you own.
 - Real-console testing: the [hardware-in-the-loop rig](docs/hwitl.md).
 
 ## Not yet
-- One image for every revision (the 1.6 still needs its own).
 - Retail 1.0 – 1.3 consoles are untested (the Conexant encoder is tested on a 1.0 debug kit).
 
 ## Credits and license

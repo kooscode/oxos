@@ -16,11 +16,8 @@ ROOT      := ..
 OUT       := $(ROOT)/build/kernel
 BUILD     := $(OUT)/self_tests
 RELEASE_BUILD := $(OUT)/release
-# The 1.6 console's release image (MCPX16=1: its own X-codes, spec/oxos_internal/28).
-RELEASE16_BUILD := $(OUT)/release_1_6
 # The same kernels with the debug serial log (SERIAL=1), shipped in the release zip's OXOS\bios\serial_debug_bios\ for logging on a console.
 RELEASE_SERIAL_BUILD := $(OUT)/release_serial
-RELEASE16_SERIAL_BUILD := $(OUT)/release_serial_1_6
 DEBUG_BUILD   := $(OUT)/debug
 TRACE_BASIC_BUILD := $(OUT)/trace_basic
 # IMAGE=open (default) needs no Microsoft files. IMAGE=base instead packs the kernel into your own MCPX 1.0 BIOS image (BIOS_BASE, its 2BL decrypted with
@@ -280,11 +277,14 @@ $(TEST_TITLE).xbe: $(TEST_TITLE).exe $(ROOT)/tools/mkxbe.py
 CROMWELL_DIR    := $(abspath $(ROOT)/third_party/cromwell)
 CROMWELL_COMMIT := 86f547387184d1001d377cce97d3756c8acf91cc
 MCPX16          ?= 0
+# Every image is universal: one image for consoles 1.0-1.6 (spec/oxos_internal/28 §5). MCPX16=1 still builds the older 1.6-only image, for comparison.
+UNIVERSAL       ?= $(if $(filter 1,$(MCPX16)),0,1)
 OBJCOPY         := $(if $(LLVM),$(LLVM_DIR)llvm-objcopy,$(firstword $(shell command -v llvm-objcopy) $(lastword $(sort $(wildcard /usr/lib/llvm-*/bin/llvm-objcopy)))))  # any LLVM version
 GNU_OBJCOPY     := objcopy
 BOOT_FLAGS := --target=i386-unknown-none-elf -march=pentium -mno-sse -mno-mmx -ffreestanding -fno-exceptions \
               -fno-rtti -fno-builtin -fno-pic -fno-stack-protector -nostdlib -O2 -Wall -Wextra -Werror -Isrc -I$(ROOT)/shared \
-              $(if $(filter 1,$(MCPX16)),-DMCPXREVD5) -DXK_NETBOOT=$(NETBOOT) -DXK_MCPX_DUMP=$(MCPX_DUMP) -DXK_XCODE_ENTRY_SNAPSHOT=$(SERIAL) \
+              $(if $(filter 1,$(MCPX16)),-DMCPXREVD5) -DXK_UNIVERSAL=$(UNIVERSAL) -Iboot -DXK_NETBOOT=$(NETBOOT) -DXK_MCPX_DUMP=$(MCPX_DUMP) \
+              -DXK_XCODE_ENTRY_SNAPSHOT=$(SERIAL) \
               -DXK_NETBOOT_IP=$(subst .,$(comma),$(NETBOOT_IP))
 BOOT := $(BUILD)/boot
 
@@ -306,20 +306,21 @@ $(BUILD)/core/processor.obj: $(BUILD)/ucode.inc
 $(BUILD)/core/processor.obj: CXXFLAGS += -I$(BUILD)
 
 # Cromwell's X-codes, then write checks on the memory set-up (tools/harden_xcodes.py, spec/oxos_internal/27).
-$(BOOT)/xcodes.bin: boot/xcodes.S boot/xcodes_1_6.inc boot/padcal_table.inc $(CROMWELL_DIR)/boot_rom/Xcodes.h $(ROOT)/tools/harden_xcodes.py $(COMPILER_STAMP)
+$(BOOT)/xcodes.bin: boot/xcodes.S boot/xcodes_1_6.inc boot/padcal_table.inc boot/universal_layout.h $(CROMWELL_DIR)/boot_rom/Xcodes.h \
+                    $(ROOT)/tools/harden_xcodes.py $(COMPILER_STAMP)
 	@mkdir -p $(dir $@)
 	$(CC) $(BOOT_FLAGS) -I$(CROMWELL_DIR)/boot_rom -Iboot -c $< -o $(BOOT)/xcodes.o
 	$(OBJCOPY) -O binary -j .xcodes $(BOOT)/xcodes.o $(BOOT)/xcodes_cromwell.bin
 	python3 -I $(ROOT)/tools/harden_xcodes.py $(BOOT)/xcodes_cromwell.bin $@
 
-$(BOOT)/reset.bin: boot/reset.S $(COMPILER_STAMP)
+$(BOOT)/reset.bin: boot/reset.S boot/universal_layout.h $(COMPILER_STAMP)
 	@mkdir -p $(dir $@)
 	$(CC) $(BOOT_FLAGS) -c $< -o $(BOOT)/reset.o
 	$(OBJCOPY) -O binary -j .reset $(BOOT)/reset.o $@
 
 # The 2BL: start.S and bl.cpp, and in NETBOOT=1 images netboot.cpp (the network boot).
 BL_NETBOOT := $(if $(filter 1,$(NETBOOT)),$(BOOT)/netboot.o)
-$(BOOT)/bl.bin: boot/start.S boot/bl.cpp boot/bl.h boot/netboot.cpp boot/bl.ld boot/inflate.h $(ROOT)/shared/network/network_card.h $(COMPILER_STAMP)
+$(BOOT)/bl.bin: boot/start.S boot/bl.cpp boot/bl.h boot/universal_layout.h boot/netboot.cpp boot/bl.ld boot/inflate.h $(ROOT)/shared/network/network_card.h $(COMPILER_STAMP)
 	@mkdir -p $(dir $@)
 	$(CC) $(BOOT_FLAGS) -c boot/start.S -o $(BOOT)/start.o
 	$(CXX) $(BOOT_FLAGS) -std=c++23 -c boot/bl.cpp -o $(BOOT)/bl.o
@@ -341,9 +342,7 @@ release:
 	$(if $(and $(filter 1,$(SKIP_TESTS)),$(VERSION)),$(error SKIP_TESTS=1 cannot be used with VERSION: a published release runs every test))
 	$(if $(filter 1,$(SKIP_TESTS)),@echo "release: SKIP_TESTS=1 (unit tests and test_dash skipped)",$(ROOT)/tools/unit_tests.sh)
 	$(MAKE) BUILD=$(RELEASE_BUILD) SELFTEST=0 $(RELEASE_BUILD)/bios.bin $(RELEASE_BUILD)/bios_256k.bin
-	$(MAKE) BUILD=$(RELEASE16_BUILD) SELFTEST=0 MCPX16=1 $(RELEASE16_BUILD)/bios_256k.bin
 	$(if $(VERSION),$(MAKE) BUILD=$(RELEASE_SERIAL_BUILD) SELFTEST=0 SERIAL=1 $(RELEASE_SERIAL_BUILD)/bios.bin $(RELEASE_SERIAL_BUILD)/bios_256k.bin)
-	$(if $(VERSION),$(MAKE) BUILD=$(RELEASE16_SERIAL_BUILD) SELFTEST=0 SERIAL=1 MCPX16=1 $(RELEASE16_SERIAL_BUILD)/bios_256k.bin)
 	$(if $(filter 1,$(SKIP_TESTS)),,$(MAKE) test_dash)
 	head -c 262144 $(RELEASE_BUILD)/bios.bin | cmp - $(RELEASE_BUILD)/bios_256k.bin
 	$(if $(VERSION),$(MAKE) apps extensions)
@@ -370,11 +369,12 @@ release_zip: $(XODK_READY) $(XODK_DASH_XBE)
 	mkdir -p $(RELEASE_OXOS)/bios/debugger_symbols $(RELEASE_OXOS)/apps $(RELEASE_OXOS)/extensions $(RELEASE_OXOS)/trainers $(RELEASE_OXOS)/log $(RELEASE_OXOS)/cache
 	cp $(RELEASE_BUILD)/bios.bin $(RELEASE_OXOS)/bios/bios_v$(VERSION).bin
 	cp $(RELEASE_BUILD)/bios_256k.bin $(RELEASE_OXOS)/bios/bios_v$(VERSION)_256k.bin
-	cp $(RELEASE16_BUILD)/bios_256k.bin $(RELEASE_OXOS)/bios/bios_1.6_v$(VERSION)_256k.bin
+	# The same universal image under the 1.6 name too: Boot Managers of 0.6.9 and older install bios_1.6_vX.Y.Z_256k.bin on a 1.6 (spec/oxos_internal/54 §13).
+	cp $(RELEASE_BUILD)/bios_256k.bin $(RELEASE_OXOS)/bios/bios_1.6_v$(VERSION)_256k.bin
 	mkdir -p $(RELEASE_OXOS)/bios/serial_debug_bios
 	cp $(RELEASE_SERIAL_BUILD)/bios.bin $(RELEASE_OXOS)/bios/serial_debug_bios/bios_v$(VERSION)_serial.bin
 	cp $(RELEASE_SERIAL_BUILD)/bios_256k.bin $(RELEASE_OXOS)/bios/serial_debug_bios/bios_v$(VERSION)_serial_256k.bin
-	cp $(RELEASE16_SERIAL_BUILD)/bios_256k.bin $(RELEASE_OXOS)/bios/serial_debug_bios/bios_1.6_v$(VERSION)_serial_256k.bin
+	cp $(RELEASE_SERIAL_BUILD)/bios_256k.bin $(RELEASE_OXOS)/bios/serial_debug_bios/bios_1.6_v$(VERSION)_serial_256k.bin
 	cp extensions/oxos_extensions.ini settings/oxos_title_patches.ini $(RELEASE_OXOS)/
 	# [kernel_from_disk]'s example file is this release's image (spec/oxos_internal/54 §2).
 	sed 's/bios_vX\.Y\.Z_256k\.bin/bios_v$(VERSION)_256k.bin/' settings/oxos_settings.ini > $(RELEASE_OXOS)/oxos_settings.ini
@@ -391,15 +391,12 @@ release_zip: $(XODK_READY) $(XODK_DASH_XBE)
 	cp $(XODK_SDK)/THIRD_PARTY.md $(RELEASE_DIST)/zip/XODK_LICENSES/XODK_THIRD_PARTY.md
 	cp $(XODK_SDK)/LICENSE $(RELEASE_DIST)/zip/XODK_LICENSES/XODK_LICENSE
 	cp $(RELEASE_BUILD)/oxoskrnl.elf $(RELEASE_OXOS)/bios/debugger_symbols/oxoskrnl_v$(VERSION).elf
-	cp $(RELEASE16_BUILD)/oxoskrnl.elf \
-	    $(RELEASE_OXOS)/bios/debugger_symbols/oxoskrnl_1.6_v$(VERSION).elf
 	sed -e 's/@VERSION@/$(VERSION)/g' -e 's/$$/\r/' settings/release_readme.txt > $(RELEASE_DIST)/zip/README.txt
 	cd $(RELEASE_DIST)/zip && zip -q -X -r ../oxos_v$(VERSION).zip README.txt LICENSE OXOS THIRD_PARTY_NOTICES.md XODK_LICENSES
 	cp $(abspath $(ROOT)/build/sdk/oxos_sdk_v$(VERSION).zip) $(RELEASE_DIST)/
 	python3 -I $(ROOT)/tools/make_debug_symbols.py --version $(VERSION) --out $(RELEASE_DIST)/oxos_v$(VERSION)_debug_symbols.zip \
 	    --readme settings/debug_symbols_readme.md --tool $(ROOT)/tools/oxos_crash_dump.py \
-	    --kernel bios_v$(VERSION)=$(RELEASE_BUILD) --kernel bios_1.6_v$(VERSION)=$(RELEASE16_BUILD) \
-	    --kernel bios_v$(VERSION)_serial=$(RELEASE_SERIAL_BUILD) --kernel bios_1.6_v$(VERSION)_serial=$(RELEASE16_SERIAL_BUILD) \
+	    --kernel bios_v$(VERSION)=$(RELEASE_BUILD) --kernel bios_v$(VERSION)_serial=$(RELEASE_SERIAL_BUILD) \
 	    $(foreach name,$(SHIPPED_EXTENSIONS),--extension $(SHIPPED_EXTENSIONS_DIR)/$(name)/$(name).dwarf.elf)
 	python3 -I $(ROOT)/tools/make_xemu_disk.py $(RELEASE_DIST)/oxos_v$(VERSION).zip $(RELEASE_DIST)/oxos_v$(VERSION)_xemu_disk.zip
 	cd $(RELEASE_DIST) && sha256sum oxos_v$(VERSION).zip oxos_sdk_v$(VERSION).zip oxos_v$(VERSION)_debug_symbols.zip oxos_v$(VERSION)_xemu_disk.zip \

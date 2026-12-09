@@ -108,14 +108,14 @@ static volatile ULONG &BlNv(ULONG Offset) {
 // boot_rom/2bPicResponseAction.c (GPL-2.0).
 constexpr unsigned short SMB = 0xC000; // MCPX SMBus host: status, control +2, address +4, data +6, command +8
 
-// One SMBus byte transfer with the SMC; returns the byte read (Read), 0 for a write, -1 on failure. Bounded, so a console without an answering SMC (or an
-// emulator) still boots.
-static int BlSmcTransfer(bool Read, UCHAR Register, UCHAR Value) {
+// One SMBus byte transfer with the device at Slave (its write address); returns the byte read (Read), 0 for a write, -1 on failure after Attempts tries.
+// Bounded, so a console without an answering device (or an emulator) still boots.
+static int BlSmbusTransfer(UCHAR Slave, bool Read, UCHAR Register, UCHAR Value, int Attempts) {
     for (ULONG spin = 0; (BlIn16(SMB) & 0x0800) && spin < 1000000; spin++) {
         // Wait while another master is using the bus (bounded).
     }
-    for (int retry = 0; retry < 400; retry++) {
-        BlOut8(SMB + 4, Read ? 0x21 : 0x20);
+    for (int retry = 0; retry < Attempts; retry++) {
+        BlOut8(SMB + 4, Read ? Slave | 1 : Slave);
         BlOut8(SMB + 8, Register);
         if (!Read)
             BlOut8(SMB + 6, Value);
@@ -129,6 +129,26 @@ static int BlSmcTransfer(bool Read, UCHAR Register, UCHAR Value) {
     }
     return -1;
 }
+
+// One SMBus byte transfer with the SMC (slave 0x20), 400 tries.
+static int BlSmcTransfer(bool Read, UCHAR Register, UCHAR Value) {
+    return BlSmbusTransfer(0x20, Read, Register, Value, 400);
+}
+
+// The console is a 1.6: the X-codes set it up with the 1.6 program, and the 2BL checks and calibrates it as the 5838 2BL does (spec/oxos_internal/28 §5).
+// A universal image's 2BL decides as its X-codes do, by the GPU's revision (boot/universal_layout.h): no SMBus traffic before the SMC's challenge is
+// answered, which the SMC of early consoles answers with a reset (the 1.0 debug kit, 2026-12-08). The 1.6 build knows it.
+#if XK_UNIVERSAL
+#include "universal_layout.h"
+static bool BlIs16;
+static bool BlHas16Gpu() {
+    return (BlNv(0) & 0xF0) == XK_GPU_REVISION_16;
+}
+#elif defined(MCPXREVD5)
+constexpr bool BlIs16 = true;
+#else
+constexpr bool BlIs16 = false;
+#endif
 
 static void BlAnswerSmcChallenge() {
     int c[4];
@@ -212,9 +232,8 @@ static void BlCheckGpuClock(ULONG Slot) {
 struct BL_XCODE_VALUE {
     ULONG Address, Value, Mask;
 };
-#ifdef MCPXREVD5
 // 1.6: OXOS's own program (boot/xcodes_1_6.inc, spec/stock/24 §7). Also left out: the registers it sets from EEPROM bytes 0xC0-0xC2 (0x10B8, 0x1214, 0x122C).
-static const BL_XCODE_VALUE BlXcodeValues[] = {
+static const BL_XCODE_VALUE BlXcodeValues16[] = {
     {0x0F0010B0, 0x01000010, ~0u}, {0x0F0010B4, 0, ~0u},          {0x0F0010BC, 0x00005860, ~0u},
     {0x0F0010C4, 0xAAAA0000, ~0u}, {0x0F0010C8, 0x00007D67, ~0u}, {0x0F0010CC, 0x66660000, ~0u},
     {0x0F0010D4, 0xF, ~0u},        {0x0F0010D8, 0, ~0u},          {0x0F0010DC, 0, ~0u},
@@ -234,8 +253,8 @@ static const BL_XCODE_VALUE BlXcodeValues[] = {
     {0x8000F04C, 1, ~0u},          {0x80010004, 7, 0xFFFF},       {0x80010010, 0xFD000000, ~0u},
     {0x80010014, 0xF0000000, ~0u},
 };
-#else
-static const BL_XCODE_VALUE BlXcodeValues[] = {
+// 1.0-1.5: Cromwell's program.
+static const BL_XCODE_VALUE BlXcodeValuesPre16[] = {
     {0x0F0010B0, 0x07633461, ~0u}, {0x0F0010B4, 0, ~0u},          {0x0F0010B8, 0xFFFF0000, ~0u},
     {0x0F0010BC, 0x00005866, ~0u}, {0x0F0010C4, 0x0351C858, ~0u}, {0x0F0010C8, 0x30007D67, ~0u},
     {0x0F0010CC, 0x66660000, ~0u}, {0x0F0010D4, 9, ~0u},          {0x0F0010D8, 0, ~0u},
@@ -256,13 +275,15 @@ static const BL_XCODE_VALUE BlXcodeValues[] = {
     {0x8000F024, 0xF7F0F000, ~0u}, {0x8000F04C, 1, ~0u},          {0x80010004, 7, 0xFFFF},
     {0x80010010, 0xFD000000, ~0u}, {0x80010014, 0xF0000000, ~0u},
 };
-#endif
 constexpr ULONG XCODE_RECORD = 0x2400, XCODE_RECORD_END = 0x2600, XCODE_RECORD_MAGIC = 0x4B484358, XCODE_RECORD_MAX = 60;
 
 static void BlCheckXcodeValues(ULONG Record) {
     auto record = (volatile ULONG *)Record;
     ULONG n = 0;
-    for (const auto &x : BlXcodeValues) {
+    const BL_XCODE_VALUE *values = BlIs16 ? BlXcodeValues16 : BlXcodeValuesPre16;
+    ULONG count = BlIs16 ? sizeof(BlXcodeValues16) / sizeof(BlXcodeValues16[0]) : sizeof(BlXcodeValuesPre16) / sizeof(BlXcodeValuesPre16[0]);
+    for (ULONG i = 0; i < count; i++) {
+        const auto &x = values[i];
         ULONG v;
         if (x.Address & 0x80000000) {
             BlOut32(0xCF8, x.Address);
@@ -283,7 +304,7 @@ static void BlCheckXcodeValues(ULONG Record) {
 // --- NV2A memory pad calibration (spec/stock/21 §3): the drive/slew/delay compensation of the memory pads, measured
 // and set before the kernel is decompressed, as the last retail 2BLs do it: one method per image, as in the retail images.
 // - Consoles 1.0-1.5: the table method of the 5713 2BL (§3.3-3.6): the row set chosen by the board strap bits 18-19, the rows from the flash table.
-// - 1.6 (MCPXREVD5 images): the EEPROM method of the 5838 2BL (§3.7): the five rows from the EEPROM.
+// - 1.6 (MCPXREVD5 images, or a universal image on a 1.6): the EEPROM method of the 5838 2BL (§3.7): the five rows from the EEPROM.
 // Both measure and compute alike: four groups of readings (A, B, A, B, the steadier of each pair kept), a signed division in the lowest segment, a weight
 // clamped to 1.0 above the top breakpoint, all nine registers written. The table is the one the flash header's 0x7C points at (through the 16 MB flash
 // window): the 5713 table (breakpoints, three row sets at +0x0C, +0x6B, +0xCA) or, on the 1.6, the 5838 breakpoints only (boot/padcal_table.inc, placed
@@ -399,11 +420,8 @@ struct BL_PAD_RESULT {
     ULONG Magic; // 'PADC' table method, 'PADE' EEPROM method, 'PADN' when it did not run (no table, no EEPROM)
     ULONG A, B, Strap, Values[9];
 };
-#ifndef MCPXREVD5
-constexpr ULONG PAD_DONE = 0x43444150; // 'PADC': calibrated by the table method
-#else
-constexpr ULONG PAD_DONE = 0x45444150; // 'PADE': calibrated by the EEPROM method
-#endif
+constexpr ULONG PAD_DONE_TABLE = 0x43444150;  // 'PADC': calibrated by the table method
+constexpr ULONG PAD_DONE_EEPROM = 0x45444150; // 'PADE': calibrated by the EEPROM method
 constexpr ULONG PAD_NONE = 0x4E444150; // 'PADN': not calibrated (no table, no EEPROM)
 
 // From the measurements A and B, the rows (Set, 19 bytes each) and the breakpoints (Breaks: A at bytes 0, 2, ..., 8, B at 1, 3, ..., 9): the nine values,
@@ -441,7 +459,7 @@ static void BlPadApply(ULONG A, ULONG B, const volatile UCHAR *Breaks, const vol
     result->Strap = Strap;
     for (int i = 0; i < 9; i++)
         result->Values[i] = val[i];
-    result->Magic = PAD_DONE;
+    result->Magic = BlIs16 ? PAD_DONE_EEPROM : PAD_DONE_TABLE;
 }
 
 // The table that the flash header's 0x7C points at, or nullptr when its breakpoints (five pairs from byte 2) do not increase.
@@ -451,7 +469,13 @@ static void BlPadApply(ULONG A, ULONG B, const volatile UCHAR *Breaks, const vol
 // times and taken as the value two reads agree on; the bytes that disagreed are counted in the record at 0x2334 ('PADT', count) for the kernel's debug log.
 constexpr ULONG PAD_TABLE_BYTES = 0x130;
 static const UCHAR *BlPadTable(UCHAR *Copy) {
+#if XK_UNIVERSAL
+    // Universal images: the 1.0-1.5 table where header 0x7C points, the 1.6 breakpoints after the 1.6 program (boot/universal_layout.h).
+    static const ULONG pad16 = XK_PAD_TABLE_16;
+    auto pointer = BlIs16 ? (volatile const ULONG *)&pad16 : (volatile const ULONG *)0xFF00007C;
+#else
     auto pointer = (volatile ULONG *)0xFF00007C;
+#endif
     ULONG p0 = *pointer, p1 = *pointer, p2 = *pointer, disagreements = p0 == p1 && p0 == p2 ? 0 : 1;
     ULONG address = p0 == p1 || p0 == p2 ? p0 : p1 == p2 ? p1 : 0;
     auto record = (volatile ULONG *)0x2334;
@@ -488,7 +512,6 @@ static void BlPadMeasure(ULONG &A, ULONG &B) {
     B = BlPadSteadier(g[1], g[3]);
 }
 
-#ifndef MCPXREVD5
 // Consoles 1.0-1.5: the table method (5713). The retail X-codes turn the board strap bits 19:18 into a field in bits 26:25 that the 2BL reads (spec/stock/21
 // §3.3): 00 gives set 2, both bits set 1, one of them set 3 (a copy of set 1 in every retail table). OXOS's X-codes do not write that field, so the set is
 // chosen from bits 19:18 directly, with the same outcome.
@@ -507,7 +530,6 @@ static void BlPadMeasure(ULONG &A, ULONG &B) {
     BlPadApply(a, b, table + 2, set, strap);
     BlPost(0x31);
 }
-#endif
 
 // One SMBus word read of the EEPROM (slave 0xA8), as the 5838 2BL does it: the status cleared by writing back what it reads, start (word data), then wait while
 // busy (bit 3); a collision (bit 1) starts again, an error (bit 5 or 2) fails, done (bit 4) gives the word. Bounded, unlike the reference: -1 when the EEPROM
@@ -530,7 +552,6 @@ static void BlPadMeasure(ULONG &A, ULONG &B) {
     return -1;
 }
 
-#ifdef MCPXREVD5
 // 1.6: the EEPROM method (5838; spec/stock/21 §3.7). Row r is EEPROM bytes 0xC4 + 10r .. 0xCD + 10r: each of the first nine gives two row bytes (its high
 // nibble first), the tenth is row byte 0x12. The breakpoints come from the flash table.
 [[gnu::noinline]] static void BlPadCalibrateFromEeprom() {
@@ -566,7 +587,6 @@ static void BlPadMeasure(ULONG &A, ULONG &B) {
     BlPadApply(a, b, table + 2, rows, BlNv(0x101000));
     BlPost(0x32);
 }
-#endif
 
 // --- The boot splash's copy for the kernel
 
@@ -614,30 +634,30 @@ static void BlCopySplash(ULONG Bank) {
 // The GPU's memory interface settings (NV2A 0x10B0-0x10E8), as the X-codes write them, in their order. On some cold boots some of them read other values when
 // the 2BL starts, and the screen is then garbled: 0x10BC 0xFF885066 with every line of text drawn as one glyph repeated to the screen edge, 0x10B0 / 0x10E8
 // with speckled textures (spec/oxos_internal/26 §4). When any differs, the 2BL writes them all again, through the write window.
-#ifdef MCPXREVD5
 // 1.6: the values boot/xcodes_1_6.inc writes, in its order (spec/stock/24 §5.3). 0x10B8 is left as it is: the X-codes take it from the EEPROM.
-static const ULONG BlMemoryInterface[] = {
+static const ULONG BlMemoryInterface16[] = {
     0x10B0, 0x01000010, 0x10CC, 0x66660000, 0x10D4, 0xF,        0x10B4, 0,          0x10BC, 0x5860,
     0x10C4, 0xAAAA0000, 0x10C8, 0x00007D67, 0x10D8, 0,          0x10DC, 0,          0x10E8, 0x04000000,
 };
-#else
-static const ULONG BlMemoryInterface[] = {
+// 1.0-1.5: Cromwell's values.
+static const ULONG BlMemoryInterfacePre16[] = {
     0x10B0, 0x07633461, 0x10CC, 0x66660000, 0x10B8, 0xFFFF0000, 0x10D4, 9,          0x10B4, 0,          0x10BC, 0x5866,
     0x10C4, 0x0351C858, 0x10C8, 0x30007D67, 0x10D8, 0,          0x10DC, 0xA0423635, 0x10E8, 0x0C6558C6,
 };
-#endif
-constexpr ULONG MEMORY_INTERFACE_COUNT = sizeof(BlMemoryInterface) / 8;
+constexpr ULONG MEMORY_INTERFACE_MAX = sizeof(BlMemoryInterfacePre16) / 8;
 
 static void BlRestoreMemoryInterface() {
+    const ULONG *settings = BlIs16 ? BlMemoryInterface16 : BlMemoryInterfacePre16;
+    ULONG count = BlIs16 ? sizeof(BlMemoryInterface16) / 8 : sizeof(BlMemoryInterfacePre16) / 8;
     bool differ = false;
-    for (ULONG i = 0; i < MEMORY_INTERFACE_COUNT; i++)
-        differ |= BlNv(BlMemoryInterface[2 * i]) != BlMemoryInterface[2 * i + 1];
+    for (ULONG i = 0; i < count; i++)
+        differ |= BlNv(settings[2 * i]) != settings[2 * i + 1];
     if (!differ)
         return;
-    alignas(32) ULONG pairs[2 * MEMORY_INTERFACE_COUNT];
-    for (ULONG i = 0; i < 2 * MEMORY_INTERFACE_COUNT; i++)
-        pairs[i] = BlMemoryInterface[i];
-    BlWriteWindow(pairs, MEMORY_INTERFACE_COUNT);
+    alignas(32) ULONG pairs[2 * MEMORY_INTERFACE_MAX];
+    for (ULONG i = 0; i < 2 * count; i++)
+        pairs[i] = settings[i];
+    BlWriteWindow(pairs, count);
 }
 
 #if XK_XCODE_ENTRY_SNAPSHOT
@@ -692,6 +712,9 @@ static void BlSnapshotEeprom() {
 
 extern "C" [[noreturn]] void BlMain() {
     BlPost(0x20);
+#if XK_UNIVERSAL
+    BlIs16 = BlHas16Gpu();
+#endif
     BlSnapshotRegisters();
     BlCheckXcodeValues(XCODE_RECORD); // first: before the 2BL changes anything
     BlRestoreMemoryInterface();
@@ -704,12 +727,12 @@ extern "C" [[noreturn]] void BlMain() {
     BlAnswerSmcChallenge();
     BlPciWrite(1, 0x8C, 0x40000000);
     BlSnapshotEeprom();
-    // One method per image, as the retail images: the 1.6's 5838 2BL always uses the EEPROM rows, the 5713 2BL always the table (spec/stock/21 §3.3, §3.7).
-#ifdef MCPXREVD5
-    BlPadCalibrateFromEeprom();
-#else
-    BlPadCalibrate();
-#endif
+    // One method per console, as the retail images: the 1.6's 5838 2BL always uses the EEPROM rows, the 5713 2BL always the table (spec/stock/21 §3.3,
+    // §3.7).
+    if (BlIs16)
+        BlPadCalibrateFromEeprom();
+    else
+        BlPadCalibrate();
     BlSetUpChipset();
     // Boot status on the front LED (spec/oxos_internal/03_debug_serial.md §6): slow green blink while the 2BL runs.
     BlSmcTransfer(false, 0x08, 0x03);

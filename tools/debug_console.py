@@ -14,7 +14,8 @@ kernel alone). Two ways:
     [oxos_gdb] enabled = yes, and oxos_gdb.xos and its oxos_gdb.ini (wait_for_gdb = yes, title = NAME) go to C:\\OXOS\\extensions\\. The title waits for
     gdb at its start. --remove boots XODK Dash again and puts the saved oxos_extensions.ini back (oxos_gdb.xos and its ini are deleted).
 The console: --console SERIAL (the Modxo's Pico, as `tools/modxo/console.py` lists them), else $OXOS_CONSOLE, else the only one connected. --mcpx16 (or
-$OXOS_CONSOLE_MCPX16=1): a 1.6 console, whose kernels are their own build (MCPX16=1). Only one console may be on at a time (they share the HDMI capture):
+$OXOS_CONSOLE_MCPX16=1): the older 1.6-only build (MCPX16=1); every image runs on a 1.6 now (spec/oxos_internal/28 §5).
+Only one console may be on at a time (they share the HDMI capture):
 the others must be off. Needs the console's logger running with its gdb bridge:
     python3 -I tools/modxo/console.py log SERIAL --gdb 2159
 Steps: build; APP/.oxos/main.elf (the app's symbols in the form gdb reads best) and OUT/console.gdb (what gdb runs once connected: with APP,
@@ -283,7 +284,8 @@ def main():
     ap.add_argument("app", nargs="?", help="the app's debug build folder (none: the kernel alone, the console boots its dashboard)")
     ap.add_argument("--release", action="store_true", help="the release kernel with oxos_gdb.xos (installed over FTP the first time)")
     ap.add_argument("--console", help="the console's Modxo (its Pico's serial number; default $OXOS_CONSOLE, or the only one connected)")
-    ap.add_argument("--mcpx16", action="store_true", default=os.environ.get("OXOS_CONSOLE_MCPX16") == "1", help="a 1.6 console (its own kernel build)")
+    ap.add_argument("--mcpx16", action="store_true", default=os.environ.get("OXOS_CONSOLE_MCPX16") == "1",
+                    help="the older 1.6-only build (every image runs on a 1.6 now)")
     ap.add_argument("--name", help="the title's folder name on E: (default: the app folder's name)")
     ap.add_argument("--to", help="netboot: the broadcast address of the console's network (default: the PC's network that reaches 192.168.1.222)")
     ap.add_argument("--stop", action="store_true", help="switch the console off and stop serving")

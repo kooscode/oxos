@@ -12,7 +12,7 @@ When it ships, its row moves from "Planned" to "Implemented" and its ⬜ becomes
 | Feature | What it does | Spec |
 |---|---|---|
 | ✅ Open BIOS image | OXOS's own 2BL, reset code and X-code interpreter: no Microsoft code and no boot-ROM dump in the image | [stock 01 §5](stock/01_boot.md), [27 §5](oxos_internal/27_xcode_write_checks.md) |
-| ✅ Every console revision, 1.0 to 1.6 | the Conexant, Focus and Xcalibur video encoders; a separate 1.6 image | [02](oxos_internal/02_display_modes.md), [28](oxos_internal/28_1_6_console.md), [stock 17–20](stock/17_av_display_mode.md) |
+| ✅ Every console revision, 1.0 to 1.6 | the Conexant, Focus and Xcalibur video encoders; one image for all of them | [02](oxos_internal/02_display_modes.md), [28](oxos_internal/28_1_6_console.md), [stock 17–20](stock/17_av_display_mode.md) |
 | ✅ 128 MB consoles | the upper 64 MB for titles without the "limit to 64 MB" flag (homebrew, Chihiro titles), as the development-kit kernel; the retail kernel uses only 64 MB | [stock 09 §10](stock/09_memory_manager.md) |
 | ✅ Display modes | progressive, HD (720p/1080i) and VGA timings, widescreen | [02](oxos_internal/02_display_modes.md) |
 | ✅ Boot splash | OXOS's vector logo on a cold boot: a quick fade-in, 4 s to hold X (File Manager) or B (safe mode); no sound (the jingle and the animation were removed 2026-11-17) | [00](oxos_internal/00_boot_splash.md), [17](oxos_internal/17_boot_jingle.md) |

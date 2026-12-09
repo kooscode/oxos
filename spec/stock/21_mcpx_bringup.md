@@ -225,7 +225,8 @@ One method per image, as the retail images have it:
 - **1.0-1.5 images:** the 5713 2BL's table method (§3.3-3.6, the later variant): the retail 4817-5713 table (§3.9), the four-group measurement, the signed
   division and the clamp, all nine registers written, the write window of §3.6a. The row set follows the board strap bits 19:18 as the retail X-codes map
   them (§3.3 step 4: 00 → set 2, one bit → set 3, both → set 1), read directly: OXOS's X-codes (Cromwell's) do not write the field F.
-- **1.6 images (MCPXREVD5):** the 5838 2BL's EEPROM method (§3.7), with the 5838 breakpoints as the image's table.
+- **On a 1.6** (a universal image there, spec oxos/28 §5, or a 1.6-only MCPXREVD5 image): the 5838 2BL's EEPROM method (§3.7), with the 5838 breakpoints as
+  the image's table.
 - Verified (2026-11-20): OXOS's 2BL makes the same NV2A writes as the 5713 routine 0x400A5F (random readings and straps with F as the X-codes leave it) and as
   the 5838 routine 0x400A5F (random readings and EEPROM), each over 2000 cases, run in a CPU emulator (tools/padcal_check.py 5713 / 5838).
 - Not done: the 0xCC fill of 0x80090000 before the calibration.
@@ -266,7 +267,7 @@ interpolated between. Rows: bytes 0x00-0x0F give o0-o15 (A), 0x10-0x12 give c10,
 - **4817, 5101, 5530, 5713:** byte for byte the same table, 0x129 bytes (12-byte breakpoints + three sets of 0x5F), at 0xC90 / 0xD20 / 0xD30 / 0xD30.
   OXOS builds it into its 1.0-1.5 images (kernel/boot/padcal_table.inc).
 - **Complex 4627** (also 3944, 4034): 0xCA bytes, the same breakpoints and set 1, and an older set 2 (below); no set 3.
-- **5838:** the 1.6 breakpoints only (12 bytes at 0xDC0); its rows come from the EEPROM (§3.7). OXOS builds them into its 1.6 images.
+- **5838:** the 1.6 breakpoints only (12 bytes at 0xDC0); its rows come from the EEPROM (§3.7). OXOS builds them into its images (the 1.6's table).
 
 | Offset | Content | Bytes |
 |---|---|---|

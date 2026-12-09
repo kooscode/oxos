@@ -1,9 +1,10 @@
 OXOS @VERSION@ - Open Xbox Operating System
 
 INSTALL
-1. Flash the BIOS image for your console from OXOS\bios\ to your modchip:
-     1.0 - 1.4 : bios_v@VERSION@_256k.bin (256 KB bank) or bios_v@VERSION@.bin (1 MB bank)
-     1.6       : bios_1.6_v@VERSION@_256k.bin (only this one works on a 1.6)
+1. Flash the BIOS image from OXOS\bios\ to your modchip; one image works on every
+   console, 1.0 to 1.6:
+     bios_v@VERSION@_256k.bin (256 KB bank) or bios_v@VERSION@.bin (1 MB bank)
+   (bios_1.6_v@VERSION@_256k.bin is the same image, kept under its old name.)
 2. Copy the whole OXOS folder to C:, so it becomes C:\OXOS (exFAT: /C/OXOS):
      - hold X at boot, open the address shown in a browser, upload OXOS to C:
      - or start OXOS\apps\xodk_dash.xbe (XODK Dash) and copy it with any FTP client.
@@ -39,7 +40,7 @@ serial log (gdb: NAME.local at ADDRESS) of a serial debug BIOS.
 
 In gdb: Ctrl-C stops the title, "continue" resumes it, "monitor launch PATH"
 starts an XBE. The kernel's names: OXOS\bios\debugger_symbols\, one file per
-BIOS image (oxoskrnl_1.6_v@VERSION@.elf for the 1.6 one):
+BIOS image:
   gdb-multiarch OXOS/bios/debugger_symbols/oxoskrnl_v@VERSION@.elf -ex "..."
 The extensions' names come from their .xos files: in gdb,
   set solib-search-path OXOS/extensions

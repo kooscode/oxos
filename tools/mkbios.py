@@ -184,6 +184,7 @@ def splash_bank(path):
 #   ...     the kernel's .data initializer (quick reboot), ending at 0x3FE00
 #   0x3FE00 our reset code (kernel/boot/reset.S) for running without an MCPX boot ROM
 OPEN_LOADER, OPEN_PAYLOAD, OPEN_VERSION, OPEN_KEYS, OPEN_RESET = 0x1000, 0x6000, 0x6020, 0x6040, BANK - 0x200
+UNIVERSAL_XCODES_16, UNIVERSAL_END = 0x6200, 0x7110  # boot/universal_layout.h: the 1.6 X-codes, then the kernel stream
 OPEN_FLASH = 0xFFFC0000
 
 
@@ -225,8 +226,13 @@ def key_block(states):
 def build_open(a):
     import zlib
     xcodes, loader, reset = (open(p, "rb").read() for p in (a.xcodes, a.loader, a.reset))
-    if len(xcodes) > OPEN_LOADER or len(loader) > OPEN_PAYLOAD - OPEN_LOADER or len(reset) != 0x200:
+    # A universal image's X-codes (boot/universal_layout.h) also hold the 1.6 program at 0x6200, after the key block: the file is UNIVERSAL_END long, empty
+    # from 0x1000 up to the 1.6 program (the 2BL, the payload header, the version record and the key block go there), and the kernel stream follows it.
+    universal = len(xcodes) > OPEN_LOADER
+    if (universal and len(xcodes) != UNIVERSAL_END) or len(loader) > OPEN_PAYLOAD - OPEN_LOADER or len(reset) != 0x200:
         sys.exit(f"open image parts do not fit: x-codes {len(xcodes):#x}, 2BL {len(loader):#x}, reset {len(reset):#x}")
+    if universal and any(xcodes[OPEN_LOADER:UNIVERSAL_XCODES_16]):
+        sys.exit("universal x-codes: bytes between 0x1000 and the 1.6 program")
     pe = open(a.kernel, "rb").read()
     data_end = OPEN_RESET
     image, data_init = flatten(pe, lambda n: OPEN_FLASH + ((data_end - n) & ~0xF), a.kernel_modules)
@@ -237,11 +243,19 @@ def build_open(a):
     packer = zlib.compressobj(9, zlib.DEFLATED, -15)
     packed = packer.compress(image) + packer.flush()
     kstart = (OPEN_KEYS + len(keys) + 0xF) & ~0xF
+    if universal:
+        if kstart > UNIVERSAL_XCODES_16:
+            sys.exit(f"universal image: the key block ends at {kstart:#x}, past the 1.6 X-codes at {UNIVERSAL_XCODES_16:#x}")
+        kstart = UNIVERSAL_END
     if kstart + len(packed) > dstart:
         sys.exit(f"kernel too large for the open image: {len(packed):#x} bytes packed, {dstart - kstart:#x} available")
 
     bank = bytearray(b"\xff" * BANK)
-    bank[:len(xcodes)] = xcodes
+    # The X-codes: a universal file's two programs only (0x0000-0x0FFF and from the 1.6 program on); the rest of the bank stays erased flash (0xFF) as in
+    # any image, under the 2BL, payload header and key block that follow.
+    bank[:OPEN_LOADER] = xcodes[:OPEN_LOADER]
+    if universal:
+        bank[UNIVERSAL_XCODES_16:UNIVERSAL_END] = xcodes[UNIVERSAL_XCODES_16:]
     bank[OPEN_LOADER:OPEN_LOADER + len(loader)] = loader
     bank[OPEN_PAYLOAD:OPEN_PAYLOAD + 24] = struct.pack("<6I", 0x504B584F, kstart, len(packed), len(image), OPEN_KEYS, len(keys))
     version = a.version_text.encode("ascii")

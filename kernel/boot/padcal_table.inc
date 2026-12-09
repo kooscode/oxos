@@ -1,7 +1,7 @@
 // NV2A memory pad calibration table (spec/stock/21 §3.3, §3.9), at the flash offset in header 0x7C, where the 2BL reads it (boot/bl.cpp).
 // Consoles 1.0-1.5: the table of the retail 4817, 5101, 5530 and 5713 images (byte for byte the same; 0x129 bytes). Rows are 19 bytes (A: bytes
 // 0x00-0x0F, B: 0x10-0x12), five per set. 1.6 (MCPXREVD5): the 5838 image's breakpoints only; its rows come from the EEPROM.
-#ifndef MCPXREVD5
+#ifndef PADCAL_TABLE_16
     // +0x00: breakpoints (A at bytes 2, 4, 6, 8, 10; B at 3, 5, 7, 9, 11)
     .byte 0x20, 0x4E, 0x4E, 0x3E, 0x56, 0x43, 0x5D, 0x4A, 0x64, 0x50, 0x6A, 0x55
     // +0x0C: row set 1: both board strap bits 18-19 set
