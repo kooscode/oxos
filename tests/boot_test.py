@@ -1066,12 +1066,19 @@ def handover_checks(mon, loader, kfd, boot_manager, dash_order=""):
         time.sleep(0.25)
     time.sleep(1)  # the kernel past its start-up's first steps, its own page tables in place
     flags = mon.read("titles::KernelFromDiskFlags")
-    # The splash's counters at the first title's start, before a quick reboot (the loader's start of XODK Dash) clears them.
+    # The splash's counters at the first title's start, before a quick reboot clears them (the loader's start of XODK Dash, or a listed dashboard that quits
+    # at once, can come within one poll): the last values read while KiQuickRebootCount was still 0. quick_reboot.S counts before it jumps and the counters
+    # are cleared after it, so values read before the count is seen to move are the first kernel's.
+    frames = full_ms = 0
     for _ in range(240):
-        if mon.read("titles::TitleLaunched"):
+        launched = mon.read("titles::TitleLaunched")
+        sample = mon.read("boot_splash::SplashFrames"), mon.read("boot_splash::SplashFullMs")
+        if mon.read("KiQuickRebootCount"):
+            break
+        frames, full_ms = sample
+        if launched:
             break
         time.sleep(0.1)
-    frames, full_ms = mon.read("boot_splash::SplashFrames"), mon.read("boot_splash::SplashFullMs")
     want = "\\Device\\Harddisk0\\Partition2\\" + (("OXOS\\apps\\oxos_boot_manager.xbe" if boot_manager else "OXOS\\apps\\xodk_dash.xbe") if loader
                                                     else "xboxdash.xbe")
     listed_stock = loader and "xboxdash" in dash_order.lower()
