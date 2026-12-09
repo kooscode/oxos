@@ -2,29 +2,23 @@ OXOS @VERSION@ - Open Xbox Operating System
 @BETA@BETA: a pre-release from the development branch, for trying new features
 @BETA@early; it can change before the release.
 
-INSTALL: OXOS FLASHED ON A MODCHIP
-1. Flash the BIOS image from OXOS\bios\ to your modchip; one image works on every
-   console, 1.0 to 1.6:
-     bios_v@VERSION@_256k.bin (256 KB bank) or bios_v@VERSION@.bin (1 MB bank)
-   (bios_1.6_v@VERSION@_256k.bin is the same image, kept under its old name.)
-2. Copy the whole OXOS folder to C:, so it becomes C:\OXOS (exFAT: /C/OXOS):
+FLASH TO A MODCHIP
+1. Flash OXOS\bios\bios_v@VERSION@_256k.bin (or the 1 MB bios_v@VERSION@.bin):
+   every console, 1.0 to 1.6.
+2. Copy the OXOS folder to C:, so it becomes C:\OXOS (exFAT: /C/OXOS):
      - hold X at boot, open the address shown in a browser, upload OXOS to C:
      - or start OXOS\apps\xodk_dash.xbe (XODK Dash) and copy it with any FTP client.
 
-INSTALL: OXOS AS AN XBE (A SOFTMOD, OR A MODCHIP WITH ANOTHER BIOS)
-No flashing: OXOS runs until the console is switched off. It needs a softmod or
-BIOS that starts homebrew, and a FATX disk.
-1. Copy the whole OXOS folder to C:, so it becomes C:\OXOS (FTP).
-2. Edit C:\OXOS\oxos_settings.ini to match your boot preferences: [dashboard]
-   (the dashboards OXOS starts) and [kernel_from_disk] (the OXOS image it boots).
-3. Start C:\OXOS\bios\oxos_v@VERSION@.xbe from your dashboard, or make your
-   softmod start it. Hold X or B during the OXOS splash as usual; the OXOS Boot
-   Manager's Live Update installs new releases (Kernel From Disk boots them).
+MODCHIP WITH ANY BIOS, OR SOFTMOD
+1. Copy the OXOS folder to C:, so it becomes C:\OXOS (FTP).
+2. Set your dashboards and boot preferences in C:\OXOS\oxos_settings.ini.
+3. Launch C:\OXOS\bios\oxos_v@VERSION@.xbe.
 
 UPDATING
-Copy the OXOS folder again, but keep the .ini files you changed:
-oxos_settings.ini, oxos_extensions.ini, extensions\oxos_trainers.ini,
-extensions\oxos_igs.ini; add this release's new sections to them.
+- Live Update: hold B while booting for SAFE MODE and use the OXOS Boot
+  Manager's LIVE UPDATE.
+- By hand: copy the OXOS folder to C:, keeping your own settings where needed,
+  then flash the new BIOS image or launch the new oxos_v@VERSION@.xbe.
 
 IN-GAME SHORTCUTS
 - LT + RT + BACK + BLACK: reset ("IN GAME RESET").

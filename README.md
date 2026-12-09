@@ -8,21 +8,22 @@ consoles, from a **fully open BIOS image**: no Microsoft code or boot-ROM dump i
 
 ## Try it
 
-**Original Xbox: OXOS flashed on a modchip**
+**Flash to a modchip**
 1. Download `oxos_vX.Y.Z.zip` from the [latest release](https://github.com/kooscode/oxos/releases/latest) and unzip it.
-2. Flash the BIOS image from `OXOS/bios/` (`bios_vX.Y.Z_256k.bin`, or the 1 MB `bios_vX.Y.Z.bin`): one image for every console, 1.0 to 1.6.
-3. Copy the whole `OXOS` folder to `C:\` (exFAT: `/C/`):
-   - Hold **X** at boot and upload OXOS folder from a browser ([OXOS File Manager](#oxos-file-manager)), or
-   - Launch `OXOS/apps/xodk_dash.xbe` from the browser if you want a fast FTP server to copy data
+2. Flash `OXOS/bios/bios_vX.Y.Z_256k.bin` (or the 1 MB `bios_vX.Y.Z.bin`): every console, 1.0 to 1.6.
+3. Copy the `OXOS` folder to `C:\`: hold **X** at boot to upload it from a browser ([OXOS File Manager](#oxos-file-manager)), or use XODK Dash's FTP
+   (`OXOS/apps/xodk_dash.xbe`).
 
-**Original Xbox: OXOS as an XBE (a softmod, or a modchip with another BIOS)**\
-No flashing: OXOS runs until the console is switched off. It needs a softmod or BIOS that starts homebrew, and a FATX disk.
+**Run as XBE (Modchip with any BIOS, or softmod)**
 1. Download `oxos_vX.Y.Z.zip` from the [latest release](https://github.com/kooscode/oxos/releases/latest) and unzip it.
-2. Copy the whole `OXOS` folder to `C:\OXOS` with your dashboard's FTP server.
-3. Edit `C:\OXOS\oxos_settings.ini` to match your boot preferences: `[dashboard]` lists the dashboards OXOS starts (as shipped `C:\evoxdash.xbe`,
-   then XODK Dash; list a softmod's exploited `C:\xboxdash.xbe` only if you mean it), `[kernel_from_disk]` the OXOS image it boots.
-4. Launch `C:\OXOS\bios\oxos_vX.Y.Z.xbe` from your dashboard, or have your softmod start it. As with OXOS in flash, hold **X** at the OXOS splash for
-   the File Manager, **B** for safe mode and the Boot Manager, whose Live Update installs new releases.
+2. Copy the `OXOS` folder to `C:\` over FTP.
+3. Set your dashboards and boot preferences in `C:\OXOS\oxos_settings.ini`.
+4. Launch `C:\OXOS\bios\oxos_vX.Y.Z.xbe`.
+
+**Updating**
+- **Live Update:** hold **B** while booting for SAFE MODE and use the OXOS Boot Manager's LIVE UPDATE.
+- **By hand:** copy the `OXOS` folder to `C:\`, keeping your own settings where needed, then flash the new BIOS image or launch the new
+  `oxos_vX.Y.Z.xbe`.
 
 **[xemu](https://xemu.app/) (Xbox Emulator)**
 1. Download `oxos_vX.Y.Z.zip` and `oxos_vX.Y.Z_xemu_disk.zip` from the [latest release](https://github.com/kooscode/oxos/releases/latest) and unzip both.
@@ -187,9 +188,29 @@ OXOS includes no games: make the images from discs you own.
 
 ## Developers
 - Build, test, debug, source layout: [`kernel/README.md`](kernel/README.md).
+- **Remote debugging** (`oxos_gdb`): breakpoints, steps, threads and memory in any title (retail ones too) and in the kernel, from gdb or VS Code
+  ([how](kernel/README.md#debugging-with-gdb-or-vs-code)):
+  - **Real console:** over the LAN (any modchip), or the serial port (Modxo, debug kit, SuperIO).
+  - **xemu:** the same over xemu's network; the kernel from power-on through xemu's gdb port (`make -C kernel run_gdb`).
+  - **Your XODK app:** F5 in VS Code builds it, copies it to the console or xemu and debugs it.
+- **Virtual pads** (`oxos_usb`): press a console's controller buttons from the PC, in any title, with no controller plugged in.
+- **Screenshots** of any title from the PC, and its debug text without stopping it.
 - Crash reports: [crash dumps](kernel/README.md#crash-dumps-the-consoles-memory-at-a-crash), read with each release's debug symbols.
 - Specifications: [`spec/`](spec/README.md); what OXOS adds and plans: [`spec/oxos_features.md`](spec/oxos_features.md).
 - Real-console testing: the [hardware-in-the-loop rig](docs/hwitl.md).
+
+<table>
+<tr>
+<td width="50%"><img width="100%" src="docs/xodk_vscode_remote_debugging.png" alt="VS Code stopped at a breakpoint in a title running on a console, debugged over the network, with the title's debug output below"></td>
+<td width="50%"><img width="100%" src="docs/xodk_vscode_virtual_controller.png" alt="XODK's Virtual Controller in VS Code plugged into a console's port 1, with the console in the XODK Consoles list"></td>
+</tr>
+<tr>
+<td align="center"><em>Remote debugging over the network</em></td>
+<td align="center"><em>Virtual pads: a console's controller from the PC</em></td>
+</tr>
+</table>
+
+Both from [XODK](https://github.com/kooscode/xodk)'s VS Code extension, which lists the consoles and xemus on the network.
 
 ## Not yet
 - Retail 1.0 – 1.3 consoles are untested (the Conexant encoder is tested on a 1.0 debug kit).
