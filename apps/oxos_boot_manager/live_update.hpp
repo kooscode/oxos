@@ -60,8 +60,8 @@ struct Status {
 // Asks GitHub for the releases (again, after a failure or a list). Nothing happens while a list or an install is under way.
 void StartListing();
 
-// Installs release; the 1.6's own image (bios_1.6_...) when xcalibur. Nothing happens while a list or an install is under way.
-void StartInstall(const Release &release, bool xcalibur);
+// Installs release (its bios_vX.Y.Z_256k.bin, on every console). Nothing happens while a list or an install is under way.
+void StartInstall(const Release &release);
 
 // Stops the download (nothing has been changed by then); later steps run to their end.
 void CancelInstall();

@@ -305,7 +305,7 @@ zip::Result BackUp(zip::Writer &backup)
     return zip::Result::SUCCESS;
 }
 
-void Install(Release release, bool xcalibur)
+void Install(Release release)
 {
     std::string error = StartNetwork();
     if (error.empty())
@@ -331,7 +331,8 @@ void Install(Release release, bool xcalibur)
             SetStep(InstallStage::CHECKING, static_cast<float>(static_cast<double>(progress.bytesDone) / static_cast<double>(total)));
             return true;
         });
-    std::string imageName = (xcalibur ? "bios_1.6_v" : "bios_v") + release.version + "_256k.bin";
+    // One image for every console (1.0 to 1.6): Kernel From Disk takes only its kernel (spec/oxos_internal/54 §13).
+    std::string imageName = "bios_v" + release.version + "_256k.bin";
     bool hasImage = false;
     if (opened == zip::Result::SUCCESS) {
         for (const zip::Entry &entry : reader.ListEntries())
@@ -401,7 +402,7 @@ void StartListing()
     std::thread(ListReleases).detach();
 }
 
-void StartInstall(const Release &release, bool xcalibur)
+void StartInstall(const Release &release)
 {
     {
         std::lock_guard<std::mutex> guard(lock);
@@ -416,7 +417,7 @@ void StartInstall(const Release &release, bool xcalibur)
         status.backedUp = false;
     }
     cancelled = false;
-    std::thread(Install, release, xcalibur).detach();
+    std::thread(Install, release).detach();
 }
 
 void CancelInstall()

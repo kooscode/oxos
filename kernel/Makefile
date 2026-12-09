@@ -378,12 +378,12 @@ release_zip: $(XODK_READY) $(XODK_DASH_XBE)
 	mkdir -p $(RELEASE_OXOS)/bios/debugger_symbols $(RELEASE_OXOS)/apps $(RELEASE_OXOS)/extensions $(RELEASE_OXOS)/trainers $(RELEASE_OXOS)/log $(RELEASE_OXOS)/cache
 	cp $(RELEASE_BUILD)/bios.bin $(RELEASE_OXOS)/bios/bios_v$(VERSION).bin
 	cp $(RELEASE_BUILD)/bios_256k.bin $(RELEASE_OXOS)/bios/bios_v$(VERSION)_256k.bin
-	# The same universal image under the 1.6 name too: Boot Managers of 0.6.9 and older install bios_1.6_vX.Y.Z_256k.bin on a 1.6 (spec/oxos_internal/54 §13).
+	# The same universal image under the 1.6 name too, a bridge for one release: the Boot Managers of 0.6.7 to 0.6.9 Live Update a 1.6 only from
+	# bios_1.6_vX.Y.Z_256k.bin; 0.6.10's installs bios_vX.Y.Z_256k.bin on every console (spec/oxos_internal/54 §13).
 	cp $(RELEASE_BUILD)/bios_256k.bin $(RELEASE_OXOS)/bios/bios_1.6_v$(VERSION)_256k.bin
 	mkdir -p $(RELEASE_OXOS)/bios/serial_debug_bios
 	cp $(RELEASE_SERIAL_BUILD)/bios.bin $(RELEASE_OXOS)/bios/serial_debug_bios/bios_v$(VERSION)_serial.bin
 	cp $(RELEASE_SERIAL_BUILD)/bios_256k.bin $(RELEASE_OXOS)/bios/serial_debug_bios/bios_v$(VERSION)_serial_256k.bin
-	cp $(RELEASE_SERIAL_BUILD)/bios_256k.bin $(RELEASE_OXOS)/bios/serial_debug_bios/bios_1.6_v$(VERSION)_serial_256k.bin
 	cp extensions/oxos_extensions.ini settings/oxos_title_patches.ini $(RELEASE_OXOS)/
 	# [kernel_from_disk]'s example file is this release's image (spec/oxos_internal/54 §2).
 	sed 's/bios_vX\.Y\.Z_256k\.bin/bios_v$(VERSION)_256k.bin/' settings/oxos_settings.ini > $(RELEASE_OXOS)/oxos_settings.ini

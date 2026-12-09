@@ -241,7 +241,7 @@ void InstallRelease(screen::View &view, const live_update::Release &release)
     bool again = screen::IsRunning(view, release) || screen::IsOnDisk(view, release);
     if (!Confirm(view, (again ? "Reinstall " : "Install ") + name + "?", "This overwrites your current settings.\nNew trainers are not installed."))
         return;
-    live_update::StartInstall(release, view.console.video == "XCALIBUR");
+    live_update::StartInstall(release);
     view.installing = true;
     for (;;) {
         view.update = live_update::GetStatus();
