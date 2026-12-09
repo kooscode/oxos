@@ -8,6 +8,7 @@
 #include <core/core.h>
 #include <titles/titles.h>
 #include <toasts/toasts.h>
+#include <boot_display/boot_mode_word.h>
 
 // Each encoder's tables have their own part of the boot-only data (spec/oxos_internal/18_boot_memory.md), first in it (right after the kept image, so the
 // Conexant's share its last page), each after a marker: the pages of the two encoders the console does not have are freed before the first title starts
@@ -758,34 +759,17 @@ static void EncoderStart(ULONG Mode) {
 }
 
 // --- OXOS's boot display (spec/stock/22 §7-8)
-// OXOS's own boot screens (splash, fatal error): the mode word the reference's boot animation would choose for this AV pack and video standard (spec/stock/22
-// §8.3; 4:3), so the encoder sends what the cable expects (component YPbPr on the HDTV pack, not composite). Standard: factory setting 0x103 bits 8-15 (1
-// NTSC-M, 2 NTSC-J, 3 PAL). Deviation (spec/oxos_internal/02_display_modes.md §7): on the HDTV pack the reference starts in 480i; OXOS uses 480p when the
-// user's video flags allow it, the mode titles and dashboards then choose, so the next 640x480 mode set (the boot video player, spec/oxos_internal/38 §4)
-// keeps the signal (user, 2026-11-17).
-// The user's video flags (EEPROM setting 8): 480p allowed.
-constexpr ULONG VIDEO_FLAG_480P = 0x80000;
-
+// OXOS's own boot screens (splash, fatal error): the mode word for this AV pack and video standard (shared/boot_display/boot_mode_word.h, which
+// oxos_loader.xbe shares). Standard: factory setting 0x103 bits 8-15; the user's video flags (setting 8) only for the HDTV pack.
 ULONG BootModeWord() {
     ULONG type, length, region = 0x00400100;
     ExQueryNonVolatileSetting(0x103, &type, &region, sizeof(region), &length);
-    bool pal = ((region >> 8) & 0xFF) == 3, japan = ((region >> 8) & 0xFF) == 2;
-    switch (HalBootSMCVideoMode & 7) {
-    case 0: // SCART
-        return pal ? 0x60030307 : japan ? 0x20010103 : 0x20010101;
-    case 1: { // HDTV (component): 480p when the user's video flags allow it (setting 8, bit 19, as titles choose), else the interlaced SD row
-        ULONG flags = 0;
+    return oxos::boot_display::BootModeWord(HalBootSMCVideoMode, (region >> 8) & 0xFF, [] {
+        ULONG flags = 0, type, length;
         if (ExQueryNonVolatileSetting(8, &type, &flags, sizeof(flags), &length) || length != sizeof(flags))
             flags = 0;
-        if (!pal && (flags & VIDEO_FLAG_480P))
-            return 0x88070701;
-        return pal ? 0x48030314 : 0x0801010D;
-    }
-    case 2: // VGA
-        return pal ? 0 : 0x88070701;
-    default: // composite, S-video, RF
-        return pal ? 0x44030307 : japan ? 0x04010103 : 0x04010101;
-    }
+        return (uint32_t)flags;
+    });
 }
 
 // The reference graphics library's device set-up as far as the display needs it (spec/stock/22 §7), in its order: every title repeats it before its first mode

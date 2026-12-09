@@ -7,10 +7,10 @@
 //   - KernelEntry(arg0, keys) called with cdecl. arg0 = 'OXOS' marks our key block (spec/stock/01 §1): no EEPROM key but the EEPROM HMAC states taken from
 //     XboxDev/cromwell at build time, and the retail certificate key.
 #include "bl.h"
-#include "inflate.h"
+#include <inflate/inflate.h>
 
-using xk_inflate::Inflate;
-using xk_inflate::Inflater;
+using oxos::inflate::Inflate;
+using oxos::inflate::Inflater;
 
 
 // The boot splash, copied into RAM for the kernel (spec/oxos_internal/00_boot_splash.md): "XKSPLASH" header (20 bytes)

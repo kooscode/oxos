@@ -43,8 +43,8 @@ volatile ULONG SplashSource;                   // 1 = drawn emblem, 2 = the vect
 volatile ULONG SplashStatus; // the scene: 0 = drawn, else why not (header 0x100+, 0x200 + the renderer's check)
 // The 2BL's copy of the scene in RAM (TakeSplashRecord), freed once it has been drawn.
 ULONG SplashRamPhysical, SplashRamSize;
-// Kernel From Disk (spec/oxos_internal/54 §4): the flashed kernel's splash frame, still on screen, handed over in its record (TakeHandedScreen). The memory
-// manager keeps its pages until this kernel's splash has copied it and shows its own frame.
+// A hand-over (spec/oxos_internal/54 §4, 55 §3): the frame still on screen, the flashed kernel's or the OXOS Loader's, named in its record
+// (TakeHandedScreen). The memory manager keeps its pages until this kernel's splash has copied it and shows its own frame.
 ULONG HandedScreenPhysical, HandedScreenBytes;
 
 // The hint, small and grey, centred at the bottom inside the part of the picture a TV shows: (X) = File Manager    (B) = Safe Mode (the buttons held at
@@ -139,8 +139,9 @@ static void NTAPI SplashThread(PVOID) {
         SplashSource = 1;
     }
     DrawSplashLabel(SplashImage);
-    // A kernel from disk: the flashed kernel's splash came first (spec/oxos_internal/54 §7): no fade, a shorter hold.
-    bool fromDisk = (titles::KernelFromDiskFlags & titles::KERNEL_FROM_DISK_HANDED_OVER) != 0;
+    // After a hand-over the picture is on screen already (spec/oxos_internal/54 §7, 55 §4): no fade. The hold is short only when the flashed kernel checked
+    // X and B (Kernel From Disk); after the OXOS Loader nothing did, so they can be held for the whole of it.
+    bool buttonsChecked = (titles::KernelFromDiskFlags & titles::KERNEL_FROM_DISK_BUTTONS_CHECKED) != 0;
     // The reference boot display (spec/stock/22 §7-8): device set-up, the AV pack's mode word, then the screen on.
     hardware::video::PrepareBootDisplay();
     graphics::ShowScreen(MmGetPhysicalAddress(SplashScreen));
@@ -190,8 +191,8 @@ static void NTAPI SplashThread(PVOID) {
     auto sinceMs = [](ULONGLONG from100ns) {
         return (ULONG)((KeQueryInterruptTime() - from100ns) / 10000);
     };
-    // 1. The fade from black (none for a kernel from disk: the flashed kernel's splash faded in).
-    for (ULONG ms; !fromDisk && (ms = sinceMs(shown)) < SPLASH_FADE_MS;) {
+    // 1. The fade from black (none over a handed picture: the flashed kernel's splash, or the loader's, is on screen).
+    for (ULONG ms; !handed && (ms = sinceMs(shown)) < SPLASH_FADE_MS;) {
         draw(ms * 256 / SPLASH_FADE_MS);
         sleepMs(SPLASH_FADE_MS - ms < SPLASH_FRAME_MS ? SPLASH_FADE_MS - ms : SPLASH_FRAME_MS);
     }
@@ -200,8 +201,8 @@ static void NTAPI SplashThread(PVOID) {
     // 2. The picture held: the controllers are set up (it blocks for a few hundred milliseconds), then read until the splash ends: X opens the File Manager
     // (spec/oxos_internal/32), B starts in safe mode (spec/oxos_internal/34 §3.3).
     gamepad::StartWatchingControllers();
-    // A kernel from disk shows its picture for 1.5 s: the flashed kernel checked X and B (spec/oxos_internal/54 §7).
-    ULONG showMs = fromDisk ? 1500 : SPLASH_SHOW_MS;
+    // After Kernel From Disk the picture stays 1.5 s: the flashed kernel checked X and B (spec/oxos_internal/54 §7).
+    ULONG showMs = buttonsChecked ? 1500 : SPLASH_SHOW_MS;
     if (ULONG ms = sinceMs(shown); ms < showMs)
         sleepMs(showMs - ms);
     gamepad::StopWatchingControllers();

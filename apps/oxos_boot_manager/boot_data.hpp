@@ -37,8 +37,9 @@ struct Image {
 
 struct Kernels {
     std::string flashVersion;  // the boot record's [flash] version
+    bool flashIsLoader = false; // [flash] loader = yes: the kernel the OXOS Loader started, in place of one in flash (spec 55 §5)
     std::string bootedVersion; // [booted] version
-    std::string bootedFrom;    // flash, disk or netboot
+    std::string bootedFrom;    // flash, disk, netboot or loader
     std::string bootedFile;    // the image, from disk
     bool bootedOnce = false;   // [booted] boot_once = yes
     std::string problem;       // why the chosen image could not be used, at the last boot ("FILE: reason")

@@ -1,8 +1,9 @@
 // Inflate (RFC 1951) for the open BIOS image's compressed kernel (spec/stock/01 §5). Canonical Huffman decoding one bit at a time: each user decodes once per
-// boot, so table speed-ups are not worth the code. Header-only with plain C++ types, so the 2BL (built without the kernel headers) can include it.
+// boot, so table speed-ups are not worth the code. Header-only with plain C++ types, so the 2BL (built without the kernel headers) can include it; the kernel
+// (Kernel From Disk) and oxos_loader.xbe unpack a disk image's kernel with it too (shared/kernel_handover).
 #pragma once
 
-namespace xk_inflate {
+namespace oxos::inflate {
 typedef unsigned char UCHAR;
 typedef unsigned short USHORT;
 typedef unsigned long ULONG;
@@ -188,4 +189,4 @@ inline bool Inflate(Inflater &s) {
     }
 }
 
-} // namespace xk_inflate
+} // namespace oxos::inflate

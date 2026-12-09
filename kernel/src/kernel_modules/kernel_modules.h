@@ -43,7 +43,8 @@ struct XK_KERNEL_MODULES {
     // (spec/oxos_internal/33).
     bool (*FindLaunchRedirect)(PCSZ Path, char *Target, ULONG TargetSize);
     // dashboard_resolver.cpp: loads the first of the dashboards oxos_settings.ini's [dashboard] lists that loads; false: none did (spec/oxos_internal/19).
-    // OnlyCheck: loads nothing, true when one of them is on the disk (§5).
+    // After the OXOS Loader with nothing listed (spec/oxos_internal/55 §4): the Boot Manager, then XODK Dash. OnlyCheck: loads nothing, true when one of them
+    // is on the disk (§5).
     bool (*LoadListedDashboard)(bool OnlyCheck);
     // title_patcher.cpp: this title's patch records from oxos_title_patches.ini, in pool memory the caller frees (*Records, *Size bytes); none: *Records
     // null (spec/oxos_internal/25 §3).

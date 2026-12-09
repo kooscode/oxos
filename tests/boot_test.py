@@ -1042,6 +1042,93 @@ def dash_checks(mon, evox=False, xbl=False, order=""):
     }, "M5e": launch_reason_checks(mon)}
 
 
+# Where --kfd and --loader put the image on C:.
+HANDOVER_IMAGE = "C:\\OXOS\\bios\\handover_test.bin"
+
+
+def handover_checks(mon, loader, kfd, boot_manager, dash_order=""):
+    """Kernel From Disk (spec/oxos_internal/54) or the OXOS Loader (spec/oxos_internal/55), or both: the loader starts its kernel, which takes the place of
+    the kernel in flash and boots the disk image as one would. The last kernel (the map is its own) was handed the console, then the dashboard ran: xemu's
+    after Kernel From Disk alone. After the loader never the Xbox dashboard (here the loader itself as C:\\xboxdash.xbe) as the fallback: with no [dashboard]
+    the OXOS Boot Manager when it is on the disk, else XODK Dash, each the first title (no quick reboot before it); a [dashboard] listing it is followed (the
+    loader then starts again and its loop guard starts XODK Dash); one listing only a missing dashboard gives the No Dashboard Found screen (code 13)."""
+    booted_from, want_flags = (3, 0x80000001) if kfd else (4, 0x80000006)
+    if loader and kfd:
+        want_flags = 0x80000005  # X and B checked, and the loader's start passed on
+    def physical(name):  # read where the kernel's image lies in RAM (virtual - 0x80000000): until the hand-over another kernel's mappings are in place
+        out = mon.hmp(f"xp/1wx {mon.addr(name) - 0x80000000:#x}")
+        return int(out.split(":")[1].split()[0], 16)
+    handed = False
+    for _ in range(480):  # the stock BIOS's boot, the loader, the hand-over: well within 2 minutes
+        handed = physical("titles::BootedFrom") == booted_from and physical("titles::KernelFromDiskFlags") & 0x80000000
+        if handed:
+            break
+        time.sleep(0.25)
+    time.sleep(1)  # the kernel past its start-up's first steps, its own page tables in place
+    flags = mon.read("titles::KernelFromDiskFlags")
+    # The splash's counters at the first title's start, before a quick reboot (the loader's start of XODK Dash) clears them.
+    for _ in range(240):
+        if mon.read("titles::TitleLaunched"):
+            break
+        time.sleep(0.1)
+    frames, full_ms = mon.read("boot_splash::SplashFrames"), mon.read("boot_splash::SplashFullMs")
+    want = "\\Device\\Harddisk0\\Partition2\\" + (("OXOS\\apps\\oxos_boot_manager.xbe" if boot_manager else "OXOS\\apps\\xodk_dash.xbe") if loader
+                                                    else "xboxdash.xbe")
+    listed_stock = loader and "xboxdash" in dash_order.lower()
+    no_dashboard = loader and dash_order and not listed_stock  # only missing dashboards listed
+    if listed_stock:
+        want = "\\Device\\Harddisk0\\Partition2\\OXOS\\apps\\xodk_dash.xbe"
+    dash = ""
+    for _ in range(240):
+        dash = image_file_name(mon) if mon.read("titles::TitleLaunched") else ""
+        if dash == want or (no_dashboard and mon.read("user_interface::FatalErrorCode") == 13):
+            break
+        time.sleep(0.25)
+    version = read_string(mon, "extensions::KernelVersionText", 24)
+    reboots = mon.read("KiQuickRebootCount")
+    error = mon.read("user_interface::FatalErrorCode")
+    # The splash (spec/oxos_internal/54 §7, 55 §4): both hand over the picture on screen, the flashed kernel's or the loader's, and the kernel continues from
+    # it without a fade (one frame: its own picture, with the X and B hint, over the handed one).
+    continued = frames == 1 and full_ms < 100
+    who = ("the OXOS Loader's kernel, as the kernel in flash" if kfd else "the OXOS Loader under a stock kernel") if loader else "the OXOS in flash"
+    giver = "loader's kernel" if loader and kfd else "loader" if loader else "flashed kernel"
+    return {
+        f"the image's kernel was handed the console by {who} (record flags {flags:#x})": bool(handed) and flags == want_flags,
+        f"its version says it came from the disk ({version})": "+kfd" in version,
+        f"its splash continued from the {giver}'s picture without a fade ({frames} frames, the full picture {full_ms} ms "
+        "after the screen came on)": continued,
+        **({f"[dashboard] lists only a missing dashboard: the No Dashboard Found screen (code {error}), not the Xbox dashboard": error == 13 and not dash}
+           if no_dashboard else
+           {f"the Xbox dashboard listed: it ran, then XODK Dash ({dash}, {reboots} quick reboots)": dash == want and reboots >= 1} if listed_stock else
+           {f"then {dash or 'nothing'} ran" + (f" first, the Xbox dashboard skipped ({reboots} quick reboots before it)" if loader else ""): dash == want
+            and (reboots == 0 or not loader)}),
+        "no exception": mon.read("core::LastExceptionVector") == 0xFFFFFFFF,
+    }
+
+
+def boot_record_checks(hdd_copy, loader, kfd, image):
+    """C:\\OXOS\\cache\\oxos_boot_info.ini after the run (spec/oxos_internal/54 §5, 55 §5): written by the OXOS in flash, or by the loader's kernel in its
+    place ([flash] with loader = yes)."""
+    raw = FATX(Qcow2(hdd_copy), "C").read_file("OXOS\\cache\\oxos_boot_info.ini")
+    text = raw.decode("latin-1") if raw else ""
+    sections, current = {}, None
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("[") and line.endswith("]"):
+            current = sections.setdefault(line[1:-1], {})
+        elif current is not None and "=" in line and not line.startswith(";"):
+            key, value = (part.strip() for part in line.split("=", 1))
+            current[key] = value
+    booted, flash = sections.get("booted", {}), sections.get("flash", {})
+    return {
+        f"[booted]: from = {booted.get('from')}, file = {booted.get('file')}, version = {booted.get('version')}":
+            booted.get("from") == ("disk" if kfd else "loader") and (booted.get("file", "").lower() == image.lower() if kfd else "file" not in booted)
+            and "+kfd" in booted.get("version", ""),
+        f"[flash]: version = {flash.get('version')}, loader = {flash.get('loader')}": bool(flash.get("version"))
+            and flash.get("loader") == ("yes" if loader else None),
+    }
+
+
 def fatal_checks(mon):
     for _ in range(240):  # the disk wait times out first
         if mon.read("user_interface::FatalErrorCode"):
@@ -1463,6 +1550,13 @@ def main():
     ap.add_argument("--redirect", action="store_true", help="--relaunch through C:\\OXOS\\oxos_settings.ini [launch_redirect]: "
                     "the relaunch must start the disc's redirected\\second.xbe (spec/oxos_internal/33 §6)")
     ap.add_argument("--hdd", help="qcow2 HDD image; a temporary copy is attached (the original is never written)")
+    ap.add_argument("--kfd", metavar="IMAGE", help="Kernel From Disk (spec/oxos_internal/54): --bios is the OXOS in flash, IMAGE another OXOS image put "
+                    "on --hdd and turned on in oxos_settings.ini; --map is IMAGE's")
+    ap.add_argument("--loader", metavar="XBE", help="the OXOS Loader (spec/oxos_internal/55, its OXOS image built in) as C:\\xboxdash.xbe of --hdd under "
+                    "--bios, a BIOS that starts unsigned XBEs (with --mcpx-rom); --loader-dash XODK Dash; with --kfd its kernel boots that image in turn. "
+                    "--map is the last kernel's")
+    ap.add_argument("--loader-dash", metavar="XBE")
+    ap.add_argument("--loader-boot-manager", metavar="XBE", help="--loader: the OXOS Boot Manager put on C: too")
     ap.add_argument("--keep-hdd", metavar="PATH", help="keep the disk copy after the run (as PATH), to inspect it")
     ap.add_argument("--serial", action="store_true", help="attach xemu's SuperIO and check the debug serial log")
     ap.add_argument("--iso-launch", metavar="LAUNCHER_XBE", help="boot an ISO launcher (XODK's isonator_launcher.xbe) with an image of --title on an exFAT disk")
@@ -1528,12 +1622,32 @@ def main():
             FATXWriter(q, "C").write_file("evoxdash.xbe", FATX(q, "C").read_file("xboxdash.xbe"))
             q.save(hdd_copy + ".new")
             os.replace(hdd_copy + ".new", hdd_copy)
-        if a.dash_order:  # C:\OXOS\oxos_settings.ini's [dashboard]: dashboard_1, dashboard_2, ... (spec/oxos_internal/19)
+        if a.dash_order and not (a.kfd or a.loader):  # C:\OXOS\oxos_settings.ini's [dashboard]: dashboard_1, dashboard_2, ... (spec/oxos_internal/19)
             q = Qcow2(hdd_copy)
             w = FATXWriter(q, "C")
             lines = "".join(f"dashboard_{i} = {p}\r\n" for i, p in enumerate(a.dash_order.split(","), 1))
             w.makedirs("OXOS")
             w.write_file("OXOS\\oxos_settings.ini", ("; boot_test.py --dash-order\r\n[dashboard]\r\n" + lines).encode())
+            q.save(hdd_copy + ".new")
+            os.replace(hdd_copy + ".new", hdd_copy)
+        if a.kfd or a.loader:  # the image (and the loader, XODK Dash) on C:, and [kernel_from_disk] naming the image
+            q = Qcow2(hdd_copy)
+            w = FATXWriter(q, "C")
+            w.makedirs("OXOS\\bios")
+            if a.kfd:
+                w.write_file(HANDOVER_IMAGE[3:], open(a.kfd, "rb").read())
+            if a.loader:
+                w.delete_entry("xboxdash.xbe")
+                w.write_file("xboxdash.xbe", open(a.loader, "rb").read())
+                w.makedirs("OXOS\\apps")
+                w.write_file("OXOS\\apps\\xodk_dash.xbe", open(a.loader_dash, "rb").read())
+                if a.loader_boot_manager:
+                    w.write_file("OXOS\\apps\\oxos_boot_manager.xbe", open(a.loader_boot_manager, "rb").read())
+            settings = ("; boot_test.py\r\n[kernel_from_disk]\r\nkernel_from_disk_enabled = " + ("yes" if a.kfd else "no")
+                        + f"\r\nkernel_from_disk_file = {HANDOVER_IMAGE}\r\n")
+            if a.dash_order:
+                settings += "[dashboard]\r\n" + "".join(f"dashboard_{i} = {p}\r\n" for i, p in enumerate(a.dash_order.split(","), 1))
+            w.write_file("OXOS\\oxos_settings.ini", settings.encode())
             q.save(hdd_copy + ".new")
             os.replace(hdd_copy + ".new", hdd_copy)
     open(cfg, "w").write(
@@ -1577,6 +1691,11 @@ def main():
         elif a.blank_hdd:
             results = blank_disk_fatal_checks(mon, 2 if a.foreign else 1, a.blank_marker if a.blank_marker is not None else a.countdown,
                                               pad if a.x_at_error else None)
+        elif a.kfd or a.loader:
+            results = {("loader + kernel from disk" if a.kfd else "loader") if a.loader else "kernel from disk": handover_checks(mon, bool(a.loader),
+                                                                                                                                  bool(a.kfd),
+                                                                                                                                  bool(a.loader_boot_manager),
+                                                                                                                                  a.dash_order or "")}
         elif a.dash:
             results = dash_checks(mon, a.evox, a.xbl, a.dash_order or "")
         elif a.kept_cache_format:
@@ -1619,8 +1738,12 @@ def main():
         passed = fatal_code > 4 and bool(history & (1 << (fatal_code - 5)))
         print(f"  [{'PASS' if passed else 'FAIL'}] M5f: EEPROM error history bit {fatal_code - 5} (word {history:#06x})")
         ok &= passed
+    if (a.kfd or a.loader) and os.path.exists(hdd_copy):  # xemu has written the disk back
+        for name, passed in boot_record_checks(hdd_copy, bool(a.loader), bool(a.kfd), HANDOVER_IMAGE).items():
+            print(f"  [{'PASS' if passed else 'FAIL'}] boot record: {name}")
+            ok &= passed
     if ok and a.hdd and not a.dash and not a.relaunch and not a.udf and not a.encoder and not a.iso_launch \
-            and not a.upload:  # the self-test's files; an upload run has none
+            and not a.upload and not a.kfd and not a.loader:  # the self-test's files; an upload run has none
         for name, passed in {**disk_checks(hdd_copy), **lba48_disk_checks(Qcow2(hdd_copy), Qcow2(a.hdd))}.items():
             print(f"  [{'PASS' if passed else 'FAIL'}] disk: {name}")
             ok &= passed

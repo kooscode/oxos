@@ -58,6 +58,7 @@ Flash OXOS **0.6.7 or newer once**: later releases boot from the hard disk and i
   - **BOOT:** Choose any OXOS kernel to boot at power up from HDD.
   - **SETTINGS** and **EXTENSIONS:** turn OXOS's features and extensions on and off.
   - **FTP:** starts XODK Dash for Fast FTP Server.
+- **No modchip:** on a softmodded console, or to try OXOS without flashing: copy the `OXOS` folder to `C:\` and start `C:\OXOS\bios\oxos_vX.Y.Z.xbe` from your dashboard. X, B, Kernel From Disk and Live Update then work as with OXOS in flash, until the console is switched off.
 - **Forks:** If forked OXOS, you can edit `C:\OXOS\oxos_settings.ini` and set `live_update_repo` to point to your own repo
 
 ## OXOS Highlights

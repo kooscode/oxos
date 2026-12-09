@@ -147,13 +147,15 @@ CXX_SRCS := $(filter-out $(if $(filter 0,$(TRACE_IMPORTS)),src/titles/title_trac
 # the kernel.
 KERNEL_MODULES_SRCS := $(wildcard modules/*.cpp) $(wildcard $(ROOT)/shared/ini_file/*.cpp)
 ASM_SRCS := $(filter-out $(if $(filter 0,$(TRACE_IMPORTS)),src/arch/trace.S),$(wildcard src/*/*.S))
+# The kernel hand-over's trampoline, shared with oxos_loader.xbe (shared/kernel_handover, spec/oxos_internal/54 §4, 55).
+SHARED_ASM_SRCS := $(ROOT)/shared/kernel_handover/handover_trampoline.S
 # The boot self-tests: test code in tests/kernel_self_tests, compiled into SELFTEST=1 kernels only.
 SELF_TESTS_DIR := $(ROOT)/tests/kernel_self_tests
 SELFTEST_SRCS := $(if $(filter 0,$(SELFTEST)),,$(wildcard $(SELF_TESTS_DIR)/*.cpp))
 # Objects: $(BUILD)/<folder>/<file>.obj for src/, $(BUILD)/shared/<folder>/<file>.obj for shared/, $(BUILD)/modules/<file>.obj for modules/.
 KERNEL_OBJECT = $(patsubst modules/%.cpp,$(BUILD)/modules/%.obj,\
                 $(patsubst $(ROOT)/shared/%.cpp,$(BUILD)/shared/%.obj,$(patsubst src/%.cpp,$(BUILD)/%.obj,$(1))))
-OBJS := $(call KERNEL_OBJECT,$(CXX_SRCS)) $(ASM_SRCS:src/%.S=$(BUILD)/%.obj) \
+OBJS := $(call KERNEL_OBJECT,$(CXX_SRCS)) $(ASM_SRCS:src/%.S=$(BUILD)/%.obj) $(SHARED_ASM_SRCS:$(ROOT)/shared/%.S=$(BUILD)/shared/%.obj) \
         $(SELFTEST_SRCS:$(SELF_TESTS_DIR)/%.cpp=$(BUILD)/kernel_self_tests/%.obj)
 
 all: $(BUILD)/oxoskrnl.exe
@@ -161,6 +163,8 @@ all: $(BUILD)/oxoskrnl.exe
 # Boot-only code (spec/oxos_internal/18_boot_memory.md): these files may call one another's boot-only functions.
 BOOT_OBJS := splash.obj,card.obj,network.obj,ip.obj,mdns.obj,tcp.obj,webserver.obj,webpage.obj
 BOOT_OBJS := $(BOOT_OBJS),host_controller.obj,devices.obj,gamepad.obj,file_manager_screen.obj,vector_renderer.obj,ac97.obj
+# Kernel From Disk copies the hand-over trampoline (shared/kernel_handover/handover_trampoline.S, boot-only data) into its staging memory.
+BOOT_OBJS := $(BOOT_OBJS),kernel_from_disk.obj
 # ... and the boot-only functions kept code calls during a cold boot, before the pages are freed, or that a kept file defines for the boot-only code.
 BOOT_ENTRIES := boot_splash::StartSplash,boot_splash::WaitForSplash,webserver::Start,webserver::Stop
 BOOT_ENTRIES := $(BOOT_ENTRIES),user_interface::NoDashboardError
@@ -221,6 +225,10 @@ $(BUILD)/kernel_self_tests/%.obj: $(SELF_TESTS_DIR)/%.cpp $(KERNEL_HEADERS) $(wi
 $(BUILD)/%.obj: src/%.S $(COMPILER_STAMP)
 	@mkdir -p $(dir $@)
 	$(CC) $(ASFLAGS) -c $< -o $@
+
+$(BUILD)/shared/%.obj: $(ROOT)/shared/%.S $(COMPILER_STAMP)
+	@mkdir -p $(dir $@)
+	$(CC) $(ASFLAGS) -DOXOS_KERNEL -c $< -o $@
 
 $(COMPILER_STAMP):
 	@mkdir -p $(dir $@)
@@ -320,7 +328,8 @@ $(BOOT)/reset.bin: boot/reset.S boot/universal_layout.h $(COMPILER_STAMP)
 
 # The 2BL: start.S and bl.cpp, and in NETBOOT=1 images netboot.cpp (the network boot).
 BL_NETBOOT := $(if $(filter 1,$(NETBOOT)),$(BOOT)/netboot.o)
-$(BOOT)/bl.bin: boot/start.S boot/bl.cpp boot/bl.h boot/universal_layout.h boot/netboot.cpp boot/bl.ld boot/inflate.h $(ROOT)/shared/network/network_card.h $(COMPILER_STAMP)
+$(BOOT)/bl.bin: boot/start.S boot/bl.cpp boot/bl.h boot/universal_layout.h boot/netboot.cpp boot/bl.ld $(ROOT)/shared/inflate/inflate.h \
+                $(ROOT)/shared/network/network_card.h $(COMPILER_STAMP)
 	@mkdir -p $(dir $@)
 	$(CC) $(BOOT_FLAGS) -c boot/start.S -o $(BOOT)/start.o
 	$(CXX) $(BOOT_FLAGS) -std=c++23 -c boot/bl.cpp -o $(BOOT)/bl.o
@@ -354,7 +363,7 @@ release:
 # xodk_dash.xbe with its xodk_dash.ini, taken from the pinned XODK download, user 2026-11-30; the ini with C:\OXOS added as title_folder2), the settings
 # (oxos_settings.ini with the boot video on, oxos_title_patches.ini), the OXOS boot video in OXOS\boot_videos\ (splash/oxos_boot_video.mpg), the extensions
 # OXOS ships (oxos_extensions.ini listing them: the in-game shortcuts on, the trainers off), the trainer pack in OXOS\trainers\ and the folders the kernel
-# makes; beside it README.txt (how to install: settings/release_readme.txt, the version filled in, Windows line ends), OXOS's licence (LICENSE, GPL-2.0) and the third-party notices, XODK's
+# makes, and in OXOS\bios\ also oxos_vVERSION.xbe (the OXOS Loader, for a console without OXOS in its flash); beside it README.txt (how to install: settings/release_readme.txt, the version filled in, Windows line ends), OXOS's licence (LICENSE, GPL-2.0) and the third-party notices, XODK's
 # among them (XODK_LICENSES\: XODK's own licence XODK_LICENSE, XODK_THIRD_PARTY.md listing what its programs link, and the licence
 # texts). XODK itself (the SDK) is not in the zip.
 # The SDK is its own zip, and so are the debug symbols (oxos_vVERSION_debug_symbols.zip, tools/make_debug_symbols.py: every kernel's and shipped extension's
@@ -385,6 +394,7 @@ release_zip: $(XODK_READY) $(XODK_DASH_XBE)
 	cp $(ROOT)/third_party/xbox_trainers/trainers/*.etm $(RELEASE_OXOS)/trainers/
 	cp $(OXOS_BOOT_VIDEO_XBE) $(RELEASE_OXOS)/apps/oxos_boot_video.xbe
 	cp $(OXOS_BOOT_MANAGER_XBE) $(RELEASE_OXOS)/apps/oxos_boot_manager.xbe
+	cp $(OXOS_LOADER_XBE) $(RELEASE_OXOS)/bios/oxos_v$(VERSION).xbe
 	cp $(XODK_DASH_SDK)/xodk_dash.xbe $(XODK_DASH_DIR)/xodk_dash.ini $(RELEASE_OXOS)/apps/
 	cp $(ROOT)/LICENSE $(ROOT)/THIRD_PARTY_NOTICES.md $(RELEASE_DIST)/zip/
 	cp -r $(XODK_SDK)/LICENSES $(RELEASE_DIST)/zip/XODK_LICENSES
@@ -493,6 +503,33 @@ test_mcpx: $(HDD_FETCH)
 	$(MAKE) BUILD=$(RELEASE_BUILD) SELFTEST=0 $(RELEASE_BUILD)/bios.bin
 	python3 -I $(ROOT)/tests/boot_test.py --bios $(RELEASE_BUILD)/bios.bin --mcpx-rom $(MCPX_ROM) \
 	    --map $(RELEASE_BUILD)/oxoskrnl.map --hdd $(HDD_IMAGE) --no-disc --dash
+
+# Kernel From Disk (spec/oxos_internal/54): the release kernel in flash hands the console to another OXOS image on the disk (a build of its own with another
+# version, so the two kernels differ), which starts the dashboard; the boot record names both.
+HANDOVER_TEST_BUILD := $(OUT)/handover_test
+test_kernel_from_disk: $(HDD_FETCH)
+	$(MAKE) BUILD=$(RELEASE_BUILD) SELFTEST=0 $(RELEASE_BUILD)/bios.bin
+	$(MAKE) BUILD=$(HANDOVER_TEST_BUILD) SELFTEST=0 VERSION=0.0.1 $(HANDOVER_TEST_BUILD)/bios_256k.bin
+	python3 -I $(ROOT)/tests/boot_test.py --bios $(RELEASE_BUILD)/bios.bin $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) \
+	    --map $(HANDOVER_TEST_BUILD)/oxoskrnl.map --hdd $(HDD_IMAGE) --no-disc --kfd $(HANDOVER_TEST_BUILD)/bios_256k.bin
+
+# The OXOS Loader (apps/oxos_loader, spec/oxos_internal/55) under a kernel that is not OXOS: STOCK_BIOS, a BIOS that starts unsigned XBEs (your own, never in
+# the repo; a modified 4627 BIOS), with the MCPX boot ROM it needs (STOCK_MCPX_ROM), starts the loader (the release image built in) as C:\xboxdash.xbe; its
+# kernel takes the console and, never starting the Xbox dashboard after the loader, starts the OXOS Boot Manager. Then the same with Kernel From Disk turned on
+# and no Boot Manager on the disk: the loader's kernel boots the other build's image as a kernel in flash would, which starts XODK Dash. Then [dashboard]
+# listing the Xbox dashboard (followed: the loader again, whose loop guard starts XODK Dash), and listing only a missing one (No Dashboard Found).
+test_oxos_loader: $(HDD_FETCH) $(XODK_READY)
+	$(if $(and $(STOCK_BIOS),$(STOCK_MCPX_ROM)),,$(error test_oxos_loader needs STOCK_BIOS=... and STOCK_MCPX_ROM=...))
+	$(MAKE) oxos_loader oxos_boot_manager
+	$(MAKE) BUILD=$(HANDOVER_TEST_BUILD) SELFTEST=0 VERSION=0.0.1 $(HANDOVER_TEST_BUILD)/bios_256k.bin
+	python3 -I $(ROOT)/tests/boot_test.py --bios $(STOCK_BIOS) --mcpx-rom $(STOCK_MCPX_ROM) --map $(RELEASE_BUILD)/oxoskrnl.map --hdd $(HDD_IMAGE) \
+	    --no-disc --loader $(OXOS_LOADER_XBE) --loader-dash $(XODK_DASH_SDK)/xodk_dash.xbe --loader-boot-manager $(OXOS_BOOT_MANAGER_XBE)
+	python3 -I $(ROOT)/tests/boot_test.py --bios $(STOCK_BIOS) --mcpx-rom $(STOCK_MCPX_ROM) --map $(HANDOVER_TEST_BUILD)/oxoskrnl.map --hdd $(HDD_IMAGE) \
+	    --no-disc --loader $(OXOS_LOADER_XBE) --loader-dash $(XODK_DASH_SDK)/xodk_dash.xbe --kfd $(HANDOVER_TEST_BUILD)/bios_256k.bin
+	python3 -I $(ROOT)/tests/boot_test.py --bios $(STOCK_BIOS) --mcpx-rom $(STOCK_MCPX_ROM) --map $(RELEASE_BUILD)/oxoskrnl.map --hdd $(HDD_IMAGE) \
+	    --no-disc --loader $(OXOS_LOADER_XBE) --loader-dash $(XODK_DASH_SDK)/xodk_dash.xbe --dash-order 'C:\xboxdash.xbe'
+	python3 -I $(ROOT)/tests/boot_test.py --bios $(STOCK_BIOS) --mcpx-rom $(STOCK_MCPX_ROM) --map $(RELEASE_BUILD)/oxoskrnl.map --hdd $(HDD_IMAGE) \
+	    --no-disc --loader $(OXOS_LOADER_XBE) --loader-dash $(XODK_DASH_SDK)/xodk_dash.xbe --dash-order 'C:\evoxdash.xbe'
 
 # Dashboard phase: a build without self-tests, booted without a disc, so C:\xboxdash.xbe is launched.
 test_dash: $(HDD_FETCH)
@@ -927,7 +964,15 @@ OXOS_BOOT_MANAGER_DIR := $(ROOT)/apps/oxos_boot_manager
 OXOS_BOOT_MANAGER_XBE := $(APPS_BUILD)/apps/oxos_boot_manager/xbox/default.xbe
 oxos_boot_manager: $(XODK_READY)
 	$(XODK_ENV) $(MAKE) -C $(OXOS_BOOT_MANAGER_DIR) -j8 $(if $(VERSION),VERSION=$(VERSION))
-apps: oxos_boot_video oxos_boot_manager xodk_dash
+
+# The OXOS Loader (apps/oxos_loader, spec/oxos_internal/55), OXOS\bios\oxos_vVERSION.xbe in the release zip: OXOS on a console without OXOS in its flash, the release
+# image built in. VERSION (make release) is the release it belongs to.
+OXOS_LOADER_DIR := $(ROOT)/apps/oxos_loader
+OXOS_LOADER_XBE := $(APPS_BUILD)/apps/oxos_loader/xbox/default.xbe
+oxos_loader: $(XODK_READY)
+	$(MAKE) BUILD=$(RELEASE_BUILD) SELFTEST=0 $(RELEASE_BUILD)/bios_256k.bin
+	$(XODK_ENV) $(MAKE) -C $(OXOS_LOADER_DIR) -j8 LOADER_IMAGE=$(abspath $(RELEASE_BUILD)/bios_256k.bin) $(if $(VERSION),VERSION=$(VERSION))
+apps: oxos_boot_video oxos_boot_manager oxos_loader xodk_dash
 
 # The OXOS test video (spec/oxos_internal/38 §6), made from OXOS's own boot splash: its picture (splash/oxos_splash.svg, drawn by tools/vsplash) fading in and
 # out over 8 s with a 440 Hz tone, in the boot video format (16:9 at 848x480 with the 640x480 picture in its middle; MPEG-2 video, MP2 sound at 48 kHz). The
@@ -969,7 +1014,8 @@ test_crash_dump: $(HDD_FETCH)
 # The full regression run (tests/README.md, "Regression run"): the host unit tests and every xemu phase above, one after another, with one summary in
 # build/regression/. MCPX_ROM=... is used for test_mcpx only (skipped without it); ONLY=test_exfat,test_iso runs some phases.
 regression:
-	python3 -I $(ROOT)/tools/regression.py $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) $(if $(ONLY),--only $(ONLY))
+	python3 -I $(ROOT)/tools/regression.py $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) $(if $(STOCK_BIOS),--stock-bios $(STOCK_BIOS)) \
+	    $(if $(STOCK_MCPX_ROM),--stock-mcpx-rom $(STOCK_MCPX_ROM)) $(if $(ONLY),--only $(ONLY))
 
 # The same session on the reference BIOS (A/B comparison; your own BIOS and boot ROM, never committed). Its own state directory: the stock kernel signs saves
 # with keys OXOS does not have, so the two cannot share saves.
@@ -980,4 +1026,4 @@ run_stock: $(PLAY_FETCH)
 clean:
 	rm -rf $(OUT)
 
-.PHONY: all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test_crash_dump test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_usb test_memory test_gdb test_gdb_extension test_gdb_network regression extensions release_zip xodk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher apps xodk_dash oxos_boot_video oxos_boot_manager oxos_intro_video test_boot_video test_iso iso_disc run_iso xodk_app_debug
+.PHONY: all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test_crash_dump test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_usb test_memory test_gdb test_gdb_extension test_gdb_network test_kernel_from_disk test_oxos_loader regression extensions release_zip xodk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher apps xodk_dash oxos_boot_video oxos_boot_manager oxos_loader oxos_intro_video test_boot_video test_iso iso_disc run_iso xodk_app_debug

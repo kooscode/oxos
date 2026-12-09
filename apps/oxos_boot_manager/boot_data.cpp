@@ -136,6 +136,7 @@ Kernels ReadKernels() {
     ini::Document info;
     if (ini::Document::LoadFile(BOOT_INFO_INI, &info) == ini::Result::SUCCESS) {
         k.flashVersion = info.GetStringValue("flash", "version", "");
+        k.flashIsLoader = info.GetBoolValue("flash", "loader", false);
         k.bootedVersion = info.GetStringValue("booted", "version", "");
         k.bootedFrom = info.GetStringValue("booted", "from", "");
         k.bootedFile = info.GetStringValue("booted", "file", "");

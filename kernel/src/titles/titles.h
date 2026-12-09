@@ -64,8 +64,10 @@ bool IsNetbootTitlePage(ULONG pfn);
 // disk kernel takes the record it is handed (KernelEntry's third argument) at its entry.
 constexpr ULONG KERNEL_FROM_DISK_HANDED_OVER = 0x80000000; // KernelFromDiskFlags: this kernel was handed the console by a flashed kernel
 constexpr ULONG KERNEL_FROM_DISK_BUTTONS_CHECKED = 1;      // the flashed kernel checked X and B (neither was held)
+constexpr ULONG KERNEL_FROM_DISK_LOADER = 2;               // the OXOS Loader started this kernel (spec/oxos_internal/55): it acts as the kernel in flash
+constexpr ULONG KERNEL_FROM_DISK_STARTED_BY_LOADER = 4;    // the OXOS Loader started OXOS at this power-on: never the stock dashboard (spec 55 §4)
 extern volatile ULONG KernelFromDiskFlags;
-enum : ULONG { BOOTED_FROM_FLASH = 1, BOOTED_FROM_NETBOOT = 2, BOOTED_FROM_DISK = 3 };
+enum : ULONG { BOOTED_FROM_FLASH = 1, BOOTED_FROM_NETBOOT = 2, BOOTED_FROM_DISK = 3, BOOTED_FROM_LOADER = 4 };
 extern ULONG BootedFrom;                  // where this kernel came from at its cold boot: BOOTED_FROM_*
 void TakeBootRecords(ULONG Argument);     // kernel entry, cold boot: the hand-over record or the 2BL's boot source
 UCHAR *PrepareKernelFromDisk();           // while the splash shows: the image unpacked, or null

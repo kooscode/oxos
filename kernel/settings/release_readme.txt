@@ -9,6 +9,13 @@ INSTALL
      - hold X at boot, open the address shown in a browser, upload OXOS to C:
      - or start OXOS\apps\xodk_dash.xbe (XODK Dash) and copy it with any FTP client.
 
+NO MODCHIP, OR TRY IT WITHOUT FLASHING
+1. Copy the whole OXOS folder to C:, so it becomes C:\OXOS (FTP).
+2. Start C:\OXOS\bios\oxos_v@VERSION@.xbe from your dashboard (or a copy of
+   it anywhere), or make your softmod start it. OXOS runs until the console is
+   switched off: hold X or B during its splash as usual, and the OXOS Boot
+   Manager's Live Update installs new releases (Kernel From Disk boots them).
+
 UPDATING
 Copy the OXOS folder again, but keep the .ini files you changed:
 oxos_settings.ini, oxos_extensions.ini, extensions\oxos_trainers.ini,

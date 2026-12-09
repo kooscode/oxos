@@ -1,17 +1,19 @@
 # 54. Kernel From Disk: the OXOS in flash boots an OXOS image from the hard disk
 
-Status: phases 1 and 2 implemented 2026-12-05 (phase 2: §12). Code: `kernel/src/titles/kernel_from_disk.cpp` (the choice, the image check, the hand-over, the boot record's lines),
-`kernel/src/arch/kernel_from_disk.S` (the trampoline), `kernel/modules/kernel_settings.cpp` and `kernel/modules/boot_info.cpp` (the settings and the boot
+Status: phases 1 and 2 implemented 2026-12-05 (phase 2: §12). Code: `kernel/src/titles/kernel_from_disk.cpp` (the choice, the hand-over, the boot record's lines),
+`shared/kernel_handover/` (the image check and staging, `kernel_handover.h`; the trampoline, `handover_trampoline.S`; the bus masters stopped,
+`bus_masters.h`, which the quick reboot's `KiQuickRebootQuiesce` also runs), `kernel/modules/kernel_settings.cpp` and `kernel/modules/boot_info.cpp` (the settings and the boot
 record, kernel modules), `shared/ini_file/settings_ini.cpp` (`[kernel_from_disk]`) and `shared/ini_file/ini_file.cpp` (`ReplaceSection`), `kernel/boot/bl.cpp`
 (the boot source record), `tools/mkbios.py` (the version record), the splash's and the display's parts in `kernel/src/boot_splash/splash.cpp` and
-`kernel/src/hardware/video/video.cpp`. Tests: host unit tests (`tests/unit/test_settings_ini.cpp`, `test_ini_file.cpp`); xemu and the consoles (§10).
+`kernel/src/hardware/video/video.cpp`. Tests: host unit tests (`tests/unit/test_settings_ini.cpp`, `test_ini_file.cpp`, `test_kernel_handover.cpp`);
+`make test_kernel_from_disk` (xemu); the consoles (§10).
 
 ## 1. What it is
 The OXOS kernel in the modchip's flash (the **flashed kernel**) boots an OXOS BIOS image kept as a file on the hard disk (the **disk kernel**), so a new OXOS
 release needs a file copy instead of a reflash. The flashed kernel stays the console's recovery kernel: X at power-on for its File Manager, B for safe mode
 on it, and it boots itself whenever the chosen image cannot be used.
 
-OXOS is not a softmod and does not run on consoles without a modchip: only OXOS's own flashed kernel loads disk kernels. The user chooses the kernel; there is
+Kernel From Disk is the flashed kernel's: only OXOS's own kernel in flash loads disk kernels this way. The user chooses the kernel; there is
 no automatic fallback to another image (user, 2026-12-05).
 
 | Phase | What | Status |
@@ -41,7 +43,7 @@ kernel_from_disk_file = C:\OXOS\bios\bios_v0.6.7_256k.bin
 In `titles::LaunchAtColdBoot`, boot-only code, after the OXOS folders, the kernel modules' cache and the cache partitions:
 | Step | Condition | Outcome |
 |---|---|---|
-| 1 | this kernel was itself handed over (§4), or netbooted (§5.1) | no Kernel From Disk |
+| 1 | this kernel was itself handed over by a flashed kernel (§4), or netbooted (§5.1) | no Kernel From Disk |
 | 2 | `kernel_from_disk_enabled` is not `yes` | no Kernel From Disk |
 | 3 | read the file (at most 1 MiB) while the splash shows | not read: the image cannot be used |
 | 4 | the payload header `'OXKP'` at 0x6000 and its sizes fit the file; the version record `'OXKV'` at 0x6020 is there (§6); the kernel stream inflates to exactly its size into staging memory (contiguous, 16-64 MB) and is a PE with ImageBase 0x80010000 | a check fails: the image cannot be used |
@@ -70,7 +72,7 @@ In `titles::LaunchAtColdBoot`, boot-only code, after the OXOS folders, the kerne
    | 0x2000 | the image's key block |
    | 0x2400 | the hand-over record (below) |
    | 0x3000 | the unpacked kernel, then the image's splash |
-2. **The record** (`KERNEL_FROM_DISK_RECORD`):
+2. **The record** (`oxos::kernel_handover::RECORD`):
    | Field | Value |
    |---|---|
    | Magic, Self, Version | `'OXKF'`, its own physical address, 1 |
@@ -81,12 +83,13 @@ In `titles::LaunchAtColdBoot`, boot-only code, after the OXOS folders, the kerne
    | DisplayMode, DisplayCr25 | the last full mode change's mode word and CR25 timing bits |
 3. **Stop everything:** the splash frame stays on screen unless a copy would write over it (then the screen goes off); the boot marks are closed (the disk
    kernel must not report this boot as stopped in start-up); raise to HIGH_LEVEL, interrupts off, `KiQuickRebootQuiesce()` (every bus master stopped, as
-   at a quick reboot: spec/stock/29 §2); the staging's 4 MB region is mapped at its own address through the page directory's self-map (0xC0300000).
-4. **The trampoline** (`arch/kernel_from_disk.S`, copied into the staging page so it is not overwritten by the copies): loads its own GDT and reloads the
-   segments (never the flashed kernel's descriptors); paging off, CR3 = 0; the copies (the kernel to 0x10000, page 2, the splash to 0xC00000); the 2BL's
-   page directory at 0xF000 (`boot/bl.cpp` `BlMain`: 0-256 MB identity and at 0x80000000 with 4 MB pages, 0x300 the directory itself, the NV2A registers
-   uncached, the top 4 MB); `wbinvd`; `clts` (the running kernel's lazy FPU switching leaves CR0.TS set, and `fninit` would then fault with no usable IDT
-   and reset the console); `fninit`; CR4 |= 0x610, CR3 = 0xF000, CR0 = 0x80010031, as the 2BL; `KernelEntry('OXOS', keys, record)`.
+   at a quick reboot: spec/stock/29 §2; `shared/kernel_handover/bus_masters.h`); the staging's 4 MB region is mapped at its own address through the page
+   directory's self-map (0xC0300000).
+4. **The trampoline** (`shared/kernel_handover/handover_trampoline.S`, copied into the staging page so it is not overwritten by the copies): loads its own
+   GDT and reloads the segments (never the flashed kernel's descriptors); paging off, CR3 = 0; the copies (the kernel to 0x10000, page 2, the splash to
+   0xC00000); the 2BL's page directory at 0xF000 (`boot/bl.cpp` `BlMain`: 0-256 MB identity and at 0x80000000 with 4 MB pages, 0x300 the directory itself,
+   the NV2A registers uncached, the top 4 MB); `wbinvd`; `clts` (the running kernel's lazy FPU switching leaves CR0.TS set, and `fninit` would then fault
+   with no usable IDT and reset the console); `fninit`; CR4 |= 0x610, CR3 = 0xF000, CR0 = 0x80010031, as the 2BL; `KernelEntry('OXOS', keys, record)`.
 5. **The disk kernel's entry:** `KernelEntry`'s third argument is read only when it is inside 1-64 MB, 4-aligned, with the magic, its own address and the
    version (a 2BL leaves stack contents there). With a record (`titles::TakeBootRecords`, before the memory manager reuses page 2 or the staging memory):
    - the boot flags come from the record; `InitSmcColdBoot` reads only the AV pack (the flashed kernel took the SMC's events and scratch bits, and opened the
@@ -164,6 +167,7 @@ the version, then after a `+` how the build runs (user, 2026-12-05): `kfd` from 
 | host unit tests: `[kernel_from_disk]` (off by default, the file, unknown drive, last key counts), `ReplaceSection` (other sections kept, a missing one added, CR LF, any case, the first of two, too small) | pass |
 | xemu, serial flashed kernel `DEV+s`, image `0.6.7+s` in `C:\OXOS\bios\`: on | hand-over, the disk kernel shows `0.6.7+kfds`, the dashboard; boot record `[booted] from = disk` |
 | xemu: off; file missing; an image from before Kernel From Disk; B held | the flashed kernel boots itself (B: safe mode); boot record `from = flash`, with the problem when on |
+| `make test_kernel_from_disk`: the release kernel in flash, another build (`0.0.1`) as the image, no buttons held | hand-over (record flags 0x80000001), the disk kernel shows `0.0.1+kfd`, the dashboard; boot record `[flash]` and `[booted] from = disk` (2026-12-08) |
 | `test_memory` (release) | 16 212 pages |
 | hardware (the 1.6 by netboot, its flash's 2BL in charge) | §10.1 |
 

@@ -584,10 +584,16 @@ void DrawCard(const View &view, float t, float slide)
     auto oxos = [](const std::string &version) {
         return version.empty() ? std::string("UNKNOWN") : "OXOS " + UpperCase(version);
     };
-    bool fromFlash = k.bootedFrom == "flash";
-    y = DrawService(inner, y, innerWidth, "FLASHED KERNEL", fromFlash ? Lamp::ON : Lamp::OFF,
+    // The kernel that started first: the one in flash, or the OXOS Loader's in its place (spec 55); active when it booted itself.
+    bool fromLoader = k.bootedFrom == "loader";
+    bool fromFlash = k.bootedFrom == "flash" || fromLoader;
+    y = DrawService(inner, y, innerWidth, k.flashIsLoader ? "LOADER KERNEL" : "FLASHED KERNEL", fromFlash ? Lamp::ON : Lamp::OFF,
                     {ServiceLine{oxos(k.flashVersion), fromFlash ? TEXT : DIM_TEXT}}, t);
-    std::string source = k.bootedFrom == "disk" ? "DISK" : k.bootedFrom == "netboot" ? "NETBOOT" : k.bootedFrom == "flash" ? "FLASH" : "UNKNOWN";
+    std::string source = k.bootedFrom == "disk"      ? "DISK"
+                         : k.bootedFrom == "netboot" ? "NETBOOT"
+                         : k.bootedFrom == "flash"   ? "FLASH"
+                         : fromLoader                ? "OXOS LOADER"
+                                                     : "UNKNOWN";
     if (k.bootedOnce)
         source += " (ONCE)";
     y = DrawService(inner, y, innerWidth, "ACTIVE KERNEL", Lamp::ON, {ServiceLine{oxos(k.running), TEXT}, ServiceLine{"SOURCE: " + source, LIGHT_GREEN}}, t);
@@ -799,7 +805,7 @@ void DrawKernelsTab(const View &view, float t, float slide)
             badge("DEFAULT", GREEN);
         if (IsBooted(view, index))
             badge("ACTIVE", LIGHT_GREEN);
-        std::string detail = image ? image->name : std::string("kernel saved in flash");
+        std::string detail = image ? image->name : std::string(view.kernels.flashIsLoader ? "kernel in the OXOS Loader" : "kernel saved in flash");
         DrawText(rowX + 28, y + 15, 1, DIM_TEXT, ShortenText(detail, room - 6));
     }
     canvas::SetClip(nullptr);
@@ -1412,7 +1418,7 @@ bool IsBooted(const View &view, int row)
     const boot_data::Image *image = RowImage(view, row);
     if (view.kernels.bootedFrom == "disk")
         return image && UpperCase(image->path) == UpperCase(view.kernels.bootedFile);
-    return !image && view.kernels.bootedFrom == "flash";
+    return !image && (view.kernels.bootedFrom == "flash" || view.kernels.bootedFrom == "loader");
 }
 
 // --- Opening and closing

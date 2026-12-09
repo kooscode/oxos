@@ -39,12 +39,12 @@ static const char *const HelpNoDisk[] = {
     nullptr,
 };
 
-// Codes 13-20 (the title says it: No Dashboard Found): where the kernel looked, oxos_settings.ini's dashboards and then the stock one (titles/title_loader.cpp,
-// spec/oxos_internal/19), and the way to the File Manager (error_screens.cpp, NoDashboardError).
+// Codes 13-20 (the title says it: No Dashboard Found): where the kernel looked, oxos_settings.ini's dashboards (or, with none listed, the stock one:
+// titles/title_loader.cpp, spec/oxos_internal/19), and the way to the File Manager (error_screens.cpp, NoDashboardError).
 static const char *const HelpNoDashboard[] = {
     "No dashboard could be loaded.",
-    "Check C:\\OXOS\\oxos_settings.ini",
-    "or add the default C:\\xboxdash.xbe.",
+    "List one under [dashboard] in",
+    "C:\\OXOS\\oxos_settings.ini.",
     "",
     "[ Press  X  to launch Web File Manager ]", // the X drawn as the button (graphics::DrawText)
     nullptr,

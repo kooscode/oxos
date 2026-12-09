@@ -27,6 +27,8 @@ Each phase boots xemu on a copy of the default hard disk (the xemu-dashboard ima
 | `make test_gdb_extension` | the same with `oxos_gdb.xos` on the release kernel, through `tools/gdb_bridge.py` (spec oxos_internal/51 §3; about 15 s) |
 | `make test_gdb_network` | the same over xemu's network, no bridge (spec oxos_internal/52; about 15 s) |
 | `make test_crash_dump` | crash dumps (spec oxos_internal/53): oxos_gdb with save_crash_dump = yes and the test extension crash_now on xemu's FATX disk: a bug check, the next boot keeping it under its crash's date and time, an exception, the rotation; the dump read back and opened in gdb, and `tools/oxos_crash_dump.py report` with the build's debug symbols naming the crash's source line (about 6 minutes) |
+| `make test_kernel_from_disk` | Kernel From Disk (spec oxos_internal/54): the release kernel in flash hands the console to another build's image on the disk; its version, the dashboard, the boot record |
+| `make test_oxos_loader` | the OXOS Loader (spec oxos_internal/55) under `STOCK_BIOS`, a BIOS of your own that starts unsigned XBEs (a modified 4627 one), with the boot ROM it needs (`STOCK_MCPX_ROM`): the hand-over to the release image, the loader's loop guard starting XODK Dash, the boot record |
 | `make test_memory` | the memory the kernel gives a title (its free pages and its own), with and without the "limit to 64 MB" flag; `MEMORY=128`, `MEMORY_BIOS=...` |
 | `make image_test` / `run_image_test` | the image test title ([`image_test_title/`](image_test_title/README.md)); not in the regression |
 
@@ -37,7 +39,7 @@ kernel xodk`) and cmake, flex, bison; `test_boot_video` ffmpeg and the PC's X di
 `make regression` (in `kernel/`): the host unit tests, then every phase above (about 20 minutes).
 - Goes on after a failure; one summary (result, checks, time per phase) and each phase's log in `build/regression/`.
 - Fails when any phase fails or `test_memory` reports fewer than 16 212 pages given to a title on 64 MB (stock: 16 216, spec oxos_internal/18 §7).
-- `MCPX_ROM=...` adds `test_mcpx`; `ONLY=test_exfat,test_iso` runs some phases.
+- `MCPX_ROM=...` adds `test_mcpx`; `STOCK_BIOS=... STOCK_MCPX_ROM=...` adds `test_oxos_loader`; `ONLY=test_exfat,test_iso` runs some phases.
 - `make release` runs only the unit tests and `test_dash`.
 - Run it on request and after a large change (file systems, memory, boot, the title loader, quick reboot, many files).
 

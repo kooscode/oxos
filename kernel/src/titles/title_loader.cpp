@@ -507,7 +507,7 @@ volatile ULONG DashboardLaunchData[3]; // diagnostics: {type, reason, code} as l
 
 // The dashboard (spec/oxos_internal/19_dashboard_choice.md): the ones C:\OXOS\oxos_settings.ini's [dashboard] lists, in order (the dashboard resolver module,
 // kernel/modules/dashboard_resolver.cpp; not in safe mode, nor without the kernel modules), then the Xbox dashboard, C:\xboxdash.xbe, as the stock kernel
-// starts it.
+// starts it. Never the Xbox dashboard after the OXOS Loader (spec/oxos_internal/55 §4): the module has its own last choices then.
 constexpr char STOCK_DASHBOARD[] = "\\Device\\Harddisk0\\Partition2\\xboxdash.xbe";
 // Safe mode's dashboard (B held at power-on): the OXOS Boot Manager, before the Xbox dashboard (spec/oxos_internal/54 §12.2).
 constexpr char BOOT_MANAGER[] = "\\Device\\Harddisk0\\Partition2\\OXOS\\apps\\oxos_boot_manager.xbe";
@@ -529,7 +529,8 @@ static_assert(sizeof(LAUNCH_DATA_PAGE) == 0x1000);
 static void LaunchDashboard() {
     if (extensions::SafeMode && NT_SUCCESS(LoadImage(BOOT_MANAGER, TRUE)))
         return;
-    if ((kernel_modules::Modules && kernel_modules::Modules->LoadListedDashboard(false)) || NT_SUCCESS(LoadImage(STOCK_DASHBOARD, TRUE)))
+    bool stockAllowed = !(KernelFromDiskFlags & KERNEL_FROM_DISK_STARTED_BY_LOADER);
+    if ((kernel_modules::Modules && kernel_modules::Modules->LoadListedDashboard(false)) || (stockAllowed && NT_SUCCESS(LoadImage(STOCK_DASHBOARD, TRUE))))
         return;
     if (!KiQuickRebootFlag) {
         auto ldp = (LAUNCH_DATA_PAGE *)LaunchDataPage;
@@ -547,12 +548,13 @@ static void LaunchDashboard() {
     HalReturnToFirmware(4);
 }
 
-// Whether a dashboard is on the disk: one oxos_settings.ini lists (not in safe mode, nor without the kernel modules), or C:\xboxdash.xbe. Every launch
-// checks it first, so a title never starts on a console it could not return from (spec/oxos_internal/19 §5).
+// Whether a dashboard is on the disk: one oxos_settings.ini lists (not in safe mode, nor without the kernel modules), or C:\xboxdash.xbe (not after the OXOS
+// Loader). Every launch checks it first, so a title never starts on a console it could not return from (spec/oxos_internal/19 §5).
 static bool IsDashboardOnDisk() {
     if (extensions::SafeMode && io::PathExists(BOOT_MANAGER))
         return true;
-    return (kernel_modules::Modules && kernel_modules::Modules->LoadListedDashboard(true)) || io::PathExists(STOCK_DASHBOARD);
+    bool stockAllowed = !(KernelFromDiskFlags & KERNEL_FROM_DISK_STARTED_BY_LOADER);
+    return (kernel_modules::Modules && kernel_modules::Modules->LoadListedDashboard(true)) || (stockAllowed && io::PathExists(STOCK_DASHBOARD));
 }
 
 // Made where PrepareToEnterTitle would move it before the next title: made at the top of memory (MmAllocateContiguousMemory), it sat there, persisted, from
