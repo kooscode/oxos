@@ -74,6 +74,9 @@ void SetTransportFacts(const TRANSPORT_FACTS &Facts);
 // The console's RAM in bytes: no memory read through the GPU's view of it (0xF0000000 + an address) past its end, and no `monitor display` frame buffer
 // that ends past it (a read there locks the console up: screen_capture.h FitsInMemory).
 void SetMemorySize(uint32_t Bytes);
+// The console's widescreen setting (the EEPROM's video flags), read before any stop: a stop cannot use the SMBus. `monitor display` reports it, so a
+// screenshot tool can show 16:9 a 480-line frame a title draws anamorphic: a 480p mode word says nothing about it (spec/oxos_internal/51 §6.3).
+void SetWidescreenSetting(bool Widescreen);
 // The stub's functions, for the port's AttachDebugger.
 const OXOS_DEBUGGER &Debugger();
 // Stops here, as at a breakpoint, until gdb resumes the target: a cold boot waiting for gdb (GDB_WAIT=1). Announcement goes to the host as plain text first

@@ -97,7 +97,8 @@ The picture on screen as a PNG, at once (no `launch_delay`; the toast's box is o
    when the pool has no 64 KB). Nothing frame-sized: a title's memory is not taken.
 2. **The title held still:** `oxos_title_pause(TRUE)` (export 416, API 1.3): the kernel suspends the title's threads as before a launch (spec 22 §9.3),
    not the caller's, and waits 50 ms for each to stop. Interrupts, DPCs and the kernel's threads go on, so the GPU finishes what it was given (unlike the
-   debugger's all-stop, spec 51 §6.3); the title's sound loops what it last queued until it goes on.
+   debugger's all-stop, spec 51 §6.3). `oxos_igs` 1.1.2 (2026-12-08) also holds the title's sound until just before the resume (`shared/sound_hold`,
+   spec 49 §1.3): it no longer loops what it last queued, a buzz.
    - **The display held too** (2026-12-07, user: "if a screenshot request comes in before a video switch, the video mode switch should wait until
      screenshot is done and vice versa"): the kernel has one display lock, for a mode change (`AvSetDisplayMode`) or a picture (`oxos_title_pause`, from
      the pause to the resume). Each waits, at passive level (1 ms sleeps), while the other has it: a mode change under way finishes before the pause,

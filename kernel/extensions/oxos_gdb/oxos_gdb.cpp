@@ -19,7 +19,7 @@ static BOOLEAN ExtensionStart(void);
 static void ExtensionRunLoop(void);
 static void ExtensionTerminate(void);
 
-OXOS_DEFINE_EXTENSION(.Name = "oxos_gdb", .Version = "1.2.1", .Start = ExtensionStart, .RunLoop = ExtensionRunLoop, .Terminate = ExtensionTerminate);
+OXOS_DEFINE_EXTENSION(.Name = "oxos_gdb", .Version = "1.2.2", .Start = ExtensionStart, .RunLoop = ExtensionRunLoop, .Terminate = ExtensionTerminate);
 
 // The state page: what outlives a launch.
 struct GDB_STATE {
@@ -242,6 +242,33 @@ static void PercentEncode(const char *Text, char *Out, size_t OutSize) {
     Out[n] = 0;
 }
 
+// The video mode of the kernel's last mode change (AvSendTVEncoderOption 0x0D: the mode word, spec/stock/17 §2): its name (480i, 576i, 480p, 720p,
+// 1080i, vga; off with none) and its aspect, as `monitor display` reports it (the widescreen bit, and 720p and 1080i always 16:9). Only reads: no stop.
+static int WidescreenSetting = -1; // the console's widescreen setting (EEPROM video flags), read at the title's start: 1 on, 0 off, -1 not read
+
+static void DescribeVideoMode(char *Out, uint32_t Size) {
+    ULONG mode = 0;
+    AvSendTVEncoderOption(nullptr, 0x0D, 0, &mode);
+    if (!mode) {
+        snprintf(Out, Size, "video=off ");
+        return;
+    }
+    ULONG modeClass = mode >> 30, encoderRow = mode & 0x7F;
+    const char *name = modeClass == 0 ? "480i" : modeClass == 1 ? "576i" : modeClass == 3 ? "vga"
+                       : encoderRow == 1 ? "480p" : encoderRow == 2 ? "720p" : encoderRow == 3 ? "1080i" : nullptr;
+    if (!name) {
+        Out[0] = 0; // an HD row no reference mode word uses: not known
+        return;
+    }
+    bool wide = (mode & 0x10000000) || (modeClass == 2 && encoderRow != 1);
+    snprintf(Out, Size, "video=%s video_aspect=%s ", name, wide ? "16:9" : "4:3");
+}
+
+// The console's widescreen setting for the status line, which widescreen titles follow in 480-line modes whose mode word does not say so.
+static const char *DescribeWidescreenSetting() {
+    return WidescreenSetting < 0 ? "" : WidescreenSetting ? "widescreen_setting=on " : "widescreen_setting=off ";
+}
+
 // The status line (Out, Size with its zero): discovery's answer and `monitor info`'s (spec/oxos_internal/52 §4.5). Its length, 0 when it does not fit.
 static uint32_t BuildStatusLine(char *Out, uint32_t Size) {
     char address[16] = "";
@@ -259,12 +286,16 @@ static uint32_t BuildStatusLine(char *Out, uint32_t Size) {
         gdb_stub::network_transport::PeerAddressText(peer, sizeof(peer));
     else if (attached)
         strlcpy(peer, "serial", sizeof(peer));
+    // The video words go before the title's: a tool reads everything after ` title=` as the path (it can hold spaces).
+    char video[40];
+    DescribeVideoMode(video, sizeof(video));
     int n = snprintf(Out, Size,
                      "oxos_gdb name=%s ip=%s mac=%02X:%02X:%02X:%02X:%02X:%02X port=%u transport=%s attached=%d peer=%s waiting=%d held=%d "
-                     "ram_mb=%lu kernel=%s title_id=%s title_name=%s title=%s",
+                     "ram_mb=%lu kernel=%s %s%stitle_id=%s title_name=%s title=%s",
                      HostName, address, DebugMac[0], DebugMac[1], DebugMac[2], DebugMac[3], DebugMac[4], DebugMac[5], TcpPort,
                      BothTransports ? "both" : NetworkRunning ? "network" : "serial", attached ? 1 : 0, peer, session.WaitAtTitle ? 1 : 0,
-                     gdb_stub::IsHeld() ? 1 : 0, MemoryMegabytes, oxos_kernel_version(), titleId, titleName, TitlePath);
+                     gdb_stub::IsHeld() ? 1 : 0, MemoryMegabytes, oxos_kernel_version(), video, DescribeWidescreenSetting(), titleId, titleName,
+                     TitlePath);
     return n > 0 && (uint32_t)n < Size ? (uint32_t)n : 0;
 }
 
@@ -434,6 +465,13 @@ static BOOLEAN ExtensionStart(void) {
     if (NT_SUCCESS(MmQueryStatistics(&memory))) {
         gdb_stub::SetMemorySize(memory.TotalPhysicalPages * 4096);
         MemoryMegabytes = memory.TotalPhysicalPages / 256;
+    }
+    // The console's widescreen setting, for `monitor display`: the EEPROM's video flags (user setting 8), bit 0x00010000, as the dashboard sets it.
+    constexpr ULONG VIDEO_FLAGS_SETTING = 8, VIDEO_FLAG_WIDESCREEN = 0x00010000;
+    ULONG settingType = 0, videoFlags = 0, settingLength = 0;
+    if (NT_SUCCESS(ExQueryNonVolatileSetting(VIDEO_FLAGS_SETTING, &settingType, &videoFlags, sizeof(videoFlags), &settingLength))) {
+        WidescreenSetting = (videoFlags & VIDEO_FLAG_WIDESCREEN) ? 1 : 0;
+        gdb_stub::SetWidescreenSetting(WidescreenSetting);
     }
     BothTransports = both;
     oxos_on_title_loaded(RememberTitle, nullptr);

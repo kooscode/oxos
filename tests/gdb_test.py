@@ -416,6 +416,8 @@ def run(a, work, report):
                    " title_id=" in answer and " title_name=" in answer, answer)
             report("discovery: the title held at its start for gdb (waiting=1 held=1), no gdb attached yet (attached=0 peer=)",
                    " attached=0 peer= waiting=1 held=1 " in answer, answer)
+            report("discovery: the video mode, before the title's words (video=... video_aspect=..., spec/oxos_internal/52 §4.5)",
+                   re.search(r" video=(off|(480i|576i|480p|720p|1080i|vga) video_aspect=(16:9|4:3))( widescreen_setting=(on|off))? title_id=", answer) is not None, answer)
         elif a.bridge:  # gdb's side as on the Modxo rig: gdb_bridge.py between gdb and the serial port
             gdb_port, bridge_log = free_port(), os.path.join(work, "bridge.log")
             bridge = subprocess.Popen([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "gdb_bridge.py"),
@@ -510,13 +512,15 @@ def run(a, work, report):
         lines_before = len(stub.lines)
         answer = stub.command(b"qRcmd," + b"display".hex().encode())
         display = [line for line in stub.lines[lines_before:] if line.startswith("framebuffer ")]
-        shown = re.fullmatch(r"framebuffer (none|0x[0-9a-f]+ width \d+ height \d+ pitch \d+ format (X8R8G8B8|R5G6B5|X1R5G5B5) gpu (idle|busy put 0x[0-9a-f]+ get 0x[0-9a-f]+ status 0x[0-9a-f]+))", display[-1].rstrip()) \
-            if display else None
+        # Then the aspect and (oxos_gdb) the console's widescreen setting; after `none`, the registers read.
+        shown = re.fullmatch(r"framebuffer (none( start 0x[0-9a-f]+ .*)?|0x[0-9a-f]+ width \d+ height \d+ pitch \d+ format (X8R8G8B8|R5G6B5|X1R5G5B5) gpu "
+                             r"(idle|busy put 0x[0-9a-f]+ get 0x[0-9a-f]+ status 0x[0-9a-f]+) aspect (16:9|4:3)( widescreen_setting (on|off))?)",
+                             display[-1].rstrip()) if display else None
         report("monitor display: the frame buffer's address, size, pitch and format", answer == b"OK" and shown is not None,
                display[-1].rstrip() if display else "no line")
         if display:
             print(f"    {display[-1].rstrip()}", flush=True)
-        if shown and shown.group(2):  # a screenshot tool's read: the first pixels through the GPU's view, 0xF0000000 + the address
+        if shown and shown.group(3):  # a screenshot tool's read: the first pixels through the GPU's view, 0xF0000000 + the address
             pixels = stub.command(b"m%x,40" % (0xF0000000 + int(display[-1].split()[1], 16)))
             report("monitor display: its pixels readable at 0xF0000000 + the address", len(pixels) == 128 and not pixels.startswith(b"E"), pixels[:16])
             if a.network:  # a screenshot's read speed (informational): 256 KB of the frame in the largest 'm' reads the stub takes

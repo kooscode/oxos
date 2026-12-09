@@ -13,7 +13,7 @@ static BOOLEAN ExtensionStart(void);
 static void ExtensionRunLoop(void);
 static void ExtensionTerminate(void);
 
-OXOS_DEFINE_EXTENSION(.Name = "oxos_igs", .Version = "1.1.1", .Start = ExtensionStart, .RunLoop = ExtensionRunLoop, .Terminate = ExtensionTerminate);
+OXOS_DEFINE_EXTENSION(.Name = "oxos_igs", .Version = "1.1.2", .Start = ExtensionStart, .RunLoop = ExtensionRunLoop, .Terminate = ExtensionTerminate);
 
 // --- The shortcuts, read from oxos_igs.ini at each start (each title's launch)
 

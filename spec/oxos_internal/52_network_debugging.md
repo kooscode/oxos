@@ -140,11 +140,17 @@ For PCs that cannot resolve `NAME.local` (no mDNS on the PC) and for tools that 
   finds them all.
 - **Answer:** one line of ASCII to the sender's address and port, from port 2161:
   `oxos_gdb name=NAME ip=A.B.C.D mac=XX:XX:XX:XX:XX:XX port=2159 transport=network|both|serial attached=0|1 peer=A.B.C.D|serial| waiting=0|1 held=0|1
-  ram_mb=64|128 kernel=VERSION title_id=4D530064 title_name=Halo%202 title=PATH`.
+  ram_mb=64|128 kernel=VERSION video=MODE video_aspect=16:9|4:3 widescreen_setting=on|off title_id=4D530064 title_name=Halo%202 title=PATH`.
   `mac` is the debugger's (the console's with bit 0 of its last byte set), `attached` the ATTACHED bit and `waiting` the WAIT_FOR_GDB bit of spec 51 §3.5
   (the setting: `wait_for_gdb`, or `monitor wait`), `kernel` `oxos_kernel_version()`. `peer` (2026-12-07) is the attached gdb's address, `serial` when it
   talks over the serial port, empty while none is attached; `held` (2026-12-07) is 1 while the target is stopped and held for gdb (a title waiting at its
-  start for gdb, a bug check), as opposed to the setting; `ram_mb` (2026-12-07) the console's RAM, the end of what a screenshot may read (spec 51 §6.3). A
+  start for gdb, a bug check), as opposed to the setting; `ram_mb` (2026-12-07) the console's RAM, the end of what a screenshot may read (spec 51 §6.3).
+  `video` (2026-12-08, `oxos_gdb` 1.2.2, for XODK's console list) is the mode of the kernel's last mode change, read without a stop
+  (`AvSendTVEncoderOption` 0x0D, the mode word, spec/stock/17 §2): `480i` (525-line SD), `576i` (625-line SD), `480p`, `720p`, `1080i` (HD class, encoder
+  row 1, 2, 3), `vga`, or `off` (no mode set); `video_aspect` the same as `monitor display`'s `aspect` (the widescreen bit 28, and 720p and 1080i always
+  16:9); both left out for a mode word no reference title sends, and `video_aspect` with `video=off`. `widescreen_setting` the console's widescreen
+  setting, as `monitor display` reports it (spec 51 §6.3), which widescreen titles follow at 480p without saying so in the mode word. They come before
+  `title_id`. A
   tool's own `monitor info` over gdb's protocol finds itself attached (its packets attach it). `title_id` (8 hex digits) and `title_name` come from the running title's XBE certificate (the title-loaded event; the
   name as plain text, a character outside ASCII as `?`), both empty before this launch's title is loaded; `title_name` is percent-encoded (a space, `%` and
   anything outside printable ASCII as `%XX`, so `Halo 2` reads `Halo%202`) (2026-11-29, for XODK's console list). `title` comes last and runs to the

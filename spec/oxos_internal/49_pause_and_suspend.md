@@ -42,9 +42,14 @@ would loop its last fraction of a second (a buzz) until resumed.
 | Part | At pause | At resume |
 |---|---|---|
 | AC'97 PCM and S/PDIF output (CR 0xFEC0011B / 0xFEC0017B) | run bit cleared, the rest of the channel state kept (BDBAR, CIV, LVI) | the saved CR written back |
-| APU (0xFE800000) | its output paused: to be found which register halts the voice processor or the global processor without losing their state (spec stock/25 §4 and the REA study of the stock audio bring-up name the global processor's reset and the counter mode; a reset loses state) | let run again |
+| APU (0xFE800000) | its sample counter stopped: the setup engine's control 0x2000, bits 3-4 (the counter's mode) cleared; the APU then mixes no more frames and keeps its state (found in the suspend pilot, 2026-11-30) | the mode bits set again |
 | The codec | never touched: no reset, no register access (spec 46, and the 2026-11-23 sound loop: a hold and release of the codec's cold reset wedged it about one time in 13, and a codec register read with no codec answering hangs the console) | nothing |
 A title's sound interrupt (APU, IRQ 5; AC'97, IRQ 6) may fire once more while it is being stopped; its routine runs in title code (§1.5).
+**Built (2026-12-08, `shared/sound_hold`):** `oxos_igs` 1.1.2's screenshot, around its `oxos_title_pause` (spec 48 §3.5; in the extension, not the kernel:
+in the kernel's pause it cost titles a page), and every debugger stop (spec 51 §6) hold the
+sound this way: only when an AC'97 output plays (its run bit set, the register not all ones); the APU's counter first, then the outputs' run bits; released
+in reverse, setting only the bits the hold cleared. The user heard the buzz during screenshots (2026-12-08: "while threads are paused it sometimes makes a
+lot of noise because audio is also stuck").
 
 ### 1.4 Time
 Games measure time with `KeTickCount`, `KeQueryPerformanceCounter` / `KeQueryInterruptTime` and the CPU's time-stamp counter. After a pause of two minutes

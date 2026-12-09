@@ -14,9 +14,10 @@ namespace {
 
 // The registers for a mode: Pitch in bytes split into CR13 / CR19 / CR25 as the kernel writes them (spec/oxos_internal/02 §2a).
 DISPLAY_REGISTERS MakeRegisters(uint32_t Start, uint32_t Width, uint32_t Height, uint32_t Pitch, uint8_t Depth, uint32_t GeneralControl) {
-    uint32_t p8 = Pitch / 8;
-    return {Start, Width - 1, Height - 1, GeneralControl, (uint8_t)(p8 & 0xFF), (uint8_t)((p8 >> 3) & 0xE0), (uint8_t)((p8 >> 6) & 0x20),
-            (uint8_t)(0x80 | Depth)};
+    uint32_t p8 = Pitch / 8, hde = Width / 8 - 1, vde = Height - 1; // the CRTC scanning the same width and lines as the output
+    return {Start, Width - 1, Height - 1, GeneralControl, (uint8_t)(p8 & 0xFF), (uint8_t)((p8 >> 3) & 0xE0), (uint8_t)(((p8 >> 6) & 0x20) | ((vde >> 9) & 0x02)),
+            (uint8_t)(0x80 | Depth), (uint8_t)(hde & 0xFF), (uint8_t)((hde >> 7) & 0x02), (uint8_t)(vde & 0xFF),
+            (uint8_t)(((vde >> 7) & 0x02) | ((vde >> 3) & 0x40))};
 }
 
 uint32_t BitwiseCrc(const uint8_t *Data, size_t Size) {
@@ -129,6 +130,26 @@ TEST(ScreenCapture, DecodesTheModesSeen) {
     ASSERT_TRUE(DecodeDisplay(MakeRegisters(0x200000, 1920, 1080, 7680, 3, 0x00100030), display));
     EXPECT_EQ(display.Pitch, 7680u);
     EXPECT_EQ(display.Height, 1080u);
+    // A retail title's 640-pixel 16-bit frame buffer (CR01 0x4F, pitch 1280) in a mode whose output is 720 pixels a line (2026-12-08).
+    DISPLAY_REGISTERS narrow = MakeRegisters(0x1AF4000, 720, 480, 1280, 2, 0x00100030);
+    narrow.Cr01 = 0x4F;
+    ASSERT_TRUE(DecodeDisplay(narrow, display));
+    EXPECT_EQ(display.Width, 640u);
+    EXPECT_EQ(display.Height, 480u);
+    EXPECT_EQ(display.Pitch, 1280u);
+    EXPECT_FALSE(display.Widescreen);
+    // The AV connector's widescreen line (port 0x80D6 bit 0; the kernel writes bit 28 of the mode word | 4): the same frame shown 16:9.
+    narrow.WidescreenGpio = 0x05;
+    ASSERT_TRUE(DecodeDisplay(narrow, display));
+    EXPECT_TRUE(display.Widescreen);
+    // A retail title in 1080i on the 1.6, its registers as read (2026-12-08): the output 1920 x 1080, the CRTC 540 lines (CR12 0x1B, CR07 0xF0) with 4096
+    // in its offset; the frame is 1920 x 540 at 8192 bytes a line.
+    DISPLAY_REGISTERS fields = {0x1FE0000, 0x77F, 0x437, 0x00100030, 0x00, 0x5F, 0x00, 0x83, 0xEF, 0x00, 0x1B, 0xF0, 0x05};
+    ASSERT_TRUE(DecodeDisplay(fields, display));
+    EXPECT_EQ(display.Width, 1920u);
+    EXPECT_EQ(display.Height, 540u);
+    EXPECT_EQ(display.Pitch, 8192u);
+    EXPECT_EQ(display.Format, PIXEL_FORMAT::X8R8G8B8);
 }
 
 TEST(ScreenCapture, RefusesADisplayThatIsOff) {

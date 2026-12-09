@@ -178,6 +178,11 @@ interrupts off, on the stub's own 8 KB stack (so gdb may write below the stopped
   (the SuperIO's set-up empties the Modxo's buffers) is sent again (eight tries, 330 ms apart).
 - **Stops:** `T05` with `swbreak:`, `hwbreak:`, `watch:ADDR`, `rwatch:`, `awatch:`, `library:`, the thread, and esp, ebp, eip expedited; `T02` for a
   break-in; `T0b`, `T04`, `T07`, `T08` for the unhandled exceptions (by vector); `T06` after a bug check.
+- **The title's sound held while stopped** (2026-12-08, `oxos_gdb` 1.2.2; `shared/sound_hold`, which the kernel's title pause shares, spec 49 §1.3): a stopped
+  CPU does not stop the sound hardware, so every stop (a breakpoint, a step, a screenshot's attach) looped the title's last fraction of a second, a loud buzz,
+  until gdb resumed. At each stop, when an AC'97 output plays, the APU's sample counter is stopped (0xFE802000 bits 3-4 cleared), then both outputs' run
+  bits (0xFEC0011B, 0xFEC0017B bit 0); before the target goes on (a resume or a detach) the run bits and the counter's mode bits are set again, the other bits
+  as the hardware has them then. The sound goes on from where it stopped.
 - **Watchpoints of any size:** a debug register watches an aligned 1, 2 or 4 bytes, so a watchpoint is split into the fewest such pieces (an unaligned
   4-byte one at A+1: 1 at A+1, 2 at A+2, 1 at A+4) and takes one register each; refused (`E28`) when the free registers are too few. The stop names the
   piece that triggered.
@@ -237,8 +242,18 @@ again in the next launch's `ExtensionStart`.
   0x3f14900 status 0x1`, the same seconds apart); the picture on screen is then the last finished frame, which the GPU does not draw into. PHYS is the
   physical address PCRTC_START (0xFD600800) scans out; W and H the active size (FP_HDISPLAY_END 0x680820 and FP_VDISPLAY_END 0x680800, plus 1); P the pitch in
   bytes (CR13, CR19 bits 5-7 and CR25 bit 5, in 8-byte units: spec/stock/22 §2, spec 02 §2a); F `X8R8G8B8` (CR28 depth 3), `R5G6B5` or `X1R5G5B5` (depth 2;
-  PRAMDAC general control 0x680600 bit 12 set for 5:6:5). `framebuffer none` while the display is off. The CRTC registers are read through PRMCIO's index and
-  data ports with interrupts off, the index put back. The tool then reads the pixels with `m` packets at 0xF0000000 + PHYS, where the GPU untiles a tiled
+  PRAMDAC general control 0x680600 bit 12 set for 5:6:5). When the pitch is too small for the active width, W is the CRTC's width instead (CR01 and CR2D bit 1
+  as bit 8, plus 1, in 8-pixel units), if that fits (2026-12-08, `oxos_gdb` 1.2.2: a retail title drawing a 640-pixel frame buffer in a mode whose output is
+  720 pixels wide answered `framebuffer none` to every screenshot). When the CRTC scans half the output's lines (CR12, CR07 bits 1 and 6, CR25 bit 1, plus 1:
+  1080i, 540 lines a field), H is the CRTC's and P twice the CRTC's offset: the frame holds one field's lines (a retail title in 1080i: 1920 x 540 at 8192
+  bytes a line, 4096 in the CRTC; 2026-12-08, read back against the picture on screen). Then `aspect 16:9` or `aspect 4:3` (2026-12-08): the AV connector's widescreen line, port
+  0x80D6 bit 0, which the kernel sets at each mode change from the mode word's bit 28 and for 720p and 1080i (spec 02 §2); and `widescreen_setting on|off`:
+  the console's widescreen setting (EEPROM video flags, user setting 8, bit 0x00010000), read when the title starts (a stop cannot use the SMBus). A 480p
+  mode word is an HD one, which titles send without bit 28 even when they draw anamorphic for a widescreen console (seen with two retail titles, mode
+  word 0x88070701): a screenshot tool shows the frame 16:9 when either says so, with an override for titles that draw 4:3 only (the user's choice). Older
+  tools read the line only up to `format`. `framebuffer none` while the display is off, followed by the registers read (start, the two
+  display ends, general control, CR13, CR19, CR25, CR28, CR01, CR2D, CR12, CR07), for the tool's log. The CRTC registers are read through PRMCIO's index and data ports with
+  interrupts off, the index put back. The tool then reads the pixels with `m` packets at 0xF0000000 + PHYS, where the GPU untiles a tiled
   frame buffer; gdb asks only while the target is stopped (title threads stopped; the display keeps scanning out).
   - **`framebuffer changing`** (2026-12-07, `oxos_gdb` 1.2.1, kernels after 0.6.8): the stop came in the middle of a mode change (the debug port's
     `IsDisplayModeChanging`): the registers may be half set; the tool asks again once the target has run (the change then finishes; spec 48 §3.5's lock

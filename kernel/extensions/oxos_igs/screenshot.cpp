@@ -3,6 +3,7 @@
 // through a small buffer: an extension takes no frame-sized memory from a title.
 #include <oxos_sdk.h>
 #include <screen_capture/screen_capture.h>
+#include <sound_hold/sound_hold.h>
 
 #include "screenshot.h"
 
@@ -142,6 +143,10 @@ NTSTATUS TakeScreenshot(const char *Folder, char *Name, ULONG NameSize) {
     MakeScreenshotPath(Folder, path, sizeof(path), Name, NameSize);
     NTSTATUS status = oxos_title_pause(TRUE);
     if (NT_SUCCESS(status)) {
+        // The title's sound held as well: suspended threads do not stop the sound hardware, which would loop its last fraction of a second, a buzz
+        // (spec/oxos_internal/49 §1.3).
+        oxos::sound_hold::SOUND_HOLD sound;
+        oxos::sound_hold::HoldSound(sound);
         GPU_STATE gpu;
         WaitForGpu(gpu, GPU_WAIT_CLOCK{ReadTickCount, 0xFFFFFFFF, 1}, GPU_LIMIT_MS, GPU_STUCK_MS, GPU_SETTLE_MS);
         DISPLAY_REGISTERS registers;
@@ -157,6 +162,7 @@ NTSTATUS TakeScreenshot(const char *Folder, char *Name, ULONG NameSize) {
             oxos_log("Screenshot %s: %lux%lu %s, GPU %s: 0x%08lX.", Name, (ULONG)display.Width, (ULONG)display.Height, PixelFormatName(display.Format),
                      gpu.Idle ? "idle" : "busy", (ULONG)status);
         }
+        oxos::sound_hold::ReleaseSound(sound);
         oxos_title_pause(FALSE);
     }
     ExFreePool(memory);

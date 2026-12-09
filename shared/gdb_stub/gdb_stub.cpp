@@ -10,6 +10,7 @@
 // is sent again).
 #include <gdb_stub/gdb_stub.h>
 #include <screen_capture/screen_capture.h>
+#include <sound_hold/sound_hold.h>
 
 // One byte copied with a recovery point: a fault on its read or its write resumes at the fault label, which returns 0 (HandleTrap moves eip there).
 extern "C" uint32_t GdbStubCopyByte(volatile uint8_t *Destination, const volatile uint8_t *Source);
@@ -145,10 +146,12 @@ volatile bool ClientEnded;               // EndClient: gdb's connection ended wi
 bool HeldStop;                           // the stop in progress holds the target for gdb (a title at its start, a bug check), not for a request
 TRANSPORT_FACTS Facts;                   // SetTransportFacts: what the caller knows about its transports
 uint32_t MemorySize;                     // SetMemorySize: the console's RAM in bytes (0: not known, nothing refused)
+int WidescreenSetting = -1;              // SetWidescreenSetting: 1 the console is set to widescreen, 0 not, -1 not known (not reported)
 bool InMemoryAccess;                     // GdbStubCopyByte is running for the stub: a fault there resumes at its recovery label
 uint32_t StoppedStackTop;                // while stopped: the stopped code's stack pointer at the stop; the trap frame and the stub's caller lie just below it
 uint32_t StoppedFramesBottom;            // while stopped: the lowest address of those frames (a normal resume returns through them)
 bool StackWritten;                       // gdb wrote between StoppedFramesBottom and StoppedStackTop (gdb `call` puts its arguments there)
+oxos::sound_hold::SOUND_HOLD StoppedSound; // the title's sound, held while stopped, else it buzzes (spec oxos/51 §6)
 bool StopResumed;                        // ServeDebugger's answer for this stop: gdb resumed (true) or detached
 OXOS_TRAP_FRAME StoppedFrame;            // the stopped code's registers, as gdb reads and changes them
 uint32_t StoppedEsp;                     // its stack pointer (gdb may move it: `call`)
@@ -1037,12 +1040,21 @@ void DescribeDisplay(char *Out, uint32_t Size) {
     screen_capture::DISPLAY display;
     screen_capture::ReadDisplayRegisters(registers);
     if (!screen_capture::DecodeDisplay(registers, display) || (MemorySize && !screen_capture::FitsInMemory(display, MemorySize))) {
-        snprintf(Out, Size, "framebuffer none\n"); // off, or half set up (a mode change): nothing to read
+        // off, or half set up (a mode change): nothing to read. The registers follow, for a tool's log (CR28's depth, the start, the active size, the pitch).
+        snprintf(Out, Size,
+                 "framebuffer none start 0x%lx hend 0x%lx vend 0x%lx general 0x%lx cr13 0x%x cr19 0x%x cr25 0x%x cr28 0x%x cr01 0x%x cr2d 0x%x cr12 0x%x "
+                 "cr07 0x%x\n",
+                 (unsigned long)registers.Start, (unsigned long)registers.HDisplayEnd, (unsigned long)registers.VDisplayEnd,
+                 (unsigned long)registers.GeneralControl, registers.Cr13, registers.Cr19, registers.Cr25, registers.Cr28, registers.Cr01, registers.Cr2D,
+                 registers.Cr12, registers.Cr07);
         return;
     }
-    snprintf(Out, Size, "framebuffer 0x%lx width %lu height %lu pitch %lu format %s gpu %s\n", (unsigned long)display.Physical,
+    // The aspect the AV connector's widescreen line gives (a 16:9 mode); then the console's widescreen setting, which titles that support it follow by drawing
+    // anamorphic in 480-line modes whose mode word says nothing of it.
+    snprintf(Out, Size, "framebuffer 0x%lx width %lu height %lu pitch %lu format %s gpu %s aspect %s%s\n", (unsigned long)display.Physical,
              (unsigned long)display.Width, (unsigned long)display.Height, (unsigned long)display.Pitch, screen_capture::PixelFormatName(display.Format),
-             state);
+             state, display.Widescreen ? "16:9" : "4:3",
+             WidescreenSetting < 0 ? "" : WidescreenSetting ? " widescreen_setting on" : " widescreen_setting off");
 }
 
 // 'qRcmd,hex': gdb's `monitor` commands. Output goes as O packets before the final "OK".
@@ -1476,6 +1488,7 @@ bool ServeDebugger(OXOS_TRAP_FRAME *Frame) {
 // On the stub's stack: serve gdb. A resume that moved the stack pointer, or follows writes into the frames below it, does not come back here.
 void ServeOnStubStack() {
     StopResumed = ServeDebugger(&StoppedFrame);
+    oxos::sound_hold::ReleaseSound(StoppedSound); // before either way back to the target
     if (StoppedEsp != StoppedStackTop || StackWritten)
         ResumeStoppedFrame(); // after a detach too: an exception's instruction runs again and, without gdb, goes on to the bug check
 }
@@ -1497,6 +1510,9 @@ bool StopTarget(OXOS_TRAP_FRAME *Frame, int Signal, const char *Reason, bool Sen
     if (SendReply)
         SendPacket(StopReply);
     Session->WaitingForStop = false;
+    // Only once the sound hardware is mapped: a stop at power-on (`wait_for_debugger`, a GDB_WAIT kernel) comes before the kernel maps it.
+    if (Port->IsAddressValid((PVOID)oxos::sound_hold::AC97_PCM_OUT_CONTROL) && Port->IsAddressValid((PVOID)oxos::sound_hold::APU_SETUP_CONTROL))
+        oxos::sound_hold::HoldSound(StoppedSound);
     GdbStubCallOnStack(ServeOnStubStack, StubStack + STUB_STACK_LENGTH);
     *Frame = StoppedFrame;
     StoppedStackTop = 0;
@@ -1772,6 +1788,10 @@ void SetTransportFacts(const TRANSPORT_FACTS &TransportFacts) {
 
 void SetMemorySize(uint32_t Bytes) {
     MemorySize = Bytes;
+}
+
+void SetWidescreenSetting(bool Widescreen) {
+    WidescreenSetting = Widescreen;
 }
 
 const OXOS_DEBUGGER &Debugger() {

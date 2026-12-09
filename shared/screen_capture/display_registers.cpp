@@ -28,12 +28,19 @@ void ReadDisplayRegisters(DISPLAY_REGISTERS &Registers) {
     Registers.HDisplayEnd = NV2A[0x680820 / 4];
     Registers.VDisplayEnd = NV2A[0x680800 / 4];
     Registers.GeneralControl = NV2A[0x680600 / 4];
+    uint8_t gpio;
+    __asm__ volatile("inb %1, %0" : "=a"(gpio) : "Nd"((uint16_t)0x80D6));
+    Registers.WidescreenGpio = gpio;
     uint32_t flags;
     __asm__ volatile("pushfl; popl %0; cli" : "=r"(flags)::"memory"); // the index port: nothing else between the index and the data
     Registers.Cr13 = ReadCrtcRegister(0x13);
     Registers.Cr19 = ReadCrtcRegister(0x19);
     Registers.Cr25 = ReadCrtcRegister(0x25);
     Registers.Cr28 = ReadCrtcRegister(0x28);
+    Registers.Cr01 = ReadCrtcRegister(0x01);
+    Registers.Cr2D = ReadCrtcRegister(0x2D);
+    Registers.Cr12 = ReadCrtcRegister(0x12);
+    Registers.Cr07 = ReadCrtcRegister(0x07);
     __asm__ volatile("pushl %0; popfl" ::"r"(flags) : "memory", "cc");
 }
 

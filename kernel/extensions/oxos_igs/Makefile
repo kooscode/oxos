@@ -6,6 +6,6 @@ SOURCES := oxos_igs.cpp screenshot.cpp screen_capture.cpp display_registers.cpp
 SHARED := ../../../shared
 vpath %.cpp $(SHARED)/screen_capture
 EXTRA_OXOS_CXXFLAGS := -DOXOS_EXTENSION_BUILD -I$(SHARED)
-EXTRA_OXOS_HEADERS := $(wildcard *.h $(SHARED)/c_library.h $(SHARED)/screen_capture/*.h)
+EXTRA_OXOS_HEADERS := $(wildcard *.h $(SHARED)/c_library.h $(SHARED)/screen_capture/*.h $(SHARED)/sound_hold/*.h)
 OXOS_SDK_PACKAGE ?= ../../../build/sdk/oxos_sdk
 include $(OXOS_SDK_PACKAGE)/oxos_extension.mk

@@ -99,9 +99,21 @@ bool DecodeDisplay(const DISPLAY_REGISTERS &Registers, DISPLAY &Display) {
     else
         return false;
     Display.Physical = Registers.Start & 0x0FFFFFFF;
+    Display.Widescreen = Registers.WidescreenGpio & 1;
     Display.Width = (Registers.HDisplayEnd & 0xFFF) + 1;
     Display.Height = (Registers.VDisplayEnd & 0xFFF) + 1;
     Display.Pitch = ((uint32_t)Registers.Cr13 | (uint32_t)(Registers.Cr19 & 0xE0) << 3 | (uint32_t)(Registers.Cr25 & 0x20) << 6) * 8;
+    uint32_t crtcLines = ((uint32_t)Registers.Cr12 | (uint32_t)(Registers.Cr07 & 0x02) << 7 | (uint32_t)(Registers.Cr07 & 0x40) << 3 |
+                          (uint32_t)(Registers.Cr25 & 0x02) << 9) + 1;
+    if (crtcLines * 2 == Display.Height) { // scanned as fields: one field's lines, twice the offset apart
+        Display.Height = crtcLines;
+        Display.Pitch *= 2;
+    }
+    if (Display.Pitch < Display.Width * BytesPerPixel(Display.Format)) {
+        uint32_t crtcWidth = ((uint32_t)Registers.Cr01 | (uint32_t)(Registers.Cr2D & 0x02) << 7) * 8 + 8;
+        if (crtcWidth < Display.Width)
+            Display.Width = crtcWidth;
+    }
     return Display.Physical && Display.Pitch >= Display.Width * BytesPerPixel(Display.Format);
 }
 

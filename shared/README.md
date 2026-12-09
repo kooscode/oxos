@@ -11,6 +11,7 @@ code, never an app or an extension: each part adds `-I shared` (`OXOS_KERNEL` de
 | [`gdb_stub/`](gdb_stub/) | the GDB remote stub and its serial and network transports (spec oxos/51, 52) | `GDB=1` kernels, `oxos_gdb.xos` (`OXOS_EXTENSION_BUILD`: the SDK's C library) |
 | [`network/`](network/) | the network stack: the card, IPv4 with ARP, ping and DHCP, TCP, mDNS; the caller passes memory, MAC address and clock (`network_stack.h`, spec oxos/31 §2) | the kernel (boot-only, the File Manager), `oxos_gdb.xos`, the 2BL's netboot (`network_card.h` only) |
 | [`screen_capture/`](screen_capture/) | what the display shows: the NV2A's scan-out registers decoded, pixels to RGB, a PNG written as it goes (`screen_capture.cpp`, host-tested); the registers' reads and the wait for the GPU (`display_registers.cpp`, console only) | `oxos_gdb.xos` and `GDB=1` kernels (`monitor display`, spec oxos/51 §6.3), `oxos_igs.xos` (screenshots, spec oxos/48 §3.5), the unit tests |
+| [`sound_hold/`](sound_hold/) | the title's sound held while the console stands still (the APU's sample counter and the AC'97 outputs stopped, then set going again; header only, console only) | `oxos_igs.xos` (screenshots, spec oxos/48 §3.5), `oxos_gdb.xos` and `GDB=1` kernels (every stop, spec oxos/51 §6) |
 | [`c_library.h`](c_library.h) | the C library the code here calls: the kernel's in the kernel and extensions, the real one elsewhere | everything here |
 
 Rules (`docs/cpp_style.md` §2):

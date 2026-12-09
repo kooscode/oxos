@@ -9,6 +9,6 @@ SHARED := ../../../shared
 vpath %.cpp $(SHARED)/gdb_stub $(SHARED)/network $(SHARED)/screen_capture
 # No frame over 4 KB: oxos_gdb runs on the kernel's small stacks without stack probes (the crash dump header once took 6.8 KB there and overran one).
 EXTRA_OXOS_CXXFLAGS := -DOXOS_EXTENSION_BUILD -I$(SHARED) -Wframe-larger-than=4096
-EXTRA_OXOS_HEADERS := $(wildcard *.h $(SHARED)/c_library.h $(SHARED)/gdb_stub/*.h $(SHARED)/network/*.h $(SHARED)/screen_capture/*.h)
+EXTRA_OXOS_HEADERS := $(wildcard *.h $(SHARED)/c_library.h $(SHARED)/gdb_stub/*.h $(SHARED)/network/*.h $(SHARED)/screen_capture/*.h $(SHARED)/sound_hold/*.h)
 OXOS_SDK_PACKAGE ?= ../../../build/sdk/oxos_sdk
 include $(OXOS_SDK_PACKAGE)/oxos_extension.mk

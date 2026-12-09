@@ -18,6 +18,9 @@ struct DISPLAY_REGISTERS {
     uint32_t GeneralControl; // PRAMDAC general control (0x680600): bit 12 set for 5:6:5 in 16 bits
     uint8_t Cr13, Cr19, Cr25; // the pitch in 8-byte units: CR13, CR19 bits 5-7 (bits 8-10), CR25 bit 5 (bit 11)
     uint8_t Cr28;            // the depth in bits 0-1: 3 32 bits, 2 16 bits; 0 the display is off
+    uint8_t Cr01, Cr2D;      // the CRTC's horizontal display end, in 8-pixel units: CR01, CR2D bit 1 (bit 8); minus 1
+    uint8_t Cr12, Cr07;      // the CRTC's vertical display end: CR12, CR07 bit 1 (bit 8) and bit 6 (bit 9), CR25 bit 1 (bit 10); minus 1
+    uint8_t WidescreenGpio;  // port 0x80D6: bit 0 the AV connector's widescreen line, set at each mode change (spec/stock/17 §5 step 6)
 };
 
 // The frame buffer on screen.
@@ -26,9 +29,13 @@ struct DISPLAY {
     uint32_t Width, Height;
     uint32_t Pitch;    // bytes from one line to the next
     PIXEL_FORMAT Format;
+    bool Widescreen;   // the TV shows it 16:9 (a 16:9 mode, or a 4:3-sized frame drawn anamorphic), else 4:3
 };
 
-// Registers into Display; false while the display is off or shows something else (an unknown depth, no address, a pitch too small for the width).
+// Registers into Display; false while the display is off or shows something else (an unknown depth, no address, a pitch too small for the width). The
+// width is the output's active width (FP_HDISPLAY_END), or the CRTC's when the frame buffer is narrower: a retail title drawing 640 pixels a line in a
+// mode whose output is 720 wide (2026-12-08). When the CRTC scans half the output's lines (1080i: 540 a field), the frame holds those lines and the CRTC
+// steps twice its offset from one to the next: a 1080i title's 1920 x 540 frame at 8192 bytes a line, with 4096 in the CRTC (2026-12-08).
 bool DecodeDisplay(const DISPLAY_REGISTERS &Registers, DISPLAY &Display);
 // The frame buffer's last byte lies inside the console's RAM (MemorySize bytes: 64 MB, or 128 MB on a debug kit). A display half set up (a title changing
 // its mode) can name an address or a size past it, and a read there through the GPU's view (0xF0000000 + the address) never completes: the console locks
