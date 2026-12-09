@@ -83,7 +83,7 @@ work each feature builds on:
 
 | Feature | Original work | Licence | Where in OXOS |
 |---|---|---|---|
-| Virtual disc device (`\Device\CdRom1`) | rmenhal's virtual DVD drive in NKPatcher (`cdromimagedrv.asm`, 2004) | GPL-2.0 | `kernel/src/storage/virtual_disc.cpp`, `tools/iso_launcher/`, spec/oxos_internal/16 |
+| Virtual disc device (`\Device\CdRom1`) | rmenhal's virtual DVD drive in NKPatcher (`cdromimagedrv.asm`, 2004) | GPL-2.0 | `kernel/src/storage/virtual_disc.cpp`, spec/oxos_internal/16 |
 | The extended mount request | Team Resurgent's [Hermes](https://github.com/Team-Resurgent/Hermes) (`src/external.h`) | GPL-3.0 | the same |
 | CCI disc images | Team Resurgent's libCCI (`FORMAT.md`) | GPL-2.0 | `kernel/src/storage/virtual_disc.cpp`, `tools/mkcci/`, spec/oxos_internal/16 |
 | LBA48, the automatic F:/G: partitions and the PARTINFO table | Paul Bartholomew's (oz_paulb) LBA48 patch (2003) | GPL | `kernel/src/storage/disk_layout.cpp`, spec/oxos_internal/04 and 45 |

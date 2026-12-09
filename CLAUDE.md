@@ -244,8 +244,8 @@ Each tool's invocation and options are in its README (folders) or its docstring 
 | Run all tests | `make -C kernel regression` (`tools/regression.py`) | `ONLY=test_a,test_b` for some phases |
 | Run the host unit tests | `tools/unit_tests.sh` | GoogleTest, `tests/unit/` |
 | Build a console app | `tools/xodk_app.mk` + `tools/sdl_screen/` | XODK + SDL3; output in `build/<folder>` (`xbox/default.xbe`) |
-| Start an XBE in xemu | `make -C kernel run_xbe XBE=...` (`tools/xbe_launcher/`), `run_iso` (`tools/iso_launcher/`) | |
-| Game folders from disc images | `tools/oxos_isonator/` | for OXOS and any BIOS with the NKPatcher virtual disc device |
+| Start an XBE in xemu | `make -C kernel run_xbe XBE=...` (`tools/xbe_launcher/`), `run_iso` (XODK's ISO launcher) | |
+| Game folders from disc images | XODK's isonator (`xodk isonator`, in the pinned XODK download's `bin/`) | for OXOS and any BIOS with the NKPatcher virtual disc device |
 | Copy files to and from a console, start an XBE | XODK Dash, the FTP server (`C:\OXOS\apps\xodk_dash.xbe`; `make -C kernel xodk_dash` for netboot; `SITE LAUNCH /F/path`, `SITE REBOOT`) | Python's `ftplib` in one session is fastest for many files |
 | Boot a new kernel on a console, run an XBE straight away | `tools/netboot/` (`netboot.py IMAGE --title DIR --title-name NAME`) | flash the netboot image once |
 | Power a console on or off, read its COM1 and POST codes | `tools/modxo/` (`console.py` lists the Modxos; `on`, `off`, `cycle`, `state`, `log` + the Pico's serial number) | the Modxo rig; one logger per Pico |

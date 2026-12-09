@@ -166,7 +166,7 @@ Start a game that has a trainer, from any dashboard, launcher or disc: the train
 ## Games and disks
 - **exFAT:** format the disk on a PC, or let OXOS: a blank or non-Xbox disk is formatted at boot after a 30 s countdown (power off to keep it). The drives
   are folders at its root: `/C`, `/E`, `/F`, ... ([details](spec/oxos_internal/30_disk_format.md)).
-- **Game folders:** [`tools/oxos_isonator`](tools/oxos_isonator) turns a disc image into a folder dashboards list as the game.
+- **Game folders:** XODK's isonator (`xodk isonator` in the [XODK](https://github.com/kooscode/xodk) SDK) turns a disc image into a folder dashboards list as the game.
 - **Trainers:** [Universal Trainers](#universal-trainers); XBMC4Gamers trainers (.etm, .xbtf) work as on a modded stock BIOS
   ([the pack](third_party/xbox_trainers/README.md)).
 

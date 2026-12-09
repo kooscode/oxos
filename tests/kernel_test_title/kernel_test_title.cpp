@@ -270,7 +270,7 @@ static void Relaunch(volatile RESULTS &r, const char *path) {
 // The title's entry point: runs each test in turn and records the result (see the list at the top of the file).
 extern "C" void __cdecl XkTitleEntry() {
     volatile RESULTS &r = XkTitleResults;
-    // A launch page with this title's marker means this is the relaunch test's second run (a page from another launcher, such as tools/iso_launcher, is not).
+    // A launch page with this title's marker means this is the relaunch test's second run (a page from another launcher, such as XODK's ISO launcher, is not).
     auto ldp = *(LAUNCH_DATA_PAGE **)XkThunks[I_LaunchDataPage];
     if (ldp && *(ULONG *)ldp->LaunchData == LaunchMarker)
         SecondRun(r, ldp);

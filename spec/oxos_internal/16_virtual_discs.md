@@ -4,7 +4,7 @@ Implemented 2026-10-27. An image of an Xbox disc (made from the user's own disc)
 it as from the disc. The device interface is rmenhal's virtual DVD drive from NKPatcher (`cdromimagedrv.asm`, 2004, GPL-2.0): the control codes
 0x1EE7CD00/01/02, `\Device\CdRom1`, split images and the drive replies of §3.1. The extended mount request is the one Team Resurgent's Hermes (`src/external.h`,
 GPL-3.0) sends; OXOS takes that layout too, so tools written for either work here, and the OXOS ISO launcher works on other BIOSes that offer this device. Code:
-`kernel/src/storage/virtual_disc.cpp`, `tools/iso_launcher/`.
+`kernel/src/storage/virtual_disc.cpp`; the ISO launcher and the isonator are XODK's since 2026-12-09 (§6-§7a).
 
 ## 1. Images
 - **XISO** (the game partition only) and **full disc dumps**. The game partition starts at 0x18300000 in a dump (Microsoft's disc layout, spec/stock/04c;
@@ -92,35 +92,29 @@ video player's return. The ISO launcher started from the hard disk by a dashboar
 Unmounting stops new requests to the slot and waits for running ones to finish. It then closes the files, deletes the image's link and frees the slot. The image
 device stays (a later mount reuses it).
 
-## 6. Mounting from a title: `MountISO`
-`tools/iso_launcher/mount_iso.h` is a header-only helper for nxdk titles such as dashboards. `MountISO(path)` takes a drive path (C E F G X Y Z) or a `\Device\`
-path to an `.iso` or `.cci` image and builds the request itself: drive letter to partition, the second part of a `name.1.iso` split image, CCI from the
-extension. The caller then launches `\Device\CdRom0\default.xbe`. `UnmountISO()` makes `\Device\CdRom0` the drive again. Parts are pieces of one disc image
-(FATX files stop at 4 GB), not the discs of a multi-disc title.
+## 6. Mounting from a title
+XODK's `xodk::title::MountDiscImage(path)` (its `title.hpp`) takes a drive path or a `\Device\` path to an `.iso` or `.cci` image and builds the request itself:
+drive letter to partition, the second part of a `name.1.iso` split image, CCI from the extension; `LaunchDisc()` then starts `\Device\CdRom0\default.xbe`,
+and `UnmountDiscImage()` makes `\Device\CdRom0` the drive again. Parts are pieces of one disc image (FATX files stop at 4 GB), not the discs of a multi-disc
+title. OXOS's own helper (`tools/iso_launcher/mount_iso.h`) became this (user, 2026-12-08: the launcher and the isonator move to XODK, MIT); OXOS's title
+launcher (`tools/title_launcher`) uses it.
 
-## 7. The ISO launcher (`tools/iso_launcher`)
-An nxdk title, built with `make -C kernel iso_launcher`.
-1. **Which image.** The first line of `D:\iso.txt` names it: an image, a folder holding one, or a `\Device\` path. Drive letters follow the title launcher (C E
-   X Y Z, F G). Without `iso.txt`, the launcher uses the image in its own folder, so a copy of the launcher placed next to an image starts that image. `none`
-   unmounts the image and starts the dashboard.
+## 7. The ISO launcher (XODK's `tools/isonator`)
+OXOS's ISO launcher (`tools/iso_launcher`, until 2026-12-09) moved to XODK, which ships it built in its download (`tools/isonator/isonator_launcher.xbe`;
+`make -C kernel iso_launcher` checks it is there). What it does, as OXOS's did:
+1. **Which image.** The first line of `D:\iso.txt` names it: an image, a folder holding one, or a `\Device\` path. Without `iso.txt`, the launcher uses the
+   image in its own folder, so a copy of the launcher placed next to an image starts that image. `none` unmounts the image and starts the dashboard.
 2. **A folder.** The launcher takes the best image in it: `.iso` before `.cci`. Second parts (`.2.iso`) never count as images on their own.
 3. **Two parts.** For `name.1.iso` (or `.1.cci`), `name.2.iso` is added when it exists.
-4. **Mount.** Type 0 for plain images (an NKPatcher-style request). Type `d` with the link `\Device\CdRom0`
-   for CCI.
-5. **Launch.** The launcher leaves the screen alone (no video mode change of its own, so the title's is the only one; it sets a mode only to show an error). It
-   launches `\Device\CdRom0\default.xbe` through the launch data page and a quick reboot. The page names the launcher as the caller with nxdk's default title ID
-   0xFFFF0002 (launch data type 0, no data), not the certificate's: a launcher made by oxos_isonator carries the game's certificate, and a game that finds its
-   own title ID there with no data takes the launch as a return from its own relaunch (Prince of Persia: The Sands of Time then starts the dashboard;
-   2026-10-29, console and xemu).
+4. **Mount** through the device (§2).
+5. **Launch.** The launcher leaves the screen alone (it sets a mode only to show an error) and starts `\Device\CdRom0\default.xbe` through the launch data
+   page and a quick reboot; the page does not name the launcher's certificate: a launcher stamped with a game's certificate, found as its caller with no
+   data, made a game take the launch as a return from its own relaunch (Prince of Persia: The Sands of Time then started the dashboard; 2026-10-29).
 
-When something is missing, the launcher shows text instead and says why (the screen holds no text otherwise).
-
-### 7a. Game folders (`tools/oxos_isonator`)
-A host tool (Python, standard library) that makes a dashboard game folder per image: the image (an XISO it builds from an extracted game folder, or an existing
-image) and a `default.xbe` next to it. That `default.xbe` is the ISO launcher with the game's certificate fields (title ID, title name, alternate title IDs,
-region, ratings, disc number, version) and its title image section (`$$XTIMAGE`) copied in, so dashboards list the game itself. Started, it takes the image in
-its own folder (step 1). Images are one file unless `--split` (two parts under 4 GB, for FATX). Checked in xemu on OXOS (exFAT, F:) and on another BIOS
-with this device (FATX, E:): the launcher mounts the image and the game starts. For a path that does not exist, it lists the nearest folder above it that does.
+### 7a. Game folders (XODK's isonator)
+XODK's `xodk isonator` (`bin/isonator.py`, OXOS's `tools/oxos_isonator` until 2026-12-09) makes a dashboard game folder per image: the image (an XISO it builds
+from an extracted game folder, or an existing image) and a `default.xbe` next to it, the launcher with the game's certificate fields and title image copied
+in, so dashboards list the game itself. It replaces launchers OXOS's isonator made. Images are one file unless `--split` (two parts under 4 GB, for FATX).
 
 ## 8. Tests
 - `make test_iso` boots the release build in xemu with a disc that holds the launcher. The image, of the kernel test title with relaunch.txt, sits in

@@ -1465,7 +1465,7 @@ def main():
     ap.add_argument("--hdd", help="qcow2 HDD image; a temporary copy is attached (the original is never written)")
     ap.add_argument("--keep-hdd", metavar="PATH", help="keep the disk copy after the run (as PATH), to inspect it")
     ap.add_argument("--serial", action="store_true", help="attach xemu's SuperIO and check the debug serial log")
-    ap.add_argument("--iso-launch", metavar="LAUNCHER_XBE", help="boot the ISO launcher (tools/iso_launcher) with an image of --title on an exFAT disk")
+    ap.add_argument("--iso-launch", metavar="LAUNCHER_XBE", help="boot an ISO launcher (XODK's isonator_launcher.xbe) with an image of --title on an exFAT disk")
     ap.add_argument("--iso-kind", choices=ISO_KINDS, default="plain", help="the image's form (--iso-launch)")
     ap.add_argument("--xbl", action="store_true",
                     help="--dash: move C:\\xboxdash.xbe to C:\\Dashboard\\default.xbe on " "the disk copy and check that the kernel starts it from there")

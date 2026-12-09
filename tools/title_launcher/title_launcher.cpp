@@ -2,8 +2,9 @@
 // folder each, e.g. F:\Applications\ftp\ftp.xbe; F:\Tools, the folder's old name, is still read), and starts the one chosen with the controller.
 //   D-pad up / down: move (held: repeats), A: start the selected title.
 // Listed: .iso and .cci disc images (a split image only by its first part, name.1.iso / name.1.cci) and .xbe files. A disc image is mounted as the console's
-// disc (tools/iso_launcher/mount_iso.h) and its default.xbe started; an .xbe is started from where it is. Starting goes through the launch data page and a
-// quick reboot, as a dashboard. The screen and the controllers are SDL3's, through tools/sdl_screen.
+// disc (XODK's xodk::title::MountDiscImage, through the kernel's virtual disc device, spec/oxos_internal/16) and its default.xbe started; an .xbe is started
+// from where it is. Starting goes through the launch data page and a quick reboot, as a dashboard. The screen and the controllers are SDL3's, through
+// tools/sdl_screen.
 #include <oxos_kernel.h>
 #include <xodk.hpp>
 
@@ -13,7 +14,6 @@
 #include <string>
 #include <vector>
 
-#include "../iso_launcher/mount_iso.h"
 #include "sdl_screen.h"
 
 namespace {
@@ -35,8 +35,16 @@ bool IsApplication(const std::string &entry) {
 
 // --- The list ----------------------------------------------------------------------------------------------------
 
+// Whether name ends with extension, in any case.
 bool HasExtension(const std::string &name, const char *extension) {
-    return oxos_vdisc::EndsWith(name.c_str(), extension);
+    std::size_t n = name.size(), t = std::strlen(extension);
+    if (n < t)
+        return false;
+    for (std::size_t i = 0; i < t; i++) {
+        if ((name[n - t + i] | 0x20) != (extension[i] | 0x20))
+            return false;
+    }
+    return true;
 }
 
 // A later part of a split image (name.2.iso, name.3.cci, ...): only the first part is listed.
@@ -60,7 +68,7 @@ bool LessNoCase(const std::string &a, const std::string &b) {
 }
 
 // The files of one folder that can be started, added as "folder\\file". A game folder one level down (F:\\games\\Halo\\) is listed by its default.xbe (a
-// launcher made by tools/oxos_isonator, or the game itself) when it has one, else by the images and XBEs in it.
+// launcher made by XODK's isonator, or the game itself) when it has one, else by the images and XBEs in it.
 NTSTATUS ReadFolder(const std::string &sub, std::vector<std::string> &list, int depth = 0) {
     char path[300];
     std::snprintf(path, sizeof(path), "%s\\%s", FolderDevice, sub.c_str());
@@ -168,12 +176,12 @@ void Launch(const char *path, const std::vector<std::string> &list, int selected
         Launch(path, list, selected, top, message);
     } else {
         std::snprintf(path, sizeof(path), "%s\\%s", FolderShown, file.c_str());
-        NTSTATUS status = MountISO(path);
-        if (NT_SUCCESS(status)) {
+        xodk::title::DiscImageResult result = xodk::title::MountDiscImage(path);
+        if (result == xodk::title::DiscImageResult::SUCCESS) {
             std::snprintf(message, sizeof(message), "Mounted %s, starting its title ...", file.c_str());
             Launch("\\Device\\CdRom0\\default.xbe", list, selected, top, message);
         }
-        std::snprintf(message, sizeof(message), "Cannot mount %s: status 0x%08lx", file.c_str(), static_cast<unsigned long>(status));
+        std::snprintf(message, sizeof(message), "Cannot mount %s: %s", file.c_str(), xodk::title::DescribeDiscImageResult(result));
         Draw(list, selected, top, message);
     }
     // LaunchTitle returns only when the launch failed; stay on the message.

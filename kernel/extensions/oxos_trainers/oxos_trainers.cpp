@@ -86,12 +86,12 @@ static BOOLEAN XBMCHookInstalled(void) {
     return FALSE;
 }
 
-// --- nxdk programs: OXOS's ISO launcher carries the game's title ID (tools/oxos_isonator), so a dashboard shows the game, but it is not the game
+// --- nxdk programs: an ISO launcher carries the game's title ID (XODK's isonator), so a dashboard shows the game, but it is not the game
 
 constexpr ULONG XBE_LIBRARY_COUNT = 0x160;    // the image header: how many XDK libraries the title lists, and where
 constexpr ULONG XBE_LIBRARY_VERSIONS = 0x164; // each: a name of 8 characters, then its version
 
-// The title was built with nxdk (its one library entry is "CXBE", as nxdk's cxbe writes it): homebrew, or OXOS's ISO launcher with a game's title ID, never
+// The title was built with nxdk or XODK (its one library entry is "CXBE", as cxbe writes it): homebrew, or an ISO launcher with a game's title ID, never
 // the game a trainer is for. Retail games list the XDK's libraries.
 static BOOLEAN TitleBuiltWithNXDK(const UCHAR *XbeHeader) {
     ULONG count = *(const ULONG *)(XbeHeader + XBE_LIBRARY_COUNT);

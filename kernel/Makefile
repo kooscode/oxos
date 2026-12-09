@@ -786,25 +786,22 @@ run_xbe: xbe_disc
 run_trace_xbe: xbe_disc
 	$(MAKE) run_trace_full ISO=$(OUT)/run_xbe/launcher.iso STATE=$(XBE_STATE)
 
-# Disc images (spec/oxos_internal/16_virtual_discs.md): the ISO launcher (tools/iso_launcher, XODK) mounts an image from the hard disk as the console's disc and
-# starts its game. make test_iso: the release build boots a disc with the launcher; the image (the kernel test title, relaunch variant) is on an exFAT disk's
+# Disc images (spec/oxos_internal/16_virtual_discs.md): XODK's ISO launcher (the pinned XODK download's tools/isonator/isonator_launcher.xbe; XODK's isonator,
+# bin/isonator.py, makes game folders from images with it) mounts an image from the hard disk as the console's disc and starts its game. make test_iso: the release build boots a disc with the launcher; the image (the kernel test title, relaunch variant) is on an exFAT disk's
 # F:\titles, as one .iso, a split .1.iso/.2.iso pair, a .cci and an image over 4 GB; the title runs from it, relaunches itself and ends in the dashboard. make
 # run_iso ISO='F:\titles\Halo 2.iso' boots the launcher in xemu for an image on the run_xbe disk.
-ISO_LAUNCHER_DIR := $(ROOT)/tools/iso_launcher
-ISO_LAUNCHER_XBE := $(APPS_BUILD)/tools/iso_launcher/xbox/default.xbe
+ISO_LAUNCHER_XBE := $(XODK_SDK)/tools/isonator/isonator_launcher.xbe
 ISO_KINDS ?= plain split cci splitcci large
 
-$(ISO_LAUNCHER_XBE): $(XODK_READY) $(XODK_APP_FILES) $(ISO_LAUNCHER_DIR)/iso_launcher.cpp $(ISO_LAUNCHER_DIR)/mount_iso.h \
-                     $(ISO_LAUNCHER_DIR)/Makefile
-	$(XODK_ENV) $(MAKE) -C $(ISO_LAUNCHER_DIR) -j8
+$(ISO_LAUNCHER_XBE): $(XODK_READY)
+	@test -f $@ || { echo "XODK $(XODK_VERSION) has no ISO launcher ($@)" >&2; exit 1; }
 iso_launcher: $(ISO_LAUNCHER_XBE)
 
 # Title launcher (tools/title_launcher, XODK): lists F:\games, F:\titles (and game folders) and F:\Applications and starts a disc image (mounted) or an XBE
 # chosen with the controller. make title_launcher builds build/tools/title_launcher/xbox/default.xbe.
 TITLE_LAUNCHER_DIR := $(ROOT)/tools/title_launcher
 TITLE_LAUNCHER_XBE := $(APPS_BUILD)/tools/title_launcher/xbox/default.xbe
-$(TITLE_LAUNCHER_XBE): $(XODK_READY) $(XODK_APP_FILES) $(TITLE_LAUNCHER_DIR)/title_launcher.cpp \
-                       $(ISO_LAUNCHER_DIR)/mount_iso.h $(TITLE_LAUNCHER_DIR)/Makefile
+$(TITLE_LAUNCHER_XBE): $(XODK_READY) $(XODK_APP_FILES) $(TITLE_LAUNCHER_DIR)/title_launcher.cpp $(TITLE_LAUNCHER_DIR)/Makefile
 	$(XODK_ENV) $(MAKE) -C $(TITLE_LAUNCHER_DIR) -j8
 title_launcher: $(TITLE_LAUNCHER_XBE)
 

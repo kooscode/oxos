@@ -88,8 +88,8 @@ Options:
 **Disc images** of your own discs: XISO, full dumps, `.cci`, whole or split (`name.1.iso` + `name.2.iso`) (spec
 [oxos/16](../spec/oxos_internal/16_virtual_discs.md)):
 1. Copy the image to the hard disk (`F:\titles\`).
-2. Put the ISO launcher next to it (`make iso_launcher`: `../build/tools/iso_launcher/xbox/default.xbe`), or make game folders with
-   [`../tools/oxos_isonator`](../tools/oxos_isonator).
+2. Put XODK's ISO launcher next to it as `default.xbe` (the pinned XODK download's `tools/isonator/isonator_launcher.xbe`), or make game folders with
+   XODK's isonator (`xodk isonator`).
 3. Start the launcher. The image stays in the drive until a power-off or reset.
 
 ## Debugging with gdb or VS Code
