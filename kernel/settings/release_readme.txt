@@ -12,7 +12,8 @@ FLASH TO A MODCHIP
 MODCHIP WITH ANY BIOS, OR SOFTMOD
 1. Copy the OXOS folder to C:, so it becomes C:\OXOS (FTP).
 2. Set your dashboards and boot preferences in C:\OXOS\oxos_settings.ini.
-3. Launch C:\OXOS\bios\oxos_v@VERSION@.xbe.
+3. Launch oxos_v@VERSION@.xbe from C:\OXOS\bios (or copy and launch it from
+   anywhere).
 
 UPDATING
 - Live Update: hold B while booting for SAFE MODE and use the OXOS Boot
