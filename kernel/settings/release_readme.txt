@@ -1,6 +1,8 @@
 OXOS @VERSION@ - Open Xbox Operating System
+@BETA@BETA: a pre-release from the development branch, for trying new features
+@BETA@early; it can change before the release.
 
-INSTALL
+INSTALL: OXOS FLASHED ON A MODCHIP
 1. Flash the BIOS image from OXOS\bios\ to your modchip; one image works on every
    console, 1.0 to 1.6:
      bios_v@VERSION@_256k.bin (256 KB bank) or bios_v@VERSION@.bin (1 MB bank)
@@ -9,11 +11,14 @@ INSTALL
      - hold X at boot, open the address shown in a browser, upload OXOS to C:
      - or start OXOS\apps\xodk_dash.xbe (XODK Dash) and copy it with any FTP client.
 
-NO MODCHIP, OR TRY IT WITHOUT FLASHING
+INSTALL: OXOS AS AN XBE (A SOFTMOD, OR A MODCHIP WITH ANOTHER BIOS)
+No flashing: OXOS runs until the console is switched off. It needs a softmod or
+BIOS that starts homebrew, and a FATX disk.
 1. Copy the whole OXOS folder to C:, so it becomes C:\OXOS (FTP).
-2. Start C:\OXOS\bios\oxos_v@VERSION@.xbe from your dashboard (or a copy of
-   it anywhere), or make your softmod start it. OXOS runs until the console is
-   switched off: hold X or B during its splash as usual, and the OXOS Boot
+2. Edit C:\OXOS\oxos_settings.ini to match your boot preferences: [dashboard]
+   (the dashboards OXOS starts) and [kernel_from_disk] (the OXOS image it boots).
+3. Start C:\OXOS\bios\oxos_v@VERSION@.xbe from your dashboard, or make your
+   softmod start it. Hold X or B during the OXOS splash as usual; the OXOS Boot
    Manager's Live Update installs new releases (Kernel From Disk boots them).
 
 UPDATING

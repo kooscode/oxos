@@ -1,16 +1,28 @@
 # OXOS = Open Xbox Operating System
 
+> [!WARNING]
+> **BETA.** A pre-release of v0.6.10 from the development branch, for trying new features early; it can change before the release.
+
 OXOS is an open-source replacement for the original Xbox's kernel and BIOS. It runs retail games and dashboards in [xemu](https://xemu.app) and on real
 consoles, from a **fully open BIOS image**: no Microsoft code or boot-ROM dump is needed to build or run it.
 
 ## Try it
 
-**Original Xbox Console (Physical Hardware)**
+**Original Xbox: OXOS flashed on a modchip**
 1. Download `oxos_vX.Y.Z.zip` from the [latest release](https://github.com/kooscode/oxos/releases/latest) and unzip it.
 2. Flash the BIOS image from `OXOS/bios/` (`bios_vX.Y.Z_256k.bin`, or the 1 MB `bios_vX.Y.Z.bin`): one image for every console, 1.0 to 1.6.
 3. Copy the whole `OXOS` folder to `C:\` (exFAT: `/C/`):
    - Hold **X** at boot and upload OXOS folder from a browser ([OXOS File Manager](#oxos-file-manager)), or
    - Launch `OXOS/apps/xodk_dash.xbe` from the browser if you want a fast FTP server to copy data
+
+**Original Xbox: OXOS as an XBE (a softmod, or a modchip with another BIOS)**\
+No flashing: OXOS runs until the console is switched off. It needs a softmod or BIOS that starts homebrew, and a FATX disk.
+1. Download `oxos_vX.Y.Z.zip` from the [latest release](https://github.com/kooscode/oxos/releases/latest) and unzip it.
+2. Copy the whole `OXOS` folder to `C:\OXOS` with your dashboard's FTP server.
+3. Edit `C:\OXOS\oxos_settings.ini` to match your boot preferences: `[dashboard]` lists the dashboards OXOS starts (as shipped `C:\evoxdash.xbe`,
+   then XODK Dash; list a softmod's exploited `C:\xboxdash.xbe` only if you mean it), `[kernel_from_disk]` the OXOS image it boots.
+4. Launch `C:\OXOS\bios\oxos_vX.Y.Z.xbe` from your dashboard, or have your softmod start it. As with OXOS in flash, hold **X** at the OXOS splash for
+   the File Manager, **B** for safe mode and the Boot Manager, whose Live Update installs new releases.
 
 **[xemu](https://xemu.app/) (Xbox Emulator)**
 1. Download `oxos_vX.Y.Z.zip` and `oxos_vX.Y.Z_xemu_disk.zip` from the [latest release](https://github.com/kooscode/oxos/releases/latest) and unzip both.
@@ -58,7 +70,7 @@ Flash OXOS **0.6.7 or newer once**: later releases boot from the hard disk and i
   - **BOOT:** Choose any OXOS kernel to boot at power up from HDD.
   - **SETTINGS** and **EXTENSIONS:** turn OXOS's features and extensions on and off.
   - **FTP:** starts XODK Dash for Fast FTP Server.
-- **No modchip:** on a softmodded console, or to try OXOS without flashing: copy the `OXOS` folder to `C:\` and start `C:\OXOS\bios\oxos_vX.Y.Z.xbe` from your dashboard. X, B, Kernel From Disk and Live Update then work as with OXOS in flash, until the console is switched off.
+- **No modchip:** run OXOS as an XBE ([Try it](#try-it)): `C:\OXOS\bios\oxos_vX.Y.Z.xbe` takes the place of the OXOS in flash, so Kernel From Disk and Live Update work there too.
 - **Forks:** If forked OXOS, you can edit `C:\OXOS\oxos_settings.ini` and set `live_update_repo` to point to your own repo
 
 ## OXOS Highlights

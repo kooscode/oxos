@@ -401,7 +401,8 @@ release_zip: $(XODK_READY) $(XODK_DASH_XBE)
 	cp $(XODK_SDK)/THIRD_PARTY.md $(RELEASE_DIST)/zip/XODK_LICENSES/XODK_THIRD_PARTY.md
 	cp $(XODK_SDK)/LICENSE $(RELEASE_DIST)/zip/XODK_LICENSES/XODK_LICENSE
 	cp $(RELEASE_BUILD)/oxoskrnl.elf $(RELEASE_OXOS)/bios/debugger_symbols/oxoskrnl_v$(VERSION).elf
-	sed -e 's/@VERSION@/$(VERSION)/g' -e 's/$$/\r/' settings/release_readme.txt > $(RELEASE_DIST)/zip/README.txt
+	sed -e 's/@VERSION@/$(VERSION)/g' $(if $(findstring -BETA,$(VERSION)),-e 's/^@BETA@//',-e '/^@BETA@/d') -e 's/$$/\r/' settings/release_readme.txt \
+	    > $(RELEASE_DIST)/zip/README.txt
 	cd $(RELEASE_DIST)/zip && zip -q -X -r ../oxos_v$(VERSION).zip README.txt LICENSE OXOS THIRD_PARTY_NOTICES.md XODK_LICENSES
 	cp $(abspath $(ROOT)/build/sdk/oxos_sdk_v$(VERSION).zip) $(RELEASE_DIST)/
 	python3 -I $(ROOT)/tools/make_debug_symbols.py --version $(VERSION) --out $(RELEASE_DIST)/oxos_v$(VERSION)_debug_symbols.zip \
