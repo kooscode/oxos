@@ -1,8 +1,8 @@
 // Boot splash (the reference's INIT-section animation is not reproduced): on cold boot a system thread fades in a 640x480 32 bpp picture from the vector scene
 // that tools/mkbios.py stores in flash (spec/oxos_internal/00_boot_splash.md), or, without one, a drawn emblem and caption, and holds it for a few seconds
 // while the controllers are read (X: the File Manager, B: safe mode). No animation and no sound since 2026-11-17 (user: "remove the boot animation and jingle,
-// just fast fade the splash, keep it there for a while then move on"). The title launcher waits for it, turns the screen off and frees its memory before the
-// title starts; the title turns the screen on with its first frame.
+// just fast fade the splash, keep it there for a while then move on"). The title launcher waits for it and frees its memory before the first title starts;
+// its last picture stays on screen as the saved display until the title shows its own frame.
 #include <boot_splash/boot_splash.h>
 #include <diagnostics/diagnostics.h>
 #include <core/core.h>
@@ -232,6 +232,37 @@ void WaitForSplash() {
     KeWaitForSingleObject(&SplashDone, Executive, KernelMode, FALSE, nullptr);
 }
 
+// The splash's last picture as the saved display for the first title, as the stock kernel's boot animation leaves its last frame (spec/stock/33 §5): a
+// block of a 0x40-byte surface header and the pixels, scanned out from the next vertical blank, persisted and named by AvSetSavedDataAddress. The title
+// frees it, or takes it to fade from, when it shows its own frame; until then the picture stays on screen. Cold boot only, before the boot-only pages are
+// freed (FinishSplash); not inlined, so it stays boot-only code. False without memory for it.
+[[gnu::noinline]] static bool SaveSplashForTitle() {
+    constexpr ULONG HEADER = 0x40, FRAME = SPLASH_PITCH * SPLASH_H;
+    // The header (spec/stock/33 §2-§4): a surface with one reference that owns its memory; the format word: DMA context 2, border source, two dimensions,
+    // colour format 0x12 (linear A8R8G8B8), one mip level; the size word: width - 1, height - 1 and pitch / 64 - 1. Dwords 2 and 5 and the rest are 0.
+    constexpr ULONG SURFACE = 0x81050001;
+    constexpr ULONG FORMAT = 2 | 1 << 3 | 2 << 4 | 0x12 << 8 | 1 << 16;
+    constexpr ULONG SIZE_WORD = (SPLASH_W - 1) | (SPLASH_H - 1) << 12 | (SPLASH_PITCH / 64 - 1) << 24;
+    auto block = (ULONG *)MmAllocateContiguousMemoryEx(HEADER + FRAME, 0, 0xFFFFFF, 0, PAGE_READWRITE | PAGE_WRITECOMBINE);
+    if (!block)
+        return false;
+    memset(block, 0, HEADER);
+    block[0] = SURFACE;
+    block[1] = MmGetPhysicalAddress(block) + HEADER;
+    block[3] = FORMAT;
+    block[4] = SIZE_WORD;
+    memcpy(block + HEADER / 4, SplashScreen, FRAME);
+    auto crtc = (volatile ULONG *)0xFD600000;
+    crtc[0x800 / 4] = block[1]; // PCRTC_START: the same picture, from the block
+    crtc[0x100 / 4] = 1;        // PCRTC_INTR_0: the vertical blank's bit cleared
+    for (ULONG ms = 0; ms < 100 && !(crtc[0x100 / 4] & 1); ms++) // the next vertical blank, at most 100 ms: the splash's frame is no longer scanned out
+        KeStallExecutionProcessor(1000);
+    MmPersistContiguousMemory(block, HEADER + FRAME, TRUE);
+    AvSetSavedDataAddress(block);
+    MmFreeContiguousMemory(SplashScreen);
+    return true;
+}
+
 #pragma code_seg()
 
 // The boot-only pages, keeping the tables of the console's video encoder (once; quick reboots find them freed).
@@ -241,13 +272,13 @@ static void HalpFreeBootPages() {
     memory::FreeBootPages(start, end);
 }
 
-// Wait for the splash to end, turn the screen off and free the splash's memory. StopSplash keeps the boot-only pages: the format countdown and
-// the upload server take the screen and still run from them (spec/oxos_internal/30 §4, 31 §6). EndSplash, before a title starts, frees them too, so the title
-// gets the whole budget (spec/stock/09 §7; the reference frees its boot animation's framebuffer, in its INIT section, too); the title's display-mode change and
-// first frame turn the screen on again.
-// KeepPicture (EndSplash): the scanned-out frame is not blanked or freed here but handed to the video code, which frees it at the next mode set that shows
-// another frame buffer.
-static void FinishSplash(bool KeepPicture) {
+// Wait for the splash to end and free the splash's memory, its last picture as Picture says. StopSplash keeps the boot-only pages: the format countdown
+// and the upload server take the screen and still run from them (spec/oxos_internal/30 §4, 31 §6). EndSplash, before a title starts, frees them too, so the
+// title gets the whole budget (spec/stock/09 §7).
+// - FREED: the screen off; the title's display-mode change and first frame turn it on again.
+// - KEPT_ON_SCREEN: the scanned-out frame is handed to the video code, which frees it at the next mode set that shows another frame buffer.
+// - SAVED_DISPLAY: the picture is copied into the saved display (SaveSplashForTitle); without memory for it, as FREED.
+static void FinishSplash(SplashPicture Picture) {
     if (!SplashScreen)
         return;
     KeWaitForSingleObject(&SplashDone, Executive, KernelMode, FALSE, nullptr);
@@ -256,12 +287,12 @@ static void FinishSplash(bool KeepPicture) {
         ObfDereferenceObject(SplashThreadObject);
         SplashThreadObject = nullptr;
     }
-    // Screen off until the title shows its first frame: its graphics set-up writes the memory the splash is scanned out of (and, freed below, may reuse it),
-    // which garbled the last splash frame on screen. A title's display-mode change leaves the screen off too and turns it on itself (option 9 with 0,
-    // spec/stock/22).
-    if (KeepPicture) {
+    // FREED: screen off until the title shows its first frame: its graphics set-up writes the memory the splash is scanned out of (and, freed below, may
+    // reuse it), which garbled the last splash frame on screen. A title's display-mode change leaves the screen off too and turns it on itself (option 9
+    // with 0, spec/stock/22).
+    if (Picture == SplashPicture::KEPT_ON_SCREEN) {
         hardware::video::KeepScreenUntilNextMode(SplashScreen);
-    } else {
+    } else if (Picture != SplashPicture::SAVED_DISPLAY || !SaveSplashForTitle()) {
         AvSendTVEncoderOption((PVOID)0xFD000000, 9, 1, nullptr);
         MmFreeContiguousMemory(SplashScreen);
     }
@@ -270,7 +301,7 @@ static void FinishSplash(bool KeepPicture) {
 }
 
 void StopSplash() {
-    FinishSplash(false);
+    FinishSplash(SplashPicture::FREED);
 }
 
 #pragma code_seg(".xkb")
@@ -299,8 +330,8 @@ void TakeHandedScreen(ULONG Physical, ULONG Bytes) {
 }
 #pragma code_seg()
 
-void EndSplash(bool KeepPicture) {
-    FinishSplash(KeepPicture);
+void EndSplash(SplashPicture Picture) {
+    FinishSplash(Picture);
     HalpFreeBootPages(); // the splash has ended: the boot-only code goes
 }
 

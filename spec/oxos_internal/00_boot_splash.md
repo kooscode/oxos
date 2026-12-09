@@ -64,10 +64,15 @@ with it: spec/oxos_internal/17.
   256 KB image's free space 59.0 KB at 45f4dbf, 63.4 KB after).
 
 ## 3. Memory
-- The launcher waits for the fade, turns the screen off (`AvSendTVEncoderOption` option 9 with 1), then frees the two pictures and the screen buffer, so the
-  title starts with no splash pages held, as on the reference (stock spec 17 §6). The title's display-mode change leaves the screen off and its first frame
-  turns it on (option 9 with 0, stock spec 22). Until 2026-10-28 the scanout stayed on the freed buffer, and the title's graphics set-up garbled the last splash
-  frame on screen (and the network-log builds' text panel) before its first frame.
+- **The saved display (2026-12-09, user):** the launcher waits for the fade, then keeps the last picture for the first title as the stock kernel's boot
+  animation keeps its last frame (stock spec 33): a block of a 0x40-byte surface header (format word 0x0001122A, size word 0x271DF27F, stock spec 33 §11) and
+  the pixels, scanned out from the next vertical blank, persisted and named by `AvSetSavedDataAddress`. The two pictures are freed. The picture stays on screen
+  until the title shows its own frame: XDK titles free the block there (stock spec 33 §8), XODK titles fade from it or show it until then. Before the title
+  starts the block moves low like any saved display (stock spec 28 §9). It holds 301 pages (1.2 MB) until the title frees it; `test_memory` counts them as the
+  title's.
+- **Without it** (no memory for the block, or a fatal error screen ending the splash): the screen goes off (`AvSendTVEncoderOption` option 9 with 1) and the
+  screen buffer is freed; the title's display-mode change leaves the screen off and its first frame turns it on (option 9 with 0, stock spec 22).
 - The splash's code and its scene renderer are boot-only memory, freed at the same point (spec/oxos_internal/18_boot_memory.md).
-- Until 2026-10-17 the screen buffer was kept as the persisted display (`AvSetSavedDataAddress`), which held 301 pages (1.2 MB) at the title's entry point that
-  the reference does not.
+- History: until 2026-10-17 the screen buffer itself was kept as the persisted display, without a header; from then until 2026-12-09 the title started with no
+  splash pages held. Until 2026-10-28 the scanout stayed on the freed buffer, and the title's graphics set-up garbled the last splash frame on screen before
+  its first frame.

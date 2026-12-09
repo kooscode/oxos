@@ -808,9 +808,11 @@ static void MoveLaunchDataPageLow() {
 }
 
 // Just before the title runs: the splash ends (for the boot video player its picture stays on screen until the player's mode set, spec/oxos_internal/38
-// §2), the saved display moves below 16 MB, and the launch data page is low (spec/stock/28).
+// §2; for any other first title it becomes the saved display, spec/oxos_internal/00 §3), the saved display moves below 16 MB, and the launch data page is
+// low (spec/stock/28).
 static void PrepareToEnterTitle() {
-    boot_splash::EndSplash(BootVideoPlace != BOOT_VIDEO_NONE);
+    using boot_splash::SplashPicture;
+    boot_splash::EndSplash(BootVideoPlace != BOOT_VIDEO_NONE ? SplashPicture::KEPT_ON_SCREEN : SplashPicture::SAVED_DISPLAY);
     storage::ForgetVirtualDiscMounters(); // images mounted until now are not this title's
     hardware::video::MoveSavedDisplay();
     MoveLaunchDataPageLow();

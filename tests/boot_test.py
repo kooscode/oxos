@@ -641,11 +641,17 @@ def extension_loaded_titles(mon):
 def persisted_pages_for_titles(mon):
     """The persisted pages (present, bit 10: kept across quick reboots, never moved) from 0x61 to 0x3FDF, read from the page database (the PTEs of
     0x80000000-0x83FFFFFF at physical 0x3FF0000, spec/stock/09 §8): titles claim that memory, so the kernel keeps nothing there
-    (spec/oxos_internal/34 §8.2)."""
+    (spec/oxos_internal/34 §8.2). The saved display (the boot splash's, spec/oxos_internal/00 §3, or a title's last picture) is left out, as the kernel's
+    own count leaves it out (memory::CountUnmovablePagesForTitle): titles free it at their first frame (spec/stock/33 §8)."""
     first, last = 0x61, 0x3FDF
     out = mon.hmp(f"xp/{last - first + 1}wx {0x3FF0000 + 4 * first:#x}")
     entries = [int(w, 16) for line in out.splitlines() if ":" in line for w in line.split(":")[1].split()]
-    return [first + i for i, e in enumerate(entries) if e & 0x401 == 0x401]
+    saved = mon.read("hardware::video::SavedDataAddress")
+    saved_first = ((saved & 0x7FFFFFFF) >> 12) if saved else 0
+    saved_end = saved_first
+    while saved and first <= saved_end <= last and not entries[saved_end - first] & 0x200:  # up to the page that ends the allocation (bit 9)
+        saved_end += 1
+    return [first + i for i, e in enumerate(entries) if e & 0x401 == 0x401 and not saved_first <= first + i <= saved_end]
 
 
 def extension_checks(mon, launches, hdd, other_build=False):

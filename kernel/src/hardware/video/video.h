@@ -9,6 +9,7 @@
 XBAPI ULONG NTAPI AvSetDisplayMode(PVOID RegisterBase, ULONG Step, ULONG Mode, ULONG Format, ULONG Pitch, ULONG FrameBuffer);
 XBAPI void NTAPI AvSendTVEncoderOption(PVOID RegisterBase, ULONG Option, ULONG Param, PULONG Result);
 XBAPI PVOID NTAPI AvGetSavedDataAddress();
+XBAPI void NTAPI AvSetSavedDataAddress(PVOID Address);
 XBAPI UCHAR HalBootSMCVideoMode;
 
 namespace xk::hardware::video {

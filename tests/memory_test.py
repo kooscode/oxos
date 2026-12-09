@@ -16,7 +16,8 @@ from controller_test import XEMU_UNATTENDED_DISPLAY, qmp, xemu_env  # noqa: E402
 
 MAGIC = b"XKMEMTST\x01\x00\x00\x00"
 FIELDS = ("Done InitFlags TotalPages AvailablePages HighContiguous Blocks Bytes PagesAbove64MB HighestPhysical "
-          "FailStatus TotalPagesEnd AvailablePagesEnd VirtualCommitted VirtualReserved CachePages PoolPages StackPages ImagePages").split() + [f"Usage{i}" for i in range(11)]
+          "FailStatus TotalPagesEnd AvailablePagesEnd VirtualCommitted VirtualReserved CachePages PoolPages StackPages ImagePages").split() + [f"Usage{i}" for i in range(11)] \
+    + ["SavedDisplayPages"]
 USAGES = "unknown stacks title-page-tables system-page-tables pool virtual-memory system-memory images file-cache contiguous debugger".split()
 
 
@@ -96,12 +97,14 @@ def run(a, xbe, label):
           f"highest physical {r['HighestPhysical']:#x}; ended by status {r['FailStatus']:#010x}")
     print(f"    at the end: {r['AvailablePagesEnd']} pages available")
     # What the kernel gives a title, whichever title measures it: the free pages at the title's start and the pages it holds itself by then (its image, the
-    # heap its runtime set up, its page tables). Everything else in use is the kernel's (its stacks, pool, file cache, contiguous pages, and the title's
-    # thread stacks, which every kernel makes alike).
-    own = r["Usage7"] + r["Usage5"] + r["Usage2"]
+    # heap its runtime set up, its page tables, and the saved display it frees at its first frame: OXOS's boot splash, spec/oxos_internal/00 §3, as the
+    # stock kernel's boot animation, which xemu skips). Everything else in use is the kernel's (its stacks, pool, file cache, contiguous pages, and the
+    # title's thread stacks, which every kernel makes alike).
+    own = r["Usage7"] + r["Usage5"] + r["Usage2"] + r["SavedDisplayPages"]
     given = r["AvailablePages"] + own
     print(f"    given to the title: {given} pages ({given * 4096 / 1048576:.2f} MB): {r['AvailablePages']} free at its start and {own} of its own "
-          f"(image {r['Usage7']}, heap {r['Usage5']}, page tables {r['Usage2']}); the kernel keeps {r['TotalPages'] - given} pages")
+          f"(image {r['Usage7']}, heap {r['Usage5']}, page tables {r['Usage2']}, saved display {r['SavedDisplayPages']}); "
+          f"the kernel keeps {r['TotalPages'] - given} pages")
     return True
 
 

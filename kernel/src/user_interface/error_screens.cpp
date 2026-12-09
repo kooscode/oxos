@@ -268,7 +268,7 @@ void ShowBugCheck(ULONG Code, const ULONG_PTR *Parameters) {
     // never wait. Any other thread lets the splash finish, as before a title starts (boot_splash::EndSplash), and then blocks rather than spins.
     bool idle = KeGetCurrentThread() == KiPcr.Prcb->IdleThread;
     if (!idle)
-        boot_splash::EndSplash();
+        boot_splash::EndSplash(boot_splash::SplashPicture::FREED);
     ShowCode(Code);
     for (;;) {
         if (idle) { // halt, but keep the clock and DPCs running

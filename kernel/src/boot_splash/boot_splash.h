@@ -16,8 +16,13 @@ void StopSplash();    // the splash ends; the boot-only pages stay
 // entry (TakeHandedScreen, before the memory manager) and starts its own splash from it.
 ULONG HandOverSplash(ULONG *Bytes);
 void TakeHandedScreen(ULONG Physical, ULONG Bytes);
-// The splash ends and the boot-only pages are freed (a title starts). KeepPicture: its last picture stays on screen until the title's mode set (the boot
-// video player, spec/oxos_internal/38 §2), so the display keeps its picture and its signal.
-void EndSplash(bool KeepPicture = false);
+// What becomes of the splash's last picture when it ends (EndSplash).
+enum class SplashPicture {
+    FREED,          // the screen off and the picture freed (a fatal error screen takes the display)
+    KEPT_ON_SCREEN, // on screen until the next mode set (the boot video player, spec/oxos_internal/38 §2): the display keeps its picture and its signal
+    SAVED_DISPLAY,  // the saved display for the first title, on screen until it shows its own frame (spec/oxos_internal/00 §3)
+};
+// The splash ends and the boot-only pages are freed (a title starts, or a fatal error screen).
+void EndSplash(SplashPicture Picture);
 
 } // namespace xk::boot_splash

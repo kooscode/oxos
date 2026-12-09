@@ -4,7 +4,8 @@
 //
 // Measurements, in order (results in XkMemoryTest, also shown on screen):
 //   1. the XBE's init flags, as loaded at 0x10000 (header offset 0x124)
-//   2. MmQueryStatistics at the start: total and available physical pages
+//   2. MmQueryStatistics at the start: total and available physical pages; the saved display's pages (the previous picture a kernel or title persisted,
+//      which titles free at their first frame: spec/stock/33 §8)
 //   3. a contiguous page requested from the upper 64 MB only (MmAllocateContiguousMemoryEx, 0x4000000-0x7FFFFFF): its physical address, or 0 when the kernel
 //      has no memory there or refuses it
 //   4. ordinary title memory: 1 MB blocks (NtAllocateVirtualMemory, committed) until the kernel says no; every page is touched and looked up
@@ -40,6 +41,7 @@ volatile struct {
     // 2. at the start, the kernel's pages in use by kind (MmGlobalData's count per page usage, the same on the stock kernel): unknown, kernel stacks, the
     // title's page tables, the system's page tables, pool, virtual memory, system memory, images, the file cache, contiguous memory, the debugger
     unsigned int UsagePages[11];
+    unsigned int SavedDisplayPages; // 2. at the start, the saved display's pages (AvGetSavedDataAddress), 0 without one
 } XkMemoryTest = {{'X', 'K', 'M', 'E', 'M', 'T', 'S', 'T'}, 1};
 
 namespace {
@@ -81,6 +83,8 @@ int main() {
 
     // 2. What the kernel reports.
     Stats(XkMemoryTest.TotalPages, XkMemoryTest.AvailablePages, true);
+    if (PVOID saved = AvGetSavedDataAddress())
+        XkMemoryTest.SavedDisplayPages = MmQueryAllocationSize(saved) / 4096;
 
     // 3. A contiguous page from the upper 64 MB only.
     if (PVOID high = MmAllocateContiguousMemoryEx(4096, Above64MB, 0x7FFFFFF, 0, PAGE_READWRITE)) {
