@@ -9,7 +9,7 @@ material. This file is also inside every `oxos_vX.Y.Z.zip` (from v0.4.9), as the
 | `OXOS/apps/oxos_boot_video.xbe`, `OXOS/extensions/oxos_trainers.xbe` (in `oxos_vX.Y.Z.zip`) | XODK's libraries, SDL 3 and what XODK links (`XODK_LICENSES/XODK_THIRD_PARTY.md`) | [The programs built with XODK](#the-programs-built-with-xodk-oxos_boot_videoxbe-oxos_trainersxbe-xodk_dashxbe) |
 | `OXOS/apps/xodk_dash.xbe` and `.ini` (in `oxos_vX.Y.Z.zip`, from v0.6.0; the FTP server, `oxos_ftp.xbe` before it) | XODK's own program, unchanged | [The programs built with XODK](#the-programs-built-with-xodk-oxos_boot_videoxbe-oxos_trainersxbe-xodk_dashxbe) |
 | `OXOS/trainers/*.etm` (in `oxos_vX.Y.Z.zip`, from v0.4.10) | game trainers by members of the Xbox scene | [Game trainers](#game-trainers-oxostrainers) |
-| `OXOS/extensions/oxos_usb.xos` (modern controllers) | none; its Xbox One / Series pad support follows Roasted's OG-AmpJack and the Linux xpad driver | [Modern controllers](#modern-controllers-oxos_usbxos) |
+| `OXOS/extensions/oxos_usb.xos` (modern controllers) | none; its Xbox One / Series pad support follows Roasted's OG-AmpJack and the Linux xpad driver, its Xbox 360 pad support the Linux xpad driver | [Modern controllers](#modern-controllers-oxos_usbxos) |
 | `OXOS/oxos_title_patches.ini`, `OXOS/oxos_extensions.ini`, `OXOS/extensions/oxos_trainers.xos` and `.ini` | none: OXOS's own | |
 | `oxos_sdk_vX.Y.Z.zip` | none: OXOS's own, under the MIT licence (`sdk/LICENSE`) | |
 
@@ -99,7 +99,8 @@ and none of its code is in OXOS.
 The extension's support for wired Xbox One / Series pads (spec/oxos_internal/50 §8.2) follows **Roasted's
 [OG-AmpJack](https://github.com/Roasted-Codes/OG-AmpJack)** (GPL-3.0), the Xbox Series X controller driver for the original Xbox, which showed how to
 start such a pad on the console (the power-on frame, the S init, the order they go in), and the Linux xpad driver (GPL-2.0). OXOS's driver was written new
-from what they describe and what the pads did on a console; no code of theirs is in OXOS. Thank you, Roasted.
+from what they describe and what the pads did on a console; no code of theirs is in OXOS. Thank you, Roasted. Its wired Xbox 360 / XInput support
+(§8.5) follows the Linux xpad driver's description of the protocol in the same way.
 
 ### Hardware tables
 

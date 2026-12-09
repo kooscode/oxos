@@ -30,12 +30,13 @@ consoles, from a **fully open BIOS image**: no Microsoft code or boot-ROM dump i
 > **Modern controllers are OFF by default**\
 > To turn them on, set **`enabled = yes`** under `[oxos_usb]` in **`C:\OXOS\oxos_extensions.ini`**.
 
-- **Native support + Rumble:** plug a wired **Xbox One / Series** or **PS5 DualSense** straight into any controller port with a simple [Xbox to USB adapter](https://www.amazon.com/Mcbazel-Xbox-Converter-Adapter-Original-Console/dp/B076HHZ41Z). NO Special dongles required!
+- **Native support + Rumble:** plug a wired **Xbox One / Series**, **Xbox 360 / XInput** or **PS5 DualSense** straight into any controller port with a simple [Xbox to USB adapter](https://www.amazon.com/Mcbazel-Xbox-Converter-Adapter-Original-Console/dp/B076HHZ41Z). NO Special dongles required!
 - **Mix and Match:** Use OG Xbox, Xbox Series X/S and PlayStation 5 all at the same time! (i.e. split screen with all three kinds works).
-- **Buttons:** A B X Y (✕ ○ □ △ on a DualSense) as they are; LB / L1 = WHITE, RB / R1 = BLACK; Menu / Options = START, View / Create = BACK.
+- **Buttons:** A B X Y (✕ ○ □ △ on a DualSense) as they are; LB / L1 = WHITE, RB / R1 = BLACK; Menu / Start / Options = START, View / Back / Create = BACK.
+- **Hubs:** several pads on a USB hub in one port take that port's player and then the next free ones.
 - **Every game:** All Retail and Homebrew games supported.
 - **PS5 DualSense light bar**: Lights up when plugged in; Port1=Green, Port2=Blue, Port3=Red, Port4=White.
-- **NOT supported:** memory units and headsets in original controllers, Xbox 360 pads, and special controllers like wheels, light guns, Steel Battalion's - to use those, disable the feature.
+- **NOT supported:** memory units and headsets in original controllers, Xbox 360 wireless receivers, and special controllers like wheels, light guns, Steel Battalion's - to use those, disable the feature.
 
 ## Kernel From Disk and Live Updates via Internet
 
@@ -61,7 +62,7 @@ Flash OXOS **0.6.7 or newer once**: later releases boot from the hard disk and i
 - **Forks:** If forked OXOS, you can edit `C:\OXOS\oxos_settings.ini` and set `live_update_repo` to point to your own repo
 
 ## OXOS Highlights
-- **Modern controllers:** Xbox One / Series and PS5 pads in every game, natively (Off by default).
+- **Modern controllers:** Xbox One / Series, Xbox 360 / XInput and PS5 pads in every game, natively (Off by default).
 - **[Kernel From Disk (KFD) + Live Update](#kernel-from-disk-and-live-updates-via-internet):** flash once, then install new OXOS releases over the internet.
 - **Every console revision, 1.0 to 1.6:** Conexant, Focus and Xcalibur video encoders, composite to 1080i.
 - **Complete kernel:** every function and variable of the retail kernel, written [clean-room](dmca_compliance.md).

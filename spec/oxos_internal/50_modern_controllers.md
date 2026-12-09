@@ -1,9 +1,11 @@
 # 50. Modern controllers in every title: oxos_usb.xos
 
 OXOS addition, built 2026-12-02 (proposal 2026-11-26, user: "make this a kernel extension that works for ALL titles"). A kernel extension, `oxos_usb.xos`
-(`kernel/extensions/oxos_usb/`), makes wired Xbox One / Series pads and PS5 pads (DualSense) work in **every title**, however it was built (the XDK in any
-version, nxdk, XODK), as original Xbox controllers, next to original controllers, in any mix on the four ports. A passive adapter cable (an Xbox controller plug to USB-A,
-just wires, [e.g.](https://www.amazon.com/Mcbazel-Xbox-Converter-Adapter-Original-Console/dp/B076HHZ41Z)) plugs a USB pad into a controller port. Off as shipped (`C:\OXOS\oxos_extensions.ini`); `enabled = yes` turns it on.
+(`kernel/extensions/oxos_usb/`), makes wired Xbox One / Series pads, wired Xbox 360 / XInput pads (`oxos_usb` 1.1.0) and PS5 pads (DualSense) work in **every
+title**, however it was built (the XDK in any version, nxdk, XODK), as original Xbox controllers, next to original controllers, in any mix on the four ports. A
+passive adapter cable (an Xbox controller plug to USB-A, just wires,
+[e.g.](https://www.amazon.com/Mcbazel-Xbox-Converter-Adapter-Original-Console/dp/B076HHZ41Z)) plugs a USB pad into a controller port. Off as shipped
+(`C:\OXOS\oxos_extensions.ini`); `enabled = yes` turns it on.
 
 ## 1. Why the title's own USB code is the obstacle
 Every title carries its own USB stack: XDK titles link the XDK's USB and input libraries (section `XPP`: the OHCI host controller driver, the USB core, the
@@ -20,7 +22,7 @@ controllers on it, while the extension itself drives the real USB0 and whatever 
 | Register trap | extension, `register_trap.cpp` (§5) | the USB0 register page taken away from titles; their accesses emulated |
 | Instruction decoder | `shared/x86_access` (§5.2) | one x86 memory access emulated against a register file; host unit tests |
 | Virtual controller | extension, `virtual_ohci.cpp` (§6) | the OHCI controller the title drives: frames, lists, done queue, its interrupt routine called |
-| Real driver | extension, `real_usb.cpp` (§7) | the real USB0, polled: hubs, original pads, GIP pads, DualSense pads |
+| Real driver | extension, `real_usb.cpp` (§7) | the real USB0, polled: hubs, original pads, GIP pads, Xbox 360 pads, DualSense pads |
 
 Everything but the two exports is in the extension: a kernel that does not load it pays for neither (the trap and the decoder in the kernel cost titles a page
 of memory in the pilot, 16 211 pages against the 16 212 needed).
@@ -104,9 +106,9 @@ every XDK title checked sends) or the interrupt OUT endpoint, goes to the real p
 | Polling | every millisecond from the virtual controller's frame DPC: interrupt status acknowledged, root ports read (a disconnect, or a connect change, removes the device and everything behind it), each running pad's IN transfer taken and re-armed and its OUT queue sent one frame at a time, then one step of the set-up |
 | Set-up | one device at a time on the control pipe: 100 ms debounce, port reset (root port; or SET_FEATURE PORT_RESET on a hub port, then GET_STATUS until C_PORT_RESET, CLEAR_FEATURE), 10 ms, GET_DESCRIPTOR(device, 8) at address 0, SET_ADDRESS (slot + 1), 2 ms, the device descriptor, the whole configuration, SET_CONFIGURATION; three failures leave the device alone |
 | Hubs | the hub descriptor, every port powered, the power-on time waited; then the ports polled with GET_STATUS every 64 ms (a connect change cleared, the device behind it set up or removed) |
-| Players | a pad's player is its console port's: the root port, or the 1.0 console's internal hub port, it is behind (XOR 2); one pad per port |
+| Players | a pad's player is its console port's: the root port, or the 1.0 console's internal hub port, it is behind (XOR 2). When that player already has a pad (several pads on a hub on one console port; `oxos_usb` 1.1.0), the next free player: home, home + 1, ... (mod 4). A pad that finds every player taken is logged and left alone until it is plugged in again. The log names the pad's console port and player |
 | Errors | an IN transfer that halts is started again; after a data toggle mismatch (condition code 3) with the other toggle, else with DATA0 |
-| Toasts (user, 2026-12-05) | a pad plugged in while the extension runs: `USB1: Xbox One` (`PS5`, `OG Xbox`), the number its player's; a pad unplugged: `USB1: Unplugged`; 3 s, bottom centre (spec 36). A pad plugged in when the extension started shows none (each title launch would repeat them): a root port connected within 200 ms of the start, or a hub port found in its hub's first full poll. A pad plugged in but never taken shows none, which is what the toast is for: telling a pad the driver missed |
+| Toasts (user, 2026-12-05) | a pad plugged in while the extension runs: `USB1: Xbox One` (`Xbox 360`, `PS5`, `OG Xbox`), the number its player's; a pad unplugged: `USB1: Unplugged`; 3 s, bottom centre (spec 36). A pad plugged in when the extension started shows none (each title launch would repeat them): a root port connected within 200 ms of the start, or a hub port found in its hub's first full poll. A pad plugged in but never taken shows none, which is what the toast is for: telling a pad the driver missed |
 
 ## 8. The pads
 | Pad | Recognised by | Input | Rumble |
@@ -114,6 +116,7 @@ every XDK title checked sends) or the interrupt OUT endpoint, goes to the real p
 | Original (any XID pad) | an interface of class 0x58, its interrupt endpoints | its 20-byte report as it is | the 6-byte report `00 06 left(16) right(16)` to its OUT endpoint |
 | Xbox One / Series, wired (§8.2) | an interface of class 0xFF, subclass 0x47, protocol 0xD0 | GIP input frame 0x20, converted | a GIP rumble frame |
 | DualSense (§8.3) | Sony 054C:0CE6 (or 0DF2, the Edge): its HID interface (class 3) | input report 0x01, converted | output report 0x02 |
+| Xbox 360 / XInput, wired (§8.5) | an interface of class 0xFF, subclass 0x5D, protocol 0x01 | input report `00 14`, converted | `00 08 00 big small 00 00 00` |
 
 ### 8.1 The original pad report the title gets
 Byte 0 = 0, byte 1 = 20; byte 2: d-pad up 0x01, down 0x02, left 0x04, right 0x08, START 0x10, BACK 0x20, left stick press 0x40, right 0x80; byte 3 = 0;
@@ -171,12 +174,26 @@ functions + screenshots"; XODK's `xodk pad`). The PC sends `OXOS-PAD ...` to the
 - **Checked by** `test_usb` (`tests/controller_test.py --remote-pad`): a second controller plugged in from datagrams alone, A and its left stick, unplugged
   with `off`; a remote B merged into the virtual gamepad's reports on player 1; a bad request answered with an error.
 
+### 8.5 Xbox 360 / XInput (wired; 2026-12-09, `oxos_usb` 1.1.0)
+Genuine wired 360 pads and the many pads and adapters that present themselves as one (XInput mode). Facts from the Linux xpad driver (GPL-2.0), checked on
+the console with a Mayflash Magic NS Lite in XInput mode (045E:028E; one interface, class 0xFF, subclass 0x5D, protocol 0x01):
+| Item | Value |
+|---|---|
+| Recognised by | the interface of class 0xFF, subclass 0x5D, protocol 0x01; not protocol 0x03 (a genuine pad's headset interface), 0x81 (a wireless receiver's pad slot, §10) or class 0xFD (its security interface) |
+| After SET_CONFIGURATION | a vendor IN request (type 0xC1, request 1, value 0x0100, index 0, 20 bytes), which some third-party pads need before they send input; a stall or failure is ignored and the pad starts all the same |
+| At start | the LED `01 03 (6 + player)`: the player's quadrant lit |
+| Input report (20 bytes, `00 14`) | byte 2 as the original pad's byte 2 (d-pad, START, BACK, stick presses); byte 3: LB 0x01, RB 0x02, guide 0x04, A 0x10, B 0x20, X 0x40, Y 0x80; LT and RT (0-255) at 4 and 5; LX LY RX RY 16-bit at 6-13, up positive. Other reports (LED status `01 03`, rumble status `03 03`, headset `08 03`) are ignored |
+| As an original pad | A B X Y as they are; LB = WHITE, RB = BLACK; Start = START, Back = BACK; triggers and sticks as they are; the guide button unused |
+| Rumble | `00 08 00 L R 00 00 00`: L and R the original pad's left and right speeds' top 8 bits |
+
 ## 9. Tests and checks
 | Check | Where | Result |
 |---|---|---|
 | The decoder's forms, flags and operands | `tests/unit/test_x86_access.cpp` (`tools/unit_tests.sh`) | 12 tests |
 | Every input of xemu's original controller through the extension's driver and the virtual controller; an in-game shortcut and the last-resort reset through it | `make -C kernel test_usb` (`tests/controller_test.py --usb`, in the regression) | xemu, 1.0 layout |
 | Halo 2 split screen with a DualSense (port 2), an original controller (port 3) and a Series X pad (port 4) at once, rumble on all three | the 1.6, by hand | user, 2026-12-02 |
+| A Mayflash Magic NS Lite in XInput mode (an Xbox 360 pad, 045E:028E) in a title | the console, by hand | user, 2026-12-09 |
+| The Mayflash (XInput) and a DualSense at once on an unpowered USB hub in one console port: two players | the console, by hand | user, 2026-12-09 |
 | Brute Force into a system-link game and Halo 2 to its Quick Options with the virtual pad | xemu | the pilot |
 | The 1.0 layout (internal hub) and the original pad's descriptors | the debug kit | descriptors captured |
 | `test_memory` | regression | 16 212 pages, unchanged |
@@ -188,9 +205,12 @@ functions + screenshots"; XODK's `xodk pad`). The PC sends `OXOS-PAD ...` to the
   the title is always told of a Controller S, so a wheel or stick works only as a pad (its controls as a pad's), and devices whose reports are not 20-byte
   pad reports (Steel Battalion, the remote) do not work. Turn the extension off for them (`enabled = no`, or B held at power-on). The fix: present an original
   device's own descriptors and pass its reports and output through unchanged.
-- **Xbox 360 pads** are not supported. A 360 wireless receiver (one interface of class 0xFF, subclass 0x5D, protocol 0x81 per pad slot) worked with
-  Linux's driver on a PC, but on the 1.6 its pad linked up and left 38 ms later nearly every time, whatever the driver sent; power on the console's port is
-  the suspect (untested with a powered hub).
+- **Several pads on a hub** take the next free players (§7). Checked with two pads (an XInput adapter and a DualSense) on an unpowered hub in one console port;
+  three or four pads, and whether a port powers that many without a powered hub, are not. Remote pads (§8.4) are not counted when a free player is chosen: a pad
+  on a hub and a remote pad can share a player (their reports merged).
+- **Xbox 360 wireless** is not supported (wired 360 pads are, §8.5). A 360 wireless receiver (one interface of class 0xFF, subclass 0x5D, protocol 0x81 per pad
+  slot) worked with Linux's driver on a PC, but on the 1.6 its pad linked up and left 38 ms later nearly every time, whatever the driver sent; power on the
+  console's port is the suspect (untested with a powered hub).
 - **A stuck GIP pad** (seen, no input) needs unplugging; the cause of the second time is open (§8.2).
 - **USB1** (0xFED08000) is left to the title; no title checked uses it (spec/stock/32 §2).
 - **Older titles** (XDK 4627 and before) on 1.1-1.6 consoles rely on the stock kernel's dummy-ED hook in `KeInitializeInterrupt` (spec/stock/32 §1.3,
@@ -215,7 +235,7 @@ Planned drivers (names and grouping open; each is small, so one per controller k
 | `oxos_xbox_one.usb` | Xbox One / Series / Elite, wired, and third-party GIP pads (§8.2; today in the core) |
 | `oxos_ps5.usb` | DualSense, DualSense Edge (§8.3; today in the core) |
 | `oxos_ps4.usb`, `oxos_ps3.usb` | DualShock 4; DualShock 3 (it needs an enable command first) |
-| `oxos_xbox_360.usb` | Xbox 360 wired, XInput pads (Logitech, 8BitDo in XInput mode, most PC pads), the 360 wireless receiver (§10) |
+| `oxos_xbox_360.usb` | Xbox 360 wired, XInput pads (Logitech, 8BitDo in XInput mode, most PC pads; §8.5, today in the core), the 360 wireless receiver (§10) |
 | `oxos_switch.usb` | Switch Pro (a USB handshake first), Switch wired (HORI, PowerA) |
 | `oxos_hid.usb` | generic HID / DInput pads, read through a HID report descriptor parser; mappings are guesses |
 
