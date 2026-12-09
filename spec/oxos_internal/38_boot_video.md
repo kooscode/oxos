@@ -103,12 +103,13 @@ Set aside:
   needs an encoder written in JavaScript on that page. A follow-up.
 
 
-### 3.2 The OXOS boot video (shipped, on by default)
+### 3.2 The OXOS boot video (shipped, off by default)
 User, 2026-11-17: "the release must include our boot video, and boot video on by default". `kernel/splash/oxos_boot_video.mpg` (2.2 MB, 8 s): the user's
 own OXOS intro (the logo, a glitch, the X building up, the logo again), made by the user and converted with §3's command at `-q:v 8` with the sound 6 dB lower
 (it opens on the same OXOS logo the splash ends on, so the splash runs straight into it, §4). The release zip puts it in `OXOS\boot_videos\` and ships
-`OXOS\oxos_settings.ini` with `boot_video_enabled = yes` and `boot_video_file = oxos_boot_video.mpg`. Turning it off: `boot_video_enabled = no`; another
-video: put it in `C:\OXOS\boot_videos\` and name it in `boot_video_file`.
+`OXOS\oxos_settings.ini` with `boot_video_file = oxos_boot_video.mpg`. From 0.6.10 the shipped file has `boot_video_enabled = no` (user, 2026-12-09: "turn
+the bootvideo off by default. it starts to get super annoying after many boots"); `boot_video_enabled = yes` turns it on. Another video: put it in
+`C:\OXOS\boot_videos\` and name it in `boot_video_file`.
 
 ## 4. The player
 `apps/oxos_boot_video` is built with XODK (`make -C kernel oxos_boot_video`, which unpacks XODK's pinned release, `make -C kernel xodk`; user, 2026-11-30:

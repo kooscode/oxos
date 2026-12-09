@@ -141,7 +141,7 @@ OXOS's own files are in `C:\OXOS\` (exFAT disk: `/C/OXOS/`), shipped from `kerne
   (spec 38 §2, §4).
 - Video files: `.mpg` (MPEG-1/2 video, MP2/MP3 sound), 16:9 at 848x480 with the middle 640x480 shown; the ffmpeg command is in `docs/boot_video.md`.
 - The release ships OXOS's own boot video, `kernel/splash/oxos_boot_video.mpg` (2.2 MB, the user's), in `OXOS\boot_videos\`, and `oxos_settings.ini` with
-  the boot video on.
+  the boot video off (user, 2026-12-09: `boot_video_enabled = yes` turns it on).
 - `make -C kernel oxos_intro_video` makes OXOS's own test video from the boot splash picture and a tone (never use another BIOS's video); `make -C kernel
   test_boot_video` plays it in xemu (plays, skipped, missing file, off, no player).
 

@@ -361,7 +361,7 @@ release:
 # The release zip, oxos_vVERSION.zip (spec/oxos_disk_layout.md, "The release zip"): OXOS\ as it goes on the console's C:\ (C:\OXOS), with the three BIOS
 # images in OXOS\bios\ (and the same three with the debug serial log in OXOS\bios\serial_debug_bios\, bios_vVERSION_serial.bin and so on), OXOS's apps in OXOS\apps\ (the boot video player oxos_boot_video.xbe, the OXOS Boot Manager oxos_boot_manager.xbe, and XODK Dash, the FTP server and debug dashboard,
 # xodk_dash.xbe with its xodk_dash.ini, taken from the pinned XODK download, user 2026-11-30; the ini with C:\OXOS added as title_folder2), the settings
-# (oxos_settings.ini with the boot video on, oxos_title_patches.ini), the OXOS boot video in OXOS\boot_videos\ (splash/oxos_boot_video.mpg), the extensions
+# (oxos_settings.ini with the boot video off, oxos_title_patches.ini), the OXOS boot video in OXOS\boot_videos\ (splash/oxos_boot_video.mpg), the extensions
 # OXOS ships (oxos_extensions.ini listing them: the in-game shortcuts on, the trainers off), the trainer pack in OXOS\trainers\ and the folders the kernel
 # makes, and in OXOS\bios\ also oxos_vVERSION.xbe (the OXOS Loader, for a console without OXOS in its flash); beside it README.txt (how to install: settings/release_readme.txt, the version filled in, Windows line ends), OXOS's licence (LICENSE, GPL-2.0) and the third-party notices, XODK's
 # among them (XODK_LICENSES\: XODK's own licence XODK_LICENSE, XODK_THIRD_PARTY.md listing what its programs link, and the licence

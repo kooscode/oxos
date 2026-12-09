@@ -1,10 +1,10 @@
 # Boot video: play a video of your own after the boot logo
 
-OXOS plays a video after its boot logo, with sound, before the dashboard or the disc starts. Any button on any controller skips it. Since v0.4.13 the
-release zip ships OXOS's own boot video (`OXOS\boot_videos\oxos_boot_video.mpg`, 8 s) and turns it on in `OXOS\oxos_settings.ini`. The details are in
+OXOS can play a video after its boot logo, with sound, before the dashboard or the disc starts. Any button on any controller skips it. The release zip
+ships OXOS's own boot video (`OXOS\boot_videos\oxos_boot_video.mpg`, 8 s), off by default (since v0.6.10) in `OXOS\oxos_settings.ini`. The details are in
 [`spec/oxos_internal/38_boot_video.md`](../spec/oxos_internal/38_boot_video.md).
 
-**Turn it off:** `boot_video_enabled = no` in `C:\OXOS\oxos_settings.ini`. **Use your own:** make it as below, put it next to the OXOS video and name it in
+**Turn it on:** `boot_video_enabled = yes` in `C:\OXOS\oxos_settings.ini`. **Use your own:** make it as below, put it next to the OXOS video and name it in
 `boot_video_file`.
 
 ## 1. Make the video

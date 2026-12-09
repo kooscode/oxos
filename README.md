@@ -85,7 +85,7 @@ Flash OXOS **0.6.7 or newer once**: later releases boot from the hard disk and i
 - **[Universal Trainers](#universal-trainers):** a trainer menu for games matching any of the 1,000 trainers included (off as shipped).
 - **Title patches:** patch any title from an `.ini` file.
 - **Custom Dashboards:** Configure the `[dashboard]` section in `C:\OXOS\oxos_settings.ini` to specify load order.
-- **Boot video:** Use OXOS's intro video or replace with your own. (`[boot_video]`; [make your own](docs/boot_video.md)).
+- **Boot video:** Use OXOS's intro video or replace with your own; off by default (`boot_video_enabled = yes` under `[boot_video]`; [make your own](docs/boot_video.md)).
 - **Launch redirects:** `[launch_redirect]` starts another XBE in place of one a title launches ([how](docs/launch_redirect.md)). i.e. Title Update and Xbox Live XBE's can be redirected.
 - **Kernel extensions + SDK:** Hook any kernel function and title events (like launch, exit, etc.)
 - **In-game shortcuts (IGS):** button combos in any game (`C:\OXOS\extensions\oxos_igs.ini`):
