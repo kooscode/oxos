@@ -18,7 +18,7 @@ consoles, from a **fully open BIOS image**: no Microsoft code or boot-ROM dump i
 1. Download `oxos_vX.Y.Z.zip` from the [latest release](https://github.com/kooscode/oxos/releases/latest) and unzip it.
 2. Copy the `OXOS` folder to `C:\` over FTP.
 3. Set your dashboards and boot preferences in `C:\OXOS\oxos_settings.ini`.
-4. Launch `oxos_vX.Y.Z.xbe` from `C:\OXOS\bios\` (Or copy it wherever you want)
+4. Launch `oxos_vX.Y.Z.xbe` from `C:\OXOS\bios` (or copy and launch it from anywhere)
 
 **Updating**
 - **Live Update:** hold **B** while booting for SAFE MODE and use the OXOS Boot Manager's LIVE UPDATE.
