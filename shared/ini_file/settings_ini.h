@@ -63,6 +63,13 @@ enum class KERNEL_VERSION_SETTING {
     NOT_UNDERSTOOD, // a value that is not four numbers from 0 to 65535 separated by dots: the kernel's own version stays
 };
 
+// What [compatibility]'s master_udma says (spec/oxos_internal/57 §3).
+enum class UDMA_MODE_SETTING {
+    MISSING,        // no master_udma in [compatibility]: UDMA 2, the stock mode
+    READ,           // a mode from 2 to 6, in the caller's *Mode
+    NOT_UNDERSTOOD, // anything else: UDMA 2
+};
+
 namespace oxos::ini_file {
 
 // [dashboard]'s dashboard_<Number> (1 to INI_MAX_DASHBOARDS) as a device path in Path (its drive letter as the launch redirect file's, spec/oxos_internal/33
@@ -85,6 +92,10 @@ bool ReadShowExfatAsFatx(const char *Text, uint32_t Length);
 // [compatibility]'s reported_kernel_version (spec/oxos_internal/56): four numbers from 0 to 65535 separated by dots ("1.0.9000.0", quotes allowed) in
 // *Version (written only with READ). A key given twice, the last one counts.
 KERNEL_VERSION_SETTING ReadReportedKernelVersion(const char *Text, uint32_t Length, KERNEL_VERSION_NUMBERS *Version);
+
+// [compatibility]'s master_udma (spec/oxos_internal/57 §3), the hard disk's UDMA mode: one number from 2 to 6 (quotes allowed) in *Mode (written only with
+// READ). A key given twice, the last one counts.
+UDMA_MODE_SETTING ReadMasterUdma(const char *Text, uint32_t Length, uint32_t *Mode);
 
 // Reads [kernel_from_disk] (spec/oxos_internal/54 §2) into *Settings: off and empty unless the file says otherwise. kernel_from_disk_file must name a drive
 // OXOS knows (as a dashboard's path); a key given twice, the last one counts.

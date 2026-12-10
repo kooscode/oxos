@@ -40,18 +40,20 @@ kernel_from_disk_file = C:\OXOS\bios\bios_v0.6.7_256k.bin
 - Not read in safe mode (B held): safe mode always runs the flashed kernel.
 
 ## 3. The flashed kernel's cold boot
-In `titles::LaunchAtColdBoot`, boot-only code, after the OXOS folders, the kernel modules' cache and the cache partitions:
+In `titles::LaunchAtColdBoot`, boot-only code, after the OXOS folders, the kernel modules' cache and the cache partitions. X and B come first (user,
+2026-12-10: the File Manager and safe mode are decided before any setting is read or applied, so a setting that stops the console cannot keep them from
+starting); they are known once the splash's X/B window has ended:
 | Step | Condition | Outcome |
 |---|---|---|
+| 0 | X held | no Kernel From Disk, nothing read: the flashed kernel's File Manager (spec 32) |
+| 0 | B held | no Kernel From Disk, nothing read: safe mode on the flashed kernel (spec 34 §3.3: no extensions, no boot video, no setting of `oxos_settings.ini`); a Boot once file waits for the next boot |
 | 1 | this kernel was itself handed over by a flashed kernel (§4), or netbooted (§5.1) | no Kernel From Disk |
 | 2 | `kernel_from_disk_enabled` is not `yes` | no Kernel From Disk |
-| 3 | read the file (at most 1 MiB) while the splash shows | not read: the image cannot be used |
+| 3 | read the file (at most 1 MiB) | not read: the image cannot be used |
 | 4 | the payload header `'OXKP'` at 0x6000 and its sizes fit the file; the version record `'OXKV'` at 0x6020 is there (§6); the kernel stream inflates to exactly its size into staging memory (contiguous, 16-64 MB) and is a PE with ImageBase 0x80010000 | a check fails: the image cannot be used |
 | 5 | the image cannot be used | the flashed kernel boots itself, the reason in the boot record (§5); the setting is left as it is |
 | 6 | the image's kernel stamp is the flashed kernel's own | no hand-over (nothing to gain) |
-| 7 | the splash's X/B window ends: X held | the image is dropped; the flashed kernel's File Manager (spec 32) |
-| 8 | B held | the image is dropped; safe mode on the flashed kernel (spec 34 §3.3: no extensions, no boot video, `C:\xboxdash.xbe`) |
-| 9 | otherwise | the boot record (§5), then the hand-over (§4) |
+| 7 | otherwise | the boot record (§5), then the hand-over (§4) |
 - Only the image's payload is used, as netboot does (spec 09 §4): the kernel stream, the key block and the splash. Its X-codes, 2BL and reset code are not:
   the flash's own set the hardware up at power-on, so a fix to them needs a flash.
 - Any OXOS image works as a disk kernel on any console: the generic and 1.6 images carry the same kernel stream and key block (checked for v0.6.6); MCPX 1.6
@@ -59,8 +61,8 @@ In `titles::LaunchAtColdBoot`, boot-only code, after the OXOS folders, the kerne
   instead of 0x6110, which every version reads through the payload header's offset; checked both ways on the 1.6, the 1.4 and the debug kit (a universal
   flash handing over to a 0.6.9 or universal disk image, the 1.6's v0.6.7 and the 1.4's v0.6.8 flash handing over to a universal one).
 - An eject-button power-on is a normal boot: Kernel From Disk as set, then the dashboard instead of the disc (user, 2026-12-05).
-- Cost: the image is read and unpacked during the splash's X/B window, so the boot waits no longer there; the disk kernel's start-up to its title launcher
-  takes about 1 s (1.6, serial log).
+- Cost: the image is read and unpacked after the splash's X/B window (until 2026-12-10 it was read during it, before X and B were known); the disk
+  kernel's start-up to its title launcher takes about 1 s (1.6, serial log).
 
 ## 4. The hand-over
 1. **The staging memory** (`MmAllocateContiguousMemoryEx`, 16-64 MB: away from everything the copies write and the 2BL's area at 0x400000):

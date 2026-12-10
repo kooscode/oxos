@@ -187,6 +187,31 @@ KERNEL_VERSION_SETTING ReadReportedKernelVersion(const char *Text, uint32_t Leng
     return result;
 }
 
+constexpr char KEY_MASTER_UDMA[] = "master_udma";
+
+UDMA_MODE_SETTING ReadMasterUdma(const char *Text, uint32_t Length, uint32_t *Mode) {
+    UDMA_MODE_SETTING result = UDMA_MODE_SETTING::MISSING;
+    bool inSection = false;
+    INI_READER reader = {Text, Text + Length};
+    INI_LINE line;
+    while (NextLine(&reader, &line)) {
+        if (line.Kind == INI_LINE_KIND::SECTION || line.Kind == INI_LINE_KIND::BAD_SECTION) {
+            inSection = line.Kind == INI_LINE_KIND::SECTION && IsSection(line, COMPATIBILITY_SECTION);
+            continue;
+        }
+        if (!inSection || line.Kind != INI_LINE_KIND::KEY || !IsKey(line, KEY_MASTER_UDMA))
+            continue;
+        const char *value = line.Value;
+        uint32_t valueLength = line.ValueLength;
+        Unquote(value, valueLength);
+        bool understood = valueLength == 1 && value[0] >= '2' && value[0] <= '6';
+        if (understood)
+            *Mode = static_cast<uint32_t>(value[0] - '0');
+        result = understood ? UDMA_MODE_SETTING::READ : UDMA_MODE_SETTING::NOT_UNDERSTOOD;
+    }
+    return result;
+}
+
 constexpr char KERNEL_FROM_DISK_SECTION[] = "kernel_from_disk";
 constexpr char KEY_KERNEL_FROM_DISK_ENABLED[] = "kernel_from_disk_enabled";
 constexpr char KEY_KERNEL_FROM_DISK_FILE[] = "kernel_from_disk_file";

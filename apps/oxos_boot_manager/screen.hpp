@@ -1,11 +1,12 @@
-// The OXOS Boot Manager's screen, XODK Dash's (sdk/tools/xodk_dash/screen.hpp in XODK, MIT) with the Boot Manager's tabs: the OXOS logo over "BOOT
-// MANAGER", the console card on the left, six tabs (LIVE UPDATE, BOOT, SETTINGS, EXTENSIONS, FTP, EXIT; it opens on BOOT) with the rest of the screen
-// each, questions, the install box and the delete box over the tab, the buttons' legend at the bottom. Drawn on the GPU with canvas.hpp in SDL's debug
-// font, on a canvas 480 units tall: 640 wide at 480p, 854 at 720p (when the console offers it).
+// The OXOS Boot Manager's screen, XODK Dash's (sdk/tools/xodk_dash/screen.hpp in XODK, MIT) with the Boot Manager's tabs: the OXOS logo over "BOOT MANAGER",
+// the console card on the left, seven tabs (LIVE UPDATE, BOOT, SETTINGS, UDMA, EXTENSIONS, FTP, EXIT; it opens on BOOT) with the rest of the screen each,
+// questions, the install box, the UDMA test box and the delete box over the tab, the buttons' legend at the bottom. Drawn on the GPU with canvas.hpp in SDL's
+// debug font, on a canvas 480 units tall: 640 wide at 480p, 854 at 720p (when the console offers it).
 #pragma once
 
 #include "boot_data.hpp"
 #include "live_update.hpp"
+#include "udma_tab.hpp"
 
 #include <cstdint>
 #include <string>
@@ -17,11 +18,12 @@ enum class Tab : uint8_t {
     LIVE_UPDATE,
     BOOT, // the tab the Boot Manager opens on
     SETTINGS,
+    UDMA, // the hard disk's UDMA modes: tested, then chosen (spec/oxos_internal/57 §10)
     EXTENSIONS,
     FTP,
     EXIT,
 };
-inline constexpr int TAB_COUNT = 6;
+inline constexpr int TAB_COUNT = 7;
 
 // The EXIT tab's buttons.
 enum class ExitAction : uint8_t {
@@ -50,6 +52,10 @@ struct SwitchList {
     int column = FIRST_COLUMN;    // ON or OFF on a row, APPLY or RESET on the buttons
 };
 
+// The UDMA tab's rows below its modes: the check box that adds UDMA 6 to the test, and START TEST.
+inline constexpr int UDMA_SIX_ROW = udma::MODE_ROWS;
+inline constexpr int UDMA_START_ROW = udma::MODE_ROWS + 1;
+
 // Whether any radio button differs from the file.
 [[nodiscard]] bool HasChanges(const SwitchList &list);
 // Whether the row's switch works: the row it needs is set to on (as its radio buttons are set).
@@ -67,6 +73,9 @@ struct View {
     int updateSelected = 0;               // the selected release
     bool installing = false;              // the install box is up, over the tab
     SwitchList settings;
+    udma::Status udma;             // the UDMA tab: the disk, its results, the setting and the test under way (udma::GetStatus, every frame)
+    int udmaSelected = 0;          // the selected row: a supported mode's (0 is UDMA 2), UDMA_SIX_ROW (the check box) or UDMA_START_ROW (START TEST)
+    bool udmaTestSix = false;      // the check box: START TEST also tests UDMA 6 (it may hang the console)
     SwitchList extensions;
     int exitSelected = 0;          // the selected ExitAction
     bool confirmingDelete = false; // the BOOT tab asks whether to delete the selected image

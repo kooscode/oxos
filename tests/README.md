@@ -57,6 +57,7 @@ again.
 | `kernel_test_title/` | the kernel test title: loading, clock, pool, disc reads, threads, drive letters, sections, SHA-1, relaunch |
 | `controller_test_title/` | shows every controller input and records what arrived (XODK, SDL3) |
 | `memory_test_title/` | counts the memory a title gets (XODK, SDL3) |
+| `disk_speed_title/` | the hard disk's sequential write and read rates through a 256 MB file on E:, every word checked (XODK; `make -C tests/disk_speed_title`; spec oxos_internal/57 §8) |
 | `gdb_test_title/`, `gdb_test.py` | the title and the driver of the `test_gdb*` phases |
 | `partition_probe_title/`, `fatx_layout_test.py` | the title and the checks of `test_fatx_layouts` |
 | `boot_video_test.py` | `test_boot_video` |

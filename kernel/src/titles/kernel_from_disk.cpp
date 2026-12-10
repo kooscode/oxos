@@ -1,6 +1,6 @@
 // Kernel From Disk (OXOS addition, spec/oxos_internal/54): the kernel in flash boots the OXOS BIOS image that oxos_settings.ini's [kernel_from_disk] names
 // (kernel_from_disk_enabled = yes, kernel_from_disk_file = C:\OXOS\bios\...). Only the image's payload is used, as netboot does (spec/oxos_internal/09 §4):
-// the kernel stream, the key block and the splash. The flashed kernel unpacks the kernel into staging memory while its splash shows, quiesces the devices as a
+// the kernel stream, the key block and the splash. The flashed kernel unpacks the kernel into staging memory after its splash, quiesces the devices as a
 // quick reboot does, and the trampoline copies it to 0x10000 and calls its KernelEntry as the 2BL would, with a third argument: the hand-over record, which
 // tells the disk kernel it was handed the console. The image's checks, the staging and the trampoline are shared with oxos_loader.xbe
 // (shared/kernel_handover, spec/oxos_internal/55). How BIOS loaders hand a console to another image was learnt from The PhoeniX
@@ -194,9 +194,9 @@ UCHAR *StageImage(UCHAR *Image, ULONG Got) {
 
 } // namespace
 
-// The flashed kernel, or the OXOS Loader's, while its splash shows (title_loader.cpp LaunchAtColdBoot; spec 54 §3): the image [kernel_from_disk] names,
-// read, checked and unpacked into staging memory. Null when Kernel From Disk is off, this kernel was netbooted or handed over by Kernel From Disk, or the
-// image cannot be used (the boot record says why): this kernel runs the console.
+// The flashed kernel, or the OXOS Loader's, once X and B are known and neither was held (title_loader.cpp LaunchAtColdBoot; spec 54 §3): the image
+// [kernel_from_disk] names, read, checked and unpacked into staging memory. Null when Kernel From Disk is off, this kernel was netbooted or handed over
+// by Kernel From Disk, or the image cannot be used (the boot record says why): this kernel runs the console.
 UCHAR *PrepareKernelFromDisk() {
     if ((BootedFrom != BOOTED_FROM_FLASH && BootedFrom != BOOTED_FROM_LOADER) || !kernel_modules::Modules)
         return nullptr;
@@ -266,11 +266,6 @@ void WriteBootRecord(const UCHAR *Stage) {
 // Neither X nor B was held: the prepared kernel gets the console. Does not return.
 void BootPreparedKernel(UCHAR *Stage) {
     HandOver(Stage);
-}
-
-// X or B was held: this kernel keeps the console.
-void DiscardPreparedKernel(UCHAR *Stage) {
-    MmFreeContiguousMemory(Stage);
 }
 
 #pragma const_seg()

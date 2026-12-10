@@ -1022,26 +1022,27 @@ void LaunchAtColdBoot() {
     diagnostics::CreateOXOSFolders(); // C:\OXOS and its log, extensions and cache folders exist from every boot on (spec/oxos_internal/34 §3, 35)
     kernel_modules::WriteKernelModulesCache(); // for the quick reboots (spec/oxos_internal/43)
     filesystems::ReadCachePartitions(); // an exFAT disk: X/Y/Z's formats from before a power-off (spec/oxos_internal/05 §3)
-    // Kernel From Disk (spec/oxos_internal/54 §3): the image [kernel_from_disk] names is read, checked and unpacked while the splash shows.
-    ReadColdBootSwitches();
-    if (kernel_modules::Modules)
-        kernel_modules::Modules->ApplyReportedKernelVersion(); // safe mode too (spec/oxos_internal/56)
-    UCHAR *prepared = PrepareKernelFromDisk();
+    // X and B first (user, 2026-12-10): the File Manager and safe mode are decided before any setting is read or applied, so a setting that stops the
+    // console (a UDMA mode, a kernel from disk) cannot keep them from starting. They are known once the splash has ended (its USB watch).
     bool fileManager = WantsFileManager();
-    // B held during the splash: no extensions until the next cold boot (spec/oxos_internal/34 §3.3).
+    // B held during the splash: no extensions until the next cold boot (spec/oxos_internal/34 §3.3), and no setting of oxos_settings.ini.
     extensions::SafeMode = !(KernelFromDiskFlags & KERNEL_FROM_DISK_BUTTONS_CHECKED) && gamepad::BButtonPressed != 0;
-    // Neither X nor B held: the disk kernel gets the console (the boot record first); else this kernel keeps it.
-    bool handOver = prepared && !fileManager && !extensions::SafeMode;
-    WriteBootRecord(handOver ? prepared : nullptr);
-    if (handOver)
-        BootPreparedKernel(prepared);
+    // Neither X nor B held: Kernel From Disk (spec/oxos_internal/54 §3), the image [kernel_from_disk] names read, checked and unpacked, and the disk kernel
+    // given the console (the boot record first); else this kernel keeps it.
+    UCHAR *prepared = !fileManager && !extensions::SafeMode ? PrepareKernelFromDisk() : nullptr;
+    WriteBootRecord(prepared);
     if (prepared)
-        DiscardPreparedKernel(prepared);
+        BootPreparedKernel(prepared);
     // X: the File Manager (spec/oxos_internal/32); when the network card cannot be used, the title is chosen as usual.
     if (fileManager && ServeFileManager())
         return;
-    if (extensions::SafeMode)
-        ReadColdBootSwitches(); // again: safe mode reads none
+    // The settings, none in safe mode: the cold boot's switches, the kernel version titles read (spec/oxos_internal/56) and the hard disk's UDMA mode (only
+    // the kernel that runs titles, spec/oxos_internal/57 §4).
+    ReadColdBootSwitches();
+    if (!extensions::SafeMode && kernel_modules::Modules) {
+        kernel_modules::Modules->ApplyReportedKernelVersion();
+        kernel_modules::Modules->SetDiskTransferMode();
+    }
     // No dashboard on the disk: the No Dashboard Found screen before anything starts, boot video and disc included, with X for the File Manager. A title
     // delivered by netboot still runs: it may be what puts a dashboard on the disk (spec/oxos_internal/19 §5).
     if (!HasNetbootTitle() && !IsDashboardOnDisk()) {

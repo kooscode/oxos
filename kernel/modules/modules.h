@@ -18,6 +18,8 @@ bool RestoreSoundRecoveryLaunch();
 void ReadKernelFromDiskSettings(KERNEL_FROM_DISK_SETTINGS *Settings);
 // boot_info.cpp
 void WriteBootInfo(const char *Flash, const char *Booted);
+// disk_transfer_mode.cpp
+void SetDiskTransferMode();
 // title_patcher.cpp
 void BuildTitlePatches(ULONG TitleId, ULONG Version, const titles::XBE_SECTION_HEADER *Sections, ULONG Count, PUCHAR *Records, ULONG *Size);
 

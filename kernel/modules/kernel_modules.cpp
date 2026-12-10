@@ -17,6 +17,7 @@ const XK_KERNEL_MODULES Table = {
     xk::modules::ReadKernelFromDiskSettings,
     xk::modules::WriteBootInfo,
     xk::modules::ApplyReportedKernelVersion,
+    xk::modules::SetDiskTransferMode,
 };
 
 } // namespace

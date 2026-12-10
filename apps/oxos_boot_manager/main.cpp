@@ -8,6 +8,8 @@
 // LIVE UPDATE: OXOS's releases on GitHub (live_update.hpp); A installs one: downloaded, C:\OXOS backed up to C:\oxos_backup.zip, the release unpacked
 // over it (every setting back to the release's) and its kernel made the default.
 // SETTINGS and EXTENSIONS: switches with ON and OFF, saved with APPLY. FTP: starts XODK Dash, which has the FTP server. EXIT: reboot, power off.
+// UDMA (spec/oxos_internal/57 §10): the hard disk's UDMA modes, as BOOT lists the kernels; START TEST tests them (UDMA 6 only when its box is ticked), A
+// enables a supported one ([compatibility] master_udma, used from the next power up).
 #include <oxos_kernel.h>
 #include <xodk/console/storage.hpp>
 #include <xodk/title/title.hpp>
@@ -17,6 +19,7 @@
 #include "live_update.hpp"
 #include "pad.hpp"
 #include "screen.hpp"
+#include "udma_tab.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -24,6 +27,7 @@
 #include <cstdio>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace {
 
@@ -333,6 +337,101 @@ void PressOnSwitches(screen::View &view, screen::SwitchList &list, Button button
     }
 }
 
+// --- The UDMA tab
+
+// Whether the cursor can stop on row: a supported mode, the check box, START TEST.
+bool IsUdmaRowSelectable(const screen::View &view, int row)
+{
+    if (row == screen::UDMA_START_ROW)
+        return true;
+    if (row == screen::UDMA_SIX_ROW)
+        return true;
+    return row >= 0 && row < udma::MODE_ROWS && oxos::disk_udma::IsChoosable(udma::FIRST_MODE + static_cast<uint32_t>(row), view.udma.results);
+}
+
+// The row next to row in direction (-1 up, 1 down) the cursor can stop on; row itself when there is none.
+int NextUdmaRow(const screen::View &view, int row, int direction)
+{
+    for (int next = row + direction; next >= 0 && next <= screen::UDMA_START_ROW; next += direction) {
+        if (IsUdmaRowSelectable(view, next))
+            return next;
+    }
+    return row;
+}
+
+// The cursor after the tab is read: on the default mode when it is supported, else on START TEST.
+void SelectUdmaDefault(screen::View &view)
+{
+    int row = static_cast<int>(view.udma.setting) - static_cast<int>(udma::FIRST_MODE);
+    view.udmaSelected = IsUdmaRowSelectable(view, row) ? row : screen::UDMA_START_ROW;
+}
+
+// START TEST: asks, then tests UDMA 2 to 5, and 6 last when the check box is ticked, on the test thread (the screen shows its box until it ends).
+void StartUdmaTests(screen::View &view)
+{
+    std::vector<uint32_t> modes = {2, 3, 4, 5};
+    bool six = view.udmaTestSix;
+    if (six)
+        modes.push_back(6);
+    std::string detail = "It writes a 128 MB file on E: and reads it back, about 15 seconds a mode.";
+    if (!Confirm(view, six ? "Test UDMA 2 to 6?" : "Test UDMA 2 to 5?", detail,
+                 six ? "UDMA 6 is last and may hang the console: then turn it off and on, holding B" : ""))
+        return;
+    udma::StartTests(modes);
+    view.udma = udma::GetStatus();
+}
+
+// A on a supported mode: asks, then enables it (master_udma, used from the next power up), as the BOOT tab sets the default kernel.
+void SetUdmaDefault(screen::View &view, uint32_t mode)
+{
+    const oxos::disk_udma::MODE_RESULT &result = view.udma.results[mode];
+    bool measured = result.ReadTenths || result.WriteTenths;
+    std::string detail = measured ? "Its test wrote " + std::to_string((result.WriteTenths + 5) / 10) + " and read " +
+                                        std::to_string((result.ReadTenths + 5) / 10) + " MB/s."
+                                  : "The stock mode, right for the console's own 40-wire cable.";
+    if (!Confirm(view, "Enable UDMA " + std::to_string(mode) + "?", detail + " It's used from the next power up."))
+        return;
+    if (!udma::WriteSetting(mode)) {
+        Notify(view, "Couldn't save the change", "Couldn't write oxos_settings.ini.");
+        return;
+    }
+    view.udma = udma::GetStatus();
+}
+
+void PressOnUdma(screen::View &view, Button button)
+{
+    if (view.udma.test == udma::TestStage::RUNNING || !view.udma.diskKnown)
+        return;
+    int row = view.udmaSelected;
+    if (button == Button::DPAD_UP) {
+        view.udmaSelected = NextUdmaRow(view, row, -1);
+    } else if (button == Button::DPAD_DOWN) {
+        view.udmaSelected = NextUdmaRow(view, row, 1);
+    } else if (button == Button::A && row == screen::UDMA_START_ROW) {
+        StartUdmaTests(view);
+    } else if (button == Button::A && row == screen::UDMA_SIX_ROW) {
+        view.udmaTestSix = !view.udmaTestSix;
+    } else if (button == Button::A && IsUdmaRowSelectable(view, row) && view.udma.setting != udma::FIRST_MODE + static_cast<uint32_t>(row)) {
+        SetUdmaDefault(view, udma::FIRST_MODE + static_cast<uint32_t>(row));
+    }
+}
+
+// A test that ended: what it found, then the tab read again.
+void ShowUdmaTestOutcome(screen::View &view)
+{
+    udma::Status outcome = udma::GetStatus();
+    if (outcome.test != udma::TestStage::DONE && outcome.test != udma::TestStage::FAILED)
+        return;
+    udma::ClearTest();
+    udma::Refresh();
+    view.udma = udma::GetStatus();
+    SelectUdmaDefault(view);
+    if (outcome.test == udma::TestStage::FAILED)
+        Notify(view, "The test couldn't run", outcome.message);
+    else
+        Notify(view, "Tested", outcome.message, "A supported mode can be enabled");
+}
+
 // --- The EXIT tab
 
 void PressOnExit(screen::View &view, Button button)
@@ -352,6 +451,9 @@ void PressOnExit(screen::View &view, Button button)
 
 void PressButton(screen::View &view, Button button)
 {
+    // A UDMA test under way: the disk is not at its usual mode, and the test file is being written; nothing else until it ends.
+    if (view.udma.test == udma::TestStage::RUNNING)
+        return;
     if (button == Button::BACK)
         Restart(view, "Rebooting");
     switch (view.tab) {
@@ -363,6 +465,9 @@ void PressButton(screen::View &view, Button button)
         break;
     case screen::Tab::SETTINGS:
         PressOnSwitches(view, view.settings, button, "Your changes take effect at the next power up.");
+        break;
+    case screen::Tab::UDMA:
+        PressOnUdma(view, button);
         break;
     case screen::Tab::EXTENSIONS:
         PressOnSwitches(view, view.extensions, button, "Settings applied on next title launch.");
@@ -380,6 +485,8 @@ void PressButton(screen::View &view, Button button)
 // The triggers switch tabs, once per pull.
 void PullTrigger(screen::View &view, Button trigger)
 {
+    if (view.udma.test == udma::TestStage::RUNNING)
+        return;
     int tab = (static_cast<int>(view.tab) + (trigger == Button::LEFT_TRIGGER ? screen::TAB_COUNT - 1 : 1)) % screen::TAB_COUNT;
     view.tab = static_cast<screen::Tab>(tab);
     // The releases are asked for the first time the tab is shown.
@@ -424,6 +531,20 @@ int main()
     static_cast<void>(screen::Open());
     screen::View view;
     Reload(view);
+    udma::Refresh();
+    view.udma = udma::GetStatus();
+    SelectUdmaDefault(view);
+    // A UDMA test that never ended: the console stopped during it (spec/oxos_internal/57 §10).
+    if (view.udma.frozeMode) {
+        // B held for safe mode would close the notice at once: the presses from before it are dropped.
+        for (pad::Event dropped; pad::NextEvent(&dropped);) {
+            // Dropped.
+        }
+        view.tab = screen::Tab::UDMA;
+        Notify(view, "UDMA " + std::to_string(view.udma.frozeMode) + " froze the console", "Its test never ended. It's marked FROZE and can't be used.");
+        udma::ClearFroze();
+        view.udma = udma::GetStatus();
+    }
     Repeater repeater;
     uint64_t temperaturesAt = Ticks();
     for (;;) {
@@ -447,6 +568,8 @@ int main()
         }
         repeater.Run(view, Ticks());
         view.update = live_update::GetStatus();
+        view.udma = udma::GetStatus();
+        ShowUdmaTestOutcome(view);
         if (screen::IsOpen())
             screen::Draw(view);
         else

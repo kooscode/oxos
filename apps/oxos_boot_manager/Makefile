@@ -5,7 +5,8 @@
 XODK_TITLE := OXOS Boot Manager
 # The dashboard's ID, as the trainers menu: safe mode starts it in the dashboard's place, and the kernel's title patches and saves see no new title.
 XODK_TITLE_ID := FFFF0002
-APP_SOURCES := main.cpp boot_data.cpp screen.cpp canvas.cpp pad.cpp live_update.cpp
+APP_SOURCES := main.cpp boot_data.cpp screen.cpp canvas.cpp pad.cpp live_update.cpp udma_tab.cpp ../../shared/disk_udma/disk_udma.cpp \
+               ../../shared/disk_udma/udma_tests.cpp
 # The OXOS release it belongs to (make release passes VERSION): older images get the extensions turned off. It goes into boot_manager_version.h in the
 # build folder, written only when it changes, so a new version rebuilds what includes it.
 BOOT_MANAGER_VERSION ?= $(if $(VERSION),$(VERSION),DEV)

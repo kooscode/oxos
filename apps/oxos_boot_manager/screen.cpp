@@ -1001,6 +1001,149 @@ void DrawSwitchTab(Tab tab, const SwitchList &list, const char *heading, const c
         DrawApplyReset(inner + 8, bottom + 6, innerWidth - 8, selected == count ? list.column : -1, t);
 }
 
+// --- The UDMA tab: the hard disk's UDMA modes, as the BOOT tab lists the kernels (the lamp and ENABLED on the mode a power up switches to, ACTIVE on
+// the one running, DEFAULT on the stock UDMA 2), each with its test's rates once it passed, else UNAVAILABLE until tested or UNSUPPORTED; below them the check
+// box for UDMA 6 and START TEST (spec/oxos_internal/57 §10)
+
+// A test's rates as the row shows them, whole MB/s: "W:86MB/s R:88MB/s".
+std::string FormatRates(const oxos::disk_udma::MODE_RESULT &result)
+{
+    return "W:" + std::to_string((result.WriteTenths + 5) / 10) + "MB/s R:" + std::to_string((result.ReadTenths + 5) / 10) + "MB/s";
+}
+
+// The line under a mode: a supported one's test rates (none for the stock UDMA 2 untested); an untested one's UNAVAILABLE - PLEASE RUN TEST; one whose
+// test did not pass UNSUPPORTED, with why or the rates it measured.
+std::string UdmaDetail(const udma::Status &udma, uint32_t mode)
+{
+    using oxos::disk_udma::MODE_STATUS;
+    const oxos::disk_udma::MODE_RESULT &result = udma.results[mode];
+    bool measured = result.ReadTenths || result.WriteTenths;
+    if (oxos::disk_udma::IsChoosable(mode, udma.results))
+        return measured ? FormatRates(result) : "";
+    if (result.Status == MODE_STATUS::FROZE)
+        return "UNSUPPORTED: FROZE";
+    if (result.Status == MODE_STATUS::NOT_OFFERED)
+        return "UNSUPPORTED BY THE DISK";
+    if (result.Status == MODE_STATUS::NOT_TESTED)
+        return "UNAVAILABLE - PLEASE RUN TEST";
+    if (measured)
+        return "UNSUPPORTED " + FormatRates(result);
+    return "UNSUPPORTED: TEST FAILED"; // the disk refused the mode, or a check read failed or differed before the file test
+}
+
+// The line under a mode that can't be chosen: grey while untested, yellow when UNSUPPORTED (slower than a lower mode, or not offered by the disk), red
+// when its test failed or the console froze in it.
+Colour UdmaUnsupportedColour(const udma::Status &udma, uint32_t mode)
+{
+    using oxos::disk_udma::MODE_STATUS;
+    MODE_STATUS status = udma.results[mode].Status;
+    if (status == MODE_STATUS::FAILED || status == MODE_STATUS::FROZE)
+        return FadeColour(RED, 0.85f);
+    if (status == MODE_STATUS::SLOWER || status == MODE_STATUS::NOT_OFFERED)
+        return FadeColour(AMBER, 0.85f);
+    return FadeColour(DIM_TEXT, 0.6f);
+}
+
+// A check box and its label at x, y, ticked or not; greyed out when not usable.
+void DrawCheckBox(float x, float y, const std::string &label, bool ticked, bool usable, Colour labelColour, float t)
+{
+    Rect square{x, y - 2, 12, 12};
+    FillRounded(square, 3, MakeColour(0x0E140D), MakeColour(0x0E140D));
+    StrokeRounded(square, 3, 1.5f, usable ? (ticked ? GREEN : METAL) : MakeColour(0x2A3326));
+    if (ticked)
+        FillRounded(Rect{x + 3, y + 1, 6, 6}, 2, usable ? LIGHT_GREEN : METAL, usable ? GREEN : METAL);
+    DrawText(x + 20, y, 1, usable ? labelColour : FadeColour(DIM_TEXT, 0.5f), label);
+}
+
+void DrawUdmaTab(const View &view, float t, float slide)
+{
+    const udma::Status &udma = view.udma;
+    Rect box = RightBox();
+    float x = box.x + (1 - slide) * 30;
+    DrawPanel(Rect{x, box.y, box.w, box.h});
+    float inner = x + 14;
+    float innerWidth = box.w - 30;
+    size_t room = static_cast<size_t>(innerWidth / 8);
+    float top = PANEL_Y + 8;
+    // The disk, as the BOOT tab heads each source: its name, a rule, its model at the right.
+    std::string model = udma.model.empty() ? std::string("THE DISK DIDN'T ANSWER") : UpperCase(udma.model);
+    DrawText(inner, top + 6, 1, LIGHT_GREEN, "HARD DISK");
+    float labelWidth = MeasureText("HARD DISK", 1);
+    model = ShortenText(model, room > 14 ? room - 14 : 1);
+    float ruleEnd = innerWidth - MeasureText(model, 1) - 8;
+    FillAcross(Rect{inner + labelWidth + 8, top + 10, std::max(0.0f, ruleEnd - labelWidth - 8), 1}, FadeColour(GREEN, 0.5f), FadeColour(GREEN, 0));
+    DrawText(inner + innerWidth - MeasureText(model, 1), top + 6, 1, DIM_TEXT, model);
+    if (!udma.diskKnown)
+        return;
+    float rowX = inner + 10;
+    float rowWidth = innerWidth - 10;
+    float y = top + 18;
+    for (int row = 0; row < udma::MODE_ROWS; row++, y += ITEM_H) {
+        uint32_t mode = udma::FIRST_MODE + static_cast<uint32_t>(row);
+        bool supported = oxos::disk_udma::IsChoosable(mode, udma.results);
+        bool powerUp = udma.setting == mode;
+        if (row == view.udmaSelected)
+            DrawSelectionBar(rowX, y, rowWidth, ITEM_H - 2, t);
+        DrawLamp(rowX + 16, y + ITEM_H / 2 - 1, powerUp ? Lamp::ON : Lamp::OFF, t);
+        // An unsupported mode (untested, failed, froze, slower, not offered) is greyed out: the cursor passes it by.
+        DrawShadowedText(rowX + 28, y + 4, 1, supported ? TEXT : FadeColour(DIM_TEXT, 0.6f), "UDMA " + std::to_string(mode));
+        // The badges at the right, level with the name: ENABLED (master_udma, the mode a power up switches to: green while it is the one running, grey
+        // when another is, as in safe mode, which stays at UDMA 2), ACTIVE (the mode running now), DEFAULT (always UDMA 2, the stock mode). The lamp lit is
+        // the enabled mode.
+        float right = rowX + rowWidth - 4;
+        auto badge = [&](const char *text, Colour colour) {
+            float w = MeasureText(text, 1) + 10;
+            FillRounded(Rect{right - w, y + 2, w, 12}, 6, colour, FadeColour(colour, 0.6f));
+            DrawText(right - w + 5, y + 4, 1, MakeColour(0x061204), text);
+            right -= w + 6;
+        };
+        if (powerUp)
+            badge("ENABLED", udma.runningMode == mode ? GREEN : METAL);
+        if (udma.runningMode == mode)
+            badge("ACTIVE", LIGHT_GREEN);
+        if (mode == oxos::disk_udma::STOCK_MODE)
+            badge("DEFAULT", METAL);
+        size_t detailRoom = static_cast<size_t>(std::max(1.0f, (rowWidth - 28 - 4) / 8));
+        DrawText(rowX + 28, y + 15, 1, supported ? DIM_TEXT : UdmaUnsupportedColour(udma, mode), ShortenText(UdmaDetail(udma, mode), detailRoom));
+    }
+    // The check box, always there and unticked at the start: START TEST also tests UDMA 6, last, even when the disk does not list it or refused it before
+    // (an IDE adapter may list less than it takes).
+    y += 6;
+    if (view.udmaSelected == UDMA_SIX_ROW)
+        DrawSelectionBar(rowX, y - 5, rowWidth, 18, t);
+    DrawCheckBox(rowX + 10, y, "ALSO TEST UDMA 6 (MAY HANG THE CONSOLE)", view.udmaTestSix, true, AMBER, t);
+    y += 18;
+    DrawBoxButton(Rect{rowX, y, rowWidth, ROW_H + 4}, "START TEST", view.udmaSelected == UDMA_START_ROW, t);
+}
+
+// The box over the UDMA tab while a test runs: the mode, what it is doing and how far.
+void DrawUdmaTestBox(const View &view, float t)
+{
+    Rect panel = RightBox();
+    float width = std::min(panel.w - 40, 400.0f);
+    Rect box{panel.x + (panel.w - width) / 2, panel.y + 56, width, 112};
+    FillRounded(Rect{panel.x, panel.y, panel.w, panel.h}, 10, MakeColour(0x000000, 0.55f), MakeColour(0x000000, 0.55f));
+    float pulse = 0.7f + 0.3f * std::sin(t * 3.2f);
+    DrawGlow(box, 10, FadeColour(GREEN, 0.22f * pulse), 14);
+    FillRounded(box, 10, MakeColour(0x0B1A0E, 0.97f), MakeColour(0x040A05, 0.97f));
+    StrokeRounded(box, 10, 2, FadeColour(GREEN, 0.85f));
+    std::string title = "TESTING UDMA " + std::to_string(view.udma.testMode);
+    DrawShadowedText(box.x + (box.w - MeasureText(title, 2)) / 2, box.y + 14, 2, PALE_GREEN, title);
+    std::string step = view.udma.step;
+    DrawText(box.x + (box.w - MeasureText(step, 1)) / 2, box.y + 42, 1, TEXT, ShortenText(step, static_cast<size_t>((box.w - 24) / 8)));
+    Rect bar{box.x + 20, box.y + 60, box.w - 40, 10};
+    FillRounded(bar, 4, MakeColour(0x14301A), MakeColour(0x0A1A0E));
+    StrokeRounded(bar, 4, 1, FadeColour(GREEN, 0.5f));
+    if (view.udma.progress >= 0) {
+        FillRounded(Rect{bar.x, bar.y, std::max(8.0f, bar.w * std::min(1.0f, view.udma.progress)), bar.h}, 4, LIGHT_GREEN, DARK_GREEN);
+    } else {
+        float sweep = std::fmod(t * 0.8f, 1.0f) * (bar.w - 60);
+        FillRounded(Rect{bar.x + sweep, bar.y, 60, bar.h}, 4, LIGHT_GREEN, DARK_GREEN);
+    }
+    const char *note = "DON'T TURN THE CONSOLE OFF";
+    DrawText(box.x + (box.w - MeasureText(note, 1)) / 2, box.y + 84, 1, AMBER, note);
+}
+
 // --- The question and delete boxes (XODK Dash's)
 
 // A warning sign: a rounded triangle in colour with a dark "!", width wide, its top at x, y.
@@ -1101,6 +1244,8 @@ const char *TabName(Tab tab)
         return "LIVE UPDATE";
     case Tab::SETTINGS:
         return "SETTINGS";
+    case Tab::UDMA:
+        return "UDMA";
     case Tab::EXTENSIONS:
         return "EXTENSIONS";
     case Tab::FTP:
@@ -1150,7 +1295,8 @@ void DrawTabs(const View &view, float t)
     for (int index = 0; index < TAB_COUNT; index++) {
         const char *name = TabName(static_cast<Tab>(index));
         const Rect &plate = plates[static_cast<size_t>(index)];
-        float nameX = plate.x + (plate.w - MeasureText(name, 1)) / 2;
+        // On a whole unit: a name centred at a half one is drawn across two pixel columns and looks bolder than the others.
+        float nameX = std::round(plate.x + (plate.w - MeasureText(name, 1)) / 2);
         DrawText(nameX, TABS_Y + 6, 1, index == static_cast<int>(view.tab) ? MakeColour(0x061204) : LIGHT_GREEN, name);
     }
 }
@@ -1193,6 +1339,16 @@ void DrawLegend(const View &view)
             x = DrawHint(x, "Y", "REFRESH");
     } else if (view.tab == Tab::FTP) {
         x = DrawHint(x, "A", "LAUNCH");
+    } else if (view.tab == Tab::UDMA) {
+        if (view.udma.test == udma::TestStage::RUNNING)
+            return;
+        uint32_t mode = udma::FIRST_MODE + static_cast<uint32_t>(view.udmaSelected);
+        if (view.udmaSelected == UDMA_START_ROW)
+            x = DrawHint(x, "A", "START TEST");
+        else if (view.udmaSelected == UDMA_SIX_ROW)
+            x = DrawHint(x, "A", view.udmaTestSix ? "UNTICK" : "TICK");
+        else if (view.udma.setting != mode)
+            x = DrawHint(x, "A", "ENABLE");
     } else {
         x = DrawHint(x, "A", "SELECT");
     }
@@ -1480,6 +1636,10 @@ void Draw(const View &view)
             DrawInstallBox(view, t);
     } else if (view.tab == Tab::SETTINGS) {
         DrawSwitchTab(Tab::SETTINGS, view.settings, "SETTINGS", "COULDN'T READ OXOS_SETTINGS.INI", t, slide);
+    } else if (view.tab == Tab::UDMA) {
+        DrawUdmaTab(view, t, slide);
+        if (view.udma.test == udma::TestStage::RUNNING)
+            DrawUdmaTestBox(view, t);
     } else if (view.tab == Tab::EXTENSIONS) {
         DrawSwitchTab(Tab::EXTENSIONS, view.extensions, "EXTENSIONS", "NO EXTENSIONS IN OXOS_EXTENSIONS.INI", t, slide);
     } else if (view.tab == Tab::FTP) {

@@ -190,6 +190,30 @@ TEST(SettingsIni, ReportedKernelVersionIsFourNumbers) {
     EXPECT_EQ(version.Build, 5838) << "the last one counts";
 }
 
+TEST(SettingsIni, MasterUdmaIsOneNumberFromTwoToSix) {
+    uint32_t mode = 7;
+    EXPECT_EQ(oxos::ini_file::ReadMasterUdma("", 0, &mode), UDMA_MODE_SETTING::MISSING);
+    for (uint32_t wanted = 2; wanted <= 6; wanted++) {
+        const std::string text = "[compatibility]\nmaster_udma = " + std::to_string(wanted) + "\n";
+        ASSERT_EQ(oxos::ini_file::ReadMasterUdma(text.data(), (uint32_t)text.size(), &mode), UDMA_MODE_SETTING::READ) << wanted;
+        EXPECT_EQ(mode, wanted);
+    }
+    const std::string quoted = "[compatibility]\nmaster_udma = \"5\"\n";
+    ASSERT_EQ(oxos::ini_file::ReadMasterUdma(quoted.data(), (uint32_t)quoted.size(), &mode), UDMA_MODE_SETTING::READ);
+    EXPECT_EQ(mode, 5u);
+    const std::string other = "[hard_disk]\nmaster_udma = 5\n";
+    EXPECT_EQ(oxos::ini_file::ReadMasterUdma(other.data(), (uint32_t)other.size(), &mode), UDMA_MODE_SETTING::MISSING) << "another section's key";
+    for (const char *bad : {"0", "1", "7", "55", "5x", "UDMA5", "-5", "", "five"}) {
+        const std::string text = std::string("[compatibility]\nmaster_udma = ") + bad + "\n";
+        mode = 7;
+        EXPECT_EQ(oxos::ini_file::ReadMasterUdma(text.data(), (uint32_t)text.size(), &mode), UDMA_MODE_SETTING::NOT_UNDERSTOOD) << bad;
+        EXPECT_EQ(mode, 7u) << "left alone: " << bad;
+    }
+    const std::string last = "[compatibility]\nmaster_udma = 5\nmaster_udma = 3\n";
+    ASSERT_EQ(oxos::ini_file::ReadMasterUdma(last.data(), (uint32_t)last.size(), &mode), UDMA_MODE_SETTING::READ);
+    EXPECT_EQ(mode, 3u) << "the last one counts";
+}
+
 TEST(SettingsIni, VideoModeToastIsOnUnlessTurnedOff) {
     const std::string off = "[toasts]\nenabled = yes\nshow_video_mode = NO\n";
     EXPECT_FALSE(oxos::ini_file::ReadShowVideoMode(off.data(), (uint32_t)off.size()));

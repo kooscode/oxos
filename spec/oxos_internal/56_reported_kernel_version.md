@@ -28,7 +28,7 @@ reported_kernel_version = 1.0.9000.0
 | Format | four decimal numbers from 0 to 65535 separated by dots, nothing else; quotes around it allowed; a key given twice, the last one counts |
 | Missing | the kernel's own 1.0.9000.0 |
 | Not understood | the kernel's own 1.0.9000.0; the serial log says "reported_kernel_version not understood" |
-| When | at every cold boot, by the kernel settings module (spec 43), before the first title; in safe mode too (a compatibility setting, as title patches); every cold boot logs the version on the serial port |
+| When | at every cold boot, by the kernel settings module (spec 43), before the first title; not in safe mode (user, 2026-12-10: safe mode and the File Manager are decided before any setting is read or applied, and safe mode reads none: titles there see the kernel's own 1.0.9000.0); every cold boot outside safe mode logs the version on the serial port |
 | Quick reboots | `XboxKrnlVersion` is in `.persist`: quick reboots restore `.data` from its copy, not `.persist`, so the value read at the cold boot stays |
 | Without the kernel modules | the default |
 | Cost to titles | none: the reading is module code, and the variable moved from `.data` to `.persist` |

@@ -143,9 +143,9 @@ KERNEL_SHARED_DIRS := graphics network $(if $(filter 1,$(GDB)),gdb_stub screen_c
 CXX_SRCS := $(filter-out $(if $(filter 0,$(TRACE_IMPORTS)),src/titles/title_tracer.cpp) src/runtime/c_library_extensions.cpp \
                          $(ROOT)/shared/gdb_stub/network_transport.cpp, \
                          $(wildcard src/*/*.cpp src/*/*/*.cpp $(KERNEL_SHARED_DIRS:%=$(ROOT)/shared/%/*.cpp)))
-# The kernel modules (spec/oxos_internal/43): kernel/modules/ with the shared ini parsers, compiled as the kernel is but linked on their own (below), not into
-# the kernel.
-KERNEL_MODULES_SRCS := $(wildcard modules/*.cpp) $(wildcard $(ROOT)/shared/ini_file/*.cpp)
+# The kernel modules (spec/oxos_internal/43): kernel/modules/ with the shared ini parsers and the shared UDMA switch, compiled as the kernel is but linked
+# on their own (below), not into the kernel.
+KERNEL_MODULES_SRCS := $(wildcard modules/*.cpp) $(wildcard $(ROOT)/shared/ini_file/*.cpp) $(ROOT)/shared/disk_udma/disk_udma.cpp
 ASM_SRCS := $(filter-out $(if $(filter 0,$(TRACE_IMPORTS)),src/arch/trace.S),$(wildcard src/*/*.S))
 # The kernel hand-over's trampoline, shared with oxos_loader.xbe (shared/kernel_handover, spec/oxos_internal/54 §4, 55).
 SHARED_ASM_SRCS := $(ROOT)/shared/kernel_handover/handover_trampoline.S
@@ -180,7 +180,7 @@ BOOT_ENTRIES := $(BOOT_ENTRIES),titles::LaunchNetbootTitle,titles::HasNetbootTit
 # The cold boot's launch choice and the File Manager (titles/title_loader.cpp).
 BOOT_ENTRIES := $(BOOT_ENTRIES),titles::LaunchAtColdBoot,titles::ServeFileManager
 # Kernel From Disk (titles/kernel_from_disk.cpp, spec/oxos_internal/54) and the splash's and display's parts of the hand-over.
-BOOT_ENTRIES := $(BOOT_ENTRIES),titles::PrepareKernelFromDisk,titles::WriteBootRecord,titles::BootPreparedKernel,titles::DiscardPreparedKernel,titles::TakeBootRecords
+BOOT_ENTRIES := $(BOOT_ENTRIES),titles::PrepareKernelFromDisk,titles::WriteBootRecord,titles::BootPreparedKernel,titles::TakeBootRecords
 BOOT_ENTRIES := $(BOOT_ENTRIES),extensions::SetKernelVersionText,boot_splash::HandOverSplash,boot_splash::TakeHandedScreen
 BOOT_ENTRIES := $(BOOT_ENTRIES),hardware::video::GetDisplayState,hardware::video::SetDisplayState
 # The quick-reboot copy of the initialised .data (src/arch/entry.S).

@@ -62,6 +62,9 @@ struct XK_KERNEL_MODULES {
     void (*WriteBootInfo)(const char *Flash, const char *Booted);
     // kernel_settings.cpp, at a cold boot: XboxKrnlVersion set to [compatibility]'s reported_kernel_version; unchanged without it (spec/oxos_internal/56).
     void (*ApplyReportedKernelVersion)();
+    // disk_transfer_mode.cpp, at a cold boot before the first title: the hard disk and the IDE controller to [compatibility]'s master_udma, after a check
+    // read (spec/oxos_internal/57 §4); UDMA 2 stays without it, or when anything fails.
+    void (*SetDiskTransferMode)();
 };
 
 // The image's entry point (kernel/modules/kernel_modules.cpp): the table.

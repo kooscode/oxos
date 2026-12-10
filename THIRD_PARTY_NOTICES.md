@@ -89,6 +89,7 @@ work each feature builds on:
 | LBA48, the automatic F:/G: partitions and the PARTINFO table | Paul Bartholomew's (oz_paulb) LBA48 patch (2003) | GPL | `kernel/src/storage/disk_layout.cpp`, spec/oxos_internal/04 and 45 |
 | Video encoder detection | Cromwell's `DetectVideoEncoder` (above) | GPL-2.0 | `kernel/src/hardware/video/video.cpp` |
 | The SMC power cycle of the in-game reset | xboxdevwiki's SMC ("PIC") page | documentation | `kernel/src/hardware/chipset/smbus.cpp` (`PowerCycle`) |
+| The IDE controller's UDMA 3-6 timing bytes (`master_udma`, the Boot Manager's UDMA tab) | Linux's `pata_amd` driver (`drivers/ata/pata_amd.c`, (C) 2005-2006 Red Hat Inc), its timings for the nForce IDE controllers | GPL-2.0-only | `shared/disk_udma/disk_udma.cpp`, spec/oxos_internal/57 §2 |
 | Booting a BIOS image kept as a file (Kernel From Disk) | The PhoeniX Project's Phoenix Bios Loader (2003) and rmenhal's PBL Metoo Edition (2004), Xbox-Linux's xbeboot, Cromwell's Xromwell (`boot_xbe/xbeboot.S`), XBlast OS (bennydiamond/lpcmod_os) | GPL-2.0 (Phoenix Bios Loader, Xromwell, XBlast OS), GPL (Metoo, xbeboot) | `kernel/src/titles/kernel_from_disk.cpp`, `shared/kernel_handover/`, `apps/oxos_loader/`, spec/oxos_internal/54 §11, 55 |
 
 EvoX M8+ (the EvoX team) was studied as the reference for LBA48, the extra partitions and the in-game reset (spec/evox/); its behaviour is described there,
