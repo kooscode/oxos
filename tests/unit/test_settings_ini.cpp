@@ -149,14 +149,45 @@ TEST(SettingsIni, ToastsAreOnUnlessTurnedOff) {
 
 TEST(SettingsIni, ExfatIsShownAsItselfUnlessTurnedOn) {
     EXPECT_FALSE(oxos::ini_file::ReadShowExfatAsFatx("", 0));
-    const std::string on = "[toasts]\nenabled = no\n[storage]\nshow_exfat_as_fatx = Yes\n";
+    const std::string on = "[toasts]\nenabled = no\n[compatibility]\nshow_exfat_as_fatx = Yes\n";
     EXPECT_TRUE(oxos::ini_file::ReadShowExfatAsFatx(on.data(), (uint32_t)on.size()));
-    const std::string off = "[storage]\nshow_exfat_as_fatx = no\n";
+    const std::string off = "[compatibility]\nshow_exfat_as_fatx = no\n";
     EXPECT_FALSE(oxos::ini_file::ReadShowExfatAsFatx(off.data(), (uint32_t)off.size()));
-    const std::string other = "[toasts]\nshow_exfat_as_fatx = yes\n";
-    EXPECT_FALSE(oxos::ini_file::ReadShowExfatAsFatx(other.data(), (uint32_t)other.size())) << "another section's key";
-    const std::string last = "[storage]\nshow_exfat_as_fatx = yes\nshow_exfat_as_fatx = no\n";
+    const std::string other = "[storage]\nshow_exfat_as_fatx = yes\n";
+    EXPECT_FALSE(oxos::ini_file::ReadShowExfatAsFatx(other.data(), (uint32_t)other.size())) << "another section's key (its section until 2026-12-09)";
+    const std::string last = "[compatibility]\nshow_exfat_as_fatx = yes\nshow_exfat_as_fatx = no\n";
     EXPECT_FALSE(oxos::ini_file::ReadShowExfatAsFatx(last.data(), (uint32_t)last.size())) << "the last one counts";
+}
+
+TEST(SettingsIni, ReportedKernelVersionIsFourNumbers) {
+    KERNEL_VERSION_NUMBERS version{7, 7, 7, 7};
+    EXPECT_EQ(oxos::ini_file::ReadReportedKernelVersion("", 0, &version), KERNEL_VERSION_SETTING::MISSING);
+    const std::string set = "[compatibility]\nshow_exfat_as_fatx = no\nreported_kernel_version = 1.0.9000.0\n";
+    ASSERT_EQ(oxos::ini_file::ReadReportedKernelVersion(set.data(), (uint32_t)set.size(), &version), KERNEL_VERSION_SETTING::READ);
+    EXPECT_EQ(version.Major, 1);
+    EXPECT_EQ(version.Minor, 0);
+    EXPECT_EQ(version.Build, 9000);
+    EXPECT_EQ(version.Qfe, 0);
+    const std::string quoted = "[compatibility]\nreported_kernel_version = \"1.0.4627.1\"\n";
+    ASSERT_EQ(oxos::ini_file::ReadReportedKernelVersion(quoted.data(), (uint32_t)quoted.size(), &version), KERNEL_VERSION_SETTING::READ);
+    EXPECT_EQ(version.Build, 4627);
+    EXPECT_EQ(version.Qfe, 1);
+    const std::string largest = "[compatibility]\nreported_kernel_version = 65535.65535.65535.65535\n";
+    ASSERT_EQ(oxos::ini_file::ReadReportedKernelVersion(largest.data(), (uint32_t)largest.size(), &version), KERNEL_VERSION_SETTING::READ);
+    EXPECT_EQ(version.Major, 65535);
+    const std::string other = "[storage]\nreported_kernel_version = 1.0.5838.1\n";
+    EXPECT_EQ(oxos::ini_file::ReadReportedKernelVersion(other.data(), (uint32_t)other.size(), &version), KERNEL_VERSION_SETTING::MISSING)
+        << "another section's key";
+    for (const char *bad : {"1.0.9000", "1.0.9000.0.0", "1.0.65536.0", "1.0.9000.", ".1.0.9000", "1..9000.0", "1.0.9000.0x", "1.0.-1.0", "v1.0.9000.0",
+                            "1.0.0009000.0", ""}) {
+        const std::string text = std::string("[compatibility]\nreported_kernel_version = ") + bad + "\n";
+        version = {7, 7, 7, 7};
+        EXPECT_EQ(oxos::ini_file::ReadReportedKernelVersion(text.data(), (uint32_t)text.size(), &version), KERNEL_VERSION_SETTING::NOT_UNDERSTOOD) << bad;
+        EXPECT_EQ(version.Build, 7) << "left alone: " << bad;
+    }
+    const std::string last = "[compatibility]\nreported_kernel_version = 1.0.9000.0\nreported_kernel_version = 1.0.5838.1\n";
+    ASSERT_EQ(oxos::ini_file::ReadReportedKernelVersion(last.data(), (uint32_t)last.size(), &version), KERNEL_VERSION_SETTING::READ);
+    EXPECT_EQ(version.Build, 5838) << "the last one counts";
 }
 
 TEST(SettingsIni, VideoModeToastIsOnUnlessTurnedOff) {

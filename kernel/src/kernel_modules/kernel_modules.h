@@ -28,7 +28,7 @@ constexpr ULONG XK_BOOT_VIDEO_ENABLED = 1; // boot_video_enabled = yes
 constexpr ULONG XK_BOOT_VIDEO_ALWAYS = 2;  // boot_video_always = yes (only with boot_video_enabled = yes)
 constexpr ULONG XK_TOASTS_OFF = 4;         // [toasts] enabled = no
 constexpr ULONG XK_VIDEO_MODE_TOAST_OFF = 8; // [toasts] show_video_mode = no
-constexpr ULONG XK_EXFAT_AS_FATX = 16;       // [storage] show_exfat_as_fatx = yes (spec/oxos_internal/05 §3.1)
+constexpr ULONG XK_EXFAT_AS_FATX = 16;       // [compatibility] show_exfat_as_fatx = yes (spec/oxos_internal/05 §3.1)
 
 struct KERNEL_FROM_DISK_SETTINGS; // shared/ini_file/settings_ini.h
 
@@ -60,6 +60,8 @@ struct XK_KERNEL_MODULES {
     // boot_info.cpp, at a cold boot: C:\OXOS\cache\oxos_boot_info.ini's [flash] and [booted] sections replaced by these lines (each line ending in '\n';
     // null: that section is kept), the rest of the file kept (spec/oxos_internal/54 §5).
     void (*WriteBootInfo)(const char *Flash, const char *Booted);
+    // kernel_settings.cpp, at a cold boot: XboxKrnlVersion set to [compatibility]'s reported_kernel_version; unchanged without it (spec/oxos_internal/56).
+    void (*ApplyReportedKernelVersion)();
 };
 
 // The image's entry point (kernel/modules/kernel_modules.cpp): the table.

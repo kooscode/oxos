@@ -16,7 +16,7 @@
 namespace {
 
 constexpr std::uint32_t BLOCK = 0x800;
-constexpr std::uint64_t PART_LIMIT = 0xFFFFFFFFull; // a FATX file, and the reach of index entries (offset / 4, 30 bits)
+constexpr std::uint64_t PART_LIMIT = 0xFFFFFFFFull; // a FATX file (index entries reach 8 GB: offset / 4 in 31 bits)
 
 // --- LZ4 block format, greedy: sequences of (token, literals, offset, match); the last 5 bytes are literals and no
 // match starts in the last 12.

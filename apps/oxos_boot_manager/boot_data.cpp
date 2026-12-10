@@ -228,7 +228,7 @@ std::vector<Switch> ReadSettingSwitches() {
         MakeSwitch(file, loaded, "TOASTS (ALL)", "globally enable toast messages", SETTINGS_INI, "toasts", "enabled", true),
         MakeSwitch(file, loaded, "TOASTS (VIDEO MODE)", "show a toast when the video mode changes", SETTINGS_INI, "toasts", "show_video_mode", true,
                    TOASTS_ROW),
-        MakeSwitch(file, loaded, "EXFAT SHOWN AS FATX", "for games that need FATX", SETTINGS_INI, "storage", "show_exfat_as_fatx", false),
+        MakeSwitch(file, loaded, "EXFAT SHOWN AS FATX", "for games that need FATX", SETTINGS_INI, "compatibility", "show_exfat_as_fatx", false),
     };
 }
 

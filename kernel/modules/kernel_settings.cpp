@@ -1,6 +1,6 @@
 // The kernel settings module (spec/oxos_internal/43): OXOS's own options from C:\OXOS\oxos_settings.ini, read with the shared ini reader
 // (shared/ini_file/settings_ini.cpp): the switches the kernel reads at a cold boot and keeps, the boot video's (spec/oxos_internal/38 §2) and the toasts'
-// (spec/oxos_internal/36 §2), and [kernel_from_disk] (spec/oxos_internal/54 §2).
+// (spec/oxos_internal/36 §2), the kernel version titles read ([compatibility], spec/oxos_internal/56) and [kernel_from_disk] (spec/oxos_internal/54 §2).
 #include "modules.h"
 #include <diagnostics/diagnostics.h>
 #include <ini_file/settings_ini.h>
@@ -42,6 +42,22 @@ ULONG ReadColdBootSwitches() {
     if (settings.Enabled)
         switches |= XK_BOOT_VIDEO_ENABLED | (settings.Always ? XK_BOOT_VIDEO_ALWAYS : 0);
     return switches;
+}
+
+void ApplyReportedKernelVersion() {
+    ULONG got;
+    NTSTATUS status;
+    char *text = titles::ReadOXOSFile(SETTINGS_FILE, MAX_SETTINGS_FILE, POOL_TAG, &got, &status);
+    if (!text)
+        return;
+    KERNEL_VERSION_NUMBERS version;
+    KERNEL_VERSION_SETTING setting = oxos::ini_file::ReadReportedKernelVersion(text, got, &version);
+    ExFreePool(text);
+    if (setting == KERNEL_VERSION_SETTING::READ)
+        XboxKrnlVersion = {version.Major, version.Minor, version.Build, version.Qfe};
+    else if (setting == KERNEL_VERSION_SETTING::NOT_UNDERSTOOD)
+        XK_SERIAL("settings: reported_kernel_version not understood: the kernel's own version kept\n");
+    XK_SERIAL("settings: reported kernel version %u.%u.%u.%u\n", XboxKrnlVersion.Major, XboxKrnlVersion.Minor, XboxKrnlVersion.Build, XboxKrnlVersion.Qfe);
 }
 
 void ReadKernelFromDiskSettings(KERNEL_FROM_DISK_SETTINGS *Settings) {

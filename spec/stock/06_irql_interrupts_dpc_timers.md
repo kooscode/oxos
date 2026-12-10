@@ -2,7 +2,9 @@
 
 Clean-room behavioural spec. Evidence: batch_decompile `ev_9703dd24…` (HalGetInterruptVector, Ke{Initialize,Connect,Disconnect}Interrupt), `ev_cde1281d…` (DPC,
 timer, event primitives), and objdump of 0x80014128–0x800145a4 and 0x80014fb8–0x80015044. Structure layouts follow nxdk `xboxkrnl.h` (CC0). They match the field
-writes observed in the kernel.
+writes observed in the kernel. §5.1 (2026-12-09): REA (Ghidra 12.1.4) and objdump of 4627 (sha256
+6bf7aecdbea49ed67a44214366520b56649f6b395b75ff346d7dd3d7115c407f) and 5838 (`xboxkrnl.exe` unpacked, sha256
+20adec79555237362a6df1838f69a12a1f7a4b614b099b6fa49889e0e96c1dde).
 
 ## 1. IRQL model
 - Levels: PASSIVE 0, APC 1, DISPATCH 2, device levels, SYNCH 0x1C, HIGH 0x1F. The current IRQL is the byte at **KPCR+0x24**.
@@ -67,13 +69,37 @@ SystemArgument2`.
 - `KeInitializeTimerEx(t, type)`: Type = 8 + type, Size = 10, Inserted = 0, SignalState = 0, wait list empty, DueTime = 0, Period = 0.
 - `KeSetTimerEx(t, DueTime, Period, Dpc)` (at DISPATCH; returns the previous Inserted value):
   1. if inserted, remove it; SignalState = 0; store Dpc and Period
-  2. **DueTime < 0** → relative to interrupt time; **≥ 0** → absolute system time (Absolute flag set, converted to interrupt time)
+  2. **DueTime < 0** → relative to interrupt time; **≥ 0** → absolute system time (Absolute flag set, converted to interrupt time). Only the high dword's
+     sign is tested. A relative due time is **interrupt time − DueTime as a 64-bit subtraction that wraps**, and every due test (step 3, the clock
+     interrupt, the expiry DPC) compares due time and interrupt time as **unsigned** 64-bit numbers (§5.1)
   3. if it is already due: satisfy the waiters (wait test), queue `Dpc` with **(SystemArgument1, SystemArgument2) = KeSystemTime (low, high)**, and if periodic
      re-insert at `Period × 10000` (100 ns) relative.
 - `KeSetTimer(t, DueTime, Dpc)` = `KeSetTimerEx(t, DueTime, 0, Dpc)`.
 - `KeCancelTimer(t)`: if inserted, remove it. Returns the previous Inserted value.
 - **Expiry** (clock-driven DPC): for each expired timer: remove it, SignalState = 1, satisfy waiters, queue its Dpc with the system time as arguments, and
   re-insert periodic timers at due + Period.
+
+### 5.1 The most negative interval: a wait for ever
+The relative interval **0x8000000000000000** (the most negative 64-bit value) is due 2^63 × 100 ns (about 29 227 years) after now: the wrapping subtraction
+gives interrupt time + 2^63, which the unsigned due tests never reach, so the timer never fires. The waits arm the thread's own timer through the same
+insertion (KeDelayExecutionThread, KeWaitForSingleObject, KeWaitForMultipleObjects, KeRemoveQueue; spec/stock/07), so a wait or a delay given this interval
+waits for ever, and a kernel APC that interrupts it re-waits for interrupt time − due time (wrapping): just as long. Titles rely on it: the runtime library
+linked into titles passes it for an infinite sleep, and a title whose main thread sleeps that way after starting its game thread returns to the dashboard
+with an error (launch data reason 1, code 1) if the sleep ends.
+
+| Step | 4627 | 5838 |
+|---|---|---|
+| KeDelayExecutionThread | 0x8001980A | 0x80019A07 |
+| timer insertion (sign of the high dword) | 0x8001C4CF | 0x8001C66B |
+| due time (wrapping subtraction), insertion in due order, "already due" test (unsigned) | 0x8001CCAC via 0x8001C3CF | 0x8001CE64 via 0x8001C5BB |
+| clock interrupt due test (unsigned) | 0x80030EEF–0x80030EFD | 0x80031DAF–0x80031DB9 |
+| expiry DPC due test (unsigned) | 0x8001C29B (0x8001C303–0x8001C310) | 0x8001C48A (0x8001C4EF–0x8001C4FC) |
+| remaining interval after a kernel-APC wake | 0x80019745 | not compared |
+| other callers of the insertion | KeSetTimerEx 0x8001951C, KeWaitForSingleObject 0x80019CDC, KeWaitForMultipleObjects 0x800199DB, KeRemoveQueue 0x8001A759, the periodic re-insert 0x8001C10D | not compared |
+
+**Ours** (2026-12-09): the wait deadline (`KiTimeout`, kernel/src/core/wait.cpp) and the timer's due time (kernel/src/core/timer.cpp) wrap in unsigned 64-bit
+arithmetic, and the due tests are unsigned. Before, the deadline was signed: for 0x8000000000000000 it overflowed, the remaining time came out as 0 ("already
+due"), the delay returned STATUS_SUCCESS at once and such a title went back to the dashboard a second after its start.
 
 ## 6. Events (`KEVENT` = DISPATCHER_HEADER, 0x10 bytes)
 - `KeInitializeEvent(e, type, state)`: Type = type (0 notification, 1 synchronization), **Size = 4**, SignalState = state, wait list empty. **Bytes 1 (Absolute)

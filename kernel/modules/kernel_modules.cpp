@@ -16,6 +16,7 @@ const XK_KERNEL_MODULES Table = {
     xk::modules::RestoreSoundRecoveryLaunch,
     xk::modules::ReadKernelFromDiskSettings,
     xk::modules::WriteBootInfo,
+    xk::modules::ApplyReportedKernelVersion,
 };
 
 } // namespace

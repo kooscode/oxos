@@ -119,25 +119,26 @@ void WaitTest(DISPATCHER_HEADER *Object, LONG Increment) {
 // --- Common wait plumbing
 
 // Timeouts are tracked as an interrupt-time deadline so a wait interrupted by a kernel APC resumes with the remaining time (absolute system times are passed
-// through unchanged).
+// through unchanged). Relative times wrap in unsigned 64-bit arithmetic, as the stock kernel's (spec/stock/06 §5.1): the most negative interval,
+// 0x8000000000000000, is due 2^63 ahead, never, and titles pass it to sleep for ever.
 struct KiTimeout {
     bool present, absolute;
-    LONGLONG value; // relative: deadline in interrupt time; absolute: system time
+    ULONGLONG value; // relative: deadline in interrupt time; absolute: system time
     LARGE_INTEGER current;
 
     explicit KiTimeout(PLARGE_INTEGER t) : present(t != nullptr), absolute(false), value(0) {
         if (!t)
             return;
         absolute = t->QuadPart > 0;
-        value = absolute ? t->QuadPart : (LONGLONG)KeQueryInterruptTime() - t->QuadPart;
+        value = absolute ? (ULONGLONG)t->QuadPart : KeQueryInterruptTime() - (ULONGLONG)t->QuadPart;
     }
     // Remaining timeout in KeSetTimer form; quadpart 0 means "already expired / poll".
     PLARGE_INTEGER Remaining() {
         if (absolute) {
-            current.QuadPart = value;
+            current.QuadPart = (LONGLONG)value;
         } else {
-            LONGLONG left = value - (LONGLONG)KeQueryInterruptTime();
-            current.QuadPart = left > 0 ? -left : 0;
+            ULONGLONG now = KeQueryInterruptTime();
+            current.QuadPart = value > now ? (LONGLONG)(now - value) : 0;
         }
         return &current;
     }

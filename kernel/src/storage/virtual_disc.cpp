@@ -142,8 +142,9 @@ bool Lz4Decode(const UCHAR *src, ULONG srcLen, PUCHAR dst, ULONG dstLen) {
     return op == dstLen;
 }
 
-// The stored offset of CCI block `Block` (and the next) of a part: index entries × 4, through the cached window.
-NTSTATUS CciEntries(VD_PART *p, ULONG Block, ULONG *This, ULONG *Next) {
+// The stored offset of CCI block `Block` (and the next) of a part, through the cached window: an index entry's low 31 bits × 4 (bit 31 marks an LZ4 block),
+// so a part reaches 8 GB (spec/oxos_internal/16 §4).
+NTSTATUS CciEntries(VD_PART *p, ULONG Block, ULONGLONG *This, ULONGLONG *Next) {
     if (p->WindowFirst == 0xFFFFFFFF || Block < p->WindowFirst || Block >= p->WindowFirst + CCI_WINDOW) {
         ULONG first = Block & ~(CCI_WINDOW - 1);
         ULONG count = p->Blocks + 1 - first < CCI_WINDOW + 1 ? p->Blocks + 1 - first : CCI_WINDOW + 1;
@@ -153,19 +154,19 @@ NTSTATUS CciEntries(VD_PART *p, ULONG Block, ULONG *This, ULONG *Next) {
             return status;
         p->WindowFirst = first;
     }
-    *This = p->Window[Block - p->WindowFirst] << 2; // 32-bit: bits 30-31 (the writer's flags) drop out
-    *Next = p->Window[Block - p->WindowFirst + 1] << 2;
+    *This = (ULONGLONG)(p->Window[Block - p->WindowFirst] & 0x7FFFFFFF) << 2;
+    *Next = (ULONGLONG)(p->Window[Block - p->WindowFirst + 1] & 0x7FFFFFFF) << 2;
     return STATUS_SUCCESS;
 }
 
 NTSTATUS CciReadBlock(VD_SLOT *s, VD_PART *p, ULONG Block, PUCHAR Out) {
-    ULONG at, next;
+    ULONGLONG at, next;
     NTSTATUS status = CciEntries(p, Block, &at, &next);
     if (!NT_SUCCESS(status))
         return status;
-    ULONG stored = next - at;
-    if (next < at || !stored || stored > 2 * VD_SECTOR)
+    if (next <= at || next - at > 2 * VD_SECTOR)
         return (NTSTATUS)0xC0000032; // STATUS_DISK_CORRUPT_ERROR
+    ULONG stored = (ULONG)(next - at);
     if (stored == VD_SECTOR) // kept as it is
         return ReadFile(p->File, at, Out, VD_SECTOR);
     status = ReadFile(p->File, at, s->Block, stored);

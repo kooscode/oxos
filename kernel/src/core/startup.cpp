@@ -43,8 +43,10 @@ XK_PERSIST UCHAR CertKey[16];
 // Boot progress, readable from the emulator monitor (tests/boot_test.py).
 volatile ULONG BootStage;
 
-// Same version as the reference kernel so titles that test it behave identically.
-XBAPI XBOX_KRNL_VERSION XboxKrnlVersion = {1, 0, 4627, 1};
+// The kernel version titles read (spec/oxos_internal/56): 1.0.9000.0, a build number of 8008 or more, at which disc image launchers use the extended mount
+// request (spec/oxos_internal/16 §2). [compatibility]'s reported_kernel_version replaces it at a cold boot (the kernel settings module); kept across quick
+// reboots, which restore .data.
+XBAPI XK_PERSIST XBOX_KRNL_VERSION XboxKrnlVersion = {1, 0, 9000, 0};
 
 // --- Start-up (spec/stock/01 §2, spec/stock/02)
 

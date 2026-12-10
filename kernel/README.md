@@ -310,6 +310,7 @@ Specs: `stock/NN` and `oxos/NN` in `../spec/stock/` and `../spec/oxos_internal/`
 | 61 | exFAT reported as exFAT (`show_exfat_as_fatx` for FATX) | oxos/05 | ✅ xemu |
 | 62 | GDB debugger over the serial port (`oxos_gdb.xos`) | oxos/51 | ✅ xemu, console |
 | 63 | GDB debugger over the network; titles keep the network | oxos/52, stock/31 | ✅ xemu, console (1.4, 1.6) |
+| 64 | Kernel version 1.0.9000.0 (`reported_kernel_version`): disc image launchers mount CCI images unpatched | oxos/56, oxos/16 | ✅ xemu |
 
 All 364 exports of the 4627 retail kernel are implemented.
 

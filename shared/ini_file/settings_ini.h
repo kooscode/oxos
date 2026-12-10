@@ -14,8 +14,9 @@
 //   enabled = no                      no: no toasts over titles (spec/oxos_internal/36); yes or missing: toasts on
 //   show_video_mode = no              no: no toast when a title changes the video mode; yes or missing: one (spec/oxos_internal/36 §2)
 //
-//   [storage]
+//   [compatibility]
 //   show_exfat_as_fatx = yes          yes: an exFAT disk names its file system "FATX" to titles; no or missing: "exFAT" (spec/oxos_internal/05 §3.1)
+//   reported_kernel_version = 1.0.9000.0   the kernel version titles read (XboxKrnlVersion); missing or not understood: 1.0.9000.0 (spec/oxos_internal/56)
 //
 //   [kernel_from_disk]
 //   kernel_from_disk_enabled = yes    yes: the kernel in flash boots the OXOS image below (spec/oxos_internal/54); no or missing: it boots itself
@@ -47,6 +48,21 @@ struct KERNEL_FROM_DISK_SETTINGS {
     bool BootOnce;                        // C:\OXOS\cache\oxos_boot_once.txt chose this boot's kernel (ReadBootOnce)
 };
 
+// The kernel version [compatibility]'s reported_kernel_version gives (spec/oxos_internal/56), in the order of the kernel's XboxKrnlVersion.
+struct KERNEL_VERSION_NUMBERS {
+    uint16_t Major; // the first number
+    uint16_t Minor; // the second
+    uint16_t Build; // the third: the build number titles and launchers compare
+    uint16_t Qfe;   // the fourth
+};
+
+// What reported_kernel_version says.
+enum class KERNEL_VERSION_SETTING {
+    MISSING,        // no reported_kernel_version in [compatibility]: the kernel's own version stays
+    READ,           // four numbers, read into the caller's KERNEL_VERSION_NUMBERS
+    NOT_UNDERSTOOD, // a value that is not four numbers from 0 to 65535 separated by dots: the kernel's own version stays
+};
+
 namespace oxos::ini_file {
 
 // [dashboard]'s dashboard_<Number> (1 to INI_MAX_DASHBOARDS) as a device path in Path (its drive letter as the launch redirect file's, spec/oxos_internal/33
@@ -63,8 +79,12 @@ bool ReadToastsEnabled(const char *Text, uint32_t Length);
 // [toasts]'s show_video_mode (spec/oxos_internal/36 §2): true unless the file says "show_video_mode = no", as ReadToastsEnabled.
 bool ReadShowVideoMode(const char *Text, uint32_t Length);
 
-// [storage]'s show_exfat_as_fatx (spec/oxos_internal/05 §3.1): false unless the file says "show_exfat_as_fatx = yes" (any case; the last one counts).
+// [compatibility]'s show_exfat_as_fatx (spec/oxos_internal/05 §3.1): false unless the file says "show_exfat_as_fatx = yes" (any case; the last one counts).
 bool ReadShowExfatAsFatx(const char *Text, uint32_t Length);
+
+// [compatibility]'s reported_kernel_version (spec/oxos_internal/56): four numbers from 0 to 65535 separated by dots ("1.0.9000.0", quotes allowed) in
+// *Version (written only with READ). A key given twice, the last one counts.
+KERNEL_VERSION_SETTING ReadReportedKernelVersion(const char *Text, uint32_t Length, KERNEL_VERSION_NUMBERS *Version);
 
 // Reads [kernel_from_disk] (spec/oxos_internal/54 §2) into *Settings: off and empty unless the file says otherwise. kernel_from_disk_file must name a drive
 // OXOS knows (as a dashboard's path); a key given twice, the last one counts.

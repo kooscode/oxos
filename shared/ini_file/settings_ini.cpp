@@ -139,11 +139,52 @@ bool ReadShowVideoMode(const char *Text, uint32_t Length) {
     return ReadSwitch(Text, Length, TOASTS_SECTION, KEY_SHOW_VIDEO_MODE, true);
 }
 
-constexpr char STORAGE_SECTION[] = "storage";
+constexpr char COMPATIBILITY_SECTION[] = "compatibility";
 constexpr char KEY_SHOW_EXFAT_AS_FATX[] = "show_exfat_as_fatx";
+constexpr char KEY_REPORTED_KERNEL_VERSION[] = "reported_kernel_version";
 
 bool ReadShowExfatAsFatx(const char *Text, uint32_t Length) {
-    return ReadSwitch(Text, Length, STORAGE_SECTION, KEY_SHOW_EXFAT_AS_FATX, false);
+    return ReadSwitch(Text, Length, COMPATIBILITY_SECTION, KEY_SHOW_EXFAT_AS_FATX, false);
+}
+
+// "A.B.C.D": four decimal numbers from 0 to 65535 separated by dots, and nothing else.
+static bool ParseKernelVersion(const char *Value, uint32_t Length, KERNEL_VERSION_NUMBERS *Version) {
+    uint16_t numbers[4];
+    uint32_t at = 0;
+    for (uint32_t i = 0; i < 4; i++) {
+        if (i && (at >= Length || Value[at++] != '.'))
+            return false;
+        uint32_t number = 0, digits = 0;
+        for (; at < Length && Value[at] >= '0' && Value[at] <= '9' && digits <= 5; at++, digits++)
+            number = number * 10 + static_cast<uint32_t>(Value[at] - '0');
+        if (!digits || number > 0xFFFF)
+            return false;
+        numbers[i] = static_cast<uint16_t>(number);
+    }
+    if (at != Length)
+        return false;
+    *Version = {numbers[0], numbers[1], numbers[2], numbers[3]};
+    return true;
+}
+
+KERNEL_VERSION_SETTING ReadReportedKernelVersion(const char *Text, uint32_t Length, KERNEL_VERSION_NUMBERS *Version) {
+    KERNEL_VERSION_SETTING result = KERNEL_VERSION_SETTING::MISSING;
+    bool inSection = false;
+    INI_READER reader = {Text, Text + Length};
+    INI_LINE line;
+    while (NextLine(&reader, &line)) {
+        if (line.Kind == INI_LINE_KIND::SECTION || line.Kind == INI_LINE_KIND::BAD_SECTION) {
+            inSection = line.Kind == INI_LINE_KIND::SECTION && IsSection(line, COMPATIBILITY_SECTION);
+            continue;
+        }
+        if (!inSection || line.Kind != INI_LINE_KIND::KEY || !IsKey(line, KEY_REPORTED_KERNEL_VERSION))
+            continue;
+        const char *value = line.Value;
+        uint32_t valueLength = line.ValueLength;
+        Unquote(value, valueLength);
+        result = ParseKernelVersion(value, valueLength, Version) ? KERNEL_VERSION_SETTING::READ : KERNEL_VERSION_SETTING::NOT_UNDERSTOOD;
+    }
+    return result;
 }
 
 constexpr char KERNEL_FROM_DISK_SECTION[] = "kernel_from_disk";

@@ -207,11 +207,11 @@ TEST(Patches, ShippedFileParses) {
         text.append(buf, n);
     fclose(f);
     INI_PATCH_COUNTS c;
-    auto r = Parse(text, 0x41560010, 2, &c, 1 << 16); // Wolfenstein: seven one-byte patches, and the [*] section's two
+    auto r = Parse(text, 0x41560010, 2, &c, 1 << 16); // Wolfenstein: seven one-byte patches (no [*] section since 2026-12-09, spec/oxos_internal/56)
     EXPECT_EQ(c.Errors, 0u);
-    EXPECT_EQ(c.Sections, 2u);
-    EXPECT_EQ(c.Patches, 9u);
-    // [*] applies to every title, so its patches check 6 bytes or more.
+    EXPECT_EQ(c.Sections, 1u);
+    EXPECT_EQ(c.Patches, 7u);
+    // [*] applies to every title, so a patch the shipped file puts there checks 6 bytes or more.
     for (auto &p : Parse(text, 0x00000001, 1, nullptr, 1 << 16)) {
         if (p.Kind == INI_PATCH_BYTES)
             EXPECT_GE(p.Original.size(), 6u) << std::hex << p.Address << ": a [*] patch checks 6 bytes or more";

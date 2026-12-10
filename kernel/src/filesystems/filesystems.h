@@ -52,7 +52,7 @@ void HDDFSRememberTitleFolder();
 void HDDFSForgetTitleFolder();
 // Export 415, oxos_file_sectors (spec/oxos_internal/53 §8.2): an open file's runs of absolute sectors on the hard disk (OXOS_SECTOR_RUN, oxos_sdk.h).
 NTSTATUS GetFileSectors(HANDLE File, ::OXOS_SECTOR_RUN *Runs, ULONG MaxRuns, ULONG *Count);
-// [storage] show_exfat_as_fatx = yes (read at a cold boot): an exFAT volume names its file system "FATX", not "exFAT" (spec/oxos_internal/05 §3.1).
+// [compatibility] show_exfat_as_fatx = yes (read at a cold boot): an exFAT volume names its file system "FATX", not "exFAT" (spec/oxos_internal/05 §3.1).
 extern XK_PERSIST bool ExfatShownAsFatx;
 
 } // namespace xk::filesystems

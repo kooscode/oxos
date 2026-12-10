@@ -160,6 +160,18 @@ TEST(Timer, TimersFireInDueOrderAndPastDueTimesFireAtOnce) {
     EXPECT_EQ(a.Header.SignalState, 1);
 }
 
+TEST(Timer, MostNegativeRelativeTimeNeverFires) {
+    // 0x8000000000000000 is a relative time 2^63 ahead (the stock kernel's arithmetic wraps, spec/stock/06 §5.1): the timer stays inserted.
+    KTIMER t;
+    KeInitializeTimerEx(&t, NotificationTimer);
+    LARGE_INTEGER forever;
+    forever.QuadPart = INT64_MIN;
+    EXPECT_FALSE(KeSetTimer(&t, forever, nullptr));
+    host::AdvanceTime(100);
+    EXPECT_EQ(t.Header.SignalState, 0);
+    EXPECT_TRUE(KeCancelTimer(&t)) << "still inserted";
+}
+
 // --- Threads, priorities, waits
 
 TEST(Thread, RunsAndCanBeJoined) {
@@ -235,6 +247,26 @@ TEST(Wait, PollAndTimeout) {
     EXPECT_EQ(KeWaitForSingleObject(&e, Executive, KernelMode, FALSE, &t), STATUS_TIMEOUT);
     EXPECT_GE(host::NowMs() - t0, 20u);
     EXPECT_LE(host::NowMs() - t0, 22u);
+}
+
+TEST(Wait, MostNegativeTimeoutWaitsForEver) {
+    // Titles sleep for ever with the interval 0x8000000000000000 (spec/stock/06 §5.1): neither a wait nor a delay given it times out.
+    LARGE_INTEGER forever;
+    forever.QuadPart = INT64_MIN;
+    KEVENT e;
+    KeInitializeEvent(&e, NotificationEvent, FALSE);
+    std::atomic<NTSTATUS> waited{-1}, delayed{-1};
+    PKTHREAD waiter = Spawn([&] { waited = KeWaitForSingleObject(&e, Executive, KernelMode, FALSE, &forever); });
+    PKTHREAD sleeper = Spawn([&] { delayed = KeDelayExecutionThread(UserMode, TRUE, &forever); });
+    SleepMs(100);
+    EXPECT_EQ(waited, -1) << "the wait timed out";
+    EXPECT_EQ(delayed, -1) << "the delay ended";
+    KeSetEvent(&e, 0, FALSE);
+    Join(waiter);
+    EXPECT_EQ(waited, STATUS_SUCCESS);
+    EXPECT_FALSE(KeAlertThread(sleeper, UserMode));
+    Join(sleeper);
+    EXPECT_EQ(delayed, STATUS_ALERTED);
 }
 
 TEST(Wait, NotificationEventReleasesEveryWaiterAndStaysSignalled) {

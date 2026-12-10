@@ -331,7 +331,7 @@ XBAPI volatile ULONG KeTickCount;
 XBAPI volatile KSYSTEM_TIME KeInterruptTime;
 XBAPI volatile KSYSTEM_TIME KeSystemTime;
 XBAPI ULONG KeTimeIncrement;
-XBAPI XBOX_KRNL_VERSION XboxKrnlVersion;
+XBAPI XK_PERSIST XBOX_KRNL_VERSION XboxKrnlVersion; // core/startup.cpp (spec/oxos_internal/56)
 
 // --- Exported routines
 XBAPI KIRQL NTAPI KeGetCurrentIrql();

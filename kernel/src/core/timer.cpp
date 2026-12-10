@@ -30,7 +30,7 @@ static bool InsertTimer(PKTIMER Timer, LONGLONG DueTime) {
     ULONGLONG due;
     if (DueTime < 0) {
         Timer->Header.Absolute = FALSE;
-        due = now + (ULONGLONG)(-DueTime);
+        due = now - (ULONGLONG)DueTime; // wraps: 0x8000000000000000 is due 2^63 ahead, never (spec/stock/06 §5.1)
     } else {
         Timer->Header.Absolute = TRUE;
         LONGLONG delta = DueTime - (LONGLONG)ReadKernelTime(KeSystemTime);

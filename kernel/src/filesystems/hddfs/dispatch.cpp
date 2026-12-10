@@ -1007,7 +1007,7 @@ static NTSTATUS NTAPI HDDFSFsdQueryVolumeInformation(PDEVICE_OBJECT DeviceObject
         }
         ((PULONG)out)[0] = 2; // FILE_CASE_PRESERVED_NAMES
         ((PULONG)out)[1] = v->IsEXFAT ? HDDFS_MAX_NAME : FATX_MAX_NAME;
-        { // the name: "FATX", or "exFAT" on an exFAT volume unless [storage] show_exfat_as_fatx = yes (spec/oxos_internal/05 §3.1)
+        { // the name: "FATX", or "exFAT" on an exFAT volume unless [compatibility] show_exfat_as_fatx = yes (spec/oxos_internal/05 §3.1)
             const char *name = v->IsEXFAT && !ExfatShownAsFatx ? "exFAT" : "FATX";
             ULONG nameLength = strlen(name);
             ((PULONG)out)[2] = nameLength;

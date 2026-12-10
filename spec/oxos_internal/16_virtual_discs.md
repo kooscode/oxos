@@ -29,8 +29,9 @@ rmenhal's NKPatcher interface, with Hermes's request layout; the slots are OXOS'
   launcher's quick reboot then started the dashboard instead of the image's title (issue #11).
 - Such a launcher takes this route, which cannot mount a CCI, when the kernel's build number (`XboxKrnlVersion`) is below 8008; with 8008 or more it opens
   `\Device\Virtual0\Image0` and sends 0x0CE52B02, then 0x0CE52B01 with the 0x4C-byte layout (type `D`, or `d` for a CCI; link `\Device\CdRom0`). OXOS
-  keeps the stock build number, and a patch in the shipped title patch file's `[*]` section (spec 25 §3, "All Title Patcher") turns the launcher's two
-  build checks into "below 0", so it takes the second route, CCI images included.
+  reports build 9000 (`oxos_settings.ini` `[compatibility]` `reported_kernel_version`, 2026-12-09), so the launcher takes the second route, CCI images
+  included. Until then OXOS reported the stock build number, and a patch in the shipped title patch file's `[*]` section (spec 25 §3) turned the launcher's
+  two build checks into "below 0" at fixed addresses, which a rebuilt launcher has elsewhere.
 - A mount first unmounts its target (as NKPatcher's attach does): every slot through the control device, its own slot through an image device.
 - Types `D` (plain) and `d` (CCI), as Hermes sends them, and 0 (plain: NKPatcher's request, whose dword part count leaves the type byte 0) are accepted.
   Other types fail with STATUS_INVALID_DEVICE_REQUEST.
@@ -60,9 +61,11 @@ An unmounted image device answers STATUS_NO_MEDIA_IN_DEVICE.
 ## 4. Reading
 - Parts are opened with NtCreateFile (read, shared read, synchronous) and read with NtReadFile in the caller's thread. FATX reads whole sectors straight from
   the disk, so there is no second cache under XDVDFS's.
-- CCI reads go one block at a time under a per-slot lock: two index entries (from a cached window of 1024 entries per part), then the stored block. A block
+- CCI reads go one block at a time under a per-slot lock: two index entries (from a cached window of 1024 entries per part), then the stored block. An
+  entry's low 31 bits × 4 are the block's position in the file (bit 31 marks an LZ4 block), so one CCI file reaches 8 GB (libCCI `FORMAT.md` §4). A block
   stored as 2048 bytes is raw. Otherwise its first byte is a padding count p, and the next (length − 1 − p) bytes are an LZ4 block that must decode to exactly
-  2048 bytes.
+  2048 bytes. Until 2026-12-09 OXOS took 30 bits in 32-bit arithmetic: a part's blocks past 4 GB, as in a single CCI file over 4 GB made by disc image tools
+  (`tools/mkcci` splits below 4 GB), were read from the wrong place and the title saw corrupt sectors.
 - **exFAT files of 4 GB or more** (spec/oxos_internal/07 §2) are ordinary files: read and written with 64-bit offsets, so an image can be copied to the console
   in one piece (FTP, the File Manager). Size queries and directory listings report the full 64-bit size.
 

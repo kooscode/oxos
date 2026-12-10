@@ -7,6 +7,7 @@ namespace xk::modules {
 
 // kernel_settings.cpp
 ULONG ReadColdBootSwitches();
+void ApplyReportedKernelVersion();
 // launch_redirect.cpp
 bool FindLaunchRedirect(PCSZ Path, char *Target, ULONG TargetSize);
 // dashboard_resolver.cpp

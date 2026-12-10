@@ -1024,6 +1024,8 @@ void LaunchAtColdBoot() {
     filesystems::ReadCachePartitions(); // an exFAT disk: X/Y/Z's formats from before a power-off (spec/oxos_internal/05 §3)
     // Kernel From Disk (spec/oxos_internal/54 §3): the image [kernel_from_disk] names is read, checked and unpacked while the splash shows.
     ReadColdBootSwitches();
+    if (kernel_modules::Modules)
+        kernel_modules::Modules->ApplyReportedKernelVersion(); // safe mode too (spec/oxos_internal/56)
     UCHAR *prepared = PrepareKernelFromDisk();
     bool fileManager = WantsFileManager();
     // B held during the splash: no extensions until the next cold boot (spec/oxos_internal/34 §3.3).
