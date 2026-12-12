@@ -27,10 +27,11 @@ ECMA-167 / OSTA UDF.
 
 ## 2. Our implementation (milestone 8, `src/filesystems/udf.cpp`)
 - Read-only, like XDVDFS: create/open (no write access, no creation), read (cached and non-cached), query information, directory enumeration
-  (FileDirectoryInformation, the search template of spec 04b §2, on-disc order), volume queries ("UDF").
+  (FileDirectoryInformation, the search template of spec 04b §2, on-disc order), volume queries ("UDFX").
 - Volume queries (reference 4627 0x8002CBFA, 5838 0x8002D0D0): Attribute = flags 0, 255-character components, name "UDFX" (16 bytes; below 16
   STATUS_BUFFER_OVERFLOW with 12); Volume = all 0 (17 bytes); Size = partition start + length in 2048-byte units, none free; Device = the CD-ROM's
-  type; other classes STATUS_INVALID_PARAMETER. Ours answers "UDF" (3 characters).
+  type; other classes STATUS_INVALID_PARAMETER. Ours answers "UDFX" too (until 2026-12-12 "UDF"), with the read-only volume flag, and
+  STATUS_INFO_LENGTH_MISMATCH below 16 bytes.
 - File Entries (tag 261): short_ad, long_ad (single partition) and embedded data; unrecorded extents read as zeros; at most 32 extents and 4 GB per file;
   extended allocation descriptor lists are rejected.
 - FIDs (tag 257): deleted and parent entries are not listed; OSTA CS0 names: 8-bit as is, 16-bit characters above 0xFF become '_'. Names compare

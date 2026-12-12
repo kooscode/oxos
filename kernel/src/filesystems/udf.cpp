@@ -607,13 +607,13 @@ static NTSTATUS NTAPI UdfFsdQueryVolume(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
         out[1] = 1; // FILE_REMOVABLE_MEDIA
         return UdfComplete(Irp, STATUS_SUCCESS, 8);
     case FileFsAttributeInformation:
-        if (len < 15)
+        if (len < 16)
             return UdfComplete(Irp, STATUS_INFO_LENGTH_MISMATCH);
         out[0] = 0x80000; // FILE_READ_ONLY_VOLUME
         out[1] = 255;     // the longest name
-        out[2] = 3;       // the file system name's length
-        memcpy(out + 3, "UDF", 3);
-        return UdfComplete(Irp, STATUS_SUCCESS, 15);
+        out[2] = 4;       // the file system name's length: "UDFX", as the stock kernels report it (spec stock/04d §2)
+        memcpy(out + 3, "UDFX", 4);
+        return UdfComplete(Irp, STATUS_SUCCESS, 16);
     case FileFsVolumeInformation:
         if (len < 18)
             return UdfComplete(Irp, STATUS_INFO_LENGTH_MISMATCH);

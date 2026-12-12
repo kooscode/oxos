@@ -59,8 +59,8 @@ dispatch (0x80025d9a) and the DEVICE_CONTROL code list (objdump at 0x80026289). 
     becomes the current one (not implemented by OXOS).
   - Seen on a console (a debug kit's drive, 2026-11-08 and 2026-12-10): a sector answered 06/2E at levels 2, 1 and 0, each select accepted.
 - Ours: UNIT ATTENTION and NOT READY/0x04 retried as above (polled packet commands stall 800 ms; DMA reads use a timer DPC); the drive speed on DMA reads as
-  above (slow down, speed up); NOT READY maps 0x04, 0x30 and 0x3A as above, any other ASC to STATUS_IO_DEVICE_ERROR (the reference: STATUS_DEVICE_NOT_READY);
-  the other keys map without the finer ASC distinctions.
+  above (slow down, speed up); NOT READY maps 0x30 and 0x3A as above and every other ASC to STATUS_DEVICE_NOT_READY, as the reference (until 2026-12-12
+  STATUS_IO_DEVICE_ERROR for the others); the other keys map without the finer ASC distinctions.
 - **Disc change in xemu:** after a disc is loaded, xemu's drive answers the first command with NOT READY/0x3A ("removed") and the next with UNIT ATTENTION; only
   then do commands work. The reference's XDVDFS mount sends the authentication MODE SENSE first and ignores its result, so that command takes the "removed"
   answer and the geometry request's UNIT ATTENTION is retried. Ours sends the MODE SENSE to the drive too, even when it emulates the security page (the drive's

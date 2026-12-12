@@ -45,11 +45,10 @@ static IDEX_RETRY DvdSenseRetry() {
 
 static NTSTATUS DvdMapSense() {
     UCHAR key = DvdLastSense[0] & 0x0F, asc = DvdLastSense[1];
-    if (key == 2) { // NOT READY: becoming ready, a disc the drive cannot read, no disc, or an error
-        return asc == 0x04   ? STATUS_DEVICE_NOT_READY
-               : asc == 0x30 ? STATUS_UNRECOGNIZED_MEDIA_
+    if (key == 2) { // NOT READY: a disc the drive cannot read, no disc, or not ready (becoming ready, or any other reason), as the reference's
+        return asc == 0x30   ? STATUS_UNRECOGNIZED_MEDIA_
                : asc == 0x3A ? STATUS_NO_MEDIA_IN_DEVICE
-                             : STATUS_IO_DEVICE_ERROR;
+                             : STATUS_DEVICE_NOT_READY;
     }
     if (key == 5)
         return STATUS_INVALID_DEVICE_REQUEST;

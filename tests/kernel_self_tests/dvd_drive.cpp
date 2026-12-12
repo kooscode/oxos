@@ -56,7 +56,7 @@ static void UdfSuite(PUCHAR buf) {
     if (ok) {
         UCHAR attr[32];
         ok &= NtQueryVolumeInformationFile(h, &iosb, attr, sizeof(attr), FileFsAttributeInformation) == 0 &&
-              *(PULONG)(attr + 8) == 3 && memcmp(attr + 12, "UDF", 3) == 0;
+              *(PULONG)(attr + 8) == 4 && memcmp(attr + 12, "UDFX", 4) == 0;
         LARGE_INTEGER off;
         off.QuadPart = 4;
         ok &= NtReadFile(h, nullptr, nullptr, nullptr, &iosb, buf, 100, &off) == 0 && iosb.Information == 9 && buf[0] == 'r' && buf[8] == 'e';
@@ -127,8 +127,8 @@ static void NTAPI DvdControllerThread(PVOID) {
         HANDLE hr;
         UCHAR attr[32];
         if (buf && DvdOpen(&hr, "\\Device\\CdRom0\\", FILE_READ_DATA, FILE_OPEN, FILE_DIRECTORY_FILE) == 0) {
-            bool udf = NtQueryVolumeInformationFile(hr, &iosb, attr, sizeof(attr), FileFsAttributeInformation) == 0 && memcmp(attr + 12, "UDF",
-                       3) == 0;
+            bool udf = NtQueryVolumeInformationFile(hr, &iosb, attr, sizeof(attr), FileFsAttributeInformation) == 0 && memcmp(attr + 12, "UDFX",
+                       4) == 0;
             NtClose(hr);
             if (udf) {
                 UdfSuite(buf);
