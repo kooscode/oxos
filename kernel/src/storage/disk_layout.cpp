@@ -552,4 +552,17 @@ NTSTATUS NTAPI DeleteHardDiskPartitions(ULONG CountdownSeconds) {
     return status;
 }
 
+// Checks a hard disk volume for what a power cut leaves and mends it when Options ask (OXOS_DISK_CHECK_REPORT, oxos_sdk.h): the disk check module's work
+// (spec/oxos_internal/61), with the kernel modules mapped for the call, in a critical region, so the thread cannot be suspended with them mapped.
+NTSTATUS CheckHardDiskVolume(PCSZ Volume, ULONG Options, OXOS_DISK_CHECK_REPORT *Report) {
+    KeEnterCriticalRegion();
+    NTSTATUS status = STATUS_DRIVER_UNABLE_TO_LOAD;
+    if (kernel_modules::LoadKernelModules()) {
+        status = kernel_modules::Modules->CheckDisk(Volume, Options, Report);
+        kernel_modules::UnloadKernelModules();
+    }
+    KeLeaveCriticalRegion();
+    return status;
+}
+
 } // namespace xk::storage

@@ -4,6 +4,8 @@
 #include <io/io.h>
 #include <hardware/ide/ide.h>
 
+struct OXOS_DISK_CHECK_REPORT; // oxos_sdk.h
+
 // FATX disk partitions 1-14 (sectors): the retail five, the automatic F: and G: of a larger disk, or the disk's own PARTINFO table (oz_paulb's, spec/evox/03;
 // spec/oxos_internal/45 §5). Index = partition number.
 struct IDE_PARTITION {
@@ -16,6 +18,9 @@ namespace xk::storage {
 // (keeping one file), and delete all its partitions. XODK Dash calls them by ordinal, so they keep their ordinals and their stdcall convention.
 NTSTATUS NTAPI FormatHardDisk(PCSZ KeepPath);
 NTSTATUS NTAPI DeleteHardDiskPartitions(ULONG CountdownSeconds);
+// OXOS's export 417, oxos_disk_check (disk_layout.cpp, spec/oxos_internal/61): a hard disk volume checked for what a power cut leaves and, when asked,
+// mended, by the disk check module, mapped for the call. STATUS_DRIVER_UNABLE_TO_LOAD without the kernel modules.
+NTSTATUS CheckHardDiskVolume(PCSZ Volume, ULONG Options, ::OXOS_DISK_CHECK_REPORT *Report);
 
 // The layout (disk_layout.cpp): the partitions the disk devices are created over (spec/oxos_internal/45 §5).
 extern IDE_PARTITION DiskPartitions[15];

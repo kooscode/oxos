@@ -9,6 +9,10 @@
 #include <filesystems/hddfs/hddfs.h>
 #include <objects/objects.h>
 #include <storage/disk_format.h>
+#define OXOS_SDK_IN_KERNEL // oxos_sdk.h without oxos_kernel.h: the kernel has its own types
+#include <oxos_sdk.h>
+
+#include "../../kernel/modules/modules.h"
 
 using namespace xk; // the kernel's subsystems as storage::, filesystems::, ...
 using namespace hddfs_test;
@@ -849,6 +853,119 @@ TEST_F(HddfsExfat, OverwriteWithALengthOutsideTheHeap) {
 }
 
 // --- The volume check itself: each kind of finding, made by changing a clean volume's bytes with the disk out of the drive
+
+// --- The disk check (kernel/modules/disk_check.cpp, spec/oxos_internal/61): what a power cut leaves is found and mended, anything else is left alone
+
+// The disk put back in the drive as it is in the image, and the volume checked (and mended, with Repair).
+#define CHECK_DISK(Repair, Report)                                                                                                                         \
+    do {                                                                                                                                                   \
+        host::InsertEXFATDisk(&Disk, Volume.StartSector, Volume.Sectors);                                                                                  \
+        Report = {sizeof(OXOS_DISK_CHECK_REPORT)};                                                                                                         \
+        ASSERT_EQ(modules::CheckDisk(E.c_str(), Repair ? OXOS_DISK_CHECK_REPAIR : 0, &Report), STATUS_SUCCESS);                                           \
+        EXPECT_EQ(host::EjectDisk(), 0u);                                                                                                                  \
+    } while (0)
+
+TEST_F(HddfsExfat, TheDiskCheckFreesClustersNothingOwnsAndMarksTheOnesInUse) {
+    MakeFolder(E + "\\folder");
+    MakeFile(E + "\\folder\\a.bin", MakePatternData(3 * Cluster, 1));
+    MakeContiguousFile("b.bin", MakePatternData(2 * Cluster + 9, 2));
+    EXPECT_EQ(host::EjectDisk(), 0u);
+    host::VolumeCheck clean = Volume.Check(Disk);
+    EXPECT_EQ(host::JudgeVolume(clean, clean, {}).State, VolumeState::CLEAN);
+    OXOS_DISK_CHECK_REPORT report;
+    CHECK_DISK(true, report);
+    EXPECT_EQ(report.LostClusters + report.SecondNames + report.UnmarkedClusters + report.Damage + report.Repaired, 0u) << "a clean volume";
+    // A cluster nothing owns marked used, and one of a.bin's not marked.
+    std::vector<uint32_t> chain = clean.Files["\\E\\folder\\a.bin"].Clusters;
+    ASSERT_EQ(chain.size(), 3u);
+    auto setBit = [&](uint32_t cluster, bool used) {
+        uint64_t at = Geometry.BitmapOffset + (cluster - 2) / 8;
+        uint8_t byte = Disk.Bytes(at, 1)[0], bit = (uint8_t)(1 << ((cluster - 2) & 7));
+        byte = used ? byte | bit : byte & ~bit;
+        Disk.Write(at, &byte, 1);
+    };
+    setBit(chain[2] + 40, true);
+    setBit(chain[1], false);
+    CHECK_DISK(false, report);
+    EXPECT_EQ(report.LostClusters, 1u);
+    EXPECT_EQ(report.UnmarkedClusters, 1u);
+    EXPECT_EQ(report.Repaired, 0u);
+    EXPECT_NE(host::JudgeVolume(clean, Volume.Check(Disk), {}).State, VolumeState::CLEAN) << "a check without a repair changes nothing";
+    CHECK_DISK(true, report);
+    EXPECT_EQ(report.LostClusters, 1u);
+    EXPECT_EQ(report.UnmarkedClusters, 1u);
+    EXPECT_EQ(report.Damage, 0u);
+    EXPECT_EQ(report.Repaired, 1u);
+    EXPECT_EQ(host::JudgeVolume(clean, Volume.Check(Disk), {}).State, VolumeState::CLEAN);
+    host::InsertEXFATDisk(&Disk, Volume.StartSector, Volume.Sectors);
+    ExpectFileHolds(E + "\\folder\\a.bin", MakePatternData(3 * Cluster, 1));
+    ExpectFileHolds(E + "\\b.bin", MakePatternData(2 * Cluster + 9, 2));
+}
+
+TEST_F(HddfsExfat, TheDiskCheckRemovesTheSecondNameOfAFile) {
+    MakeFolder(E + "\\sub");
+    MakeFile(E + "\\a.bin", MakePatternData(2 * Cluster, 1));
+    EXPECT_EQ(host::EjectDisk(), 0u);
+    host::VolumeCheck clean = Volume.Check(Disk);
+    // a.bin's entry set written into the empty folder sub as well, as a move of a.bin into sub that was cut before the old set was cleared leaves it.
+    const host::CheckedFile a = clean.Files["\\E\\a.bin"], sub = clean.Files["\\E\\sub"];
+    std::vector<uint8_t> set = Disk.Bytes(a.EntryOffset, a.EntryCount * 32);
+    Disk.Write(Geometry.ClusterOffset(sub.Clusters[0]), set.data(), set.size());
+    ASSERT_EQ(Volume.Check(Disk).Shared.size(), 1u);
+    OXOS_DISK_CHECK_REPORT report;
+    CHECK_DISK(true, report);
+    EXPECT_EQ(report.SecondNames, 1u);
+    EXPECT_EQ(report.LostClusters + report.UnmarkedClusters + report.Damage, 0u);
+    EXPECT_EQ(report.Repaired, 1u);
+    host::VolumeCheck mended = Volume.Check(Disk);
+    EXPECT_TRUE(mended.Shared.empty() && mended.Leaks.empty() && mended.Damage.empty());
+    EXPECT_EQ(mended.Files.count("\\E\\a.bin") + mended.Files.count("\\E\\sub\\a.bin"), 1u) << "one of the two names is left";
+    host::InsertEXFATDisk(&Disk, Volume.StartSector, Volume.Sectors);
+    ExpectFileHolds(E + (mended.Files.count("\\E\\a.bin") ? "\\a.bin" : "\\sub\\a.bin"), MakePatternData(2 * Cluster, 1));
+}
+
+TEST_F(HddfsExfat, TheDiskCheckClearsTheDirtyFlagItFoundAndLeavesDamageAlone) {
+    MakeFile(E + "\\a.bin", MakePatternData(3 * Cluster, 1));
+    MakeFile(E + "\\b.bin", MakePatternData(Cluster, 2));
+    EXPECT_EQ(host::EjectDisk(), 0u);
+    ASSERT_TRUE(IsMarkedDirty()) << "the power went while the volume was in use";
+    host::VolumeCheck clean = Volume.Check(Disk);
+    // A check without a repair leaves the flag; a repair that finds the volume whole clears it.
+    filesystems::EXFATDirtyIsOurs = FALSE; // a cold boot
+    OXOS_DISK_CHECK_REPORT report;
+    CHECK_DISK(false, report);
+    EXPECT_TRUE(IsMarkedDirty());
+    EXPECT_EQ(report.WholeDisk, 1u);
+    EXPECT_EQ(report.NotClosed, 1u) << "found so at the power-on";
+    // Only the state asked for: nothing is walked.
+    host::InsertEXFATDisk(&Disk, Volume.StartSector, Volume.Sectors);
+    report = {sizeof(OXOS_DISK_CHECK_REPORT)};
+    ASSERT_EQ(modules::CheckDisk(E.c_str(), OXOS_DISK_CHECK_STATE_ONLY | OXOS_DISK_CHECK_REPAIR, &report), STATUS_SUCCESS);
+    EXPECT_EQ(host::EjectDisk(), 0u);
+    EXPECT_EQ(report.Entries, 0u);
+    EXPECT_EQ(report.NotClosed, 1u);
+    EXPECT_TRUE(IsMarkedDirty()) << "asking for the state clears nothing";
+    CHECK_DISK(true, report);
+    EXPECT_EQ(report.Repaired, 0u) << "nothing to mend";
+    EXPECT_EQ(report.NotClosed, 0u);
+    EXPECT_FALSE(IsMarkedDirty());
+    // b.bin made to start in a.bin's first cluster with its own length: two files in one cluster, which no repair is tried for, and the flag stays.
+    ChangeEntrySet("\\E\\b.bin", [&](uint8_t *set) {
+        memcpy(set + STREAM_FIRST_CLUSTER, &clean.Files["\\E\\a.bin"].FirstCluster, sizeof(uint32_t));
+    });
+    EXPECT_EQ(host::EjectDisk(), 0u);
+    std::vector<uint8_t> sector = ReadBootSector();
+    sector[106] |= 2;
+    Disk.Write(Volume.StartSector * host::DISK_SECTOR_SIZE, sector.data(), sector.size());
+    filesystems::EXFATDirtyIsOurs = FALSE;
+    host::VolumeCheck damaged = Volume.Check(Disk);
+    CHECK_DISK(true, report);
+    EXPECT_GE(report.Damage, 1u);
+    EXPECT_EQ(report.Repaired, 0u);
+    EXPECT_EQ(report.NotClosed, 1u);
+    EXPECT_TRUE(IsMarkedDirty());
+    EXPECT_EQ(Volume.Check(Disk).Leaks, damaged.Leaks) << "nothing was freed";
+}
 
 TEST_F(HddfsExfat, TheCheckFindsALeak) {
     MakeFile(E + "\\a.bin", MakePatternData(2 * Cluster, 1));

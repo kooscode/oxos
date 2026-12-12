@@ -205,9 +205,13 @@ $(call KERNEL_OBJECT,$(FAST_SRCS)): FILE_OPT := -O2
 endif
 
 # A debug kernel with the gdb stub (DEBUG=1 GDB=1: make test_gdb) is the largest image there is, and its 256 KB bank is nearly full. So that it fits,
-# the code least stepped through in it is built for size there: the disk formatter, the ini parsers and the crypto routines (all covered by the host
-# unit tests). The debug kernel without the stub (make run_gdb) builds them unoptimised like everything else.
-SMALL_IN_GDB_DEBUG_SRCS := modules/disk_formatter.cpp modules/format_exfat.cpp $(wildcard $(ROOT)/shared/ini_file/*.cpp) $(wildcard src/crypto/*.cpp)
+# the code least stepped through in it is built for size there: the disk formatter, the disk check, the extension list's parser, the status table's
+# lookup, the ini parsers, the crypto routines, the splash's renderer and the text formatter (all covered by the host unit tests), and the modules that
+# only read and write settings files through those parsers. The debug kernel without the stub (make run_gdb) builds them unoptimised like everything else.
+SMALL_IN_GDB_DEBUG_SRCS := modules/disk_formatter.cpp modules/format_exfat.cpp modules/disk_check.cpp modules/extension_parser.cpp \
+                           modules/status_errors.cpp modules/kernel_settings.cpp modules/boot_info.cpp modules/title_patcher.cpp \
+                           $(wildcard $(ROOT)/shared/ini_file/*.cpp) $(wildcard src/crypto/*.cpp) $(ROOT)/shared/graphics/vector_renderer.cpp \
+                           src/runtime/sprintf.cpp
 ifeq ($(DEBUG)$(GDB),11)
 $(call KERNEL_OBJECT,$(SMALL_IN_GDB_DEBUG_SRCS)): FILE_OPT := -Oz
 endif
@@ -237,7 +241,7 @@ FORCE:
 $(BUILD)/kernel_self_tests/%.obj: $(SELF_TESTS_DIR)/%.cpp $(KERNEL_HEADERS) $(wildcard $(SELF_TESTS_DIR)/*.h)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(FILE_OPT) -MMD -MP -MF $(@:.obj=.d) -c $< -o $@
--include $(OBJS:.obj=.d) $(KERNEL_MODULES_OBJS:.obj=.d)
+-include $(OBJS:.obj=.d)
 
 $(BUILD)/%.obj: src/%.S $(COMPILER_STAMP)
 	@mkdir -p $(dir $@)
@@ -444,6 +448,9 @@ mcpx_dump:
 # The kernel modules (spec/oxos_internal/43): KERNEL_MODULES_SRCS, compiled as the kernel is (the rules above) but linked into one image of their own at
 # 0xB0000000 (XK_KERNEL_MODULES_BASE) against this kernel's addresses, then appended to the kernel image.
 KERNEL_MODULES_OBJS := $(call KERNEL_OBJECT,$(KERNEL_MODULES_SRCS))
+# The headers each module object includes, as the compiler listed them. Here, after the objects are named: where the kernel's own lists are read the name
+# was still empty, so a header outside KERNEL_HEADERS (the SDK's oxos_sdk.h) did not rebuild a module that includes it.
+-include $(KERNEL_MODULES_OBJS:.obj=.d)
 KERNEL_MODULES := $(BUILD)/kernel_modules.exe
 $(KERNEL_MODULES): $(KERNEL_MODULES_OBJS) $(BUILD)/oxoskrnl.exe $(ROOT)/tools/link_kernel_modules.py
 	python3 -I $(ROOT)/tools/link_kernel_modules.py --kernel $(BUILD)/oxoskrnl.exe --map $(BUILD)/oxoskrnl.map \

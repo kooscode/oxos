@@ -23,6 +23,8 @@ void SetDiskTransferMode();
 // disk_formatter.cpp
 NTSTATUS FormatDisk(ULONGLONG DiskSectors, const DISK_FORMAT_FILE *File, const DISK_FORMAT_IO *Io, PUCHAR Scratch);
 ULONG FindStatusError(ULONG Status, ULONG *First, ULONG *Last); // status_errors.cpp
+// disk_check.cpp
+NTSTATUS CheckDisk(PCSZ Volume, ULONG Options, ::OXOS_DISK_CHECK_REPORT *Report);
 // title_patcher.cpp
 void BuildTitlePatches(ULONG TitleId, ULONG Version, const titles::XBE_SECTION_HEADER *Sections, ULONG Count, PUCHAR *Records, ULONG *Size);
 

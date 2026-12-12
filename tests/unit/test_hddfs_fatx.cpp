@@ -3,6 +3,10 @@
 #include "hddfs_test.h"
 
 #include <filesystems/hddfs/hddfs.h>
+#define OXOS_SDK_IN_KERNEL // oxos_sdk.h without oxos_kernel.h: the kernel has its own types
+#include <oxos_sdk.h>
+
+#include "../../kernel/modules/modules.h"
 
 using namespace xk; // the kernel's subsystems as filesystems::, ...
 using namespace hddfs_test;
@@ -608,6 +612,102 @@ TEST_F(HddfsFatx, MoveToAnotherFolder) {
 }
 
 // --- The volume check itself: each kind of finding, made by changing a clean volume's bytes with the disk out of the drive
+
+// --- The disk check (kernel/modules/disk_check.cpp, spec/oxos_internal/61): what a power cut leaves is found and mended, anything else is left alone
+
+// The disk put back in the drive as it is in the image, and the volume checked (and mended, with Repair).
+#define CHECK_DISK(Repair, Report)                                                                                                                         \
+    do {                                                                                                                                                   \
+        host::InsertFATXDisk(&Disk, 1, PARTITION_START, Volume.Sectors);                                                                                   \
+        Report = {sizeof(OXOS_DISK_CHECK_REPORT)};                                                                                                         \
+        ASSERT_EQ(modules::CheckDisk(E.c_str(), Repair ? OXOS_DISK_CHECK_REPAIR : 0, &Report), STATUS_SUCCESS);                                           \
+        EXPECT_EQ(host::EjectDisk(), 0u);                                                                                                                  \
+    } while (0)
+
+TEST_F(HddfsFatx, TheDiskCheckFindsNothingOnACleanVolume) {
+    MakeFolder(E + "\\folder");
+    MakeFile(E + "\\folder\\a.bin", MakePatternData(3 * Cluster + 5, 1));
+    MakeFile(E + "\\empty.bin", {});
+    EXPECT_EQ(host::EjectDisk(), 0u);
+    host::VolumeCheck before = Volume.Check(Disk);
+    OXOS_DISK_CHECK_REPORT report;
+    CHECK_DISK(true, report);
+    EXPECT_EQ(report.Entries, 3u);
+    EXPECT_EQ(report.LostClusters + report.SecondNames + report.UnmarkedClusters + report.Damage + report.Repaired, 0u);
+    EXPECT_EQ(report.WholeDisk + report.NotClosed, 0u) << "a FATX volume is checked alone, and has no flag";
+    EXPECT_EQ(host::JudgeVolume(before, Volume.Check(Disk), {}).State, VolumeState::CLEAN);
+}
+
+TEST_F(HddfsFatx, TheDiskCheckFreesClustersNothingOwns) {
+    MakeFile(E + "\\a.bin", MakePatternData(3 * Cluster, 1));
+    EXPECT_EQ(host::EjectDisk(), 0u);
+    host::VolumeCheck clean = Volume.Check(Disk);
+    uint32_t last = clean.Files["\\a.bin"].Clusters[2];
+    // A chain of two clusters that no entry names: what a cut between the FAT's write and the entry's leaves.
+    SetFatEntry(last + 5, last + 6);
+    SetFatEntry(last + 6, filesystems::HDDFS_CLUSTER_LAST);
+    OXOS_DISK_CHECK_REPORT report;
+    CHECK_DISK(false, report);
+    EXPECT_EQ(report.LostClusters, 2u);
+    EXPECT_EQ(report.Repaired, 0u);
+    EXPECT_EQ(host::JudgeVolume(clean, Volume.Check(Disk), {}).State, VolumeState::LEAK_ONLY) << "a check without a repair changes nothing";
+    CHECK_DISK(true, report);
+    EXPECT_EQ(report.LostClusters, 2u);
+    EXPECT_EQ(report.Damage, 0u);
+    EXPECT_EQ(report.Repaired, 1u);
+    EXPECT_EQ(host::JudgeVolume(clean, Volume.Check(Disk), {}).State, VolumeState::CLEAN);
+    // The clusters can be used again, and the file is what it was.
+    host::InsertFATXDisk(&Disk, 1, PARTITION_START, Volume.Sectors);
+    ExpectFileHolds(E + "\\a.bin", MakePatternData(3 * Cluster, 1));
+}
+
+TEST_F(HddfsFatx, TheDiskCheckRemovesTheSecondNameOfAFile) {
+    MakeFolder(E + "\\folder");
+    MakeFile(E + "\\folder\\a.bin", MakePatternData(2 * Cluster, 1));
+    MakeFile(E + "\\b.bin", MakePatternData(2 * Cluster, 2));
+    EXPECT_EQ(host::EjectDisk(), 0u);
+    host::VolumeCheck clean = Volume.Check(Disk);
+    // b.bin's entry made a.bin's, as a move of a.bin to \b.bin that was cut after the new entry's write leaves it; b.bin's own clusters are lost.
+    const host::CheckedFile a = clean.Files["\\folder\\a.bin"], b = clean.Files["\\b.bin"];
+    Disk.Write(b.EntryOffset + offsetof(filesystems::FATX_DIRENT, FirstCluster), &a.FirstCluster, sizeof(ULONG));
+    OXOS_DISK_CHECK_REPORT report;
+    CHECK_DISK(true, report);
+    EXPECT_EQ(report.SecondNames, 1u);
+    EXPECT_EQ(report.LostClusters, 2u) << "b.bin's own two clusters";
+    EXPECT_EQ(report.Damage, 0u);
+    EXPECT_EQ(report.Repaired, 1u);
+    host::VolumeCheck mended = Volume.Check(Disk);
+    EXPECT_EQ(host::JudgeVolume(clean, mended, {.Deletes = {"\\b.bin"}}).State, VolumeState::CLEAN);
+    EXPECT_EQ(mended.Files.count("\\b.bin") + mended.Files.count("\\folder\\a.bin"), 1u) << "one of the two names is left";
+    host::InsertFATXDisk(&Disk, 1, PARTITION_START, Volume.Sectors);
+    ExpectFileHolds(E + (mended.Files.count("\\b.bin") ? "\\b.bin" : "\\folder\\a.bin"), MakePatternData(2 * Cluster, 1));
+}
+
+TEST_F(HddfsFatx, TheDiskCheckLeavesDamageItCannotMendAlone) {
+    MakeFile(E + "\\a.bin", MakePatternData(3 * Cluster, 1));
+    MakeFile(E + "\\b.bin", MakePatternData(Cluster, 2));
+    EXPECT_EQ(host::EjectDisk(), 0u);
+    host::VolumeCheck clean = Volume.Check(Disk);
+    // b.bin starts in a.bin's first cluster with another length: two files in one cluster. And a chain nothing owns.
+    Disk.Write(clean.Files["\\b.bin"].EntryOffset + offsetof(filesystems::FATX_DIRENT, FirstCluster), &clean.Files["\\a.bin"].FirstCluster, sizeof(ULONG));
+    uint32_t stray = clean.Files["\\a.bin"].Clusters[2] + 9;
+    SetFatEntry(stray, filesystems::HDDFS_CLUSTER_LAST);
+    host::VolumeCheck damaged = Volume.Check(Disk);
+    OXOS_DISK_CHECK_REPORT report;
+    CHECK_DISK(true, report);
+    EXPECT_GE(report.Damage, 1u);
+    EXPECT_EQ(report.SecondNames, 0u);
+    EXPECT_EQ(report.Repaired, 0u);
+    host::VolumeCheck after = Volume.Check(Disk);
+    EXPECT_EQ(after.Files.size(), damaged.Files.size());
+    EXPECT_EQ(after.Leaks, damaged.Leaks) << "nothing was freed";
+    // A chain that reaches a cluster the FAT has free is damage too.
+    Disk.Write(clean.Files["\\b.bin"].EntryOffset + offsetof(filesystems::FATX_DIRENT, FirstCluster), &clean.Files["\\b.bin"].FirstCluster, sizeof(ULONG));
+    SetFatEntry(clean.Files["\\a.bin"].Clusters[1], filesystems::HDDFS_CLUSTER_FREE);
+    CHECK_DISK(true, report);
+    EXPECT_GE(report.Damage, 1u);
+    EXPECT_EQ(report.Repaired, 0u);
+}
 
 TEST_F(HddfsFatx, TheCheckFindsALeakAFreeClusterAndAShortChain) {
     MakeFile(E + "\\a.bin", MakePatternData(3 * Cluster, 1));

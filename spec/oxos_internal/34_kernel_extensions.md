@@ -180,6 +180,8 @@ refuses a descriptor whose `Context` does not point inside the extension's own i
   1.2 kernel.
 - **1.3 (2026-12-07):** export 416 `oxos_title_pause` (§9.1), for `oxos_igs`'s screenshot (spec 48 §3.5). 1.1 and 1.2 extensions still load; a 1.3 one
   (every extension built with this SDK, `oxos_gdb` included) needs a 1.3 kernel.
+- **1.4 (2026-12-11):** export 417 `oxos_disk_check` (§9.1): a hard disk volume checked for what a power cut leaves, and mended. 1.1 to 1.3 extensions
+  still load; one built with this SDK needs a 1.4 kernel.
 
 ### 4.3 The order of calls in one launch
 1. The loader reads `oxos_extensions.ini`, loads each enabled extension's image (§8) in order, and fills an `OXOS_CONTEXT` for it (§5).
@@ -658,8 +660,8 @@ ordinal up to the highest, used or not, and resident: titles read it):
 | 367-382 | the C library | up, into 383-389 |
 | 383-389 | spare | — |
 | 390-399 | the compiler's 64-bit helpers | down, into 389-383 |
-| 400-416 | OXOS's own functions: the disk tools (400-401), files, titles and reset, pads, toasts, debugging, crash dumps (414-415), the title's pause (416) | up, into 417-437 |
-| 417-437 | spare | — |
+| 400-417 | OXOS's own functions: the disk tools (400-401), files, titles and reset, pads, toasts, debugging, crash dumps (414-415), the title's pause (416), the disk check (417) | up, into 418-437 |
+| 418-437 | spare | — |
 | 438-442 | OXOS's extension functions: the log line, the extension's state and status line, the extension list | up |
 | 443-444 | spare | — |
 | 445 | OXOS's version text, for titles (data) | — |
@@ -679,6 +681,7 @@ ordinal gets an ordinal no earlier release used (v0.6.0-v0.6.4 used 400-444): on
 | 406-413 | `oxos_title_launch`, `oxos_console_reset` (§7.3), `oxos_pad_state`, `oxos_pad_report` (§7.3, spec/oxos_internal/50 §4.2), `oxos_toast_enqueue`, `oxos_toast_enqueue_wait` (spec/oxos_internal/36), `oxos_debug_port` (spec/oxos_internal/51), `oxos_trap_handler` (spec/oxos_internal/50 §4.1) (`cdecl`) | the kernel's own functions, as above |
 | 414-415 | `oxos_bug_check_status`, `oxos_file_sectors` (`cdecl`) | for crash dumps: the bug-check screen's last two lines (`user_interface::ShowBugCheckStatus`), an open file's sectors on the disk (`filesystems::GetFileSectors`) |
 | 416 | `oxos_title_pause(Pause)` (`cdecl`, API 1.3, 2026-12-07) | `titles::PauseTitle`: the running title's threads suspended (as a launch suspends them, spec 22 §9.3; it returns after 50 ms) or resumed, not the caller's; for `oxos_igs`'s screenshot (spec 48 §3.5). Passive level only. Kernels after 0.6.8: the display lock held from the pause to the resume, so a mode change and the screenshot wait for each other |
+| 417 | `oxos_disk_check(Volume, Options, Report)` (`cdecl`, API 1.4, 2026-12-11) | `storage::CheckHardDiskVolume`: the disk check module's check of one hard disk volume, mapped for the call. Passive level only. A later spec has the check itself and the report; apps call it by this ordinal. |
 | 438 | `oxos_extension_log(Context, Text)` (`stdcall`) | `extensions::WriteExtensionLog`: one line of `oxos_log`, `[SECTION] Text`, to where `Context->LogTarget` says: the debug log (`diagnostics::LogLine`) and/or `C:\OXOS\log\extensions.log` (spec/oxos_internal/35); extensions name no file, so they cannot write outside it. The SDK's own: `oxos_kernel.h` leaves it out |
 | 439-441 | `oxos_extension_set_state`, `oxos_extension_count`, `oxos_extension_info` (`cdecl`) | the extension list (§4.5) |
 | 442 | `oxos_extension_set_status(Context, Text)` (`cdecl`, API 1.2) | `extensions::SetExtensionStatus`: the calling extension's status line in its list entry (§4.5) |

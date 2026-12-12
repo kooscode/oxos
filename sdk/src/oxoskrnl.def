@@ -408,6 +408,7 @@ EXPORTS
     oxos_bug_check_status                        @414 NONAME
     oxos_file_sectors                            @415 NONAME
     oxos_title_pause                             @416 NONAME
+    oxos_disk_check                              @417 NONAME
     _oxos_extension_log@8                        @438 NONAME
     oxos_extension_set_state                     @439 NONAME
     oxos_extension_count                         @440 NONAME

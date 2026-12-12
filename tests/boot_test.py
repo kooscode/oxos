@@ -693,7 +693,7 @@ def extension_checks(mon, launches, hdd, other_build=False):
     pages = extension_state_pages(mon)
     persisted = persisted_pages_for_titles(mon)  # a page kept across quick reboots where titles claim memory: none, as on the stock kernel
     count = len(pages)
-    x = words(pages[0], 25) if count >= 1 else [0] * 25
+    x = words(pages[0], 27) if count >= 1 else [0] * 27
     look = [mon.read_offset("toasts::ToastLook", 4 * i) for i in range(4)]
     c = words(pages[1], 3) if count >= 2 else [0] * 3
     p = words(pages[2], 6) if count >= 3 else [0] * 6
@@ -702,6 +702,7 @@ def extension_checks(mon, launches, hdd, other_build=False):
     # C:\OXOS\log\extensions.log: one line per RunLoop call over 500 ms, all slow_loop's (the disk is read while the emulator is paused)
     log = FATX(Qcow2(hdd), "C").read_file("OXOS\\log\\extensions.log") or b""
     ini = FATX(Qcow2(hdd), "C").read_file("OXOS\\extensions\\oxos_trainers.ini") or b""  # as the trainer menu wrote it
+    lost = len(FATX(Qcow2(hdd), "C").check()[2])  # clusters no entry reaches: what the disk check must have counted (delete_entry leaves them)
     lines = log.decode("latin-1").split("\r\n")
     delays = [re.fullmatch(r"extension slow_loop delayed extension loop by (\d+) ms", line) for line in lines if line.startswith("extension ")]
     hook_lines = [line for line in lines if line.startswith("[example_kernel_hook] ")]
@@ -729,6 +730,8 @@ def extension_checks(mon, launches, hdd, other_build=False):
         f"(result {x[23]})": x[23] == 1,
         f"C++ in an extension (spec/oxos_internal/34 §8.3): new and delete on the kernel's pool, a virtual call, a frame over a page without stack probes "
         f"(step {x[24]}; 1 = all)": x[24] == 1,
+        f"oxos_disk_check (export 417, spec/oxos_internal/61): C: checked without a repair finds its entries, the {lost} clusters this test's disk "
+        f"writer lost (it counted {x[26]}) and nothing else wrong; a report too small is refused (step {x[25]}; 1 = all)": x[25] == 1 and x[26] == lost,
         # The cold boot's title may end before the 600 ms are up: the kernel then logs the call still running after its 500 ms wait at the title's end.
         "slow_loop's 600 ms RunLoop at the cold boot; the loop went on calling RunLoop in the later launches": s[1] == launches and s[2] <= 1 and s[3] > 2,
         "C:\\OXOS\\log\\extensions.log: 'extension slow_loop delayed extension loop by N ms' for it, once, 500 < N < 2000": len(delays) == 1 and delays[0] and

@@ -428,6 +428,25 @@ typedef struct OXOS_SECTOR_RUN {
 } OXOS_SECTOR_RUN;
 NTSTATUS oxos_file_sectors(HANDLE File, OXOS_SECTOR_RUN *Runs, ULONG MaxRuns, ULONG *Count);
 
+// Export 417: the check of one hard disk volume, and its repair (the disk check, spec/oxos_internal/61). Volume is the volume's device
+// ("\\Device\\Harddisk0\\Partition1"); a folder partition of an exFAT disk stands for the whole disk. It returns when the check is done, which takes as
+// long as reading every folder of the volume; no file can be read or written meanwhile. At PASSIVE_LEVEL only.
+// The report: Size is set by the caller; Entries counts up while the check runs, so another thread can show how far it is.
+typedef struct OXOS_DISK_CHECK_REPORT {
+    ULONG Size;             // sizeof(OXOS_DISK_CHECK_REPORT)
+    ULONG Entries;          // files and folders looked at
+    ULONG LostClusters;     // clusters marked used that no file or folder owns: a repair frees them
+    ULONG SecondNames;      // entries that name a file or folder another entry names (a rename or move a power cut interrupted): a repair removes them
+    ULONG UnmarkedClusters; // exFAT: clusters a file owns that the volume does not mark as used: a repair marks them
+    ULONG Damage;           // what a repair does not mend (a chain into free space or off the volume, two files in one cluster): it then changes nothing
+    ULONG Repaired;         // 1: a repair was asked for and changed the volume
+    ULONG WholeDisk;        // 1: the volume is an exFAT disk's, so this check covered every volume of the disk
+    ULONG NotClosed;        // 1: an exFAT disk that was in use when the power went (found so at this power-on) and that no check has mended since
+} OXOS_DISK_CHECK_REPORT;
+#define OXOS_DISK_CHECK_REPAIR 1UL     // Options: mend what the check finds, when it finds no Damage
+#define OXOS_DISK_CHECK_STATE_ONLY 2UL // Options: no check: only WholeDisk and NotClosed are filled in
+NTSTATUS oxos_disk_check(const char *Volume, ULONG Options, OXOS_DISK_CHECK_REPORT *Report);
+
 // Exports 439-441: the extensions this launch knows of (spec/oxos_internal/34 §4.5), for titles (by ordinal) and extensions: each section of
 // C:\OXOS\oxos_extensions.ini in its order, then each .xos in C:\OXOS\extensions\ that no section names. Empty in safe mode and without the list file.
 // State: the low 16 bits are the kernel's, the same for every extension; the high 16 bits are the extension's own, which it sets while it runs
@@ -470,7 +489,8 @@ void oxos_extension_set_status(const OXOS_CONTEXT *Context, const char *Text);
 // --- How the macros above work: nothing here to use
 
 #define OXOS_EXTENSION_MAGIC 0x58534F58UL         // "XOSX"
-#define OXOS_API_VERSION ((1UL << 16) | 3)         // major << 16 | minor: 1.2 added oxos_extension_set_status (and StatusText), 1.3 oxos_title_pause
+// major << 16 | minor: 1.2 added oxos_extension_set_status (and StatusText), 1.3 oxos_title_pause, 1.4 oxos_disk_check
+#define OXOS_API_VERSION ((1UL << 16) | 4)
 #define OXOS_API_OLDEST_MINOR 1                    // the oldest minor the kernel loads: 1.0 had other export ordinals (spec/oxos_internal/34 §9.1)
 #define OXOS_EXTENSION_EXPORT_NAME "oxos_extension" // the descriptor's export
 

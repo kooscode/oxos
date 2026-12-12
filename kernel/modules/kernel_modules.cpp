@@ -22,6 +22,7 @@ const XK_KERNEL_MODULES Table = {
     xk::modules::FormatDisk,
     xk::storage::DeleteAllPartitions,
     xk::modules::FindStatusError,
+    xk::modules::CheckDisk,
 };
 
 } // namespace

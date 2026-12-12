@@ -33,6 +33,7 @@ constexpr ULONG XK_LAUNCH_DVD_AT_BOOT = 32;  // [compatibility] launch_dvd_at_bo
 constexpr ULONG XK_ALLOW_BROKEN_XBE = 64;    // [compatibility] allow_broken_xbe = yes (spec/stock/05 §7)
 
 struct KERNEL_FROM_DISK_SETTINGS; // shared/ini_file/settings_ini.h
+struct OXOS_DISK_CHECK_REPORT;    // oxos_sdk.h
 struct DISK_FORMAT_FILE;          // storage/disk_format.h
 struct DISK_FORMAT_IO;
 
@@ -78,6 +79,10 @@ struct XK_KERNEL_MODULES {
     // status_errors.cpp, whenever RtlNtStatusToDosError meets a status its own table does not hold: the stock kernel's error for it, and the range of
     // statuses [*First, *Last] that answer holds for (the status alone, or a whole gap of statuses the stock table does not know).
     ULONG (*FindStatusError)(ULONG Status, ULONG *First, ULONG *Last);
+    // disk_check.cpp, whenever a check of a hard disk volume is asked for (spec/oxos_internal/61): the FATX volume at Volume
+    // ("\Device\Harddisk0\Partition1"), or the whole exFAT disk when Volume is one of its folder partitions, checked and, with
+    // OXOS_DISK_CHECK_REPAIR in Options, mended; what it found in *Report.
+    NTSTATUS (*CheckDisk)(PCSZ Volume, ULONG Options, ::OXOS_DISK_CHECK_REPORT *Report);
 };
 
 // The image's entry point (kernel/modules/kernel_modules.cpp): the table.

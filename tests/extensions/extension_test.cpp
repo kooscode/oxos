@@ -39,6 +39,8 @@ struct SAVED {
     ULONG ToastOthers;        // events with an id that is not this launch's toast (must stay 0: only the extension's own toasts)
     ULONG ListOk;             // oxos_extension_count/info at every launch (spec/oxos_internal/34 §4.5): 1 passed, else the first step that failed
     ULONG CppOk;              // C++ at every Start (spec/oxos_internal/34 §8.3): 1 passed, else the first step that failed
+    ULONG DiskCheckOk;        // oxos_disk_check of C: at the first launch (spec/oxos_internal/61): 1 passed, else the first step that failed
+    ULONG DiskCheckLost;      // the lost clusters it counted there (the test's own disk writer leaves a deleted file's clusters allocated)
 };
 
 static SAVED *Saved;
@@ -297,11 +299,31 @@ static ULONG CheckExtensionList(void) {
     return 1;
 }
 
+// The disk check of C:, without a repair (export 417): it finds entries, and nothing wrong but the clusters the test's disk writer lost, which the test
+// counts itself; a report too small is refused.
+static ULONG CheckDiskCheck(void) {
+    OXOS_DISK_CHECK_REPORT report = {sizeof(report)};
+    if (oxos_disk_check("\\Device\\Harddisk0\\Partition2", 0, &report) != STATUS_SUCCESS)
+        return 2;
+    Saved->DiskCheckLost = report.LostClusters;
+    // What it found wrong, a bit each above 0x100: no entries, second names, unmarked clusters, damage, a repair nobody asked for.
+    ULONG wrong = (report.Entries ? 0 : 1) | (report.SecondNames ? 4 : 0) | (report.UnmarkedClusters ? 8 : 0) | (report.Damage ? 16 : 0) |
+                  (report.Repaired ? 32 : 0);
+    if (wrong)
+        return 0x100 | wrong;
+    report.Size = sizeof(report) - 4;
+    if (oxos_disk_check("\\Device\\Harddisk0\\Partition2", 0, &report) != (NTSTATUS)0xC000000D) // STATUS_INVALID_PARAMETER
+        return 4;
+    return 1;
+}
+
 static void ExtensionRunLoop(void) {
     if (Terminated) {
         Saved->LoopAfterTerminate++;
         return;
     }
+    if (!Saved->RunLoopCalls)
+        Saved->DiskCheckOk = CheckDiskCheck();
     if (!Saved->RunLoopCalls || Saved->ListOk == 1) // every launch's first round; the first failure stays
         Saved->ListOk = CheckExtensionList();
     Saved->RunLoopCalls++;
