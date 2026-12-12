@@ -39,8 +39,8 @@ OXOS in its flash (user, 2026-12-08):
 | 6 | the record (spec 54 §4 step 2): Flags 6 (`RECORD_LOADER`, 2: the kernel takes the flashed kernel's place; `RECORD_STARTED_BY_LOADER`, 4: never the stock dashboard; bit 0, X and B checked, clear), BootFlags 0 (a plain power-on), FlashedVersion `loader on` and the running kernel's version (`loader on 1.0.5838.1`), the splash's frame, its mode word and CR25 bits (unless a copy would write over the frame) | |
 | 7 | interrupts off; the MCPX's registers at 0xFEC00000-0xFEFFFFFF mapped at their own addresses (a 4 MB uncached page, PDE 0x3FB, through the page directory's self-map at 0xC0300000, which the stock kernel has as OXOS does: spec/stock/01 §4); the bus masters stopped as a quick reboot stops them (spec 54 §4 step 3: the PICs masked, the USB host controllers reset, the AC'97 outputs stopped, the NV2A's interrupts off, the network card reset) | |
 | 8 | the staging's first 4 MB mapped at its own address, then the trampoline (spec 54 §4 step 4): OXOS's kernel starts | |
-Nothing waits on the way and nothing is read from the disk. A failure opens a text screen (XODK's SDL, `tools/sdl_screen`) with its line until A or B,
-then the dashboard starts.
+Nothing waits on the way and nothing is read from the disk. A failure opens a text screen (XODK's `ui::Screen` in OXOS's theme, its text as written,
+in the tall font) with its line until A or B, then the dashboard starts.
 
 ## 4. The loader's kernel
 The kernel takes the record as after Kernel From Disk (spec 54 §4 step 5); the record's Flags make the differences:

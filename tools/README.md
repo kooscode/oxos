@@ -15,7 +15,7 @@ Python scripts for the PC (the `kernel/Makefile` targets call them; details in e
 | `gdb_bridge.py` | gdb to the console's debugger over a serial port (xemu's, or a USB serial adapter); the log in the terminal |
 | `oxos_deploy.py` | F5 over the network: an app's `xbox/` to `E:\oxos_dev\NAME\` through the console's FTP server, then started waiting for gdb (`--no-wait`: just started; spec/oxos_internal/52 §7) |
 | `vscode/` | `launch.json`, `tasks.json`, `settings.json` for an XODK app's `.vscode/` ([`kernel/README.md`](../kernel/README.md), "Debugging with gdb or VS Code") |
-| `sdl_screen/` | the console apps' shared SDL3 text screen, buttons and shutdown before a launch |
+| `sdl_screen/` | the SDL3 text screen, buttons and shutdown before a launch of the test titles and the launchers (`OXOS_APP_TEXT_SCREEN := yes` in their Makefile builds it in); OXOS's apps draw with XODK's widgets instead |
 | `title_launcher/` | console app: lists and starts the images, game folders and XBEs in `F:\games`, `F:\titles`, `F:\Applications` |
 | `mkcci/` | ISO to CCI: `make -C tools/mkcci`, then `build/tools/mkcci/mkcci IN.iso OUT [--split]` (checks what it wrote) |
 | `vsplash/` | previews the boot splash scene: `build/tools/vsplash/vsplash SCENE.bin OUT` |

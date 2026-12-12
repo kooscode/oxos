@@ -1,31 +1,26 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 XODK contributors
 
-// Copied from XODK Dash (github.com/kooscode/xodk, sdk/tools/xodk_dash/screen.cpp, MIT) so the OXOS Boot Manager looks and works as XODK Dash does: its
-// screen's parts (lamps, the console card's services, the selection bar, radio buttons, box buttons, the delete box, the tabs and the legend) as they
-// are, with the Boot Manager's tabs. What the dash draws every screen with (gradients, rounded panels, glows, text, button glyphs, the grid and sparks,
-// scanlines) and its question box and box for work under way are in widgets.cpp, which the disk check app is built with too. The logo is
-// assets/oxos_boot_manager_logo.svg, drawn into PNG files at both screen sizes (Makefile: make logo). Everything is drawn with canvas.hpp.
+// The OXOS Boot Manager's screen (screen.hpp), laid out after XODK Dash's (github.com/kooscode/xodk, sdk/tools/xodk_dash/screen.cpp, MIT) and built with
+// XODK's widgets (<xodk/ui/ui.hpp>) in OXOS's theme (apps/oxos_theme): the background, the console card, the tabs joined to the panel each one fills,
+// the lists, the menus of large buttons, the badges and the legend are the widgets'; what is drawn here is what the Boot Manager shows in them. The
+// logo is assets/oxos_boot_manager_logo.svg, drawn into PNG files at both screen sizes (Makefile: make logo).
 
 #include "screen.hpp"
 #include "boot_manager_version.h"
 
 #include <xodk/console/storage.hpp>
+#include <xodk/graphics/canvas.hpp>
+#include <xodk/graphics/image.hpp>
+#include <xodk/input/gamepad.hpp>
+#include <xodk/ui/ui.hpp>
 
-#include <SDL3/SDL_time.h>
-#include <SDL3/SDL_timer.h>
 #include <algorithm>
-#include <array>
-#include <optional>
-#include <chrono>
 #include <cmath>
 #include <cstdio>
-#include <cstring>
-#include <numbers>
-#include <random>
-#include <xodk.hpp>
-#include "canvas.hpp"
-#include "widgets.hpp"
+#include <optional>
+
+#include "../oxos_theme/oxos_theme.hpp"
 
 namespace boot_manager::screen {
 
@@ -39,12 +34,17 @@ constexpr unsigned char LOGO_720[] = {
 #embed "assets/oxos_boot_manager_logo_720.png"
 };
 
-using namespace widgets;  // the dash's drawing helpers and boxes (widgets.hpp), with its Colour, Rect, Point and Blend
-using Clock = std::chrono::steady_clock;
+namespace canvas = xodk::graphics::canvas;
+namespace ui = xodk::ui;
+using Button = xodk::input::gamepad::Button;
+using ui::Blend;
+using ui::Colour;
+using ui::Lamp;
+using ui::Rect;
 
 // --- The canvas
 
-constexpr float HEIGHT = CANVAS_HEIGHT;
+constexpr float HEIGHT = 480; // the widgets' screen, in its units
 constexpr float LOGO_WIDTH = 640;
 constexpr float LOGO_HEIGHT = 104;
 // The rules beside the banner, in the logo's units: from the logo's edge to just before each diamond.
@@ -52,94 +52,31 @@ constexpr float RULE_Y = 82.2f;
 constexpr float RULE_OUTER = 25.45f;
 constexpr float RULE_LEFT_END = 172.03f;
 constexpr float RULE_RIGHT_START = 467.98f;
-constexpr float CARD_X = 20;
-// The tabs right under the logo (XODK Dash has two lines of addresses between them: the Boot Manager's card says it all).
-constexpr float TABS_Y = 112;
-constexpr float TABS_H = 20;
-constexpr float PANEL_Y = TABS_Y + TABS_H + 8;
-constexpr float PANEL_H = 440 - PANEL_Y;
-// The console card stands beside the tabs and the box under them, from the tabs' top to the box's foot.
+// The screen's edge to the card, and the same from the tabs' panel to the other edge; the card to the tabs. Small, so the two panels take the screen's
+// width (user, 2026-12-11).
+constexpr float CARD_X = 8;
+constexpr float CARD_GAP = 6;
+// The tabs right under the logo, joined to the panel each one fills; the console card stands beside them, as tall.
+constexpr float TABS_Y = 109;
+constexpr float PANEL_BOTTOM = 447;
 constexpr float CARD_Y = TABS_Y;
-constexpr float CARD_H = PANEL_Y + PANEL_H - TABS_Y;
+constexpr float CARD_H = PANEL_BOTTOM - TABS_Y;
+constexpr float HINTS_Y = HEIGHT - 29;
 constexpr float ROW_H = 24;
-constexpr float HEADING_H = 22;
+// A row of a list: its name and a line under it, in the small font.
+constexpr float ITEM_H = 28;
+// A source's heading among the BOOT tab's rows.
+constexpr float SOURCE_H = 22;
 
 struct State {
     bool open = false;
     canvas::Texture *logo = nullptr;
-    float width = 640;          // the canvas: 640 or 854
-    Clock::time_point start;    // when the screen opened
-    float lastTime = 0;         // the last frame's time, seconds since the start
-    Tab lastTab = Tab::BOOT;
-    float tabSince = 0;         // when the tab shown last changed
-    float tabX = -1;            // the selected tab's plate, sliding to the selected tab: its x
-    float tabWidth = -1;        // and its width
-    bool wasLaunching = false;
-    float launchingSince = 0;   // when the launch's animation started
-    float scroll[TAB_COUNT] = {}; // each list's scroll, sliding to keep the selection in view
+    float width = 640;          // the screen: 640 or 854
+    ui::TabsState tabs;         // the tabs' sliding light
+    ui::ListState lists[TAB_COUNT]; // each tab's list: its scroll and its selection bar
 };
 
 State state;
-
-// A section heading: a rule fading out to both sides, the heading on a dark plate in its middle.
-void DrawHeading(float x, float y, float width, const std::string &heading)
-{
-    float ruleY = y + HEADING_H / 2;
-    FillAcross(Rect{x, ruleY, width / 2, 1}, FadeColour(GREEN, 0), FadeColour(GREEN, 0.6f));
-    FillAcross(Rect{x + width / 2, ruleY, width / 2, 1}, FadeColour(GREEN, 0.6f), FadeColour(GREEN, 0));
-    std::string text = " " + heading + " ";
-    float textWidth = MeasureText(text, 1);
-    FillRounded(Rect{x + (width - textWidth) / 2 - 4, ruleY - 6, textWidth + 8, 12}, 3, MakeColour(0x07110A), MakeColour(0x07110A));
-    DrawText(x + (width - textWidth) / 2, ruleY - 3, 1, LIGHT_GREEN, text);
-}
-
-// --- Controls
-
-// How a status lamp is lit.
-enum class Lamp : uint8_t {
-    OFF,    // dark
-    ON,     // green, with a soft glow
-    AMBER,  // waiting (for an address, for the network), slowly pulsing
-    RED,    // an error, with its reason under it
-};
-
-// The text under a lamp, in the lamp's colour.
-Colour LampTextColour(Lamp lamp)
-{
-    switch (lamp) {
-    case Lamp::ON:
-        return LIGHT_GREEN;
-    case Lamp::AMBER:
-        return AMBER;
-    case Lamp::RED:
-        return RED;
-    case Lamp::OFF:
-        break;
-    }
-    return DIM_TEXT;
-}
-
-// A round indicator lamp centred at x, y: a bulb with a highlight, and a glow around it when lit.
-void DrawLamp(float x, float y, Lamp lamp, float t)
-{
-    constexpr float RADIUS = 6;
-    if (lamp == Lamp::OFF) {
-        FillCircle(x, y, RADIUS + 1, MakeColour(0x2A3326));
-        FillCircle(x, y, RADIUS, MakeColour(0x0E140D));
-        FillCircle(x - 1.5f, y - 2, 2.2f, MakeColour(0xFFFFFF, 0.10f));
-        return;
-    }
-    Colour colour = lamp == Lamp::ON ? GREEN : lamp == Lamp::RED ? MakeColour(0xFF3B2F) : AMBER;
-    Colour rim = lamp == Lamp::ON ? DARK_GREEN : lamp == Lamp::RED ? MakeColour(0x7A1410) : MakeColour(0xB07A10);
-    Colour centre = lamp == Lamp::ON ? LIGHT_GREEN : lamp == Lamp::RED ? MakeColour(0xFF9A8F) : MakeColour(0xFFE08A);
-    float strength = lamp == Lamp::AMBER ? 0.65f + 0.35f * std::sin(t * 3) : 1.0f;
-    for (int ring = 4; ring >= 1; ring--)
-        FillCircle(x, y, RADIUS + 3.0f * static_cast<float>(ring), FadeColour(colour, 0.07f * strength), Blend::ADD);
-    FillCircle(x, y, RADIUS + 1, FadeColour(rim, strength));
-    FillCircle(x, y, RADIUS, FadeColour(colour, strength));
-    FillCircle(x, y - 1, RADIUS - 2, FadeColour(centre, 0.8f * strength));
-    FillCircle(x - 1.5f, y - 2.5f, 2.0f, MakeColour(0xFFFFFF, 0.75f * strength));
-}
 
 // --- The logo
 
@@ -147,12 +84,14 @@ void DrawLogo(float t)
 {
     if (state.logo == nullptr)
         return;
+    const ui::Theme &theme = ui::GetTheme();
     Rect where{(state.width - LOGO_WIDTH) / 2, 2, LOGO_WIDTH, LOGO_HEIGHT};
-    float fadeIn = SmoothStep(t / 0.6f);
+    float fadeIn = ui::SmoothStep(t / 0.6f);
     canvas::DrawTexture(state.logo, where, Colour{1, 1, 1, fadeIn}, Blend::BLEND);
-    FillAcross(Rect{where.x + RULE_OUTER, where.y + RULE_Y, RULE_LEFT_END - RULE_OUTER, 1.4f}, FadeColour(GREEN, 0), FadeColour(GREEN, fadeIn));
-    FillAcross(Rect{where.x + RULE_RIGHT_START, where.y + RULE_Y, LOGO_WIDTH - RULE_OUTER - RULE_RIGHT_START, 1.4f}, FadeColour(GREEN, fadeIn),
-               FadeColour(GREEN, 0));
+    ui::FillAcross(Rect{where.x + RULE_OUTER, where.y + RULE_Y, RULE_LEFT_END - RULE_OUTER, 1.4f}, ui::FadeColour(theme.accent, 0),
+                   ui::FadeColour(theme.accent, fadeIn));
+    ui::FillAcross(Rect{where.x + RULE_RIGHT_START, where.y + RULE_Y, LOGO_WIDTH - RULE_OUTER - RULE_RIGHT_START, 1.4f}, ui::FadeColour(theme.accent, fadeIn),
+                   ui::FadeColour(theme.accent, 0));
     // The glow the SVG's filters would give: the logo added again, a little larger, breathing.
     float breath = 0.10f + 0.06f * std::sin(t * 2.2f);
     for (float grow : {3.0f, 6.0f}) {
@@ -161,38 +100,18 @@ void DrawLogo(float t)
     }
 }
 
-// --- The console card, beside every tab (XODK Dash's)
+// --- The console card, beside every tab
 
 float CardWidth()
 {
     return state.width > 700 ? 262 : 200;
 }
 
-// The box right of the card, under the tabs, that each tab fills.
-Rect RightBox()
+// The tabs and their panel, right of the card.
+Rect TabsArea()
 {
-    float x = CARD_X + CardWidth() + 12;
-    return Rect{x, PANEL_Y, state.width - CARD_X - x, PANEL_H};
-}
-
-// A line under a service's name, in its colour.
-struct ServiceLine {
-    std::string text;
-    Colour colour;
-};
-
-// One service: its lamp and name, and its lines under them. Returns the y after it.
-float DrawService(float x, float y, float width, const std::string &name, Lamp lamp, const std::vector<ServiceLine> &lines, float t)
-{
-    DrawLamp(x + 6, y + 8, lamp, t);
-    DrawShadowedText(x + 20, y + 4, 1, lamp == Lamp::OFF ? DIM_TEXT : TEXT, name);
-    size_t room = static_cast<size_t>((width - 22) / 8);
-    float lineY = y + 18;
-    for (const ServiceLine &line : lines) {
-        DrawText(x + 20, lineY, 1, line.colour, ShortenText(line.text, room));
-        lineY += 12;
-    }
-    return lineY + 6;
+    float x = CARD_X + CardWidth() + CARD_GAP;
+    return Rect{x, TABS_Y, state.width - CARD_X - x, PANEL_BOTTOM - TABS_Y};
 }
 
 std::string FormatBytes(double bytes)
@@ -217,24 +136,23 @@ std::string FileName(const std::string &path)
 
 // The console card: the flashed kernel (lit when it is the one running), the active kernel and where it came from, the kernel at power up (amber when it
 // is not the active one), why the last power up's image could not be used, and the drives' free space.
-void DrawCard(const View &view, float t, float slide)
+void DrawCard(const View &view, float slide)
 {
+    const ui::Theme &theme = ui::GetTheme();
     float width = CardWidth();
     float x = CARD_X - (1 - slide) * (width + 40);
-    DrawPanel(Rect{x, CARD_Y, width, CARD_H});
-    float inner = x + 12;
-    float innerWidth = width - 24;
-    DrawHeading(inner, CARD_Y + 4, innerWidth, "KERNEL INFO");
-    float y = CARD_Y + 28;
+    ui::Panel panel = ui::DrawPanel(Rect{x, CARD_Y, width, CARD_H});
+    ui::DrawPanelHeading(panel, "KERNEL INFO");
+    float y = panel.y;
     const boot_data::Kernels &k = view.kernels;
     auto oxos = [](const std::string &version) {
-        return version.empty() ? std::string("UNKNOWN") : "OXOS " + UpperCase(version);
+        return version.empty() ? std::string("UNKNOWN") : "OXOS " + version;
     };
     // The kernel that started first: the one in flash, or the OXOS Loader's in its place (spec 55); active when it booted itself.
     bool fromLoader = k.bootedFrom == "loader";
     bool fromFlash = k.bootedFrom == "flash" || fromLoader;
-    y = DrawService(inner, y, innerWidth, k.flashIsLoader ? "LOADER KERNEL" : "FLASHED KERNEL", fromFlash ? Lamp::ON : Lamp::OFF,
-                    {ServiceLine{oxos(k.flashVersion), fromFlash ? TEXT : DIM_TEXT}}, t);
+    y = ui::DrawStatus(panel.x, y, panel.width, k.flashIsLoader ? "LOADER KERNEL" : "FLASHED KERNEL", fromFlash ? Lamp::ON : Lamp::OFF,
+                       {ui::StatusLine{oxos(k.flashVersion), fromFlash ? theme.text : theme.dimText}});
     std::string source = k.bootedFrom == "disk"      ? "DISK"
                          : k.bootedFrom == "netboot" ? "NETBOOT"
                          : k.bootedFrom == "flash"   ? "FLASH"
@@ -242,36 +160,37 @@ void DrawCard(const View &view, float t, float slide)
                                                      : "UNKNOWN";
     if (k.bootedOnce)
         source += " (ONCE)";
-    y = DrawService(inner, y, innerWidth, "ACTIVE KERNEL", Lamp::ON, {ServiceLine{oxos(k.running), TEXT}, ServiceLine{"SOURCE: " + source, LIGHT_GREEN}}, t);
+    y = ui::DrawStatus(panel.x, y, panel.width, "ACTIVE KERNEL", Lamp::ON,
+                       {ui::StatusLine{oxos(k.running), theme.text}, ui::StatusLine{"SOURCE: " + source, theme.accentLight}});
     // The kernel at power up is the active one when the active one came from that image, or both are the flashed kernel.
-    bool same = k.diskEnabled ? k.bootedFrom == "disk" && UpperCase(k.bootedFile) == UpperCase(k.diskFile) : fromFlash;
+    bool same = k.diskEnabled ? k.bootedFrom == "disk" && ui::UpperCase(k.bootedFile) == ui::UpperCase(k.diskFile) : fromFlash;
     // Its version, as the active kernel's: the flashed kernel's, or the default image's (its file name when it is not among the images).
     std::string atPowerUp = oxos(k.flashVersion);
     if (k.diskEnabled) {
-        atPowerUp = UpperCase(FileName(k.diskFile));
+        atPowerUp = FileName(k.diskFile);
         for (const boot_data::Image &image : view.images) {
-            if (UpperCase(image.path) == UpperCase(k.diskFile))
+            if (ui::UpperCase(image.path) == ui::UpperCase(k.diskFile))
                 atPowerUp = oxos(image.version);
         }
     }
-    y = DrawService(inner, y, innerWidth, "POWER UP KERNEL", same ? Lamp::ON : Lamp::AMBER,
-                    {ServiceLine{atPowerUp, same ? TEXT : AMBER},
-                     ServiceLine{k.diskEnabled ? "SOURCE: DISK" : "SOURCE: FLASH", same ? LIGHT_GREEN : AMBER}}, t);
+    y = ui::DrawStatus(panel.x, y, panel.width, "POWER UP KERNEL", same ? Lamp::ON : Lamp::WAITING,
+                       {ui::StatusLine{atPowerUp, same ? theme.text : theme.warning},
+                        ui::StatusLine{k.diskEnabled ? "SOURCE: DISK" : "SOURCE: FLASH", same ? theme.accentLight : theme.warning}});
     if (!k.problem.empty()) {
         size_t colon = k.problem.rfind(": ");
-        std::string reason = UpperCase(colon == std::string::npos ? k.problem : k.problem.substr(colon + 2));
-        std::vector<ServiceLine> lines;
-        for (const std::string &line : WrapText("IMAGE NOT USED: " + reason, static_cast<size_t>((innerWidth - 22) / 8)))
-            lines.push_back(ServiceLine{line, RED});
-        y = DrawService(inner, y, innerWidth, "LAST POWER UP", Lamp::RED, lines, t);
+        std::string reason = colon == std::string::npos ? k.problem : k.problem.substr(colon + 2);
+        std::vector<ui::StatusLine> lines;
+        for (const std::string &line : ui::WrapText("IMAGE NOT USED: " + reason, static_cast<size_t>((panel.width - 22) / 8)))
+            lines.push_back(ui::StatusLine{line, theme.error});
+        y = ui::DrawStatus(panel.x, y, panel.width, "LAST POWER UP", Lamp::FAILED, lines);
     }
     // The console: a label and its value on each line.
-    DrawHeading(inner, y - 6, innerWidth, "CONSOLE INFO");
+    ui::DrawHeading(panel.x, y - 6, panel.width, "CONSOLE INFO");
     y += 20;
     const boot_data::Console &c = view.console;
     auto info = [&](const char *label, const std::string &value) {
-        DrawText(inner, y, 1, DIM_TEXT, label);
-        DrawText(inner + 64, y, 1, TEXT, ShortenText(value, static_cast<size_t>((innerWidth - 64) / 8))); // after the longest label, ENCODER
+        ui::DrawText(panel.x, y, label, theme.dimText);
+        ui::DrawText(panel.x + 64, y, ui::ShortenText(value, static_cast<size_t>((panel.width - 64) / 8)), theme.text); // after the longest label, ENCODER
         y += 12;
     };
     info("MEMORY", c.memoryMb ? std::to_string(c.memoryMb) + " MB" : std::string("UNKNOWN"));
@@ -291,170 +210,76 @@ void DrawCard(const View &view, float t, float slide)
         if (!space)
             continue;
         std::string free = FormatBytes(static_cast<double>(space->freeBytes)) + " FREE";
-        DrawText(inner, y, 1, TEXT, std::string(1, drive[0]));
-        float barX = inner + 14;
-        float barWidth = innerWidth - 14 - MeasureText(free, 1) - 8;
+        ui::DrawText(panel.x, y, std::string(1, drive[0]), theme.text);
+        float barX = panel.x + 14;
+        float barWidth = panel.width - 14 - ui::MeasureText(free) - 8;
         double used = space->totalBytes > 0 ? 1.0 - static_cast<double>(space->freeBytes) / static_cast<double>(space->totalBytes) : 0;
-        FillRounded(Rect{barX, y, barWidth, 7}, 3, MakeColour(0x14301A), MakeColour(0x0A1A0E));
-        float filled = barWidth * static_cast<float>(used);
-        if (filled >= 6)
-            FillRounded(Rect{barX, y, filled, 7}, 3, used > 0.9 ? AMBER : LIGHT_GREEN, used > 0.9 ? MakeColour(0xB07A10) : DARK_GREEN);
-        DrawText(inner + innerWidth - MeasureText(free, 1), y, 1, DIM_TEXT, free);
+        ui::DrawProgressBar(Rect{barX, y, barWidth, 7}, static_cast<float>(used), used > 0.9);
+        ui::DrawText(panel.x + panel.width - ui::MeasureText(free), y, free, theme.dimText);
         y += 13;
     }
 }
 
-// --- Lists (XODK Dash's)
+// --- What the lists' rows are made of
 
-// The selection bar at y across width from x: a green band fading to the right, a bright edge and a bobbing chevron.
-void DrawSelectionBar(float x, float y, float width, float height, float t)
+// A badge at a row's right, its right edge at *right, which moves left past it for the next one.
+void DrawBadgeAtRight(float *right, float y, const std::string &text, Colour colour)
 {
-    float pulse = 0.75f + 0.25f * std::sin(t * 4);
-    FillAcross(Rect{x, y, width, height}, FadeColour(GREEN, 0.38f * pulse), FadeColour(GREEN, 0.04f), Blend::ADD);
-    FillDown(Rect{x, y, 3, height}, PALE_GREEN, GREEN);
-    float bob = 2 * std::sin(t * 6);
-    FillOutline({{x - 9 + bob, y + 7}, {x - 3 + bob, y + height / 2}, {x - 9 + bob, y + height - 7}}, LIGHT_GREEN, LIGHT_GREEN);
-}
-
-// A radio button and its label at x, y; the highlighted one ringed. Returns the x after it.
-float DrawRadio(float x, float y, const char *label, bool on, bool green, bool highlighted, bool usable, float t)
-{
-    constexpr float RADIUS = 6;
-    float centreX = x + RADIUS;
-    float centreY = y + 4;
-    if (highlighted) {
-        float pulse = 0.6f + 0.4f * std::sin(t * 4);
-        FillCircle(centreX, centreY, RADIUS + 6, FadeColour(GREEN, 0.25f * pulse), Blend::ADD);
-        FillCircle(centreX, centreY, RADIUS + 3, FadeColour(PALE_GREEN, pulse));
-        FillCircle(centreX, centreY, RADIUS + 1.5f, MakeColour(0x0E140D));
-    }
-    Colour rim = usable ? (on && green ? GREEN : METAL) : MakeColour(0x2A3326);
-    FillCircle(centreX, centreY, RADIUS, rim);
-    FillCircle(centreX, centreY, RADIUS - 1.5f, MakeColour(0x0E140D));
-    if (on)
-        FillCircle(centreX, centreY, RADIUS - 3, usable && green ? LIGHT_GREEN : METAL);
-    Colour labelColour = !usable ? FadeColour(DIM_TEXT, 0.5f) : on && green ? PALE_GREEN : on ? TEXT : DIM_TEXT;
-    DrawText(x + 2 * RADIUS + 5, y, 1, labelColour, label);
-    return x + 2 * RADIUS + 5 + MeasureText(label, 1) + 14;
-}
-
-// A button in the trainers' START GAME style: lit and pulsing while highlighted, else a green frame.
-void DrawBoxButton(const Rect &button, const char *label, bool lit, float t)
-{
-    float scale = MeasureText(label, 2) <= button.w - 16 ? 2 : 1;
-    float labelX = button.x + (button.w - MeasureText(label, scale)) / 2;
-    float labelY = button.y + (button.h - 8 * scale) / 2;
-    if (lit) {
-        float pulse = 0.7f + 0.3f * std::sin(t * 3.2f);
-        DrawGlow(button, 8, FadeColour(GREEN, 0.28f * pulse), 12);
-        FillRounded(button, 8, LIGHT_GREEN, DARK_GREEN);
-        FillRounded(Rect{button.x + 2, button.y + 2, button.w - 4, button.h / 2 - 2}, 7, MakeColour(0xFFFFFF, 0.28f), MakeColour(0xFFFFFF, 0.06f));
-        DrawText(labelX, labelY, scale, MakeColour(0x061204), label);
-    } else {
-        FillRounded(button, 8, MakeColour(0x14301A), MakeColour(0x0A1A0E));
-        StrokeRounded(button, 8, 2, FadeColour(GREEN, 0.7f));
-        DrawGlowingText(labelX, labelY, scale, LIGHT_GREEN, FadeColour(GREEN, 0.15f), label);
-    }
+    float width = ui::MeasureBadge(text);
+    ui::DrawBadge(*right - width, y, text, colour);
+    *right -= width + 6;
 }
 
 // APPLY and RESET side by side; highlighted is the lit column, -1 for none.
-void DrawApplyReset(float x, float y, float width, int highlighted, float t)
+void DrawApplyReset(float x, float y, float width, int highlighted)
 {
     float half = (width - 10) / 2;
-    DrawBoxButton(Rect{x, y, half, ROW_H + 4}, "APPLY", highlighted == FIRST_COLUMN, t);
-    DrawBoxButton(Rect{x + half + 10, y, half, ROW_H + 4}, "RESET", highlighted == SECOND_COLUMN, t);
+    ui::DrawBoxButton(Rect{x, y, half, ROW_H + 4}, "APPLY", highlighted == FIRST_COLUMN);
+    ui::DrawBoxButton(Rect{x + half + 10, y, half, ROW_H + 4}, "RESET", highlighted == SECOND_COLUMN);
 }
 
-// The scroll that keeps row selected of count rows of height in view, sliding there.
-float ScrollTo(Tab tab, int selected, int count, float height, float visible)
+// --- The BOOT tab: the kernel in flash and the OXOS images on the disk, by source
+
+void DrawKernelsTab(const View &view, const Rect &panel)
 {
-    float content = height * static_cast<float>(count);
-    float wanted = std::clamp(height * static_cast<float>(selected) - visible / 2 + height, 0.0f, std::max(0.0f, content - visible));
-    float &scroll = state.scroll[static_cast<int>(tab)];
-    scroll += (wanted - scroll) * 0.25f;
-    return scroll;
-}
-
-// --- The BOOT tab: the kernel in flash and the OXOS images on the disk, as XODK Dash lists its extensions
-
-// A row of a list: its name and a line under it, in the small font (XODK Dash's rows are larger; the user wants these small).
-constexpr float ITEM_H = 28;
-
-constexpr float SECTION_H = 18; // a source's heading row
-
-// The y of each row from the list's top, and the list's height.
-std::vector<float> KernelRowTops(const View &view, float *height)
-{
-    std::vector<float> tops;
-    float y = 0;
-    for (const KernelRow &row : view.kernelRows) {
-        tops.push_back(y);
-        y += row.heading ? SECTION_H : ITEM_H;
-    }
-    *height = y;
-    return tops;
-}
-
-void DrawKernelsTab(const View &view, float t, float slide)
-{
-    Rect box = RightBox();
-    float x = box.x + (1 - slide) * 30;
-    DrawPanel(Rect{x, box.y, box.w, box.h});
-    float inner = x + 14;
-    float innerWidth = box.w - 30;
+    const ui::Theme &theme = ui::GetTheme();
+    float inner = panel.x + 14;
+    float innerWidth = panel.w - 30;
     size_t room = static_cast<size_t>(innerWidth / 8);
-    float top = PANEL_Y + 8;
-    float visible = PANEL_Y + PANEL_H - 8 - top;
-    float content = 0;
-    std::vector<float> tops = KernelRowTops(view, &content);
-    int selected = std::clamp(view.kernelSelected, 0, std::max(0, CountKernelRows(view) - 1));
-    float selectedTop = tops.empty() ? 0 : tops[static_cast<size_t>(selected)];
-    float wanted = std::clamp(selectedTop - visible / 2 + ITEM_H, 0.0f, std::max(0.0f, content - visible));
-    float &scroll = state.scroll[static_cast<int>(Tab::BOOT)];
-    scroll += (wanted - scroll) * 0.25f;
-    canvas::ClipRect clip{static_cast<int>(box.x), static_cast<int>(top), static_cast<int>(box.w), static_cast<int>(visible)};
-    canvas::SetClip(&clip);
-    for (int index = 0; index < CountKernelRows(view); index++) {
-        const KernelRow &row = view.kernelRows[static_cast<size_t>(index)];
-        float y = top + tops[static_cast<size_t>(index)] - scroll;
-        if (y < top - ITEM_H || y > top + visible)
+    int count = CountKernelRows(view);
+    int selected = std::clamp(view.kernelSelected, 0, std::max(0, count - 1));
+    // A heading's row is lower than a kernel's.
+    std::vector<float> heights;
+    for (const KernelRow &row : view.kernelRows)
+        heights.push_back(row.heading ? SOURCE_H : ITEM_H);
+    ui::ListView rows = ui::BeginList(Rect{inner, panel.y + 8, innerWidth, panel.h - 16}, heights, selected, state.lists[static_cast<int>(Tab::BOOT)]);
+    for (int index = 0; index < count; index++) {
+        if (!ui::IsRowVisible(rows, index))
             continue;
+        const KernelRow &row = view.kernelRows[static_cast<size_t>(index)];
+        Rect place = ui::ListRow(rows, index);
+        float y = place.y;
         if (row.heading) {
-            // A source, as XODK Dash heads each title folder: its name, a rule, its count at the right.
-            std::string count = std::to_string(row.count) + (row.count == 1 ? " KERNEL" : " KERNELS");
-            DrawText(inner, y + 6, 1, LIGHT_GREEN, row.label);
-            float labelWidth = MeasureText(row.label, 1);
-            float ruleEnd = innerWidth - MeasureText(count, 1) - 8;
-            FillAcross(Rect{inner + labelWidth + 8, y + 10, std::max(0.0f, ruleEnd - labelWidth - 8), 1}, FadeColour(GREEN, 0.5f), FadeColour(GREEN, 0));
-            DrawText(inner + innerWidth - MeasureText(count, 1), y + 6, 1, DIM_TEXT, count);
+            ui::DrawSectionHeading(place.x, y + SOURCE_H - ui::SECTION_HEIGHT - 2, place.w, row.label, "",
+                                   std::to_string(row.count) + (row.count == 1 ? " KERNEL" : " KERNELS"));
             continue;
         }
         const boot_data::Image *image = RowImage(view, index);
         bool isDefault = IsDefault(view, index);
-        float rowX = inner + 10;
-        float rowWidth = innerWidth - 10;
-        if (index == selected)
-            DrawSelectionBar(rowX, y, rowWidth, ITEM_H - 2, t);
-        DrawLamp(rowX + 16, y + ITEM_H / 2 - 1, isDefault ? Lamp::ON : Lamp::OFF, t);
+        ui::DrawLamp(inner + 16, y + ITEM_H / 2 - 1, isDefault ? Lamp::ON : Lamp::OFF);
         std::string version = image ? image->version : view.kernels.flashVersion;
-        std::string name = "OXOS " + (version.empty() ? std::string("?") : UpperCase(version));
-        DrawShadowedText(rowX + 28, y + 4, 1, TEXT, ShortenText(name, static_cast<size_t>(std::max(1.0f, (rowWidth - 150) / 8))));
+        std::string name = "OXOS " + (version.empty() ? std::string("?") : version);
+        ui::DrawShadowedText(inner + 28, y + 4, ui::ShortenText(name, static_cast<size_t>(std::max(1.0f, (innerWidth - 150) / 8))), theme.text);
         // The badges at the right: the default (green), the active one.
-        float right = rowX + rowWidth - 4;
-        auto badge = [&](const char *text, Colour colour) {
-            float w = MeasureText(text, 1) + 10;
-            FillRounded(Rect{right - w, y + 7, w, 13}, 6, colour, FadeColour(colour, 0.6f));
-            DrawText(right - w + 5, y + 10, 1, MakeColour(0x061204), text);
-            right -= w + 6;
-        };
+        float right = place.x + place.w - 4;
         if (isDefault)
-            badge("DEFAULT", GREEN);
+            DrawBadgeAtRight(&right, y + 6, "DEFAULT", theme.accent);
         if (IsBooted(view, index))
-            badge("ACTIVE", LIGHT_GREEN);
+            DrawBadgeAtRight(&right, y + 6, "ACTIVE", theme.accentLight);
         std::string detail = image ? image->name : std::string(view.kernels.flashIsLoader ? "kernel in the OXOS Loader" : "kernel saved in flash");
-        DrawText(rowX + 28, y + 15, 1, DIM_TEXT, ShortenText(detail, room - 6));
+        ui::DrawTextAsWritten(inner + 28, y + 15, ui::ShortenText(detail, room - 6), theme.dimText);
     }
-    canvas::SetClip(nullptr);
+    ui::EndList(rows);
 }
 
 // --- The LIVE UPDATE tab: OXOS's releases on GitHub, newest first, as the BOOT tab lists the kernels
@@ -465,166 +290,120 @@ std::string ReleaseOf(const std::string &version)
     return version.substr(0, version.find('+'));
 }
 
-void DrawLiveUpdateTab(const View &view, float t, float slide)
+void DrawLiveUpdateTab(const View &view, const Rect &panel)
 {
-    Rect box = RightBox();
-    float x = box.x + (1 - slide) * 30;
-    DrawPanel(Rect{x, box.y, box.w, box.h});
-    float inner = x + 14;
-    float innerWidth = box.w - 30;
+    const ui::Theme &theme = ui::GetTheme();
+    float t = ui::GetTime();
+    float inner = panel.x + 14;
+    float innerWidth = panel.w - 30;
     size_t room = static_cast<size_t>(innerWidth / 8);
     const live_update::Status &update = view.update;
-    DrawHeading(inner, PANEL_Y + 4, innerWidth, "OXOS RELEASES ON GITHUB  " + std::to_string(update.releases.size()));
-    float top = PANEL_Y + 6 + HEADING_H + 4;
+    ui::DrawHeading(inner, panel.y + 4, innerWidth, "OXOS RELEASES ON GITHUB  " + std::to_string(update.releases.size()));
+    float top = panel.y + 6 + ui::HEADING_HEIGHT + 4;
     // Checking GitHub, or why it failed (Y checks again).
-    auto centred = [&](float y, Colour colour, const std::string &text) {
-        DrawText(inner + (innerWidth - MeasureText(text, 1)) / 2, y, 1, colour, ShortenText(text, room));
-    };
     if (update.list == live_update::ListStage::IDLE || update.list == live_update::ListStage::LISTING) {
         int dots = static_cast<int>(t * 3) % 4;
-        centred(top + 40, DIM_TEXT, "CHECKING GITHUB RELEASES" + std::string(static_cast<size_t>(dots), '.') + std::string(static_cast<size_t>(3 - dots), ' '));
+        ui::DrawCentredText(inner + innerWidth / 2, top + 40,
+                            "CHECKING GITHUB RELEASES" + std::string(static_cast<size_t>(dots), '.') + std::string(static_cast<size_t>(3 - dots), ' '),
+                            theme.dimText);
         return;
     }
     if (update.list == live_update::ListStage::FAILED) {
-        std::vector<std::string> lines = WrapText(UpperCase(update.listError), room);
         float y = top + 40;
-        for (const std::string &line : lines) {
-            centred(y, AMBER, line);
+        for (const std::string &line : ui::WrapText(update.listError, room)) {
+            ui::DrawCentredText(inner + innerWidth / 2, y, line, theme.warning);
             y += 11;
         }
-        centred(y + 10, DIM_TEXT, "CHECK THE NETWORK CABLE, THEN Y TO TRY AGAIN");
+        ui::DrawCentredText(inner + innerWidth / 2, y + 10, ui::ShortenText("CHECK THE NETWORK CABLE, THEN Y TO TRY AGAIN", room), theme.dimText);
         return;
     }
     if (update.releases.empty()) {
-        centred(top + 40, DIM_TEXT, "NO RELEASES FOUND");
+        ui::DrawCentredText(inner + innerWidth / 2, top + 40, "NO RELEASES FOUND", theme.dimText);
         return;
     }
-    float bottom = PANEL_Y + PANEL_H - 8;
-    float visible = bottom - top;
     int count = static_cast<int>(update.releases.size());
     int selected = std::clamp(view.updateSelected, 0, count - 1);
-    float scroll = ScrollTo(Tab::LIVE_UPDATE, selected, count, ITEM_H, visible);
     // The newest full release (not a pre-release).
     int newest = -1;
     for (int index = 0; index < count && newest < 0; index++) {
         if (!update.releases[static_cast<size_t>(index)].prerelease)
             newest = index;
     }
-    canvas::ClipRect clip{static_cast<int>(box.x), static_cast<int>(top), static_cast<int>(box.w), static_cast<int>(visible)};
-    canvas::SetClip(&clip);
+    ui::ListView rows = ui::BeginList(Rect{inner, top, innerWidth, panel.y + panel.h - 8 - top}, count, ITEM_H, selected,
+                                      state.lists[static_cast<int>(Tab::LIVE_UPDATE)]);
     for (int index = 0; index < count; index++) {
-        const live_update::Release &release = update.releases[static_cast<size_t>(index)];
-        float y = top + ITEM_H * static_cast<float>(index) - scroll;
-        if (y < top - ITEM_H || y > top + visible)
+        if (!ui::IsRowVisible(rows, index))
             continue;
+        const live_update::Release &release = update.releases[static_cast<size_t>(index)];
+        Rect place = ui::ListRow(rows, index);
+        float y = place.y;
         bool installable = IsInstallable(release);
-        if (index == selected)
-            DrawSelectionBar(inner, y, innerWidth, ITEM_H - 2, t);
-        DrawLamp(inner + 16, y + ITEM_H / 2 - 1, IsRunning(view, release) ? Lamp::ON : Lamp::OFF, t);
-        std::string name = "OXOS " + UpperCase(release.version);
-        DrawShadowedText(inner + 28, y + 4, 1, installable ? TEXT : DIM_TEXT, ShortenText(name, static_cast<size_t>(std::max(1.0f, (innerWidth - 200) / 8))));
-        float right = inner + innerWidth - 4;
-        auto badge = [&](const char *text, Colour colour) {
-            float w = MeasureText(text, 1) + 10;
-            FillRounded(Rect{right - w, y + 7, w, 13}, 6, colour, FadeColour(colour, 0.6f));
-            DrawText(right - w + 5, y + 10, 1, MakeColour(0x061204), text);
-            right -= w + 6;
-        };
+        ui::DrawLamp(inner + 16, y + ITEM_H / 2 - 1, IsRunning(view, release) ? Lamp::ON : Lamp::OFF);
+        std::string name = "OXOS " + release.version;
+        ui::DrawShadowedText(inner + 28, y + 4, ui::ShortenText(name, static_cast<size_t>(std::max(1.0f, (innerWidth - 200) / 8))),
+                             installable ? theme.text : theme.dimText);
+        float right = place.x + place.w - 4;
         if (index == newest)
-            badge("NEWEST", GREEN);
+            DrawBadgeAtRight(&right, y + 6, "NEWEST", theme.accent);
         if (release.prerelease)
-            badge("PRE-RELEASE", AMBER);
+            DrawBadgeAtRight(&right, y + 6, "PRE-RELEASE", theme.warning);
         if (IsRunning(view, release))
-            badge("ACTIVE", LIGHT_GREEN);
+            DrawBadgeAtRight(&right, y + 6, "ACTIVE", theme.accentLight);
         else if (IsOnDisk(view, release))
-            badge("ON DISK", LIGHT_GREEN);
+            DrawBadgeAtRight(&right, y + 6, "ON DISK", theme.accentLight);
         // Older than Kernel From Disk: only a reflash installs it.
         std::string detail = release.date + "  " + FormatBytes(static_cast<double>(release.zipBytes)) + (installable ? "" : "  flash only");
-        DrawText(inner + 28, y + 15, 1, installable ? LIGHT_GREEN : FadeColour(DIM_TEXT, 0.6f), ShortenText(detail, room - 6));
+        ui::DrawTextAsWritten(inner + 28, y + 15, ui::ShortenText(detail, room - 6), installable ? theme.accentLight : ui::FadeColour(theme.dimText, 0.6f));
     }
-    canvas::SetClip(nullptr);
+    ui::EndList(rows);
 }
 
-// The install under way, over the tab: what it does now and how far, with a bar (sweeping while the share is unknown).
-void DrawInstallBox(const View &view, float t)
-{
-    const live_update::Status &update = view.update;
-    std::string title = "INSTALLING OXOS " + UpperCase(update.installVersion);
-    std::string step;
-    switch (update.install) {
-    case live_update::InstallStage::DOWNLOADING:
-        step = "DOWNLOADING";
-        break;
-    case live_update::InstallStage::CHECKING:
-        step = "CHECKING THE DOWNLOAD";
-        break;
-    case live_update::InstallStage::BACKING_UP:
-        step = "BACKING UP C:\\OXOS";
-        break;
-    default:
-        step = "INSTALLING";
-        break;
-    }
-    if (update.progress >= 0)
-        step += "  " + std::to_string(static_cast<int>(update.progress * 100)) + "%";
-    const char *note = update.install == live_update::InstallStage::DOWNLOADING ? "B CANCELS: NOTHING IS CHANGED YET" : "DON'T TURN THE CONSOLE OFF";
-    Colour noteColour = update.install == live_update::InstallStage::DOWNLOADING ? DIM_TEXT : AMBER;
-    DrawProgressBox(RightBox(), 56, title, step, update.progress, note, noteColour, t);
-}
+// --- The SETTINGS and EXTENSIONS tabs: switches with ON and OFF, APPLY and RESET while a change is pending
 
-// --- The SETTINGS and EXTENSIONS tabs: switches with ON and OFF, APPLY and RESET while a change is pending (XODK Dash's EXTENSIONS tab)
-
-void DrawSwitchTab(Tab tab, const SwitchList &list, const char *heading, const char *empty, float t, float slide)
+void DrawSwitchTab(Tab tab, const SwitchList &list, const char *heading, const char *empty, const Rect &panel)
 {
-    Rect box = RightBox();
-    float x = box.x + (1 - slide) * 30;
-    DrawPanel(Rect{x, box.y, box.w, box.h});
-    float inner = x + 14;
-    float innerWidth = box.w - 30;
-    size_t room = static_cast<size_t>(innerWidth / 8);
-    DrawHeading(inner, PANEL_Y + 4, innerWidth, std::string(heading) + "  " + std::to_string(list.rows.size()));
-    float top = PANEL_Y + 6 + HEADING_H + 4;
+    const ui::Theme &theme = ui::GetTheme();
+    float inner = panel.x + 14;
+    float innerWidth = panel.w - 30;
+    ui::DrawHeading(inner, panel.y + 4, innerWidth, std::string(heading) + "  " + std::to_string(list.rows.size()));
+    float top = panel.y + 6 + ui::HEADING_HEIGHT + 4;
     if (list.rows.empty()) {
-        DrawText(inner + (innerWidth - MeasureText(empty, 1)) / 2, top + 40, 1, DIM_TEXT, empty);
+        ui::DrawCentredText(inner + innerWidth / 2, top + 40, empty, theme.dimText);
         return;
     }
     bool pending = HasChanges(list);
-    float bottom = PANEL_Y + PANEL_H - 8 - (pending ? ROW_H + 14 : 0);
-    float visible = bottom - top;
+    float bottom = panel.y + panel.h - 8 - (pending ? ROW_H + 14 : 0);
     int count = static_cast<int>(list.rows.size());
     int selected = std::clamp(list.selected, 0, pending ? count : count - 1);
-    float scroll = ScrollTo(tab, std::min(selected, count - 1), count, ITEM_H, visible);
-    float radiosWidth = 2 * (12 + 5 + 14) + MeasureText("ON", 1) + MeasureText("OFF", 1);
-    float radiosX = inner + innerWidth - radiosWidth + 10;
-    canvas::ClipRect clip{static_cast<int>(box.x), static_cast<int>(top), static_cast<int>(box.w), static_cast<int>(visible)};
-    canvas::SetClip(&clip);
+    float radiosWidth = 2 * (12 + 5 + 14) + ui::MeasureText("ON") + ui::MeasureText("OFF");
+    ui::ListView rows = ui::BeginList(Rect{inner, top, innerWidth, bottom - top}, count, ITEM_H, selected < count ? selected : -1,
+                                      state.lists[static_cast<int>(tab)]);
     for (int row = 0; row < count; row++) {
-        const boot_data::Switch &item = list.rows[static_cast<size_t>(row)];
-        float y = top + ITEM_H * static_cast<float>(row) - scroll;
-        if (y < top - ITEM_H || y > top + visible)
+        if (!ui::IsRowVisible(rows, row))
             continue;
-        bool rowSelected = row == selected;
-        if (rowSelected)
-            DrawSelectionBar(inner, y, innerWidth, ITEM_H - 2, t);
+        const boot_data::Switch &item = list.rows[static_cast<size_t>(row)];
+        // The ON / OFF radios at the row's right, clear of the scrollbar when the list scrolls (the row then stops short of it).
+        Rect place = ui::ListRow(rows, row);
+        float y = place.y;
+        float radiosX = place.x + place.w - radiosWidth + 10;
         // A switch whose row it needs is off: greyed out and shown OFF (the file keeps its value for when that row is on again).
         bool usable = IsUsable(list, row);
         bool lit = item.on && usable;
         bool on = list.wanted[static_cast<size_t>(row)] && usable;
-        DrawLamp(inner + 16, y + ITEM_H / 2 - 1, lit ? Lamp::ON : Lamp::OFF, t);
+        ui::DrawLamp(inner + 16, y + ITEM_H / 2 - 1, lit ? Lamp::ON : Lamp::OFF);
         float nameRoom = radiosX - (inner + 28) - 8;
         float nameY = item.detail.empty() ? y + ITEM_H / 2 - 5 : y + 4;
         size_t nameChars = static_cast<size_t>(std::max(1.0f, nameRoom / 8));
-        DrawShadowedText(inner + 28, nameY, 1, usable ? (lit ? TEXT : DIM_TEXT) : FadeColour(DIM_TEXT, 0.5f), ShortenText(item.label, nameChars));
-        int highlighted = rowSelected ? list.column : -1;
-        if (!usable)
-            highlighted = -1;
-        float radioX = DrawRadio(radiosX, y + 9, "ON", on, true, highlighted == FIRST_COLUMN, usable, t);
-        DrawRadio(radioX, y + 9, "OFF", !on, false, highlighted == SECOND_COLUMN, usable, t);
-        DrawText(inner + 28, y + 15, 1, usable ? (lit ? LIGHT_GREEN : DIM_TEXT) : FadeColour(DIM_TEXT, 0.5f), ShortenText(item.detail, nameChars));
+        Colour greyed = ui::FadeColour(theme.dimText, 0.5f);
+        ui::DrawShadowedText(inner + 28, nameY, ui::ShortenText(item.label, nameChars), usable ? (lit ? theme.text : theme.dimText) : greyed);
+        int highlighted = row == selected && usable ? list.column : -1;
+        float radioX = ui::DrawRadio(radiosX, y + 9, "ON", on, highlighted == FIRST_COLUMN, usable, true);
+        ui::DrawRadio(radioX, y + 9, "OFF", !on, highlighted == SECOND_COLUMN, usable, false);
+        ui::DrawTextAsWritten(inner + 28, y + 15, ui::ShortenText(item.detail, nameChars), usable ? (lit ? theme.accentLight : theme.dimText) : greyed);
     }
-    canvas::SetClip(nullptr);
+    ui::EndList(rows);
     if (pending)
-        DrawApplyReset(inner + 8, bottom + 6, innerWidth - 8, selected == count ? list.column : -1, t);
+        DrawApplyReset(inner + 8, bottom + 6, innerWidth - 8, selected == count ? list.column : -1);
 }
 
 // --- The UDMA tab: the hard disk's UDMA modes, as the BOOT tab lists the kernels (the lamp and ENABLED on the mode a power up switches to, ACTIVE on
@@ -662,147 +441,68 @@ std::string UdmaDetail(const udma::Status &udma, uint32_t mode)
 Colour UdmaUnsupportedColour(const udma::Status &udma, uint32_t mode)
 {
     using oxos::disk_udma::MODE_STATUS;
+    const ui::Theme &theme = ui::GetTheme();
     MODE_STATUS status = udma.results[mode].Status;
     if (status == MODE_STATUS::FAILED || status == MODE_STATUS::FROZE)
-        return FadeColour(RED, 0.85f);
+        return ui::FadeColour(theme.error, 0.85f);
     if (status == MODE_STATUS::SLOWER || status == MODE_STATUS::NOT_OFFERED)
-        return FadeColour(AMBER, 0.85f);
-    return FadeColour(DIM_TEXT, 0.6f);
+        return ui::FadeColour(theme.warning, 0.85f);
+    return ui::FadeColour(theme.dimText, 0.6f);
 }
 
-// A check box and its label at x, y, ticked or not; greyed out when not usable.
-void DrawCheckBox(float x, float y, const std::string &label, bool ticked, bool usable, Colour labelColour, float t)
+void DrawUdmaTab(const View &view, const Rect &panel)
 {
-    Rect square{x, y - 2, 12, 12};
-    FillRounded(square, 3, MakeColour(0x0E140D), MakeColour(0x0E140D));
-    StrokeRounded(square, 3, 1.5f, usable ? (ticked ? GREEN : METAL) : MakeColour(0x2A3326));
-    if (ticked)
-        FillRounded(Rect{x + 3, y + 1, 6, 6}, 2, usable ? LIGHT_GREEN : METAL, usable ? GREEN : METAL);
-    DrawText(x + 20, y, 1, usable ? labelColour : FadeColour(DIM_TEXT, 0.5f), label);
-}
-
-void DrawUdmaTab(const View &view, float t, float slide)
-{
+    const ui::Theme &theme = ui::GetTheme();
     const udma::Status &udma = view.udma;
-    Rect box = RightBox();
-    float x = box.x + (1 - slide) * 30;
-    DrawPanel(Rect{x, box.y, box.w, box.h});
-    float inner = x + 14;
-    float innerWidth = box.w - 30;
+    float inner = panel.x + 14;
+    float innerWidth = panel.w - 30;
     size_t room = static_cast<size_t>(innerWidth / 8);
-    float top = PANEL_Y + 8;
+    float top = panel.y + 8;
     // The disk, as the BOOT tab heads each source: its name, a rule, its model at the right.
-    std::string model = udma.model.empty() ? std::string("THE DISK DIDN'T ANSWER") : UpperCase(udma.model);
-    DrawText(inner, top + 6, 1, LIGHT_GREEN, "HARD DISK");
-    float labelWidth = MeasureText("HARD DISK", 1);
-    model = ShortenText(model, room > 14 ? room - 14 : 1);
-    float ruleEnd = innerWidth - MeasureText(model, 1) - 8;
-    FillAcross(Rect{inner + labelWidth + 8, top + 10, std::max(0.0f, ruleEnd - labelWidth - 8), 1}, FadeColour(GREEN, 0.5f), FadeColour(GREEN, 0));
-    DrawText(inner + innerWidth - MeasureText(model, 1), top + 6, 1, DIM_TEXT, model);
+    std::string model = udma.model.empty() ? std::string("THE DISK DIDN'T ANSWER") : udma.model;
+    ui::DrawSectionHeading(inner, top + 3, innerWidth, "HARD DISK", "", ui::ShortenText(model, room > 14 ? room - 14 : 1));
     if (!udma.diskKnown)
         return;
-    float rowX = inner + 10;
-    float rowWidth = innerWidth - 10;
-    float y = top + 18;
-    for (int row = 0; row < udma::MODE_ROWS; row++, y += ITEM_H) {
+    // One list: the modes, the check box, START TEST, each row its own height. The button is lit when selected, with no bar behind it.
+    std::vector<float> heights(static_cast<size_t>(udma::MODE_ROWS), ITEM_H);
+    heights.push_back(24);
+    heights.push_back(ROW_H + 10);
+    float listTop = top + 18;
+    ui::ListView rows = ui::BeginList(Rect{inner + 10, listTop, innerWidth - 10, panel.y + panel.h - 8 - listTop}, heights,
+                                      view.udmaSelected == UDMA_START_ROW ? -1 : view.udmaSelected, state.lists[static_cast<int>(Tab::UDMA)]);
+    for (int row = 0; row < udma::MODE_ROWS; row++) {
+        Rect place = ui::ListRow(rows, row);
+        float y = place.y;
         uint32_t mode = udma::FIRST_MODE + static_cast<uint32_t>(row);
         bool supported = oxos::disk_udma::IsChoosable(mode, udma.results);
         bool powerUp = udma.setting == mode;
-        if (row == view.udmaSelected)
-            DrawSelectionBar(rowX, y, rowWidth, ITEM_H - 2, t);
-        DrawLamp(rowX + 16, y + ITEM_H / 2 - 1, powerUp ? Lamp::ON : Lamp::OFF, t);
+        ui::DrawLamp(place.x + 16, y + ITEM_H / 2 - 1, powerUp ? Lamp::ON : Lamp::OFF);
         // An unsupported mode (untested, failed, froze, slower, not offered) is greyed out: the cursor passes it by.
-        DrawShadowedText(rowX + 28, y + 4, 1, supported ? TEXT : FadeColour(DIM_TEXT, 0.6f), "UDMA " + std::to_string(mode));
+        ui::DrawShadowedText(place.x + 28, y + 4, "UDMA " + std::to_string(mode), supported ? theme.text : ui::FadeColour(theme.dimText, 0.6f));
         // The badges at the right, level with the name: ENABLED (master_udma, the mode a power up switches to: green while it is the one running, grey
         // when another is, as in safe mode, which stays at UDMA 2), ACTIVE (the mode running now), DEFAULT (always UDMA 2, the stock mode). The lamp lit is
         // the enabled mode.
-        float right = rowX + rowWidth - 4;
-        auto badge = [&](const char *text, Colour colour) {
-            float w = MeasureText(text, 1) + 10;
-            FillRounded(Rect{right - w, y + 2, w, 12}, 6, colour, FadeColour(colour, 0.6f));
-            DrawText(right - w + 5, y + 4, 1, MakeColour(0x061204), text);
-            right -= w + 6;
-        };
+        float right = place.x + place.w - 4;
         if (powerUp)
-            badge("ENABLED", udma.runningMode == mode ? GREEN : METAL);
+            DrawBadgeAtRight(&right, y + 1, "ENABLED", udma.runningMode == mode ? theme.accent : theme.metal);
         if (udma.runningMode == mode)
-            badge("ACTIVE", LIGHT_GREEN);
+            DrawBadgeAtRight(&right, y + 1, "ACTIVE", theme.accentLight);
         if (mode == oxos::disk_udma::STOCK_MODE)
-            badge("DEFAULT", METAL);
-        size_t detailRoom = static_cast<size_t>(std::max(1.0f, (rowWidth - 28 - 4) / 8));
-        DrawText(rowX + 28, y + 15, 1, supported ? DIM_TEXT : UdmaUnsupportedColour(udma, mode), ShortenText(UdmaDetail(udma, mode), detailRoom));
+            DrawBadgeAtRight(&right, y + 1, "DEFAULT", theme.metal);
+        size_t detailRoom = static_cast<size_t>(std::max(1.0f, (place.w - 28 - 4) / 8));
+        ui::DrawTextAsWritten(place.x + 28, y + 15, ui::ShortenText(UdmaDetail(udma, mode), detailRoom),
+                      supported ? theme.dimText : UdmaUnsupportedColour(udma, mode)); // its rates are "MB/s"
     }
     // The check box, always there and unticked at the start: START TEST also tests UDMA 6, last, even when the disk does not list it or refused it before
     // (an IDE adapter may list less than it takes).
-    y += 6;
-    if (view.udmaSelected == UDMA_SIX_ROW)
-        DrawSelectionBar(rowX, y - 5, rowWidth, 18, t);
-    DrawCheckBox(rowX + 10, y, "ALSO TEST UDMA 6 (MAY HANG THE CONSOLE)", view.udmaTestSix, true, AMBER, t);
-    y += 18;
-    DrawBoxButton(Rect{rowX, y, rowWidth, ROW_H + 4}, "START TEST", view.udmaSelected == UDMA_START_ROW, t);
+    Rect box = ui::ListRow(rows, UDMA_SIX_ROW);
+    ui::DrawCheckBox(box.x + 10, box.y + 8, "ALSO TEST UDMA 6 (MAY HANG THE CONSOLE)", view.udmaTestSix, false, true, theme.warning);
+    Rect button = ui::ListRow(rows, UDMA_START_ROW);
+    ui::DrawBoxButton(Rect{button.x, button.y + 4, button.w, ROW_H + 4}, "START TEST", view.udmaSelected == UDMA_START_ROW);
+    ui::EndList(rows);
 }
 
-// The box over the UDMA tab while a test runs: the mode, what it is doing and how far.
-void DrawUdmaTestBox(const View &view, float t)
-{
-    DrawProgressBox(RightBox(), 56, "TESTING UDMA " + std::to_string(view.udma.testMode), view.udma.step, view.udma.progress, "DON'T TURN THE CONSOLE OFF",
-                    AMBER, t);
-}
-
-// --- The question and delete boxes (XODK Dash's)
-
-// A warning sign: a rounded triangle in colour with a dark "!", width wide, its top at x, y.
-void DrawWarningSign(float x, float y, float width, Colour colour)
-{
-    float height = width * 0.88f;
-    float centre = x + width / 2;
-    FillOutline({{centre, y}, {x + width, y + height}, {x, y + height}}, colour, FadeColour(colour, 0.8f));
-    FillOutline({{centre, y + 3}, {x + width - 3, y + height - 2}, {x + 3, y + height - 2}}, colour, colour);
-    DrawText(centre - 4 * 1.5f, y + height * 0.35f, 1.5f, MakeColour(0x1A0505), "!");
-}
-
-// The question before an image is deleted: a framed red box over the list with a warning sign, its name and that it cannot be undone.
-void DrawDeleteConfirmation(const View &view, float t)
-{
-    const boot_data::Image *image = RowImage(view, view.kernelSelected);
-    if (image == nullptr)
-        return;
-    Rect list = RightBox();
-    float width = std::min(list.w - 40, 400.0f);
-    Rect box{list.x + (list.w - width) / 2, list.y + 56, width, 112};
-    FillRounded(Rect{list.x, list.y, list.w, list.h}, 10, MakeColour(0x000000, 0.55f), MakeColour(0x000000, 0.55f));
-    float pulse = 0.7f + 0.3f * std::sin(t * 3.2f);
-    DrawGlow(box, 10, FadeColour(RED, 0.22f * pulse), 14);
-    FillRounded(box, 10, MakeColour(0x1A0E0B, 0.97f), MakeColour(0x0A0504, 0.97f));
-    StrokeRounded(box, 10, 2, FadeColour(RED, 0.85f));
-    constexpr float SIGN_WIDTH = 22;
-    std::string question = "DELETE THIS KERNEL?";
-    float y = box.y + 14;
-    float questionX = box.x + (box.w - MeasureText(question, 2) - SIGN_WIDTH - 10) / 2;
-    DrawWarningSign(questionX, y - 2, SIGN_WIDTH, RED);
-    DrawShadowedText(questionX + SIGN_WIDTH + 10, y, 2, RED, question);
-    y += 26;
-    std::string detail = ShortenText("OXOS " + UpperCase(image->version) + "  " + image->name,
-                                     static_cast<size_t>((box.w - 24) / 8));
-    DrawText(box.x + (box.w - MeasureText(detail, 1)) / 2, y, 1, DIM_TEXT, detail);
-    y += 14;
-    std::string warning = "THIS CANNOT BE UNDONE.";
-    DrawText(box.x + (box.w - MeasureText(warning, 1)) / 2, y, 1, RED, warning);
-    float buttonsY = box.y + box.h - 30;
-    float buttonsWidth = 18 + 6 + MeasureText("YES", 1) + 18 + 18 + 6 + MeasureText("NO", 1);
-    float buttonX = DrawHint(box.x + (box.w - buttonsWidth) / 2, "A", "YES", buttonsY);
-    DrawHint(buttonX, "B", "NO", buttonsY);
-}
-
-// A question over the tab: the question on one line, what follows from it under it in small text (an amber warning under that), A YES and B NO; or a
-// notice with A OK.
-void DrawQuestion(const View &view, float t)
-{
-    DrawDialog(RightBox(), 56,
-               Dialog{view.question, view.questionDetail, view.questionWarning, view.questionIsNotice ? DialogButtons::OK : DialogButtons::YES_NO}, t);
-}
-
-// --- The subtitle, the tabs and the legend (XODK Dash's)
+// --- The tabs and the legend
 
 const char *TabName(Tab tab)
 {
@@ -810,127 +510,93 @@ const char *TabName(Tab tab)
     case Tab::BOOT:
         return "BOOT";
     case Tab::LIVE_UPDATE:
-        return "LIVE UPDATE";
+        return "UPDATE"; // the Live Update tab: its label is short so that every tab's label fits (user, 2026-12-11)
     case Tab::SETTINGS:
         return "SETTINGS";
     case Tab::UDMA:
         return "UDMA";
     case Tab::EXTENSIONS:
         return "EXTENSIONS";
-    case Tab::FTP:
-        return "FTP";
+    case Tab::TOOLS:
+        return "TOOLS";
     case Tab::EXIT:
         return "EXIT";
     }
     return "";
 }
 
-// The tabs: dark plates edged in green, the selected one lit, sliding to where it is; the triggers that switch them at both ends.
-void DrawTabs(const View &view, float t)
+// The tabs, joined to the panel each one fills; returns the panel's rectangle.
+Rect DrawTabs(const View &view)
 {
-    Rect box = RightBox();
-    // At 480p the six tabs need the whole width: the triggers are only in the legend there.
-    bool narrow = state.width <= 700;
-    float left = narrow ? box.x : box.x + MeasureText("LT", 1) + 14;
-    float right = narrow ? box.x + box.w : box.x + box.w - MeasureText("RT", 1) - 14;
-    if (!narrow) {
-        DrawPillButton(box.x, TABS_Y + 1, "LT");
-        DrawPillButton(right + 6, TABS_Y + 1, "RT");
-    }
-    const float GAP = narrow ? 3 : 4;
-    float names = 0;
+    std::vector<std::string> labels;
     for (int index = 0; index < TAB_COUNT; index++)
-        names += MeasureText(TabName(static_cast<Tab>(index)), 1);
-    float extra = (right - left - GAP * (TAB_COUNT - 1) - names) / TAB_COUNT;
-    std::array<Rect, TAB_COUNT> plates{};
-    float x = left;
-    for (int index = 0; index < TAB_COUNT; index++) {
-        float width = MeasureText(TabName(static_cast<Tab>(index)), 1) + extra;
-        plates[static_cast<size_t>(index)] = Rect{x, TABS_Y, width, TABS_H};
-        x += width + GAP;
-    }
-    const Rect &selected = plates[static_cast<size_t>(view.tab)];
-    state.tabX = state.tabX < 0 ? selected.x : state.tabX + (selected.x - state.tabX) * 0.3f;
-    state.tabWidth = state.tabWidth < 0 ? selected.w : state.tabWidth + (selected.w - state.tabWidth) * 0.3f;
-    for (const Rect &plate : plates) {
-        FillRounded(plate, 6, MakeColour(0x14301A, 0.9f), MakeColour(0x0A1A0E, 0.9f));
-        StrokeRounded(plate, 6, 1, FadeColour(GREEN, 0.45f));
-    }
-    float pulse = 0.7f + 0.3f * std::sin(t * 3.2f);
-    Rect lit{state.tabX, TABS_Y, state.tabWidth, TABS_H};
-    DrawGlow(lit, 6, FadeColour(GREEN, 0.25f * pulse), 10);
-    FillRounded(lit, 6, LIGHT_GREEN, DARK_GREEN);
-    FillRounded(Rect{lit.x + 2, lit.y + 2, lit.w - 4, lit.h / 2 - 2}, 5, MakeColour(0xFFFFFF, 0.28f), MakeColour(0xFFFFFF, 0.06f));
-    for (int index = 0; index < TAB_COUNT; index++) {
-        const char *name = TabName(static_cast<Tab>(index));
-        const Rect &plate = plates[static_cast<size_t>(index)];
-        // On a whole unit: a name centred at a half one is drawn across two pixel columns and looks bolder than the others.
-        float nameX = std::round(plate.x + (plate.w - MeasureText(name, 1)) / 2);
-        DrawText(nameX, TABS_Y + 6, 1, index == static_cast<int>(view.tab) ? MakeColour(0x061204) : LIGHT_GREEN, name);
-    }
+        labels.push_back(TabName(static_cast<Tab>(index)));
+    return ui::DrawTabs(TabsArea(), labels, static_cast<int>(view.tab), state.tabs).rect;
 }
 
-// The legend: the triggers switch tabs, what A (and X, Y) do on the tab, BACK reboots; the Boot Manager's version at the right.
+ui::Hint MakeHint(Button button, const std::string &label)
+{
+    return ui::Hint{ui::GamepadGlyph(button), label};
+}
+
+// The legend: the triggers switch tabs, what A (and X, Y) do on the tab, BACK reboots; the Boot Manager's version at the right. During an install only
+// what B does.
 void DrawLegend(const View &view)
 {
-    float x = 30;
-    if (!view.question.empty() && view.questionIsNotice) {
-        DrawHint(x, "A", "OK");
-        return;
-    }
-    if (!view.question.empty() || view.confirmingDelete) {
-        x = DrawHint(x, "A", "YES");
-        DrawHint(x, "B", "NO");
-        return;
-    }
-    x = DrawHint(x, "LT RT", "TABS");
+    std::vector<ui::Hint> hints;
+    hints.push_back(ui::GetTabsHint());
     if (view.tab == Tab::BOOT) {
         const boot_data::Image *image = RowImage(view, view.kernelSelected);
         if (!IsDefault(view, view.kernelSelected))
-            x = DrawHint(x, "A", "SET AS DEFAULT");
-        x = DrawHint(x, "X", "BOOT ONCE");
+            hints.push_back(MakeHint(Button::A, "SET AS DEFAULT"));
+        hints.push_back(MakeHint(Button::X, "BOOT ONCE"));
         if (image && !IsDefault(view, view.kernelSelected))
-            x = DrawHint(x, "Y", "DELETE");
+            hints.push_back(MakeHint(Button::Y, "DELETE"));
     } else if (view.tab == Tab::LIVE_UPDATE) {
-        if (view.installing) {
-            if (view.update.install == live_update::InstallStage::DOWNLOADING)
-                x = DrawHint(x, "B", "CANCEL");
-            return;
-        }
         const std::vector<live_update::Release> &releases = view.update.releases;
         int selected = view.updateSelected;
         bool listed = view.update.list == live_update::ListStage::LISTED;
         if (listed && selected >= 0 && selected < static_cast<int>(releases.size()) && IsInstallable(releases[static_cast<size_t>(selected)])) {
             const live_update::Release &release = releases[static_cast<size_t>(selected)];
-            x = DrawHint(x, "A", IsRunning(view, release) || IsOnDisk(view, release) ? "REINSTALL" : "INSTALL");
+            hints.push_back(MakeHint(Button::A, IsRunning(view, release) || IsOnDisk(view, release) ? "REINSTALL" : "INSTALL"));
         }
         if (view.update.list == live_update::ListStage::LISTED || view.update.list == live_update::ListStage::FAILED)
-            x = DrawHint(x, "Y", "REFRESH");
-    } else if (view.tab == Tab::FTP) {
-        x = DrawHint(x, "A", "LAUNCH");
+            hints.push_back(MakeHint(Button::Y, "REFRESH"));
+    } else if (view.tab == Tab::TOOLS) {
+        hints.push_back(MakeHint(Button::A, "LAUNCH"));
     } else if (view.tab == Tab::UDMA) {
-        if (view.udma.test == udma::TestStage::RUNNING)
-            return;
         uint32_t mode = udma::FIRST_MODE + static_cast<uint32_t>(view.udmaSelected);
         if (view.udmaSelected == UDMA_START_ROW)
-            x = DrawHint(x, "A", "START TEST");
+            hints.push_back(MakeHint(Button::A, "START TEST"));
         else if (view.udmaSelected == UDMA_SIX_ROW)
-            x = DrawHint(x, "A", view.udmaTestSix ? "UNTICK" : "TICK");
+            hints.push_back(MakeHint(Button::A, view.udmaTestSix ? "UNTICK" : "TICK"));
         else if (view.udma.setting != mode)
-            x = DrawHint(x, "A", "ENABLE");
+            hints.push_back(MakeHint(Button::A, "ENABLE"));
     } else {
-        x = DrawHint(x, "A", "SELECT");
+        hints.push_back(MakeHint(Button::A, "SELECT"));
     }
-    x = DrawHint(x, "BACK", "REBOOT");
-    // The Boot Manager's version at the right, under the tabs' box, where the hints leave room for it (not always at 480p).
-    std::string version = std::string("BOOT MANAGER ") + UpperCase(OXOS_BOOT_MANAGER_VERSION);
-    Rect box = RightBox();
-    float versionX = box.x + box.w - MeasureText(version, 1);
+    hints.push_back(MakeHint(Button::BACK, "REBOOT"));
+    float x = ui::DrawHints(CARD_X + 6, HINTS_Y, hints);
+    // The Boot Manager's version at the right, under the tabs' panel, where the hints leave room for it (not always at 480p).
+    std::string version = std::string("BOOT MANAGER ") + OXOS_BOOT_MANAGER_VERSION;
+    Rect area = TabsArea();
+    float versionX = area.x + area.w - ui::MeasureText(version);
     if (versionX > x)
-        DrawText(versionX, HINTS_Y + 5, 1, FadeColour(GREEN, 0.6f), version);
+        ui::DrawText(versionX, HINTS_Y + 5, version, ui::FadeColour(ui::GetTheme().accent, 0.6f));
 }
 
-// --- The EXIT tab: three large buttons in the trainers' START GAME style, the selected one lit with a sweeping shine (XODK Dash's)
+// --- The TOOLS and EXIT tabs: large buttons, the selected one lit with a sweeping shine
+
+const char *ToolName(Tool tool)
+{
+    switch (tool) {
+    case Tool::XODK_DASH:
+        return "FTP (XODK DASH)";
+    case Tool::DISK_CHECK:
+        return "HARD DISK CHECKER";
+    }
+    return "";
+}
 
 const char *ExitActionName(ExitAction action)
 {
@@ -943,83 +609,10 @@ const char *ExitActionName(ExitAction action)
     return "";
 }
 
-void DrawExitTab(const View &view, float t)
+// The tab's menu of large buttons, in the middle of the panel.
+void DrawButtons(const Rect &panel, const std::vector<std::string> &items, const ui::MenuState &menu)
 {
-    Rect panel = RightBox();
-    DrawPanel(panel);
-    float buttonWidth = std::min(400.0f, panel.w - 60);
-    float x = panel.x + (panel.w - buttonWidth) / 2;
-    float buttonHeight = 46;
-    float y = PANEL_Y + 26;
-    for (int index = 0; index < EXIT_ACTION_COUNT; index++) {
-        auto action = static_cast<ExitAction>(index);
-        bool selected = index == view.exitSelected;
-        Rect button{x, y, buttonWidth, buttonHeight};
-        const char *label = ExitActionName(action);
-        float labelX = x + (buttonWidth - MeasureText(label, 3)) / 2 + 14;
-        float labelY = y + (buttonHeight - 24) / 2;
-        if (selected) {
-            float pulse = 0.7f + 0.3f * std::sin(t * 3.2f);
-            DrawGlow(button, 8, FadeColour(GREEN, 0.28f * pulse), 16);
-            FillRounded(button, 8, LIGHT_GREEN, DARK_GREEN);
-            FillRounded(Rect{x + 2, y + 2, buttonWidth - 4, buttonHeight / 2 - 2}, 7, MakeColour(0xFFFFFF, 0.28f), MakeColour(0xFFFFFF, 0.06f));
-            float sweep = std::fmod(t * 0.6f, 1.6f) * buttonWidth;
-            canvas::ClipRect clip{static_cast<int>(x), static_cast<int>(y), static_cast<int>(buttonWidth), static_cast<int>(buttonHeight)};
-            canvas::SetClip(&clip);
-            FillAcross(Rect{x + sweep - 60, y, 60, buttonHeight}, MakeColour(0xFFFFFF, 0), MakeColour(0xFFFFFF, 0.35f), Blend::ADD);
-            FillAcross(Rect{x + sweep, y, 60, buttonHeight}, MakeColour(0xFFFFFF, 0.35f), MakeColour(0xFFFFFF, 0), Blend::ADD);
-            canvas::SetClip(nullptr);
-            FillOutline({{labelX - 30, labelY + 2}, {labelX - 12, labelY + 12}, {labelX - 30, labelY + 22}}, DEEP_GREEN, DEEP_GREEN);
-            DrawText(labelX, labelY + 1, 3, MakeColour(0x061204), label);
-        } else {
-            FillRounded(button, 8, MakeColour(0x14301A), MakeColour(0x0A1A0E));
-            StrokeRounded(button, 8, 2, FadeColour(GREEN, 0.7f));
-            DrawGlowingText(labelX, labelY + 1, 3, LIGHT_GREEN, FadeColour(GREEN, 0.15f), label);
-        }
-        y += buttonHeight + 18;
-    }
-}
-
-// The FTP tab: what the FTP server is, and one button that starts XODK Dash, which has it.
-void DrawFtpTab(float t)
-{
-    Rect panel = RightBox();
-    DrawPanel(panel);
-    float inner = panel.x + 14;
-    float innerWidth = panel.w - 28;
-    DrawHeading(inner, PANEL_Y + 4, innerWidth, "FTP");
-    const char *lines[] = {"The FTP server is built into XODK Dash.", "Start it to copy kernels, games and files", "to and from this console from your PC."};
-    float y = PANEL_Y + 44;
-    for (const char *line : lines) {
-        DrawText(panel.x + (panel.w - MeasureText(line, 1)) / 2, y, 1, TEXT, line);
-        y += 14;
-    }
-    float buttonWidth = std::min(400.0f, panel.w - 60);
-    Rect button{panel.x + (panel.w - buttonWidth) / 2, y + 26, buttonWidth, 46};
-    float pulse = 0.7f + 0.3f * std::sin(t * 3.2f);
-    DrawGlow(button, 8, FadeColour(GREEN, 0.28f * pulse), 16);
-    FillRounded(button, 8, LIGHT_GREEN, DARK_GREEN);
-    FillRounded(Rect{button.x + 2, button.y + 2, button.w - 4, button.h / 2 - 2}, 7, MakeColour(0xFFFFFF, 0.28f), MakeColour(0xFFFFFF, 0.06f));
-    const char *label = "LAUNCH XODK DASH";
-    float scale = MeasureText(label, 3) <= button.w - 60 ? 3 : 2;
-    float labelX = button.x + (button.w - MeasureText(label, scale)) / 2 + 10;
-    float labelY = button.y + (button.h - 8 * scale) / 2;
-    FillOutline({{labelX - 26, labelY + 1}, {labelX - 10, labelY + 4 * scale}, {labelX - 26, labelY + 8 * scale - 1}}, DEEP_GREEN, DEEP_GREEN);
-    DrawText(labelX, labelY, scale, MakeColour(0x061204), label);
-}
-
-// A launch or restart: the screen flashes, says what starts, and fades to black.
-void DrawStarting(const View &view, float t)
-{
-    float since = t - state.launchingSince;
-    Colour flashTop = FadeColour(PALE_GREEN, std::max(0.0f, 0.6f - since * 3));
-    Colour flashBottom = FadeColour(GREEN, std::max(0.0f, 0.4f - since * 2));
-    FillDown(Rect{0, 0, state.width, HEIGHT}, flashTop, flashBottom, Blend::ADD);
-    float dark = SmoothStep(since / 0.7f);
-    FillDown(Rect{0, 0, state.width, HEIGHT}, MakeColour(0, dark), MakeColour(0, dark));
-    std::string text = UpperCase(view.message);
-    float scale = MeasureText(text, 2) > state.width - 40 ? 1 : 2;
-    DrawShadowedText((state.width - MeasureText(text, scale)) / 2, HEIGHT / 2 - 8, scale, FadeColour(LIGHT_GREEN, SmoothStep(since / 0.2f)), text);
+    ui::DrawMenu(Rect{panel.x + 30, panel.y + 12, panel.w - 60, panel.h - 24}, items, menu);
 }
 
 // The logo drawn at the screen's resolution, so it stays sharp at 720p.
@@ -1032,13 +625,6 @@ void MakeLogo(int outputHeight)
     if (loaded != xodk::graphics::image::LoadResult::SUCCESS)
         return;
     state.logo = canvas::CreateTexture(static_cast<int>(image.width), static_cast<int>(image.height), image.pixels.data(), canvas::Filter::LINEAR);
-}
-
-// Seconds since the screen opened, counted in milliseconds.
-float SecondsOpen()
-{
-    auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - state.start).count();
-    return static_cast<float>(milliseconds) / 1000.0f;
 }
 
 } // namespace
@@ -1072,8 +658,9 @@ void BuildKernelRows(View &view)
         const boot_data::Image &image = view.images[index];
         if (image.folder != folder) {
             folder = image.folder;
-            std::string label = folder.empty() ? std::string("HDD KERNELS")
-                                : UpperCase(folder) == "SERIAL_DEBUG_BIOS" ? std::string("HDD KERNELS (SERIAL)") : "HDD KERNELS (" + UpperCase(folder) + ")";
+            std::string label = folder.empty()                                 ? std::string("HDD KERNELS")
+                                : ui::UpperCase(folder) == "SERIAL_DEBUG_BIOS" ? std::string("HDD KERNELS (SERIAL)")
+                                                                               : "HDD KERNELS (" + ui::UpperCase(folder) + ")";
             view.kernelRows.push_back(KernelRow{true, label, 0, -1});
         }
         // The heading counts its kernels.
@@ -1100,13 +687,22 @@ int CountKernelRows(const View &view)
     return static_cast<int>(view.kernelRows.size());
 }
 
-int NextKernelRow(const View &view, int row, int direction)
+std::vector<bool> FindKernelRows(const View &view)
 {
-    for (int next = row + direction; next >= 0 && next < CountKernelRows(view); next += direction) {
-        if (!view.kernelRows[static_cast<size_t>(next)].heading)
-            return next;
-    }
-    return row;
+    std::vector<bool> selectable;
+    for (const KernelRow &row : view.kernelRows)
+        selectable.push_back(!row.heading);
+    return selectable;
+}
+
+std::vector<bool> FindUdmaRows(const View &view)
+{
+    std::vector<bool> selectable;
+    for (int row = 0; row < udma::MODE_ROWS; row++)
+        selectable.push_back(oxos::disk_udma::IsChoosable(udma::FIRST_MODE + static_cast<uint32_t>(row), view.udma.results));
+    selectable.push_back(true); // the check box
+    selectable.push_back(true); // START TEST
+    return selectable;
 }
 
 bool IsDefault(const View &view, int row)
@@ -1114,7 +710,7 @@ bool IsDefault(const View &view, int row)
     if (row < 0 || row >= CountKernelRows(view) || view.kernelRows[static_cast<size_t>(row)].heading)
         return false;
     const boot_data::Image *image = RowImage(view, row);
-    return image ? view.kernels.diskEnabled && UpperCase(image->path) == UpperCase(view.kernels.diskFile) : !view.kernels.diskEnabled;
+    return image ? view.kernels.diskEnabled && ui::UpperCase(image->path) == ui::UpperCase(view.kernels.diskFile) : !view.kernels.diskEnabled;
 }
 
 bool IsInstallable(const live_update::Release &release)
@@ -1142,22 +738,29 @@ bool IsBooted(const View &view, int row)
         return false;
     const boot_data::Image *image = RowImage(view, row);
     if (view.kernels.bootedFrom == "disk")
-        return image && UpperCase(image->path) == UpperCase(view.kernels.bootedFile);
+        return image && ui::UpperCase(image->path) == ui::UpperCase(view.kernels.bootedFile);
     return !image && (view.kernels.bootedFrom == "flash" || view.kernels.bootedFrom == "loader");
 }
 
 // --- Opening and closing
 
+Rect GetDialogArea()
+{
+    return ui::GetTabsPanelArea(TabsArea());
+}
+
+ui::Point GetLegendPoint()
+{
+    return ui::Point{CARD_X + 6, HINTS_Y};
+}
+
 bool Open()
 {
-    if (!canvas::Open())
+    if (!ui::Open(oxos_theme::Make()))
         return false;
     state.open = true;
-    state.width = canvas::GetOutputWidth() > 640 ? 854 : 640;
-    canvas::SetLogicalSize(static_cast<int>(state.width), static_cast<int>(HEIGHT));
+    state.width = ui::GetScreenArea().w;
     MakeLogo(canvas::GetOutputHeight());
-    widgets::Start(state.width);
-    state.start = Clock::now();
     return true;
 }
 
@@ -1165,7 +768,7 @@ void Close()
 {
     canvas::DestroyTexture(state.logo);
     state.logo = nullptr;
-    canvas::Close();
+    ui::Close();
     state.open = false;
 }
 
@@ -1176,53 +779,36 @@ bool IsOpen()
 
 // --- Drawing
 
+void DrawBehind(const View &view)
+{
+    float t = ui::GetTime();
+    DrawLogo(t);
+    Rect panel = DrawTabs(view);
+    DrawCard(view, ui::SmoothStep((t - 0.15f) / 0.45f));
+    if (view.tab == Tab::BOOT)
+        DrawKernelsTab(view, panel);
+    else if (view.tab == Tab::LIVE_UPDATE)
+        DrawLiveUpdateTab(view, panel);
+    else if (view.tab == Tab::SETTINGS)
+        DrawSwitchTab(Tab::SETTINGS, view.settings, "SETTINGS", "COULDN'T READ OXOS_SETTINGS.INI", panel);
+    else if (view.tab == Tab::UDMA)
+        DrawUdmaTab(view, panel);
+    else if (view.tab == Tab::EXTENSIONS)
+        DrawSwitchTab(Tab::EXTENSIONS, view.extensions, "EXTENSIONS", "NO EXTENSIONS IN OXOS_EXTENSIONS.INI", panel);
+    else if (view.tab == Tab::TOOLS)
+        DrawButtons(panel, {ToolName(Tool::XODK_DASH), ToolName(Tool::DISK_CHECK)}, view.toolMenu);
+    else
+        DrawButtons(panel, {ExitActionName(ExitAction::REBOOT), ExitActionName(ExitAction::POWER_OFF)}, view.exitMenu);
+}
+
 void Draw(const View &view)
 {
     if (!IsOpen())
         return;
-    float t = SecondsOpen();
-    float dt = std::min(0.1f, t - state.lastTime);
-    state.lastTime = t;
-    if (view.tab != state.lastTab) {
-        state.lastTab = view.tab;
-        state.tabSince = t;
-    }
-    if (view.launching && !state.wasLaunching)
-        state.launchingSince = t;
-    state.wasLaunching = view.launching;
-    DrawBackground(t, dt);
-    DrawLogo(t);
-    DrawTabs(view, t);
-    DrawCard(view, t, SmoothStep((t - 0.15f) / 0.45f));
-    float slide = SmoothStep((t - state.tabSince) / 0.3f);
-    if (view.tab == Tab::BOOT) {
-        DrawKernelsTab(view, t, slide);
-        if (view.confirmingDelete)
-            DrawDeleteConfirmation(view, t);
-    } else if (view.tab == Tab::LIVE_UPDATE) {
-        DrawLiveUpdateTab(view, t, slide);
-        if (view.installing)
-            DrawInstallBox(view, t);
-    } else if (view.tab == Tab::SETTINGS) {
-        DrawSwitchTab(Tab::SETTINGS, view.settings, "SETTINGS", "COULDN'T READ OXOS_SETTINGS.INI", t, slide);
-    } else if (view.tab == Tab::UDMA) {
-        DrawUdmaTab(view, t, slide);
-        if (view.udma.test == udma::TestStage::RUNNING)
-            DrawUdmaTestBox(view, t);
-    } else if (view.tab == Tab::EXTENSIONS) {
-        DrawSwitchTab(Tab::EXTENSIONS, view.extensions, "EXTENSIONS", "NO EXTENSIONS IN OXOS_EXTENSIONS.INI", t, slide);
-    } else if (view.tab == Tab::FTP) {
-        DrawFtpTab(t);
-    } else {
-        DrawExitTab(view, t);
-    }
-    if (!view.question.empty())
-        DrawQuestion(view, t);
+    ui::BeginFrame();
+    DrawBehind(view);
     DrawLegend(view);
-    DrawScanlines();
-    if (view.launching)
-        DrawStarting(view, t);
-    canvas::Present();
+    ui::EndFrame();
 }
 
 } // namespace boot_manager::screen

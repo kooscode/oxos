@@ -12,10 +12,11 @@
 #include <graphics/vector_renderer.h>
 #include <kernel_handover/bus_masters.h>
 #include <kernel_handover/kernel_handover.h>
-#include <sdl_screen.h>
 #include <xodk/console/system.hpp>
 #include <xodk/title/title.hpp>
+#include <xodk/ui/ui.hpp>
 
+#include "../oxos_theme/oxos_theme.hpp"
 #include "loader_version.h"
 
 #include <cstdint>
@@ -49,20 +50,20 @@ struct SPLASH {
     uint8_t Cr25;
 };
 
-// A problem: the text screen (opened now) says what, with the file, until A or B; then the dashboard starts.
+// A problem: a text screen (XODK's ui::Screen in OXOS's look, opened now) says what, with the file, until A or B; then the dashboard starts. Its text
+// is shown as written, in the tall font, where OXOS's other screens are in capitals.
 [[noreturn]] void Fail(const char *line, const std::string &detail) {
-    if (!sdl_screen::IsOpen())
-        static_cast<void>(sdl_screen::Open(true));
-    for (;;) {
-        sdl_screen::Poll();
-        sdl_screen::Clear();
-        sdl_screen::Print("OXOS LOADER %s\n\n%s\n%s\n\nA: back to the dashboard\n", OXOS_LOADER_VERSION, line, detail.c_str());
-        sdl_screen::Present();
-        if (sdl_screen::Pressed(SDL_GAMEPAD_BUTTON_SOUTH) || sdl_screen::Pressed(SDL_GAMEPAD_BUTTON_EAST))
-            break;
+    namespace ui = xodk::ui;
+    namespace gamepad = xodk::input::gamepad;
+    ui::Theme theme = oxos_theme::Make();
+    theme.font = ui::Font::MODERN_DOS_8X16;
+    if (ui::Open(theme)) {
+        ui::Screen screen("OXOS LOADER " OXOS_LOADER_VERSION);
+        screen.SetTextAsWritten(true);
+        screen.Print("%s\n%s\n\nA: back to the dashboard\n", line, detail.c_str());
+        static_cast<void>(screen.WaitForButton({gamepad::Button::A, gamepad::Button::B}));
     }
-    sdl_screen::Close();
-    xodk::title::LaunchDashboard(xodk::title::DashboardPage::MAIN);
+    xodk::title::LaunchDashboard(xodk::title::DashboardPage::MAIN); // stops what the screen started
 }
 
 // OXOS's boot mode word for this console (shared/boot_display): its AV pack, its video standard, and for the HDTV pack the user's video flags.

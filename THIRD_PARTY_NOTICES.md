@@ -118,10 +118,10 @@ decoders and the rest) is listed in `XODK_LICENSES\XODK_THIRD_PARTY.md`, with XO
 it in `XODK_LICENSES\` (each bundled library's own in `third_party\`), next to this file in the release zip (XODK's `LICENSE`, `THIRD_PARTY.md` and
 `LICENSES/`, unchanged).
 
-The OXOS Boot Manager ([`apps/oxos_boot_manager`](apps/oxos_boot_manager)) carries a copy of XODK Dash's own drawing, screen and controller code
-(`canvas.cpp`, `canvas.hpp`, `debug_font.inc`, `pad.cpp`, `pad.hpp`, `widgets.cpp`, `widgets.hpp`, and the helpers in `screen.cpp`; Copyright 2026 XODK
-contributors, `canvas.cpp` also 2025 Ryan Wendland; MIT, XODK's licence above), so it looks and works as XODK Dash does. Each copied file keeps its
-licence and copyright lines. The disk check app ([`apps/oxos_disk_check`](apps/oxos_disk_check)) is built with the same files.
+The OXOS Boot Manager's screen ([`apps/oxos_boot_manager`](apps/oxos_boot_manager), `screen.cpp` and `screen.hpp`) is laid out after XODK Dash's
+(Copyright 2026 XODK contributors; MIT, XODK's licence above), so it looks and works as XODK Dash does; the two files keep their licence and copyright
+lines. It and the disk check app ([`apps/oxos_disk_check`](apps/oxos_disk_check)) are drawn with XODK's widgets, linked from XODK as its other
+libraries are: OXOS holds no copy of XODK's drawing or controller code.
 
 ## Game trainers (`OXOS/trainers/`)
 

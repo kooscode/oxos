@@ -58,7 +58,7 @@ Setup.
     freed with the boot-only pages. On 2026-11-17 a first version with the parser resident cost titles one page (test_memory 15 959 free pages): the resident
     code had pushed the video encoder tables the kernel keeps (spec 18) across one more page boundary.
 - **The app** (`apps/oxos_boot_video/oxos_boot_video.cpp`, built with XODK): mounts the hard disk's drives, reads `boot_video_file` from
-  `oxos_settings.ini`, plays the file with XODK's video player (§4), stopping at a button press (SDL3's controllers), then quick-reboots
+  `oxos_settings.ini`, plays the file with XODK's video player (§4), stopping at a button press (XODK's gamepad events), then quick-reboots
   (`HalReturnToFirmware(HalQuickRebootRoutine)`). Started from a dashboard it does the same, and the dashboard comes back.
 - **Why an app** (and not the kernel or an extension):
   - In the kernel the decoder would take most of the 60 KB still free in the 256 KB image, could stop a boot with any bug, and would need a flash to update.
@@ -124,7 +124,7 @@ OXOS's apps move from nxdk to XODK).
     the 500 ms lead-in the player then asked for (user, 2026-11-17: the HDMI adapter "takes a little bit to wake up" after a mode change): two black
     flashes, from the kernel's splash to the player's and from that to the video. **Checked:** the 1.6 at 480p over HDMI, captured at 10 frames a second:
     the splash runs into the video without a black frame or the signal dropping.
-- **Skip:** a button on any controller (SDL3's gamepad events), asked between frames.
+- **Skip:** a button on any controller (XODK's gamepad events; a trigger pulled or a stick pushed is no button), asked between frames.
 - **The end:** the player quick-reboots with the kernel's `HalReturnToFirmware(2)`, whose shutdown notifications stop XODK's USB host, sound and GPU first.
 - **Log:** `boot video: C:\OXOS\boot_videos\oxos_boot_video.mpg: played to its end` (`stopped`, `missing, empty, too large or unreadable`, `no MPEG-1 or
   MPEG-2 video in it`) on the debug serial port (DbgPrint); the boot video test checks this wording.

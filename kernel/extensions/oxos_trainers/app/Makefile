@@ -1,4 +1,4 @@
-# oxos_trainers.xbe, Universal Trainers' menu (XODK + SDL3, tools/xodk_app.mk; spec/oxos_internal/37 §5): builds
+# oxos_trainers.xbe, Universal Trainers' menu (XODK's widgets in OXOS's theme, tools/xodk_app.mk; spec/oxos_internal/37 §4a): builds
 # build/kernel/extensions/oxos_trainers/app/xbox/default.xbe, which make -C kernel extensions copies beside oxos_trainers.xos. Its logo header is generated from
 # assets/oxos_trainers_logo.svg (tools/svg_splash.py).
 OXOS_TRAINERS_GENERATED := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))../../../../build/kernel/extensions/oxos_trainers/app/generated)

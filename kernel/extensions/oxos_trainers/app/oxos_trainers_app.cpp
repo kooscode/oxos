@@ -1,29 +1,34 @@
-// oxos_trainers.xbe: Universal Trainers' menu (XODK + SDL3, spec/oxos_internal/37 §5). oxos_trainers.xos starts it in place of a game that has a trainer
+// oxos_trainers.xbe: Universal Trainers' menu (XODK, spec/oxos_internal/37 §4a). oxos_trainers.xos starts it in place of a game that has a trainer
 // (oxos_title_redirect), with the launch data page the game was started with. It shows the game (its title image and name), its trainer, and a switch for the
 // trainer and for each cheat, with the buttons of the cheats switched during the game (their "N keys" lines). Start Game is selected at the start, so A starts
 // the game with the settings as they are. Changed switches are written to the game's section of C:\OXOS\extensions\oxos_trainers.ini first; then the page is
 // put back and the game started through it, a launch oxos_trainers.xos lets through, and the trainer runs as the section says.
 //
-// The logo is assets/oxos_trainers_logo.svg, drawn by the kernel's vector renderer (shared/graphics/vector_renderer.cpp); everything else is drawn with SDL's
-// renderer every frame, text in SDL's debug font.
+// Drawn with XODK's widgets (<xodk/ui/ui.hpp>) in OXOS's theme (apps/oxos_theme): the background, panels, buttons, the cheats' list, badges, hints,
+// dialogs and the launch animation are the widgets'; the logo is assets/oxos_trainers_logo.svg, drawn by the kernel's vector renderer
+// (shared/graphics/vector_renderer.cpp) into canvas textures; the reticle, the "+N" badge and the incompatible band are the menu's own drawing.
 #include <oxos_kernel.h>
+#include <xodk/graphics/canvas.hpp>
+#include <xodk/input/gamepad.hpp>
 #include <xodk/title/title.hpp>
+#include <xodk/ui/ui.hpp>
 
+#include "../../../../apps/oxos_theme/oxos_theme.hpp"
 #include "../trainer_file.h"
 #include "oxos_trainers_logo.h" // generated from assets/oxos_trainers_logo.svg (Makefile)
-#include "sdl_screen.h"
 #include <graphics/vector_renderer.h>
 
 #include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <numbers>
 #include <string>
+#include <strings.h>
 #include <vector>
 
 namespace {
-
-constexpr int WIDTH = sdl_screen::WIDTH;
-constexpr int HEIGHT = sdl_screen::HEIGHT;
 
 // --- Files: \Device\... paths
 
@@ -98,7 +103,7 @@ std::string MakePlainText(const char *text, std::size_t length) {
 }
 
 bool SameText(const std::string &a, const char *b) {
-    return SDL_strcasecmp(a.c_str(), b) == 0;
+    return strcasecmp(a.c_str(), b) == 0;
 }
 
 // --- The game: the launch data page it was started with
@@ -128,13 +133,13 @@ bool ReadLaunchPage() {
     if (folderEnd)
         *folderEnd = '\\';
     std::size_t length = std::strlen(GamePath), own = std::strlen(OWN_NAME);
-    return length < own || SDL_strcasecmp(GamePath + length - own, OWN_NAME) != 0; // a dashboard started the menu itself
+    return length < own || strcasecmp(GamePath + length - own, OWN_NAME) != 0; // a dashboard started the menu itself
 }
 
 // Starts the game as it was started before this menu: its launch data page as the launcher wrote it (the kernel's "already tried" flag cleared) and a quick
 // reboot, as a dashboard starts a title. Without a game, the dashboard.
 [[noreturn]] void StartGame(bool haveGame) {
-    sdl_screen::Close();
+    xodk::ui::Close();
     if (!haveGame)
         xodk::title::LaunchDashboard(xodk::title::DashboardPage::MAIN);
     if (!LaunchDataPage)
@@ -142,10 +147,7 @@ bool ReadLaunchPage() {
     std::memcpy(LaunchDataPage, &SavedPage, sizeof(SavedPage));
     static_cast<LAUNCH_DATA_PAGE *>(LaunchDataPage)->Flags = 0;
     MmPersistContiguousMemory(LaunchDataPage, sizeof(LAUNCH_DATA_PAGE), TRUE);
-    HalReturnToFirmware(HalQuickRebootRoutine);
-    for (;;) {
-        // the quick reboot does not return
-    }
+    xodk::title::QuickReboot(); // runs XODK's exit steps, leaves the page as written here
 }
 
 // --- The game's XBE: its title ID, name and title image
@@ -221,17 +223,17 @@ constexpr ULONG FORMAT_LINEAR_A8R8G8B8 = 0x12, FORMAT_LINEAR_X8R8G8B8 = 0x1E;
 
 struct PICTURE {
     int Width = 0, Height = 0;
-    std::vector<Uint32> Pixels; // ARGB8888, row by row
+    std::vector<uint32_t> Pixels; // ARGB8888, row by row
 };
 
-Uint32 Expand565(unsigned c) {
+uint32_t Expand565(unsigned c) {
     unsigned r = (c >> 11) & 31, g = (c >> 5) & 63, b = c & 31;
     return 0xFF000000u | ((r << 3 | r >> 2) << 16) | ((g << 2 | g >> 4) << 8) | (b << 3 | b >> 2);
 }
 
 // a weighted mix of two ARGB colours, wa:wb
-Uint32 MixColours(Uint32 a, Uint32 b, unsigned wa, unsigned wb) {
-    Uint32 out = 0;
+uint32_t MixColours(uint32_t a, uint32_t b, unsigned wa, unsigned wb) {
+    uint32_t out = 0;
     for (int shift = 0; shift < 32; shift += 8)
         out |= ((((a >> shift) & 0xFF) * wa + ((b >> shift) & 0xFF) * wb) / (wa + wb)) << shift;
     return out;
@@ -257,7 +259,7 @@ ULONG FindSwizzledIndex(ULONG x, ULONG y, ULONG width, ULONG height) {
 void DecodeBlock(const unsigned char *block, ULONG format, PICTURE &picture, int x, int y) {
     const unsigned char *colour = format == FORMAT_DXT1 ? block : block + 8;
     unsigned c0 = colour[0] | colour[1] << 8, c1 = colour[2] | colour[3] << 8;
-    Uint32 palette[4] = {Expand565(c0), Expand565(c1), 0, 0};
+    uint32_t palette[4] = {Expand565(c0), Expand565(c1), 0, 0};
     if (format != FORMAT_DXT1 || c0 > c1) {
         palette[2] = MixColours(palette[0], palette[1], 2, 1);
         palette[3] = MixColours(palette[0], palette[1], 1, 2);
@@ -280,7 +282,7 @@ void DecodeBlock(const unsigned char *block, ULONG format, PICTURE &picture, int
     for (int i = 7; i >= 2; i--)
         alphaBits = alphaBits << 8 | block[i];
     for (int i = 0; i < 16; i++) {
-        Uint32 pixel = palette[(indexes >> (2 * i)) & 3];
+        uint32_t pixel = palette[(indexes >> (2 * i)) & 3];
         if (format == FORMAT_DXT3) {
             unsigned a = (block[i / 2] >> (4 * (i & 1))) & 15;
             pixel = (pixel & 0xFFFFFF) | (a * 17) << 24;
@@ -325,7 +327,7 @@ bool DecodeTitleImage(const std::string &xpr, PICTURE &picture) {
     for (ULONG y = 0; y < height; y++) {
         for (ULONG x = 0; x < width; x++) {
             ULONG at = swizzled ? FindSwizzledIndex(x, y, width, height) : y * width + x;
-            Uint32 pixel;
+            uint32_t pixel;
             std::memcpy(&pixel, pixels + 4 * at, 4);
             picture.Pixels[y * width + x] = opaque ? pixel | 0xFF000000u : pixel;
         }
@@ -407,7 +409,7 @@ bool ReadSection(ULONG titleId) {
         if (start < stop && IniText[start] == '[') {
             if (found)
                 break;
-            inside = SDL_strncasecmp(IniText.c_str() + start, name, std::strlen(name)) == 0;
+            inside = strncasecmp(IniText.c_str() + start, name, std::strlen(name)) == 0;
             found = inside;
             if (inside)
                 SectionEnd = end;
@@ -533,7 +535,7 @@ struct CHOICE {
 
 // The number N of a line "trainer N", or 0.
 unsigned TrainerLineNumber(const std::string &key) {
-    if (key.size() < 9 || SDL_strncasecmp(key.c_str(), "trainer", 7) != 0 || !IsBlank(key[7]))
+    if (key.size() < 9 || strncasecmp(key.c_str(), "trainer", 7) != 0 || !IsBlank(key[7]))
         return 0;
     char *end;
     unsigned long number = std::strtoul(key.c_str() + 8, &end, 10);
@@ -551,14 +553,14 @@ std::vector<CHOICE> ReadChoices(const std::string &current) {
         CHOICE choice;
         choice.File = fields[0];
         for (std::size_t i = 1; i < fields.size(); i++) {
-            if (SDL_strncasecmp(fields[i].c_str(), "build ", 6) == 0) {
+            if (strncasecmp(fields[i].c_str(), "build ", 6) == 0) {
                 for (const std::string &build : SplitText(fields[i].substr(6), ' ')) {
                     char *end;
                     ULONG timestamp = std::strtoul(build.c_str(), &end, 16);
                     if (*end == '\0')
                         choice.Builds.push_back(timestamp);
                 }
-            } else if (SDL_strncasecmp(fields[i].c_str(), "keys ", 5) == 0) {
+            } else if (strncasecmp(fields[i].c_str(), "keys ", 5) == 0) {
                 for (const std::string &cheat : SplitText(fields[i].substr(5), ';')) {
                     std::size_t colon = cheat.find(':');
                     unsigned long number = std::strtoul(cheat.c_str(), nullptr, 10);
@@ -865,7 +867,7 @@ void ReadScannedIni(SCAN &scan) {
         while (start < end && IsBlank(text[start]))
             start++;
         char first = start < end ? text[start] : '\n';
-        bool trainerLine = (first == 't' || first == 'T') && end - start > 7 && SDL_strncasecmp(text + start, "trainer", 7) == 0;
+        bool trainerLine = (first == 't' || first == 'T') && end - start > 7 && strncasecmp(text + start, "trainer", 7) == 0;
         if (first == '[') {
             const char *close = static_cast<const char *>(std::memchr(text + start, ']', end - start));
             if (close) {
@@ -1105,218 +1107,47 @@ bool ScanTrainers(void (*showProgress)(std::size_t done, std::size_t total)) {
     return written;
 }
 
-// --- Drawing: shapes, glows and text on SDL's renderer
+// --- Drawing: XODK's widgets in OXOS's theme
 
-SDL_Renderer *Renderer; // sdl_screen's, once it is open
+namespace canvas = xodk::graphics::canvas;
+namespace gamepad = xodk::input::gamepad;
+namespace ui = xodk::ui;
+using ui::Blend;
+using ui::Colour;
+using ui::Rect;
 
-SDL_FColor MakeColour(Uint32 rgb, float alpha = 1.0f) {
-    return {((rgb >> 16) & 0xFF) / 255.0f, ((rgb >> 8) & 0xFF) / 255.0f, (rgb & 0xFF) / 255.0f, alpha};
-}
+constexpr float HEIGHT = 480; // the widgets' screen is 480 units tall, 640 or 854 wide (ui::GetScreenArea)
+constexpr float PI = std::numbers::pi_v<float>;
 
-SDL_FColor FadeColour(SDL_FColor colour, float alpha) {
-    colour.a *= alpha;
-    return colour;
-}
-
-// The OXOS palette (kernel/splash/oxos_splash.svg).
-const SDL_FColor GREEN = MakeColour(0x8BE31F), LIGHT_GREEN = MakeColour(0xC9F58A), PALE_GREEN = MakeColour(0xF4FFE6), DARK_GREEN = MakeColour(0x3C7A0C);
-const SDL_FColor DEEP_GREEN = MakeColour(0x0B1F04), METAL = MakeColour(0x5E6B58), TEXT = MakeColour(0xE6F2DE), DIM_TEXT = MakeColour(0x8FA58A);
-const SDL_FColor AMBER = MakeColour(0xFFC23D);
-
-float SmoothStep(float t) {
-    t = std::clamp(t, 0.0f, 1.0f);
-    return t * t * (3 - 2 * t);
-}
-
-void DrawTriangles(const std::vector<SDL_Vertex> &vertices, const std::vector<int> &indexes, SDL_BlendMode blend) {
-    SDL_SetRenderDrawBlendMode(Renderer, blend);
-    SDL_RenderGeometry(Renderer, nullptr, vertices.data(), static_cast<int>(vertices.size()), indexes.data(), static_cast<int>(indexes.size()));
-}
-
-// A rectangle with a colour at each corner (top left, top right, bottom right, bottom left).
-void FillCorners(float x, float y, float w, float h, SDL_FColor tl, SDL_FColor tr, SDL_FColor br, SDL_FColor bl, SDL_BlendMode blend = SDL_BLENDMODE_BLEND) {
-    DrawTriangles({{{x, y}, tl, {}}, {{x + w, y}, tr, {}}, {{x + w, y + h}, br, {}}, {{x, y + h}, bl, {}}}, {0, 1, 2, 0, 2, 3}, blend);
-}
-
-void FillDown(float x, float y, float w, float h, SDL_FColor top, SDL_FColor bottom, SDL_BlendMode blend = SDL_BLENDMODE_BLEND) {
-    FillCorners(x, y, w, h, top, top, bottom, bottom, blend);
-}
-
-void FillAcross(float x, float y, float w, float h, SDL_FColor left, SDL_FColor right, SDL_BlendMode blend = SDL_BLENDMODE_BLEND) {
-    FillCorners(x, y, w, h, left, right, right, left, blend);
-}
-
-// The outline of a rectangle with corners of radius r, clockwise from the top left.
-std::vector<SDL_FPoint> MakeRoundedOutline(float x, float y, float w, float h, float r) {
-    constexpr int STEPS = 5;
-    r = std::min({r, w / 2, h / 2});
-    const SDL_FPoint centres[4] = {{x + w - r, y + r}, {x + w - r, y + h - r}, {x + r, y + h - r}, {x + r, y + r}};
-    std::vector<SDL_FPoint> points;
-    for (int corner = 0; corner < 4; corner++) {
-        for (int i = 0; i <= STEPS; i++) {
-            float angle = (corner - 1 + static_cast<float>(i) / STEPS) * SDL_PI_F / 2;
-            points.push_back({centres[corner].x + r * SDL_cosf(angle), centres[corner].y + r * SDL_sinf(angle)});
-        }
-    }
-    return points;
-}
-
-// A convex outline filled, a colour at its top and one at its bottom.
-void FillOutline(const std::vector<SDL_FPoint> &points, SDL_FColor top, SDL_FColor bottom, SDL_BlendMode blend = SDL_BLENDMODE_BLEND) {
-    float minY = points[0].y, maxY = points[0].y;
-    for (const SDL_FPoint &p : points) {
-        minY = std::min(minY, p.y);
-        maxY = std::max(maxY, p.y);
-    }
-    std::vector<SDL_Vertex> vertices;
+// A ring's arc from angle a0 to a1 (radians), width wide, added to what is under it: the reticle's.
+void StrokeArc(float cx, float cy, float r, float width, float a0, float a1, Colour colour) {
+    int steps = std::max(2, static_cast<int>((a1 - a0) * r / 4));
+    std::vector<canvas::Vertex> vertices;
     std::vector<int> indexes;
-    for (const SDL_FPoint &p : points) {
-        float t = maxY > minY ? (p.y - minY) / (maxY - minY) : 0;
-        SDL_FColor colour{top.r + (bottom.r - top.r) * t, top.g + (bottom.g - top.g) * t, top.b + (bottom.b - top.b) * t, top.a + (bottom.a - top.a) * t};
-        vertices.push_back({p, colour, {}});
-    }
-    for (int i = 1; i + 1 < static_cast<int>(points.size()); i++) {
-        indexes.push_back(0);
-        indexes.push_back(i);
-        indexes.push_back(i + 1);
-    }
-    DrawTriangles(vertices, indexes, blend);
-}
-
-// A band of the given width along a closed outline, inside it.
-void StrokeOutline(const std::vector<SDL_FPoint> &outer, const std::vector<SDL_FPoint> &inner, SDL_FColor colour, SDL_BlendMode blend = SDL_BLENDMODE_BLEND) {
-    std::vector<SDL_Vertex> vertices;
-    std::vector<int> indexes;
-    int n = static_cast<int>(outer.size());
-    for (int i = 0; i < n; i++) {
-        vertices.push_back({outer[i], colour, {}});
-        vertices.push_back({inner[i], colour, {}});
-    }
-    for (int i = 0; i < n; i++) {
-        int a = 2 * i, b = 2 * ((i + 1) % n);
-        indexes.insert(indexes.end(), {a, a + 1, b, b, a + 1, b + 1});
-    }
-    DrawTriangles(vertices, indexes, blend);
-}
-
-void FillRounded(float x, float y, float w, float h, float r, SDL_FColor top, SDL_FColor bottom, SDL_BlendMode blend = SDL_BLENDMODE_BLEND) {
-    FillOutline(MakeRoundedOutline(x, y, w, h, r), top, bottom, blend);
-}
-
-void StrokeRounded(float x, float y, float w, float h, float r, float width, SDL_FColor colour, SDL_BlendMode blend = SDL_BLENDMODE_BLEND) {
-    std::vector<SDL_FPoint> inner = MakeRoundedOutline(x + width, y + width, w - 2 * width, h - 2 * width, std::max(0.0f, r - width));
-    StrokeOutline(MakeRoundedOutline(x, y, w, h, r), inner, colour, blend);
-}
-
-// A soft light around a rounded rectangle: rings fading outwards, added to what is there.
-void DrawGlow(float x, float y, float w, float h, float r, SDL_FColor colour, float spread) {
-    constexpr int RINGS = 6;
-    for (int i = 0; i < RINGS; i++) {
-        float d = spread * i / RINGS, step = spread / RINGS;
-        float out = d + step;
-        StrokeRounded(x - out, y - out, w + 2 * out, h + 2 * out, r + out, step, FadeColour(colour, 1.0f - static_cast<float>(i) / RINGS), SDL_BLENDMODE_ADD);
-    }
-}
-
-// An arc of a ring from angle a0 to a1 (radians, clockwise from the right).
-void StrokeArc(float cx, float cy, float r, float width, float a0, float a1, SDL_FColor colour, SDL_BlendMode blend = SDL_BLENDMODE_ADD) {
-    std::vector<SDL_Vertex> vertices;
-    std::vector<int> indexes;
-    int steps = std::max(2, static_cast<int>((a1 - a0) * r / 6));
     for (int i = 0; i <= steps; i++) {
-        float a = a0 + (a1 - a0) * i / steps, c = SDL_cosf(a), s = SDL_sinf(a);
-        vertices.push_back({{cx + r * c, cy + r * s}, colour, {}});
-        vertices.push_back({{cx + (r - width) * c, cy + (r - width) * s}, colour, {}});
+        float a = a0 + (a1 - a0) * static_cast<float>(i) / static_cast<float>(steps), c = std::cos(a), s = std::sin(a);
+        vertices.push_back({{cx + (r + width / 2) * c, cy + (r + width / 2) * s}, colour, {}});
+        vertices.push_back({{cx + (r - width / 2) * c, cy + (r - width / 2) * s}, colour, {}});
         if (i) {
             int k = 2 * i;
             indexes.insert(indexes.end(), {k - 2, k - 1, k, k, k - 1, k + 1});
         }
     }
-    DrawTriangles(vertices, indexes, blend);
+    canvas::DrawGeometry(nullptr, vertices.data(), static_cast<int>(vertices.size()), indexes.data(), static_cast<int>(indexes.size()), Blend::ADD);
 }
 
-void FillCircle(float cx, float cy, float r, SDL_FColor colour, SDL_BlendMode blend = SDL_BLENDMODE_BLEND) {
-    std::vector<SDL_FPoint> points;
-    for (int i = 0; i < 24; i++)
-        points.push_back({cx + r * SDL_cosf(i * SDL_PI_F / 12), cy + r * SDL_sinf(i * SDL_PI_F / 12)});
-    FillOutline(points, colour, colour, blend);
-}
-
-// Text in SDL's debug font: 8x8 characters, drawn scale times as large.
-float MeasureText(const std::string &text, float scale) {
-    return text.size() * 8 * scale;
-}
-
-void DrawText(float x, float y, float scale, SDL_FColor colour, const std::string &text) {
-    // The render scale scales the clip rectangle too: it is set again in the scaled coordinates, and put back.
-    SDL_Rect clip;
-    bool clipped = SDL_RenderClipEnabled(Renderer) && SDL_GetRenderClipRect(Renderer, &clip);
-    SDL_SetRenderScale(Renderer, scale, scale);
-    if (clipped) {
-        SDL_Rect scaled{static_cast<int>(clip.x / scale), static_cast<int>(clip.y / scale), static_cast<int>(clip.w / scale), static_cast<int>(clip.h / scale)};
-        SDL_SetRenderClipRect(Renderer, &scaled);
-    }
-    SDL_SetRenderDrawColorFloat(Renderer, colour.r, colour.g, colour.b, colour.a);
-    SDL_RenderDebugText(Renderer, x / scale, y / scale, text.c_str());
-    SDL_SetRenderScale(Renderer, 1, 1);
-    if (clipped)
-        SDL_SetRenderClipRect(Renderer, &clip);
-}
-
-// Text with a dark shadow under it, readable over anything.
-void DrawShadowedText(float x, float y, float scale, SDL_FColor colour, const std::string &text) {
-    DrawText(x + scale, y + scale, scale, MakeColour(0x000000, 0.8f * colour.a), text);
-    DrawText(x, y, scale, colour, text);
-}
-
-// Text with a green halo: the text drawn faintly around itself, then over it.
-void DrawGlowingText(float x, float y, float scale, SDL_FColor colour, SDL_FColor halo, const std::string &text) {
-    for (int dx = -1; dx <= 1; dx++) {
-        for (int dy = -1; dy <= 1; dy++)
-            DrawText(x + dx * scale, y + dy * scale, scale, halo, text);
-    }
-    DrawText(x, y, scale, colour, text);
-}
-
-void DrawCentredText(float y, float scale, SDL_FColor colour, const std::string &text) {
-    DrawShadowedText((WIDTH - MeasureText(text, scale)) / 2, y, scale, colour, text);
-}
-
-// At most chars characters of text; longer text ends in "..".
-std::string ShortenText(const std::string &text, std::size_t chars) {
-    return text.size() <= chars ? text : text.substr(0, chars - 2) + "..";
-}
-
-// Text broken into lines of at most chars characters, at spaces where it can be.
-std::vector<std::string> WrapText(const std::string &text, std::size_t chars) {
-    std::vector<std::string> lines;
-    std::string rest = text;
-    while (rest.size() > chars) {
-        std::size_t space = rest.rfind(' ', chars);
-        std::size_t cut = space == std::string::npos || space == 0 ? chars : space;
-        lines.push_back(rest.substr(0, cut));
-        rest = rest.substr(cut + (cut == space ? 1 : 0));
-    }
-    if (!rest.empty())
-        lines.push_back(rest);
-    return lines;
-}
-
-SDL_Texture *MakeTexture(const PICTURE &picture, SDL_BlendMode blend) {
-    SDL_Texture *texture = SDL_CreateTexture(Renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, picture.Width, picture.Height);
-    if (texture) {
-        SDL_UpdateTexture(texture, nullptr, picture.Pixels.data(), picture.Width * 4);
-        SDL_SetTextureBlendMode(texture, blend);
-        SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_LINEAR);
-    }
-    return texture;
+// STOPGAP until XODK's button glyphs have the D-pad's directions: a small triangle pointing left (direction -1) or right (1), its point at x.
+void DrawArrow(float x, float y, int direction, Colour colour) {
+    float back = x - 7.0f * static_cast<float>(direction);
+    ui::FillPolygon({{x, y + 5}, {back, y}, {back, y + 10}}, colour, colour);
 }
 
 // --- The logo: assets/oxos_trainers_logo.svg's two pictures (the X in metal, then green), the top LOGO_HEIGHT rows of the 640x480 scene
 
+constexpr float LOGO_WIDTH = 640;
 constexpr int LOGO_HEIGHT = 104;
 
-SDL_Texture *LogoStart, *LogoEnd; // the logo's two pictures, added to what is under them
+canvas::Texture *LogoStart, *LogoEnd; // the logo's two pictures, added to what is under them
 
 void MakeLogo() {
     namespace vr = oxos::graphics::vector_renderer;
@@ -1324,153 +1155,65 @@ void MakeLogo() {
     if (vr::Check(OXOS_TRAINERS_LOGO_SCENE, sizeof(OXOS_TRAINERS_LOGO_SCENE), &scratchBytes))
         return;
     std::vector<unsigned> scratch(scratchBytes / 4 + 1), frame(vr::W * vr::H);
-    PICTURE picture;
-    picture.Width = vr::W;
-    picture.Height = LOGO_HEIGHT;
-    picture.Pixels.resize(vr::W * LOGO_HEIGHT);
+    std::vector<uint32_t> picture(vr::W * LOGO_HEIGHT);
     for (vr::Phase phase : {vr::START, vr::END}) {
         vr::Render(OXOS_TRAINERS_LOGO_SCENE, sizeof(OXOS_TRAINERS_LOGO_SCENE), phase, frame.data(), scratch.data());
-        for (std::size_t i = 0; i < picture.Pixels.size(); i++)
-            picture.Pixels[i] = frame[i] | 0xFF000000u;
-        (phase == vr::START ? LogoStart : LogoEnd) = MakeTexture(picture, SDL_BLENDMODE_ADD);
+        for (std::size_t i = 0; i < picture.size(); i++)
+            picture[i] = frame[i] | 0xFF000000u;
+        (phase == vr::START ? LogoStart : LogoEnd) = canvas::CreateTexture(vr::W, LOGO_HEIGHT, picture.data(), canvas::Filter::LINEAR);
     }
 }
 
 // The logo at the top: the metal X fades in, turns green (as the boot splash does), then breathes.
-void DrawLogo(float t) {
-    SDL_FRect where{0, 2, static_cast<float>(WIDTH), static_cast<float>(LOGO_HEIGHT)};
-    float fadeIn = SmoothStep(t / 0.5f), toGreen = SmoothStep((t - 0.5f) / 1.0f);
-    if (LogoStart && toGreen < 1) {
-        SDL_SetTextureAlphaModFloat(LogoStart, fadeIn * (1 - toGreen));
-        SDL_RenderTexture(Renderer, LogoStart, nullptr, &where);
-    }
+void DrawLogo() {
+    float t = ui::GetTime(), fadeIn = ui::SmoothStep(t / 0.5f), toGreen = ui::SmoothStep((t - 0.5f) / 1.0f);
+    Rect where{(ui::GetScreenArea().w - LOGO_WIDTH) / 2, 2, LOGO_WIDTH, static_cast<float>(LOGO_HEIGHT)};
+    if (LogoStart && toGreen < 1)
+        canvas::DrawTexture(LogoStart, where, Colour{1, 1, 1, fadeIn * (1 - toGreen)}, Blend::ADD);
     if (LogoEnd && toGreen > 0) {
-        float breath = t > 1.5f ? 0.12f * (1 + SDL_sinf((t - 1.5f) * 2.2f)) : 0;
-        SDL_SetTextureAlphaModFloat(LogoEnd, std::min(1.0f, toGreen + breath));
-        SDL_RenderTexture(Renderer, LogoEnd, nullptr, &where);
-        if (breath > 0) {
-            SDL_SetTextureAlphaModFloat(LogoEnd, breath);
-            SDL_RenderTexture(Renderer, LogoEnd, nullptr, &where);
-        }
+        float breath = t > 1.5f ? 0.12f * (1 + std::sin((t - 1.5f) * 2.2f)) : 0;
+        canvas::DrawTexture(LogoEnd, where, Colour{1, 1, 1, std::min(1.0f, toGreen + breath)}, Blend::ADD);
+        if (breath > 0)
+            canvas::DrawTexture(LogoEnd, where, Colour{1, 1, 1, breath}, Blend::ADD);
     }
-}
-
-// --- The background: a dark green gradient, a perspective grid sliding towards the viewer, rising sparks and scanlines
-
-constexpr int SPARKS = 48;
-
-struct SPARK {
-    float X, Y, Speed, Size, Phase;
-};
-
-SPARK Sparks[SPARKS]; // where each spark is, moving up
-
-void MakeSparks() {
-    for (SPARK &spark : Sparks)
-        spark = {SDL_randf() * WIDTH, SDL_randf() * HEIGHT, 8 + SDL_randf() * 22, 1 + SDL_randf() * 1.6f, SDL_randf() * 6.28f};
-}
-
-void DrawBackground(float t, float dt) {
-    FillDown(0, 0, WIDTH, HEIGHT, MakeColour(0x010402), MakeColour(0x061A0B), SDL_BLENDMODE_NONE);
-    // The grid: from the horizon (y 250) to the bottom; lines towards the vanishing point, cross lines closer together far away.
-    constexpr float HORIZON = 250, VANISH_X = WIDTH / 2.0f;
-    for (int i = -12; i <= 12; i++) {
-        float bottomX = VANISH_X + i * 70.0f;
-        SDL_SetRenderDrawBlendMode(Renderer, SDL_BLENDMODE_ADD);
-        SDL_SetRenderDrawColorFloat(Renderer, GREEN.r, GREEN.g, GREEN.b, 0.07f);
-        SDL_RenderLine(Renderer, VANISH_X + i * 6.0f, HORIZON, bottomX, HEIGHT);
-    }
-    float slide = SDL_fmodf(t * 0.35f, 1.0f);
-    for (int i = 0; i < 14; i++) {
-        float d = (i + slide) / 14.0f, y = HORIZON + (HEIGHT - HORIZON) * d * d;
-        SDL_SetRenderDrawColorFloat(Renderer, GREEN.r, GREEN.g, GREEN.b, 0.10f * d);
-        SDL_RenderLine(Renderer, 0, y, WIDTH, y);
-    }
-    FillDown(0, HORIZON - 30, WIDTH, 60, MakeColour(0x8BE31F, 0), MakeColour(0x8BE31F, 0.05f), SDL_BLENDMODE_ADD);
-    for (SPARK &spark : Sparks) {
-        spark.Y -= spark.Speed * dt;
-        if (spark.Y < -4) {
-            spark.Y = HEIGHT + 4;
-            spark.X = SDL_randf() * WIDTH;
-        }
-        float twinkle = 0.35f + 0.35f * SDL_sinf(t * 2.5f + spark.Phase);
-        FillCircle(spark.X, spark.Y, spark.Size, FadeColour(LIGHT_GREEN, twinkle * 0.5f), SDL_BLENDMODE_ADD);
-    }
-}
-
-void DrawScanlines() {
-    static std::vector<SDL_FRect> lines;
-    if (lines.empty()) {
-        for (int y = 0; y < HEIGHT; y += 3)
-            lines.push_back({0, static_cast<float>(y), static_cast<float>(WIDTH), 1});
-    }
-    SDL_SetRenderDrawBlendMode(Renderer, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColorFloat(Renderer, 0, 0, 0, 0.18f);
-    SDL_RenderFillRects(Renderer, lines.data(), static_cast<int>(lines.size()));
-    // A vignette: the corners darker.
-    FillAcross(0, 0, 60, HEIGHT, MakeColour(0, 0.55f), MakeColour(0, 0));
-    FillAcross(WIDTH - 60, 0, 60, HEIGHT, MakeColour(0, 0), MakeColour(0, 0.55f));
-}
-
-// --- Controller button glyphs for the hints
-
-void DrawButton(float x, float y, const char *label, SDL_FColor colour) {
-    FillCircle(x + 9, y + 9, 10, FadeColour(colour, 0.25f), SDL_BLENDMODE_ADD);
-    FillCircle(x + 9, y + 9, 9, colour);
-    FillCircle(x + 9, y + 7, 6, MakeColour(0xFFFFFF, 0.25f));
-    DrawText(x + 9 - 4 * std::strlen(label), y + 5, 1, MakeColour(0x000000), label);
-}
-
-// A small triangle pointing left (direction -1) or right (1), its point at x.
-void DrawArrow(float x, float y, int direction, SDL_FColor colour) {
-    std::vector<SDL_FPoint> arrow = {{x, y + 5}, {x - 7.0f * direction, y}, {x - 7.0f * direction, y + 10}};
-    FillOutline(arrow, colour, colour);
-}
-
-// START or BACK: a small grey pill with the button's name. Returns its width.
-float DrawPillButton(float x, float y, const char *label) {
-    float w = MeasureText(label, 1) + 8;
-    FillRounded(x, y + 2, w, 15, 7, MakeColour(0xD8D8D8), MakeColour(0x8A8A8A));
-    DrawText(x + 4, y + 6, 1, MakeColour(0x101010), label);
-    return w;
 }
 
 // --- The menu
 
-constexpr float CARD_X = 22, CARD_Y = 136, CARD_W = 186, CARD_H = 306;
-constexpr float LIST_X = 220, LIST_Y = 136, LIST_W = 398, LIST_H = 306;
+constexpr float EDGE = 22; // the screen's edge to the card, and the list to the other edge
+constexpr float CARD_Y = 136, CARD_W = 186, CARD_H = 306, GAP = 12;
+constexpr float LIST_Y = 136, LIST_H = 306;
 constexpr float START_Y = LIST_Y + 12, START_H = 42;
 constexpr float TRAINER_Y = START_Y + START_H + 12, ROW_H = 26;
 constexpr float CHEATS_Y = TRAINER_Y + ROW_H + 26; // the first cheat row
 constexpr int MOST_VISIBLE_CHEATS = 7; // one fewer when the trainer has in-game keys: the keys strip takes the last row
 constexpr float IMAGE_SIZE = 128;
-constexpr float SWITCH_X = 318; // the switches, from the list's inner edge
+constexpr float SWITCH_W = 44, SWITCH_H = 18;
+constexpr float SWITCH_FROM_END = 56; // the switches, from the list's inner end
+constexpr float HINTS_Y = HEIGHT - 32;
 
 enum ITEM { START_ITEM = 0, TRAINER_ITEM = 1, FIRST_CHEAT = 2 };
 
 struct MENU {
-    bool HaveGame = false, HaveTrainer = false;
+    bool HaveGame = false;         // the menu was started for a game (the launch data page names one)
+    bool HaveTrainer = false;      // the game has a trainer that could be read
     bool HaveSection = false;      // the ini has the game's section (the scan removes it when all the game's trainers were deleted)
     const char *Problem = nullptr; // why there is no trainer to set (the screen says so; A starts the game)
-    GAME Game;
-    TRAINER Trainer;
-    bool Enabled = false;
-    std::vector<bool> On;
-    std::vector<KEYS> Keys;      // each cheat's in-game keys: combinations of buttons
-    bool HaveKeys = false;       // some cheat has them
-    std::vector<CHOICE> Choices; // the title's trainers, LEFT and RIGHT switch between them
-    int Choice = 0;              // the one shown
-    int SavedChoice = 0;         // the one the section names (trainer =)
-    bool Changed = false;
-    int Selected = START_ITEM;
-    float SelectedY = START_Y; // the selection bar, sliding to the selected row
-    float Scroll = 0, TargetScroll = 0;
-    float SelectedSince = 0; // when the selection last moved (the marquee starts again)
-    PICTURE Picture;              // the title image, decoded
-    SDL_Texture *Image = nullptr; // and as a texture, once SDL runs
-    float StartingAt = -1; // when Start Game (or BACK) was chosen (the screen flashes and fades), or -1
-    bool Leaving = false;  // BACK was pressed: the dashboard follows the fade instead of the game, and nothing is saved
-    bool Saved = true;
+    GAME Game;                     // the game's name, title ID, build and title image, from its XBE
+    TRAINER Trainer;               // the trainer shown: its name, author, cheats and their defaults
+    bool Enabled = false;          // its TRAINER switch
+    std::vector<bool> On;          // each cheat's switch
+    std::vector<KEYS> Keys;        // each cheat's in-game keys: combinations of buttons
+    bool HaveKeys = false;         // some cheat has them
+    std::vector<CHOICE> Choices;   // the title's trainers, LEFT and RIGHT switch between them
+    int Choice = 0;                // the one shown
+    int SavedChoice = 0;           // the one the section names (trainer =)
+    bool Changed = false;          // a switch or the trainer was changed: Start Game saves the section
+    int Selected = START_ITEM;     // the selected row: Start Game, the trainer, or a cheat
+    ui::ListState CheatList;          // the cheats' list: its scroll, its selection bar, when its selection moved (the marquees)
+    PICTURE Picture;                  // the title image, decoded
+    canvas::Texture *Image = nullptr; // and as a texture, once the screen is open
+    bool Saved = true;                // the section was written, or did not need to be
 };
 
 MENU Menu; // everything the menu shows, and where it is
@@ -1482,14 +1225,6 @@ int CountVisibleCheats() {
 
 int CountItems() {
     return Menu.HaveTrainer ? FIRST_CHEAT + static_cast<int>(Menu.On.size()) : 1;
-}
-
-float FindItemY(int item) {
-    if (item == START_ITEM)
-        return START_Y;
-    if (item == TRAINER_ITEM)
-        return TRAINER_Y;
-    return CHEATS_Y + (item - FIRST_CHEAT) * ROW_H - Menu.Scroll;
 }
 
 // The menu's contents: the game from the launch data page, its section, its trainer, its title image.
@@ -1535,19 +1270,8 @@ void LoadMenu() {
     Menu.HaveKeys = HaveAnyKeys(Menu.Keys);
 }
 
-void Select(int item, float now) {
+void Select(int item) {
     Menu.Selected = std::clamp(item, 0, CountItems() - 1);
-    Menu.SelectedSince = now;
-    int cheat = Menu.Selected - FIRST_CHEAT;
-    if (cheat >= 0) {
-        float top = cheat * ROW_H;
-        if (top < Menu.TargetScroll)
-            Menu.TargetScroll = top;
-        if (top + ROW_H > Menu.TargetScroll + CountVisibleCheats() * ROW_H)
-            Menu.TargetScroll = top + ROW_H - CountVisibleCheats() * ROW_H;
-    } else {
-        Menu.TargetScroll = 0;
-    }
 }
 
 // The trainer is made for the running game's build (or for any build, or its build is not known).
@@ -1568,7 +1292,7 @@ bool IsTrainerOn() {
 
 // The next (step 1) or previous (-1) of the title's trainers, skipping files that cannot be read; each keeps its switches as set while the menu runs, and a
 // trainer shown for the first time starts with its own defaults.
-void SwitchTrainer(int step, float now) {
+void SwitchTrainer(int step) {
     int count = static_cast<int>(Menu.Choices.size());
     if (!Menu.HaveTrainer || count < 2)
         return;
@@ -1599,23 +1323,13 @@ void SwitchTrainer(int step, float now) {
     Menu.Keys = Menu.Choices[next].Keys;
     Menu.HaveKeys = HaveAnyKeys(Menu.Keys);
     Menu.Changed = true;
-    Menu.Scroll = Menu.TargetScroll = 0;
-    Select(std::min(Menu.Selected, static_cast<int>(FIRST_CHEAT)), now);
+    Menu.CheatList = {};
+    Select(std::min(Menu.Selected, static_cast<int>(FIRST_CHEAT)));
 }
 
-void Activate(float now) {
-    if (Menu.Selected == START_ITEM) {
-        Menu.StartingAt = now;
-        Menu.Leaving = false;
-        bool on = IsTrainerOn(), changed = Menu.Changed || on != Menu.Enabled;
-        if (changed && Menu.Choice != Menu.SavedChoice)
-            Menu.Saved = WriteOtherTrainer(on, Menu.Choices[Menu.Choice], Menu.On, Menu.Keys);
-        else if (changed)
-            Menu.Saved = WriteSection(on, Menu.On, Menu.Trainer);
-        Menu.Enabled = on;
-        return;
-    }
-    if (!CanSwitchOn())
+// A on the trainer's row or a cheat's: its switch flips (not for a trainer made for another build).
+void Toggle() {
+    if (!CanSwitchOn() || Menu.Selected == START_ITEM)
         return;
     if (Menu.Selected == TRAINER_ITEM)
         Menu.Enabled = !Menu.Enabled;
@@ -1624,107 +1338,110 @@ void Activate(float now) {
     Menu.Changed = true;
 }
 
-// A switch: a pill with a knob, green and to the right when on. Slides as it changes (position 0 = off, 1 = on).
-void DrawSwitch(float x, float y, float position, float dim) {
-    constexpr float W = 44, H = 18;
-    SDL_FColor track = FadeColour(position > 0.5f ? DARK_GREEN : MakeColour(0x1E261C), dim);
-    FillRounded(x, y, W, H, H / 2, FadeColour(track, 1), FadeColour(position > 0.5f ? GREEN : MakeColour(0x2C3829), dim));
-    StrokeRounded(x, y, W, H, H / 2, 1, FadeColour(position > 0.5f ? LIGHT_GREEN : METAL, 0.8f * dim));
-    float knobX = x + H / 2 + position * (W - H);
-    if (position > 0.5f)
-        FillCircle(knobX, y + H / 2, 12, FadeColour(GREEN, 0.25f * dim), SDL_BLENDMODE_ADD);
-    FillCircle(knobX, y + H / 2, H / 2 - 2, FadeColour(position > 0.5f ? PALE_GREEN : MakeColour(0x9AA894), dim));
-    DrawText(position > 0.5f ? x + 6 : x + W - 14, y + 5, 1, FadeColour(position > 0.5f ? DEEP_GREEN : MakeColour(0x0A0F09), dim), position > 0.5f ? "ON" : "");
+// STOPGAP until XODK has an on/off switch among its controls (it has radio buttons, choices and check boxes): a pill with a knob, in the accent and to
+// the right when on, "ON" on it then.
+void DrawSwitch(float x, float y, bool on, float dim) {
+    const ui::Theme &theme = ui::GetTheme();
+    Rect track{x, y, SWITCH_W, SWITCH_H};
+    ui::FillRounded(track, SWITCH_H / 2, ui::FadeColour(on ? theme.accentDark : theme.track, dim),
+                    ui::FadeColour(on ? theme.accent : ui::MakeColour(0x2C3829), dim));
+    ui::StrokeRounded(track, SWITCH_H / 2, 1, ui::FadeColour(on ? theme.accentLight : theme.metal, 0.8f * dim));
+    float knobX = x + SWITCH_H / 2 + (on ? SWITCH_W - SWITCH_H : 0);
+    if (on)
+        ui::FillCircle(knobX, y + SWITCH_H / 2, 12, ui::FadeColour(theme.accent, 0.25f * dim), Blend::ADD);
+    ui::FillCircle(knobX, y + SWITCH_H / 2, SWITCH_H / 2 - 2, ui::FadeColour(on ? theme.accentPale : ui::MakeColour(0x9AA894), dim));
+    if (on)
+        ui::DrawText(x + 6, y + 5, "ON", ui::FadeColour(theme.accentDeep, dim));
 }
 
-// The game card: the title image in a turning reticle, the trainer's badge (+N cheats) and its name, author and the title ID.
-void DrawCard(float t, float slide) {
-    float x = CARD_X - (1 - slide) * 240;
-    FillRounded(x, CARD_Y, CARD_W, CARD_H, 10, MakeColour(0x0B1A0E, 0.82f), MakeColour(0x030805, 0.9f));
-    StrokeRounded(x, CARD_Y, CARD_W, CARD_H, 10, 1, FadeColour(GREEN, 0.45f));
-    float cx = x + CARD_W / 2, cy = CARD_Y + 18 + IMAGE_SIZE / 2;
+// The panels: the game card at the left, the list at the right to the screen's other edge.
+Rect GetListRect() {
+    float x = EDGE + CARD_W + GAP;
+    return Rect{x, LIST_Y, ui::GetScreenArea().w - EDGE - x, LIST_H};
+}
+
+// The game card: the title image in a turning reticle, the trainer's badge (+N cheats) and its name, author and the title ID. slide: 0 off the screen's
+// left, 1 in place.
+void DrawCard(float slide) {
+    const ui::Theme &theme = ui::GetTheme();
+    float t = ui::GetTime();
+    Rect card{EDGE - (1 - slide) * 240, CARD_Y, CARD_W, CARD_H};
+    ui::DrawPanel(card);
+    float cx = card.x + CARD_W / 2, cy = CARD_Y + 18 + IMAGE_SIZE / 2;
     // The reticle: an outer ring in four arcs turning one way, an inner one the other way, tick marks.
     float spin = t * 0.6f;
-    for (int i = 0; i < 4; i++)
-        StrokeArc(cx, cy, 84, 2, spin + i * SDL_PI_F / 2 + 0.25f, spin + (i + 1) * SDL_PI_F / 2 - 0.25f, FadeColour(GREEN, 0.55f));
-    for (int i = 0; i < 3; i++)
-        StrokeArc(cx, cy, 78, 1, -spin * 1.6f + i * 2.094f, -spin * 1.6f + i * 2.094f + 1.2f, FadeColour(LIGHT_GREEN, 0.3f));
     for (int i = 0; i < 4; i++) {
-        float a = i * SDL_PI_F / 2;
-        SDL_SetRenderDrawBlendMode(Renderer, SDL_BLENDMODE_ADD);
-        SDL_SetRenderDrawColorFloat(Renderer, LIGHT_GREEN.r, LIGHT_GREEN.g, LIGHT_GREEN.b, 0.8f);
-        SDL_RenderLine(Renderer, cx + 86 * SDL_cosf(a), cy + 86 * SDL_sinf(a), cx + 92 * SDL_cosf(a), cy + 92 * SDL_sinf(a));
+        float from = spin + static_cast<float>(i) * PI / 2;
+        StrokeArc(cx, cy, 84, 2, from + 0.25f, from + PI / 2 - 0.25f, ui::FadeColour(theme.accent, 0.55f));
+    }
+    for (int i = 0; i < 3; i++) {
+        float from = -spin * 1.6f + static_cast<float>(i) * 2.094f;
+        StrokeArc(cx, cy, 78, 1, from, from + 1.2f, ui::FadeColour(theme.accentLight, 0.3f));
+    }
+    for (int i = 0; i < 4; i++) {
+        float a = static_cast<float>(i) * PI / 2;
+        canvas::DrawLine(cx + 86 * std::cos(a), cy + 86 * std::sin(a), cx + 92 * std::cos(a), cy + 92 * std::sin(a), ui::FadeColour(theme.accentLight, 0.8f),
+                         Blend::ADD);
     }
     // The image, popping in, with a glow and corner brackets.
-    float pop = SmoothStep((t - 0.3f) / 0.5f), size = IMAGE_SIZE * (0.6f + 0.4f * pop);
+    float pop = ui::SmoothStep((t - 0.3f) / 0.5f), size = IMAGE_SIZE * (0.6f + 0.4f * pop);
     float ix = cx - size / 2, iy = cy - size / 2;
-    DrawGlow(ix, iy, size, size, 4, FadeColour(GREEN, 0.18f * pop * (0.8f + 0.2f * SDL_sinf(t * 3))), 14);
-    FillRounded(ix - 2, iy - 2, size + 4, size + 4, 4, MakeColour(0x000000, pop), MakeColour(0x000000, pop));
+    ui::DrawGlow(Rect{ix, iy, size, size}, 4, ui::FadeColour(theme.accent, 0.18f * pop * (0.8f + 0.2f * std::sin(t * 3))), 14);
+    ui::FillRounded(Rect{ix - 2, iy - 2, size + 4, size + 4}, 4, ui::MakeColour(0x000000, pop), ui::MakeColour(0x000000, pop));
     if (Menu.Image) {
-        SDL_SetTextureAlphaModFloat(Menu.Image, pop);
-        SDL_FRect where{ix, iy, size, size};
-        SDL_RenderTexture(Renderer, Menu.Image, nullptr, &where);
+        canvas::DrawTexture(Menu.Image, Rect{ix, iy, size, size}, Colour{1, 1, 1, pop}, Blend::BLEND);
     } else {
-        FillDown(ix, iy, size, size, MakeColour(0x14301A, pop), MakeColour(0x06100A, pop));
-        DrawText(cx - 12, cy - 12, 3, FadeColour(GREEN, pop), "?");
+        ui::FillDown(Rect{ix, iy, size, size}, ui::MakeColour(0x14301A, pop), ui::MakeColour(0x06100A, pop));
+        ui::DrawText(cx - 12, cy - 12, "?", ui::FadeColour(theme.accent, pop), 3);
     }
-    float b = 6 + 2 * SDL_sinf(t * 2.5f), arm = 16;
-    SDL_SetRenderDrawBlendMode(Renderer, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColorFloat(Renderer, LIGHT_GREEN.r, LIGHT_GREEN.g, LIGHT_GREEN.b, pop);
+    float b = 6 + 2 * std::sin(t * 2.5f), arm = 16;
     const float corners[4][4] = {{ix - b, iy - b, 1, 1}, {ix + size + b, iy - b, -1, 1}, {ix - b, iy + size + b, 1, -1},
                                  {ix + size + b, iy + size + b, -1, -1}}; // x, y, and which way the arms go
+    std::vector<Rect> arms;
     for (const auto &c : corners) {
-        SDL_FRect h{std::min(c[0], c[0] + c[2] * arm), c[1] - (c[3] < 0 ? 2 : 0), arm, 2};
-        SDL_FRect v{c[0] - (c[2] < 0 ? 2 : 0), std::min(c[1], c[1] + c[3] * arm), 2, arm};
-        SDL_RenderFillRect(Renderer, &h);
-        SDL_RenderFillRect(Renderer, &v);
+        arms.push_back(Rect{std::min(c[0], c[0] + c[2] * arm), c[1] - (c[3] < 0 ? 2 : 0), arm, 2});
+        arms.push_back(Rect{c[0] - (c[2] < 0 ? 2 : 0), std::min(c[1], c[1] + c[3] * arm), 2, arm});
     }
+    canvas::FillRects(arms.data(), static_cast<int>(arms.size()), ui::FadeColour(theme.accentLight, pop), Blend::BLEND);
     // The badge: a hexagon with +N, the classic name of a trainer with N cheats.
     float by = CARD_Y + IMAGE_SIZE + 52;
     if (Menu.HaveTrainer) {
         char count[8];
         std::snprintf(count, sizeof(count), "+%u", static_cast<unsigned>(Menu.On.size()));
-        float w = std::max(64.0f, MeasureText(count, 3) + 30), hx = cx - w / 2;
-        std::vector<SDL_FPoint> hexagon = {{hx + 12, by}, {hx + w - 12, by}, {hx + w, by + 17}, {hx + w - 12, by + 34}, {hx + 12, by + 34}, {hx, by + 17}};
+        float w = std::max(64.0f, ui::MeasureText(count, 3) + 30), hx = cx - w / 2;
         bool on = IsTrainerOn();
-        FillOutline(hexagon, FadeColour(on ? GREEN : METAL, 0.9f), FadeColour(on ? DARK_GREEN : MakeColour(0x2A3326), 0.9f));
+        ui::FillPolygon({{hx + 12, by}, {hx + w - 12, by}, {hx + w, by + 17}, {hx + w - 12, by + 34}, {hx + 12, by + 34}, {hx, by + 17}},
+                        ui::FadeColour(on ? theme.accent : theme.metal, 0.9f), ui::FadeColour(on ? theme.accentDark : ui::MakeColour(0x2A3326), 0.9f));
         if (on)
-            DrawGlow(hx + 6, by + 2, w - 12, 30, 8, FadeColour(GREEN, 0.12f), 10);
-        DrawShadowedText(cx - MeasureText(count, 3) / 2, by + 6, 3, on ? PALE_GREEN : MakeColour(0xC9D3C2), count);
-        DrawText(cx - MeasureText("CHEATS", 1) / 2, by + 40, 1, DIM_TEXT, "CHEATS");
+            ui::DrawGlow(Rect{hx + 6, by + 2, w - 12, 30}, 8, ui::FadeColour(theme.accent, 0.12f), 10);
+        ui::DrawShadowedText(cx - ui::MeasureText(count, 3) / 2, by + 6, count, on ? theme.accentPale : ui::MakeColour(0xC9D3C2), 3);
+        ui::DrawCentredText(cx, by + 40, "CHEATS", theme.dimText);
         float ty = by + 58;
-        for (const std::string &line : WrapText(Menu.Trainer.Name, 21)) {
+        for (const std::string &line : ui::WrapText(Menu.Trainer.Name, 21)) {
             if (ty > CARD_Y + CARD_H - 40)
                 break;
-            DrawText(cx - MeasureText(line, 1) / 2, ty, 1, TEXT, line);
+            ui::DrawCentredText(cx, ty, line, theme.text);
             ty += 11;
         }
         ty += 2;
-        for (const std::string &line : WrapText(Menu.Trainer.Author, 21)) {
+        for (const std::string &line : ui::WrapText(Menu.Trainer.Author, 21)) {
             if (ty > CARD_Y + CARD_H - 30)
                 break;
-            DrawText(cx - MeasureText(line, 1) / 2, ty, 1, DIM_TEXT, line);
+            ui::DrawCentredText(cx, ty, line, theme.dimText);
             ty += 11;
         }
     }
     if (Menu.Game.TitleId) {
         char id[24];
         std::snprintf(id, sizeof(id), "TITLE ID %08lX", Menu.Game.TitleId);
-        DrawText(cx - MeasureText(id, 1) / 2, CARD_Y + CARD_H - 16, 1, FadeColour(GREEN, 0.7f), id);
+        ui::DrawCentredText(cx, CARD_Y + CARD_H - 16, id, ui::FadeColour(theme.accent, 0.7f));
     }
 }
 
-// How far text extra pixels too wide for its room is scrolled, since seconds after it was selected: it waits, scrolls to the end at 40 pixels a second,
-// waits, and scrolls back.
-float FindMarqueeOffset(float extra, float since) {
-    float run = extra / 40.0f, time = SDL_fmodf(since, run * 2 + 3.0f);
-    return time < 1 ? 0 : time < 1 + run ? (time - 1) * 40 : time < 2 + run ? extra : time < 2 + 2 * run ? extra - (time - 2 - run) * 40 : 0;
-}
-
-// One cheat's row: its number, its name (scrolling when the selected one is too long), a KEY tag for an in-game-key cheat, its switch.
-void DrawCheat(int cheat, float x, float y, float t, float dim) {
-    const std::string &full = Menu.Trainer.Cheats[cheat];
-    std::string name = full;
+// One cheat's row: its number, its name (scrolling when the selected one is too long), a KEY badge for an in-game-key cheat, its switch at switchX.
+void DrawCheat(int cheat, const Rect &row, float switchX, float dim) {
+    const ui::Theme &theme = ui::GetTheme();
+    std::string name = Menu.Trainer.Cheats[cheat];
     bool key = !Menu.Keys[cheat].empty();
     std::size_t tag = name.find("(IGKey)");
     if (tag != std::string::npos) {
@@ -1734,434 +1451,333 @@ void DrawCheat(int cheat, float x, float y, float t, float dim) {
     while (!name.empty() && name.back() == ' ')
         name.pop_back();
     bool selected = Menu.Selected == FIRST_CHEAT + cheat;
+    float x = row.x + 12, y = row.y;
     char number[4];
     std::snprintf(number, sizeof(number), "%02d", cheat + 1);
-    DrawText(x, y + 9, 1, FadeColour(selected ? LIGHT_GREEN : METAL, dim), number);
-    constexpr std::size_t CHARS = 16;
-    float nameX = x + 22, nameW = CHARS * 16;
-    if (name.size() > CHARS && selected) {
+    ui::DrawText(x, y + 9, number, ui::FadeColour(selected ? theme.accentLight : theme.metal, dim));
+    float badgeX = switchX - 4 - ui::MeasureBadge("KEY"), nameX = x + 22, nameW = badgeX - 8 - nameX;
+    std::size_t characters = std::max<std::size_t>(16, static_cast<std::size_t>(nameW / 16));
+    if (name.size() > characters && selected) {
         // Too long for its room: it scrolls.
-        float offset = FindMarqueeOffset(MeasureText(name, 2) - nameW, t - Menu.SelectedSince);
-        SDL_Rect clip{static_cast<int>(nameX), static_cast<int>(y), static_cast<int>(nameW), static_cast<int>(ROW_H)};
-        SDL_SetRenderClipRect(Renderer, &clip);
-        DrawShadowedText(nameX - offset, y + 5, 2, FadeColour(TEXT, dim), name);
-        SDL_SetRenderClipRect(Renderer, nullptr);
+        float offset = ui::FindMarqueeOffset(ui::MeasureText(name, 2) - nameW, ui::GetTime() - Menu.CheatList.selectedSince);
+        ui::ClipScope clip(Rect{nameX, y, nameW, ROW_H});
+        ui::DrawShadowedText(nameX - offset, y + 5, name, ui::FadeColour(theme.text, dim), 2);
     } else {
-        DrawShadowedText(nameX, y + 5, 2, FadeColour(selected ? PALE_GREEN : TEXT, dim), ShortenText(name, CHARS));
+        ui::DrawShadowedText(nameX, y + 5, ui::ShortenText(name, characters), ui::FadeColour(selected ? theme.accentPale : theme.text, dim), 2);
     }
-    if (key) {
-        FillRounded(x + SWITCH_X - 44, y + 6, 28, 13, 3, FadeColour(AMBER, 0.85f * dim), FadeColour(MakeColour(0xB07A10), 0.85f * dim));
-        DrawText(x + SWITCH_X - 42, y + 9, 1, FadeColour(MakeColour(0x201000), dim), "KEY");
-    }
-    DrawSwitch(x + SWITCH_X - 12, y + 4, Menu.On[cheat] ? 1.0f : 0.0f, dim);
+    if (key)
+        ui::DrawBadge(badgeX, y + 6, "KEY", ui::FadeColour(theme.warning, 0.85f * dim));
+    DrawSwitch(switchX, y + 4, Menu.On[cheat], dim);
 }
 
-// The keys strip under the cheats: the selected cheat's in-game keys as buttons ("RIGHT STICK + D-PAD DOWN", combinations side by side, scrolling when they
-// do not fit), or what the KEY tag means.
-void DrawKeys(float x, float w, float t) {
-    float y = CHEATS_Y + CountVisibleCheats() * ROW_H + 6;
-    FillAcross(x, y - 3, w / 2, 1, FadeColour(AMBER, 0), FadeColour(AMBER, 0.45f));
-    FillAcross(x + w / 2, y - 3, w / 2, 1, FadeColour(AMBER, 0.45f), FadeColour(AMBER, 0));
+// The keys strip under the cheats, its top at y: the selected cheat's in-game keys as button caps ("RIGHT STICK + D-PAD DOWN", combinations side by side,
+// scrolling when they do not fit), or what the KEY badge means.
+void DrawKeys(float x, float w, float y) {
+    const ui::Theme &theme = ui::GetTheme();
+    ui::FillAcross(Rect{x, y - 3, w / 2, 1}, ui::FadeColour(theme.warning, 0), ui::FadeColour(theme.warning, 0.45f));
+    ui::FillAcross(Rect{x + w / 2, y - 3, w / 2, 1}, ui::FadeColour(theme.warning, 0.45f), ui::FadeColour(theme.warning, 0));
     int cheat = Menu.Selected - FIRST_CHEAT;
     if (cheat < 0 || Menu.Keys[cheat].empty()) {
-        constexpr char WHAT_KEY_MEANS[] = "KEY: SWITCHED IN THE GAME WITH BUTTONS";
-        DrawText(x + (w - MeasureText(WHAT_KEY_MEANS, 1)) / 2, y + 7, 1, FadeColour(AMBER, 0.55f), WHAT_KEY_MEANS);
+        ui::DrawCentredText(x + w / 2, y + 7, "KEY: SWITCHED IN THE GAME WITH BUTTONS", ui::FadeColour(theme.warning, 0.55f));
         return;
     }
-    DrawText(x + 4, y + 7, 1, AMBER, "IN GAME");
+    ui::DrawText(x + 4, y + 7, "IN GAME", theme.warning);
     float left = x + 68, room = x + w - left;
     // The width of the buttons, to scroll them when they do not fit.
     const std::vector<std::vector<std::string>> &combinations = Menu.Keys[cheat];
     float width = 0;
     for (std::size_t c = 0; c < combinations.size(); c++) {
-        width += c ? MeasureText(" OR ", 1) : 0;
+        width += c ? ui::MeasureText(" OR ") : 0;
         for (std::size_t b = 0; b < combinations[c].size(); b++)
-            width += (b ? 16 : 0) + MeasureText(combinations[c][b], 1) + 10;
+            width += (b ? 16 : 0) + ui::MeasureBadge(combinations[c][b]);
     }
-    float offset = width > room ? FindMarqueeOffset(width - room, t - Menu.SelectedSince) : 0;
-    SDL_Rect clip{static_cast<int>(left), static_cast<int>(y), static_cast<int>(room), 20};
-    SDL_SetRenderClipRect(Renderer, &clip);
+    float offset = width > room ? ui::FindMarqueeOffset(width - room, ui::GetTime() - Menu.CheatList.selectedSince) : 0;
+    ui::ClipScope clip(Rect{left, y, room, 20});
     float at = left - offset;
     for (std::size_t c = 0; c < combinations.size(); c++) {
         if (c) {
-            DrawText(at, y + 7, 1, DIM_TEXT, " OR ");
-            at += MeasureText(" OR ", 1);
+            ui::DrawText(at, y + 7, " OR ", theme.dimText);
+            at += ui::MeasureText(" OR ");
         }
         for (std::size_t b = 0; b < combinations[c].size(); b++) {
             if (b) {
-                DrawText(at + 4, y + 7, 1, AMBER, "+");
+                ui::DrawText(at + 4, y + 7, "+", theme.warning);
                 at += 16;
             }
-            float pill = MeasureText(combinations[c][b], 1) + 10;
-            FillRounded(at, y + 2, pill, 17, 4, FadeColour(AMBER, 0.9f), MakeColour(0xB07A10, 0.9f));
-            DrawText(at + 5, y + 7, 1, MakeColour(0x201000), combinations[c][b]);
-            at += pill;
+            at += ui::DrawBadge(at, y + 2, combinations[c][b], ui::FadeColour(theme.warning, 0.9f));
         }
     }
-    SDL_SetRenderClipRect(Renderer, nullptr);
 }
 
-// The trainer is made for another build of the game: a red band across the cheats, rising to the right, "[ VERSION NOT COMPATIBLE ]" along it in white
-// (each letter upright, stepped along the band: the debug font does not turn).
-void DrawIncompatible(float x, float w) {
+// The trainer is made for another build of the game: a red band across the cheats' area, rising to the right, "[ VERSION NOT COMPATIBLE ]" along it in
+// white (each letter upright, stepped along the band).
+void DrawIncompatible(const Rect &area) {
     constexpr char TEXT_ACROSS[] = "[ VERSION NOT COMPATIBLE ]";
     constexpr float SCALE = 1.5f, RISE = 60, HALF = 15;
-    float middle = CHEATS_Y + CountVisibleCheats() * ROW_H / 2;
+    float x = area.x, w = area.w, middle = area.y + area.h / 2;
     auto bandY = [&](float at) {
         return middle + RISE / 2 - RISE * (at - x) / w;
     };
-    std::vector<SDL_FPoint> shadow = {{x, bandY(x) - HALF + 3}, {x + w, bandY(x + w) - HALF + 3}, {x + w, bandY(x + w) + HALF + 3}, {x, bandY(x) + HALF + 3}};
-    FillOutline(shadow, MakeColour(0x000000, 0.45f), MakeColour(0x000000, 0.45f));
-    std::vector<SDL_FPoint> band = {{x, bandY(x) - HALF}, {x + w, bandY(x + w) - HALF}, {x + w, bandY(x + w) + HALF}, {x, bandY(x) + HALF}};
-    FillOutline(band, MakeColour(0xE0342A, 0.92f), MakeColour(0x9A1410, 0.92f));
-    float step = 8 * SCALE, start = x + (w - MeasureText(TEXT_ACROSS, SCALE)) / 2;
+    ui::FillPolygon({{x, bandY(x) - HALF + 3}, {x + w, bandY(x + w) - HALF + 3}, {x + w, bandY(x + w) + HALF + 3}, {x, bandY(x) + HALF + 3}},
+                    ui::MakeColour(0x000000, 0.45f), ui::MakeColour(0x000000, 0.45f));
+    ui::FillPolygon({{x, bandY(x) - HALF}, {x + w, bandY(x + w) - HALF}, {x + w, bandY(x + w) + HALF}, {x, bandY(x) + HALF}}, ui::MakeColour(0xE0342A, 0.92f),
+                    ui::MakeColour(0x9A1410, 0.92f));
+    float step = 8 * SCALE, start = x + (w - ui::MeasureText(TEXT_ACROSS, SCALE)) / 2;
     for (std::size_t i = 0; TEXT_ACROSS[i]; i++) {
-        float at = start + i * step;
-        DrawShadowedText(at, bandY(at + step / 2) - 4 * SCALE, SCALE, MakeColour(0xFFFFFF), std::string(1, TEXT_ACROSS[i]));
+        float at = start + static_cast<float>(i) * step;
+        ui::DrawShadowedText(at, bandY(at + step / 2) - 4 * SCALE, std::string(1, TEXT_ACROSS[i]), ui::MakeColour(0xFFFFFF), SCALE);
     }
 }
 
-void DrawList(float t, float slide) {
-    float x = LIST_X + (1 - slide) * 440;
-    FillRounded(x, LIST_Y, LIST_W, LIST_H, 10, MakeColour(0x0B1A0E, 0.82f), MakeColour(0x030805, 0.9f));
-    StrokeRounded(x, LIST_Y, LIST_W, LIST_H, 10, 1, FadeColour(GREEN, 0.45f));
-    float inner = x + 12, innerW = LIST_W - 24;
-    if (!Menu.HaveTrainer)
-        DrawText(inner + 8, TRAINER_Y + 20, 1, AMBER, Menu.Problem);
-    // The selection bar slides to the selected row.
-    float targetY = FindItemY(Menu.Selected);
-    Menu.SelectedY += (targetY - Menu.SelectedY) * 0.3f;
-    if (Menu.Selected != START_ITEM) {
-        float barY = Menu.SelectedY, pulse = 0.75f + 0.25f * SDL_sinf(t * 4);
-        FillAcross(inner, barY, innerW, ROW_H, FadeColour(GREEN, 0.38f * pulse), FadeColour(GREEN, 0.04f), SDL_BLENDMODE_ADD);
-        FillDown(inner, barY, 3, ROW_H, PALE_GREEN, GREEN);
-        float bob = 2 * SDL_sinf(t * 6);
-        std::vector<SDL_FPoint> chevron = {{inner - 9 + bob, barY + 7}, {inner - 3 + bob, barY + ROW_H / 2}, {inner - 9 + bob, barY + ROW_H - 7}};
-        FillOutline(chevron, LIGHT_GREEN, LIGHT_GREEN);
-    }
-    // Start Game.
-    bool startSelected = Menu.Selected == START_ITEM;
-    float pulse = 0.7f + 0.3f * SDL_sinf(t * 3.2f);
-    if (startSelected) {
-        DrawGlow(inner, START_Y, innerW, START_H, 8, FadeColour(GREEN, 0.28f * pulse), 16);
-        FillRounded(inner, START_Y, innerW, START_H, 8, LIGHT_GREEN, DARK_GREEN);
-        FillRounded(inner + 2, START_Y + 2, innerW - 4, START_H / 2 - 2, 7, MakeColour(0xFFFFFF, 0.28f), MakeColour(0xFFFFFF, 0.06f));
-        // A shine sweeping across the button.
-        float sweep = SDL_fmodf(t * 0.6f, 1.6f) * innerW;
-        SDL_Rect clip{static_cast<int>(inner), static_cast<int>(START_Y), static_cast<int>(innerW), static_cast<int>(START_H)};
-        SDL_SetRenderClipRect(Renderer, &clip);
-        FillAcross(inner + sweep - 60, START_Y, 60, START_H, MakeColour(0xFFFFFF, 0), MakeColour(0xFFFFFF, 0.35f), SDL_BLENDMODE_ADD);
-        FillAcross(inner + sweep, START_Y, 60, START_H, MakeColour(0xFFFFFF, 0.35f), MakeColour(0xFFFFFF, 0), SDL_BLENDMODE_ADD);
-        SDL_SetRenderClipRect(Renderer, nullptr);
-    } else {
-        FillRounded(inner, START_Y, innerW, START_H, 8, MakeColour(0x14301A), MakeColour(0x0A1A0E));
-        StrokeRounded(inner, START_Y, innerW, START_H, 8, 2, FadeColour(GREEN, 0.7f));
-    }
-    const char *label = Menu.HaveGame ? "START GAME" : "DASHBOARD";
-    float labelX = inner + (innerW - MeasureText(label, 3)) / 2 + 14, labelY = START_Y + (START_H - 24) / 2;
-    std::vector<SDL_FPoint> play = {{labelX - 30, labelY + 2}, {labelX - 12, labelY + 12}, {labelX - 30, labelY + 22}};
-    FillOutline(play, startSelected ? DEEP_GREEN : GREEN, startSelected ? DEEP_GREEN : GREEN);
-    if (startSelected)
-        DrawText(labelX, labelY + 1, 3, MakeColour(0x061204), label);
-    else
-        DrawGlowingText(labelX, labelY + 1, 3, LIGHT_GREEN, FadeColour(GREEN, 0.15f), label);
+// The list: Start Game, the trainer's switch, the cheats' heading and the cheats with their switches, the keys strip. slide: 0 off the screen's right, 1 in
+// place.
+void DrawList(float slide) {
+    const ui::Theme &theme = ui::GetTheme();
+    Rect panel = GetListRect();
+    panel.x += (1 - slide) * 440;
+    ui::DrawPanel(panel);
+    float inner = panel.x + 12, innerW = panel.w - 24, switchX = inner + innerW - SWITCH_FROM_END;
+    if (!Menu.HaveTrainer && Menu.Problem)
+        ui::DrawText(inner + 8, TRAINER_Y + 20, Menu.Problem, theme.warning);
+    ui::BoxButtonOptions start;
+    start.textScale = 3;
+    start.shine = true;
+    ui::DrawBoxButton(Rect{inner, START_Y, innerW, START_H}, Menu.HaveGame ? "START GAME" : "DASHBOARD", Menu.Selected == START_ITEM, start);
     if (!Menu.HaveTrainer)
         return;
-    // The trainer's switch, then the cheats under a rule.
-    bool trainerSelected = Menu.Selected == TRAINER_ITEM;
-    DrawShadowedText(inner + 12, TRAINER_Y + 5, 2, trainerSelected ? PALE_GREEN : TEXT, "TRAINER");
-    bool trainerOn = IsTrainerOn();
-    DrawText(inner + 140, TRAINER_Y + 9, 1, trainerOn ? GREEN : DIM_TEXT, trainerOn ? "ON IN THE GAME" : "OFF");
-    DrawSwitch(inner + SWITCH_X, TRAINER_Y + 4, trainerOn ? 1.0f : 0.0f, CanSwitchOn() ? 1.0f : 0.45f);
-    float ruleY = TRAINER_Y + ROW_H + 10;
-    FillAcross(inner, ruleY, innerW / 2, 1, FadeColour(GREEN, 0), FadeColour(GREEN, 0.6f));
-    FillAcross(inner + innerW / 2, ruleY, innerW / 2, 1, FadeColour(GREEN, 0.6f), FadeColour(GREEN, 0));
+    // The trainer's switch, then the cheats under a heading.
+    bool trainerSelected = Menu.Selected == TRAINER_ITEM, trainerOn = IsTrainerOn();
+    if (trainerSelected)
+        ui::DrawSelectionBar(Rect{inner, TRAINER_Y, innerW, ROW_H});
+    ui::DrawShadowedText(inner + 12, TRAINER_Y + 5, "TRAINER", trainerSelected ? theme.accentPale : theme.text, 2);
+    ui::DrawText(inner + 140, TRAINER_Y + 9, trainerOn ? "ON IN THE GAME" : "OFF", trainerOn ? theme.accent : theme.dimText);
+    DrawSwitch(switchX, TRAINER_Y + 4, trainerOn, CanSwitchOn() ? 1.0f : 0.45f);
     unsigned on = static_cast<unsigned>(std::count(Menu.On.begin(), Menu.On.end(), true));
     char heading[40];
-    std::snprintf(heading, sizeof(heading), " CHEATS  %u OF %u ON ", on, static_cast<unsigned>(Menu.On.size()));
-    FillRounded(inner + (innerW - MeasureText(heading, 1)) / 2 - 4, ruleY - 6, MeasureText(heading, 1) + 8, 12, 3, MakeColour(0x07110A), MakeColour(0x07110A));
-    DrawText(inner + (innerW - MeasureText(heading, 1)) / 2, ruleY - 3, 1, LIGHT_GREEN, heading);
-    Menu.Scroll += (Menu.TargetScroll - Menu.Scroll) * 0.25f;
-    SDL_Rect clip{static_cast<int>(x), static_cast<int>(CHEATS_Y), static_cast<int>(LIST_W), static_cast<int>(CountVisibleCheats() * ROW_H)};
-    SDL_SetRenderClipRect(Renderer, &clip);
+    std::snprintf(heading, sizeof(heading), "CHEATS  %u OF %u ON", on, static_cast<unsigned>(Menu.On.size()));
+    ui::DrawHeading(inner, TRAINER_Y + ROW_H + 10 - ui::HEADING_HEIGHT / 2, innerW, heading);
+    Rect area{inner, CHEATS_Y, innerW, static_cast<float>(CountVisibleCheats()) * ROW_H};
     bool fits = CanSwitchOn();
     float dim = !fits ? 0.25f : Menu.Enabled ? 1.0f : 0.45f;
+    int selected = Menu.Selected >= FIRST_CHEAT ? Menu.Selected - FIRST_CHEAT : -1;
+    ui::ListView list = ui::BeginList(area, static_cast<int>(Menu.On.size()), ROW_H, selected, Menu.CheatList);
     for (int i = 0; i < static_cast<int>(Menu.On.size()); i++) {
-        float y = FindItemY(FIRST_CHEAT + i);
-        if (y > CHEATS_Y - ROW_H && y < CHEATS_Y + CountVisibleCheats() * ROW_H)
-            DrawCheat(i, inner + 12, y, t, dim);
+        if (ui::IsRowVisible(list, i))
+            DrawCheat(i, ui::ListRow(list, i), switchX, dim);
     }
     if (!fits)
-        DrawIncompatible(inner, innerW);
-    SDL_SetRenderClipRect(Renderer, nullptr);
+        DrawIncompatible(area);
+    ui::EndList(list);
     if (Menu.HaveKeys)
-        DrawKeys(inner, innerW, t);
-    // The scrollbar, when the cheats do not fit.
-    if (static_cast<int>(Menu.On.size()) > CountVisibleCheats()) {
-        float trackH = CountVisibleCheats() * ROW_H, total = Menu.On.size() * ROW_H;
-        float thumbH = std::max(16.0f, trackH * trackH / total), thumbY = CHEATS_Y + (trackH - thumbH) * Menu.Scroll / (total - trackH);
-        FillRounded(x + LIST_W - 8, CHEATS_Y, 4, trackH, 2, MakeColour(0x1E261C), MakeColour(0x1E261C));
-        FillRounded(x + LIST_W - 8, thumbY, 4, thumbH, 2, LIGHT_GREEN, GREEN);
-    }
+        DrawKeys(inner, innerW, area.y + area.h + 6);
 }
 
 // The buttons' hints at the bottom, side by side: A (what it does on the selected row; nothing on the rows of a trainer made for another build), START
 // (Start Game, while a row other than Start Game is selected: there A does it), LEFT and RIGHT (the trainer, when the title has several), BACK (to the
-// dashboard, without the game and without saving).
-void DrawHints(float t) {
-    float y = HEIGHT - 32, x = 30;
+// dashboard, without the game and without saving); SAVED AT START at the right while something changed.
+void DrawHints() {
+    const ui::Theme &theme = ui::GetTheme();
     bool onRow = Menu.Selected != START_ITEM && Menu.HaveTrainer;
-    if (!onRow || CanSwitchOn()) {
-        const char *label = onRow ? "ON/OFF" : Menu.HaveGame ? "START GAME" : "DASHBOARD";
-        DrawButton(x, y, "A", MakeColour(0x47C83E));
-        DrawText(x + 24, y + 5, 1, TEXT, label);
-        x += 24 + MeasureText(label, 1) + 22;
-    }
-    if (onRow) {
-        const char *label = Menu.HaveGame ? "START GAME" : "DASHBOARD";
-        float w = DrawPillButton(x, y, "START");
-        DrawText(x + w + 6, y + 5, 1, TEXT, label);
-        x += w + 6 + MeasureText(label, 1) + 22;
-    }
+    const char *start = Menu.HaveGame ? "START GAME" : "DASHBOARD";
+    std::vector<ui::Hint> hints;
+    if (!onRow || CanSwitchOn())
+        hints.push_back({ui::GamepadGlyph(gamepad::Button::A), onRow ? "ON/OFF" : start});
+    if (onRow)
+        hints.push_back({ui::GamepadGlyph(gamepad::Button::START), start});
+    float x = ui::DrawHints(30, HINTS_Y, hints);
     if (Menu.HaveTrainer && Menu.Choices.size() > 1) {
-        DrawArrow(x + 2, y + 4, -1, LIGHT_GREEN);
-        DrawArrow(x + 21, y + 4, 1, LIGHT_GREEN);
-        DrawText(x + 28, y + 5, 1, TEXT, "TRAINER");
-        x += 28 + MeasureText("TRAINER", 1) + 22;
+        // STOPGAP until XODK's glyphs have the D-pad's directions: the arrows drawn here.
+        DrawArrow(x + 2, HINTS_Y + 4, -1, theme.accentLight);
+        DrawArrow(x + 21, HINTS_Y + 4, 1, theme.accentLight);
+        ui::DrawText(x + 28, HINTS_Y + 5, "TRAINER", theme.text);
+        x += 28 + ui::MeasureText("TRAINER") + 22;
     }
-    if (Menu.HaveGame) {
-        float w = DrawPillButton(x, y, "BACK");
-        DrawText(x + w + 6, y + 5, 1, TEXT, "EXIT");
-    }
+    if (Menu.HaveGame)
+        ui::DrawHint(x, HINTS_Y, {ui::GamepadGlyph(gamepad::Button::BACK), "EXIT"});
     if (Menu.Changed) {
-        float blink = 0.6f + 0.4f * SDL_sinf(t * 5), textX = WIDTH - 30 - MeasureText("SAVED AT START", 1);
-        FillCircle(textX - 10, y + 9, 4, FadeColour(AMBER, blink));
-        DrawText(textX, y + 5, 1, AMBER, "SAVED AT START");
+        float textX = ui::GetScreenArea().w - 30 - ui::MeasureText("SAVED AT START");
+        ui::DrawLamp(textX - 10, HINTS_Y + 9, ui::Lamp::WAITING);
+        ui::DrawText(textX, HINTS_Y + 5, "SAVED AT START", theme.warning);
     }
-}
-
-// Start Game (or BACK) chosen: the screen flashes, says what starts, and fades to black.
-void DrawStarting(float t) {
-    float since = t - Menu.StartingAt;
-    SDL_FColor flashTop = FadeColour(PALE_GREEN, std::max(0.0f, 0.6f - since * 3)), flashBottom = FadeColour(GREEN, std::max(0.0f, 0.4f - since * 2));
-    FillDown(0, 0, WIDTH, HEIGHT, flashTop, flashBottom, SDL_BLENDMODE_ADD);
-    FillDown(0, 0, WIDTH, HEIGHT, MakeColour(0, SmoothStep(since / 0.7f)), MakeColour(0, SmoothStep(since / 0.7f)));
-    if (Menu.Leaving) {
-        DrawCentredText(HEIGHT / 2 - 8, 2, FadeColour(LIGHT_GREEN, SmoothStep(since / 0.2f)), "DASHBOARD");
-        return;
-    }
-    if (!Menu.HaveTrainer)
-        return;
-    char text[48];
-    unsigned on = static_cast<unsigned>(std::count(Menu.On.begin(), Menu.On.end(), true));
-    if (Menu.Enabled)
-        std::snprintf(text, sizeof(text), "TRAINER ON: %u CHEAT%s", on, on == 1 ? "" : "S");
-    else
-        std::snprintf(text, sizeof(text), "TRAINER OFF");
-    DrawCentredText(HEIGHT / 2 - 8, 2, FadeColour(LIGHT_GREEN, SmoothStep(since / 0.2f)), text);
-    if (!Menu.Saved)
-        DrawCentredText(HEIGHT / 2 + 20, 1, AMBER, "THE SETTINGS COULD NOT BE SAVED");
 }
 
 // The game's name under the logo; for a title with several trainers, "2 OF 8" beside it between arrows (LEFT and RIGHT switch), green when the trainer is
 // made for this build of the game, amber when it is made for another (DrawIncompatible crosses its cheats out).
-void DrawGameName(float t) {
-    float appear = SmoothStep((t - 0.2f) / 0.5f), y = LOGO_HEIGHT + 4;
-    bool choosing = Menu.HaveTrainer && Menu.Choices.size() > 1;
+void DrawGameName() {
+    const ui::Theme &theme = ui::GetTheme();
+    float t = ui::GetTime(), appear = ui::SmoothStep((t - 0.2f) / 0.5f), y = LOGO_HEIGHT + 4, width = ui::GetScreenArea().w;
+    bool choosing = Menu.HaveTrainer && Menu.Choices.size() > 1, fits = true;
     std::string tag;
-    bool fits = true;
     if (choosing) {
         fits = FitsGame(Menu.Choices[Menu.Choice]);
         char text[48];
         std::snprintf(text, sizeof(text), "%d OF %d", Menu.Choice + 1, static_cast<int>(Menu.Choices.size()));
         tag = text;
     }
-    float tagW = choosing ? MeasureText(tag, 1) + 12 + 2 * 16 : 0; // the tag and an arrow on each side
-    std::size_t chars = static_cast<std::size_t>((WIDTH - 40 - tagW - 12) / 16);
-    std::string name = ShortenText(Menu.Game.Name, std::min<std::size_t>(36, chars));
-    float w = MeasureText(name, 2), x = (WIDTH - w - (choosing ? 12 + tagW : 0)) / 2;
-    DrawGlowingText(x, y, 2, FadeColour(PALE_GREEN, appear), FadeColour(GREEN, 0.12f * appear), name);
+    float tagW = choosing ? ui::MeasureBadge(tag) + 2 * 16 : 0; // the tag and an arrow on each side
+    std::size_t characters = static_cast<std::size_t>((width - 40 - tagW - 12) / 16);
+    std::string name = ui::ShortenText(Menu.Game.Name, std::min<std::size_t>(36, characters));
+    float w = ui::MeasureText(name, 2), x = (width - w - (choosing ? 12 + tagW : 0)) / 2;
+    ui::DrawGlowingText(x, y, name, ui::FadeColour(theme.accentPale, appear), ui::FadeColour(theme.accent, 0.12f * appear), 2);
     if (!choosing)
         return;
-    float left = x + w + 12, bob = 1.5f * SDL_sinf(t * 5), pillW = MeasureText(tag, 1) + 12;
-    SDL_FColor colour = fits ? GREEN : AMBER;
-    DrawArrow(left + 8 - bob, y + 3, -1, FadeColour(colour, appear));
-    SDL_FColor top = FadeColour(fits ? LIGHT_GREEN : AMBER, 0.95f * appear), bottom = FadeColour(fits ? DARK_GREEN : MakeColour(0xB07A10), appear);
-    FillRounded(left + 16, y, pillW, 16, 4, top, bottom);
-    DrawText(left + 22, y + 4, 1, FadeColour(MakeColour(fits ? 0x061204 : 0x201000), appear), tag);
-    DrawArrow(left + 16 + pillW + 8 + bob, y + 3, 1, FadeColour(colour, appear));
+    // STOPGAP until XODK has a selector (a value between left and right arrows): the arrows drawn here, the value as a badge.
+    float left = x + w + 12, bob = 1.5f * std::sin(t * 5);
+    Colour colour = fits ? theme.accent : theme.warning;
+    DrawArrow(left + 8 - bob, y + 3, -1, ui::FadeColour(colour, appear));
+    float badge = ui::DrawBadge(left + 16, y, tag, ui::FadeColour(fits ? theme.accentLight : theme.warning, appear));
+    DrawArrow(left + 16 + badge + 8 + bob, y + 3, 1, ui::FadeColour(colour, appear));
 }
 
-// The refresh screen, while many new trainers are read (more than NEW_TRAINERS_SHOWN): the logo, what is happening and how far it is; drawn about ten
-// times a second (and at the end), so drawing costs the scan little.
+// The whole menu, as a frame shows it and as it stands behind the launch animation.
+void DrawMenu() {
+    DrawLogo();
+    if (!Menu.Game.Name.empty())
+        DrawGameName();
+    float slide = ui::SmoothStep((ui::GetTime() - 0.15f) / 0.45f);
+    DrawCard(slide);
+    DrawList(slide);
+    DrawHints();
+}
+
+// The refresh screen, while many new trainers are read (more than NEW_TRAINERS_SHOWN): the logo, and a box for work under way that says how far it is;
+// drawn about ten times a second (and at the end), so drawing costs the scan little.
 void ShowRefresh(std::size_t done, std::size_t total) {
-    static Uint64 started = 0, shown = 0;
-    Uint64 ticks = SDL_GetTicks();
-    if (!started)
-        started = ticks;
-    if (shown && ticks - shown < 100 && done < total)
+    using Clock = std::chrono::steady_clock;
+    static Clock::time_point shown; // when it was drawn last
+    Clock::time_point now = Clock::now();
+    if (shown != Clock::time_point{} && now - shown < std::chrono::milliseconds(100) && done < total)
         return;
-    shown = ticks;
-    float t = (ticks - started) / 1000.0f;
-    sdl_screen::Poll();
-    DrawBackground(t, 0.1f);
-    DrawLogo(t);
-    constexpr char TITLE[] = "TRAINER REFRESH IN PROGRESS";
-    float pulse = 0.75f + 0.25f * SDL_sinf(t * 4);
-    DrawGlowingText((WIDTH - MeasureText(TITLE, 2)) / 2, 200, 2, PALE_GREEN, FadeColour(GREEN, 0.15f * pulse), TITLE);
+    shown = now;
+    for (gamepad::ButtonEvent event; gamepad::NextButtonEvent(&event);) {
+        // Presses while the scan runs do nothing.
+    }
     char line[48];
     std::snprintf(line, sizeof(line), "NEW TRAINERS: %u OF %u", static_cast<unsigned>(done), static_cast<unsigned>(total));
-    DrawCentredText(236, 1, TEXT, line);
-    constexpr float BAR_X = 120, BAR_Y = 260, BAR_W = 400, BAR_H = 14;
-    FillRounded(BAR_X, BAR_Y, BAR_W, BAR_H, BAR_H / 2, MakeColour(0x14301A), MakeColour(0x0A1A0E));
-    StrokeRounded(BAR_X, BAR_Y, BAR_W, BAR_H, BAR_H / 2, 1, FadeColour(GREEN, 0.7f));
-    float filled = total ? BAR_W * done / total : 0;
-    if (filled >= BAR_H)
-        FillRounded(BAR_X, BAR_Y, filled, BAR_H, BAR_H / 2, LIGHT_GREEN, DARK_GREEN);
-    DrawCentredText(290, 1, DIM_TEXT, "ONCE: THE NEXT START IS QUICK");
-    DrawScanlines();
-    SDL_RenderPresent(Renderer);
+    ui::Dialog box;
+    box.kind = ui::DialogKind::WAIT;
+    box.title = "TRAINER REFRESH IN PROGRESS";
+    box.detail = std::string(line) + "\nONCE: THE NEXT START IS QUICK";
+    box.progress = total ? static_cast<float>(done) / static_cast<float>(total) : 0;
+    ui::BeginFrame();
+    DrawLogo();
+    ui::DrawDialog(ui::GetScreenArea(), box);
+    ui::EndFrame();
 }
 
-// The menu started on its own (from a dashboard), with no game: what the scan did, and A to leave. This is how an empty ini is built from the trainers
-// folder (spec/oxos_internal/37 §7.3).
-void DrawRefreshDone(float t) {
-    float appear = SmoothStep((t - 0.2f) / 0.5f);
-    const char *title = ScanResult.Added || ScanResult.Unusable || ScanResult.Deleted ? "TRAINER REFRESH COMPLETE" : "TRAINERS UP TO DATE";
-    DrawGlowingText((WIDTH - MeasureText(title, 2)) / 2, 190, 2, FadeColour(PALE_GREEN, appear), FadeColour(GREEN, 0.15f * appear), title);
-    std::vector<std::string> lines;
+// The menu started on its own (from a dashboard), with no game: what the scan did, until A or START (this is how an empty ini is built from the trainers
+// folder, spec/oxos_internal/37 §7.3); then the dashboard.
+[[noreturn]] void ShowRefreshDone() {
+    ui::Dialog box;
+    box.kind = ui::DialogKind::NOTICE;
+    box.title = ScanResult.Added || ScanResult.Unusable || ScanResult.Deleted ? "TRAINER REFRESH COMPLETE" : "TRAINERS UP TO DATE";
     char line[64];
     if (ScanResult.Added) {
-        std::snprintf(line, sizeof(line), "%u NEW TRAINERS ADDED", static_cast<unsigned>(ScanResult.Added));
-        lines.push_back(line);
+        std::snprintf(line, sizeof(line), "%u NEW TRAINERS ADDED\n", static_cast<unsigned>(ScanResult.Added));
+        box.detail += line;
     }
     if (ScanResult.Unusable) {
-        std::snprintf(line, sizeof(line), "%u FILES ARE NOT USABLE TRAINERS", static_cast<unsigned>(ScanResult.Unusable));
-        lines.push_back(line);
+        std::snprintf(line, sizeof(line), "%u FILES ARE NOT USABLE TRAINERS\n", static_cast<unsigned>(ScanResult.Unusable));
+        box.detail += line;
     }
     if (ScanResult.Deleted) {
-        std::snprintf(line, sizeof(line), "%u DELETED TRAINERS REMOVED", static_cast<unsigned>(ScanResult.Deleted));
-        lines.push_back(line);
+        std::snprintf(line, sizeof(line), "%u DELETED TRAINERS REMOVED\n", static_cast<unsigned>(ScanResult.Deleted));
+        box.detail += line;
     }
     std::snprintf(line, sizeof(line), "%u TRAINERS IN C:\\OXOS\\TRAINERS", static_cast<unsigned>(ScanResult.Files));
-    lines.push_back(line);
+    box.detail += line;
     if (!ScanResult.Written)
-        lines.push_back("THE SETTINGS COULD NOT BE SAVED");
-    for (std::size_t i = 0; i < lines.size(); i++)
-        DrawCentredText(232 + 20 * i, 1, FadeColour(i + 1 == lines.size() && !ScanResult.Written ? AMBER : TEXT, appear), lines[i]);
-    float y = HEIGHT - 32;
-    DrawButton(30, y, "A", MakeColour(0x47C83E));
-    DrawText(54, y + 5, 1, TEXT, "EXIT");
-}
-
-void DrawFrame(float t, float dt) {
-    DrawBackground(t, dt);
-    DrawLogo(t);
-    if (!Menu.HaveGame) {
-        DrawRefreshDone(t);
-        DrawScanlines();
-        if (Menu.StartingAt >= 0)
-            DrawStarting(t);
-        return;
+        box.alert = "THE SETTINGS COULD NOT BE SAVED";
+    box.ok = "EXIT";
+    box.closeWithB = false;
+    // STOPGAP until ui::Notify takes more buttons that close a notice: START closes this one too, as it starts the game on the menu, so the loop is the
+    // menu's own, and with it the legend (A EXIT at the bottom, which only Ask, Notify and Wait draw).
+    for (bool closed = false; !closed;) {
+        for (gamepad::ButtonEvent event; !closed && gamepad::NextButtonEvent(&event);)
+            closed = event.pressed && (event.button == gamepad::Button::START || ui::PressDialog(box, event.button) != ui::DialogAnswer::NONE);
+        ui::BeginFrame();
+        DrawLogo();
+        ui::DrawDialog(ui::GetScreenArea(), box);
+        ui::DrawHints(30, HINTS_Y, {{ui::GamepadGlyph(gamepad::Button::A), box.ok}});
+        ui::EndFrame();
     }
-    if (Menu.HaveGame && !Menu.Game.Name.empty())
-        DrawGameName(t);
-    float slide = SmoothStep((t - 0.15f) / 0.45f);
-    DrawCard(t, slide);
-    DrawList(t, slide);
-    DrawHints(t);
-    DrawScanlines();
-    if (Menu.StartingAt >= 0)
-        DrawStarting(t);
+    ui::PlayLaunch("", DrawLogo, 0.75f);
+    StartGame(false);
 }
 
-// --- Controllers: A, B, START, the D-pad and the left stick (up and down held: repeats; left and right: the trainer)
-
-float StickX, StickY; // the left stick, -1 (left, up) to 1
-
-void ReadStick(const SDL_Event &event) {
-    if (event.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && event.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX)
-        StickX = event.gaxis.value / 32767.0f;
-    if (event.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && event.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY)
-        StickY = event.gaxis.value / 32767.0f;
-}
-
-// -1, 1 or 0: LEFT or RIGHT pressed this frame, on the D-pad or the left stick (once per push).
-int ReadSideways() {
-    static int stickDirection = 0;
-    int stick = StickX < -0.6f ? -1 : StickX > 0.6f ? 1 : 0, pushed = stick != stickDirection ? stick : 0;
-    stickDirection = stick;
-    if (sdl_screen::Pressed(SDL_GAMEPAD_BUTTON_DPAD_LEFT))
-        return -1;
-    if (sdl_screen::Pressed(SDL_GAMEPAD_BUTTON_DPAD_RIGHT))
-        return 1;
-    return pushed;
-}
-
-// -1, 1 or 0: a move this frame, repeating while up or down is held (after 0.35 s, then every 0.09 s).
-int ReadMove(float now) {
-    static float heldSince = -1, lastRepeat = 0;
-    static int heldDirection = 0;
-    bool up = sdl_screen::Held(SDL_GAMEPAD_BUTTON_DPAD_UP) || StickY < -0.5f, down = sdl_screen::Held(SDL_GAMEPAD_BUTTON_DPAD_DOWN) || StickY > 0.5f;
-    int direction = up ? -1 : down ? 1 : 0;
-    if (direction != heldDirection) {
-        heldDirection = direction;
-        heldSince = now;
-        lastRepeat = now;
-        return direction;
+// Start Game chosen (A on it, or START): the changed switches saved, the launch animation saying how the trainer runs, the game. leaving (BACK): nothing
+// saved, the dashboard.
+[[noreturn]] void Leave(bool leaving) {
+    std::string text = "DASHBOARD";
+    if (!leaving && Menu.HaveTrainer) {
+        bool on = IsTrainerOn(), changed = Menu.Changed || on != Menu.Enabled;
+        if (changed && Menu.Choice != Menu.SavedChoice)
+            Menu.Saved = WriteOtherTrainer(on, Menu.Choices[Menu.Choice], Menu.On, Menu.Keys);
+        else if (changed)
+            Menu.Saved = WriteSection(on, Menu.On, Menu.Trainer);
+        Menu.Enabled = on;
+        unsigned count = static_cast<unsigned>(std::count(Menu.On.begin(), Menu.On.end(), true));
+        char line[48];
+        if (Menu.Enabled)
+            std::snprintf(line, sizeof(line), "TRAINER ON: %u CHEAT%s", count, count == 1 ? "" : "S");
+        else
+            std::snprintf(line, sizeof(line), "TRAINER OFF");
+        text = line;
+    } else if (!leaving) {
+        text.clear();
     }
-    if (direction && now - heldSince > 0.35f && now - lastRepeat > 0.09f) {
-        lastRepeat = now;
-        return direction;
-    }
-    return 0;
+    ui::PlayLaunch(text, [] {
+        DrawMenu();
+        // STOPGAP until the launch animation takes a second line: the warning stands behind it, and fades with the screen.
+        if (!Menu.Saved)
+            ui::DrawCentredText(ui::GetScreenArea().w / 2, HEIGHT / 2 + 20, "THE SETTINGS COULD NOT BE SAVED", ui::GetTheme().warning);
+    }, 0.75f);
+    StartGame(Menu.HaveGame && !leaving);
 }
 
 } // namespace
 
 int main() {
+    // The names come from the game's XBE and the trainer files and are shown as written; the menu's own labels are written in capitals.
+    ui::Theme theme = oxos_theme::Make();
+    theme.capitals = false;
     // The screen first, for the refresh screen; then the scan for new trainers, before the game's section is read (spec/oxos_internal/37 §7.3).
-    bool screen = sdl_screen::Open(true);
-    if (screen) {
-        Renderer = sdl_screen::Renderer();
+    bool screen = ui::Open(theme);
+    if (screen)
         MakeLogo();
-        MakeSparks();
-    }
     ScanTrainers(screen ? ShowRefresh : nullptr);
     LoadMenu();
     if (!screen || (Menu.HaveGame && !Menu.HaveSection))
         StartGame(Menu.HaveGame); // no screen, or no trainers left for the game: the game as it was asked for
+    if (!Menu.HaveGame)
+        ShowRefreshDone();
     if (!Menu.Picture.Pixels.empty())
-        Menu.Image = MakeTexture(Menu.Picture, SDL_BLENDMODE_BLEND);
-    Uint64 start = SDL_GetTicks(), last = start;
+        Menu.Image = canvas::CreateTexture(Menu.Picture.Width, Menu.Picture.Height, Menu.Picture.Pixels.data(), canvas::Filter::LINEAR);
+    // A, B, START, BACK; up and down (the D-pad or the left stick, repeating while held) move; left and right switch the trainer.
     for (;;) {
-        Uint64 ticks = SDL_GetTicks();
-        float t = (ticks - start) / 1000.0f, dt = std::min(0.1f, (ticks - last) / 1000.0f);
-        last = ticks;
-        sdl_screen::Poll(ReadStick);
-        if (Menu.StartingAt < 0) {
-            int move = ReadMove(t);
-            if (move)
-                Select(Menu.Selected + move, t);
-            int sideways = ReadSideways();
-            if (sideways)
-                SwitchTrainer(sideways, t);
-            if (sdl_screen::Pressed(SDL_GAMEPAD_BUTTON_SOUTH))
-                Activate(t);
-            if (sdl_screen::Pressed(SDL_GAMEPAD_BUTTON_EAST))
-                Select(START_ITEM, t);
-            if (sdl_screen::Pressed(SDL_GAMEPAD_BUTTON_START)) {
-                Select(START_ITEM, t);
-                Activate(t);
-            }
-            if (sdl_screen::Pressed(SDL_GAMEPAD_BUTTON_BACK) && Menu.HaveGame) {
-                Menu.StartingAt = t;
-                Menu.Leaving = true;
-            }
-        } else if (t - Menu.StartingAt > 0.75f) {
-            StartGame(Menu.HaveGame && !Menu.Leaving);
+        for (gamepad::ButtonEvent event; gamepad::NextButtonEvent(&event);) {
+            if (!event.pressed)
+                continue;
+            ui::Direction direction = ui::GetDirection(event.button);
+            if (direction == ui::Direction::UP || direction == ui::Direction::DOWN)
+                Select(Menu.Selected + (direction == ui::Direction::UP ? -1 : 1));
+            else if (event.repeat)
+                continue;
+            else if (direction == ui::Direction::LEFT || direction == ui::Direction::RIGHT)
+                SwitchTrainer(direction == ui::Direction::LEFT ? -1 : 1);
+            else if (event.button == gamepad::Button::A && Menu.Selected == START_ITEM)
+                Leave(false);
+            else if (event.button == gamepad::Button::A)
+                Toggle();
+            else if (event.button == gamepad::Button::B)
+                Select(START_ITEM);
+            else if (event.button == gamepad::Button::START)
+                Leave(false);
+            else if (event.button == gamepad::Button::BACK && Menu.HaveGame)
+                Leave(true);
         }
-        DrawFrame(t, dt);
-        SDL_RenderPresent(Renderer);
+        ui::BeginFrame();
+        DrawMenu();
+        ui::EndFrame();
     }
 }

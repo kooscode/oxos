@@ -3,4 +3,6 @@
 XODK_TITLE := OXOS XBE launcher
 XODK_TITLE_ID := FFFF0002
 APP_SOURCES := xbe_launcher.cpp
+# Its text is shown with OXOS's SDL text screen (tools/sdl_screen).
+OXOS_APP_TEXT_SCREEN := yes
 include $(dir $(lastword $(MAKEFILE_LIST)))../../tools/xodk_app.mk

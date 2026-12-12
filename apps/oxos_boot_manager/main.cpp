@@ -1,23 +1,25 @@
 // oxos_boot_manager.xbe: the OXOS Boot Manager (spec/oxos_internal/54 §12, phase 2; spec/oxos_internal/39), C:\OXOS\apps\oxos_boot_manager.xbe. Safe mode (B
-// held at power-on) starts it in place of the dashboard; the dashboards can start it like any app. It looks and works as XODK Dash does (its screen,
-// canvas and pad code, copied: screen.cpp, canvas.cpp, pad.cpp): the triggers switch tabs, the D-pad moves, A selects, BACK reboots.
+// held at power-on) starts it in place of the dashboard; the dashboards can start it like any app. It looks and works as XODK Dash does, on the same
+// widgets (xodk::ui, in OXOS's theme): the triggers switch tabs, the D-pad or the left stick moves, A selects, BACK reboots.
 //
 // BOOT: the flashed kernel and the OXOS BIOS images in C:\OXOS\bios\ and C:\OXOS\bios\serial_debug_bios\, by source; A makes one the default
 // (oxos_settings.ini's [kernel_from_disk]), X boots it once (C:\OXOS\cache\oxos_boot_once.txt, which the kernel in flash reads and deletes at the next
 // power-on), Y deletes an image. A kernel older than this release gets every extension turned off first (user, 2026-12-05: they may need what it lacks).
 // LIVE UPDATE: OXOS's releases on GitHub (live_update.hpp); A installs one: downloaded, C:\OXOS backed up to C:\oxos_backup.zip, the release unpacked
 // over it (every setting back to the release's) and its kernel made the default.
-// SETTINGS and EXTENSIONS: switches with ON and OFF, saved with APPLY. FTP: starts XODK Dash, which has the FTP server. EXIT: reboot, power off.
+// SETTINGS and EXTENSIONS: switches with ON and OFF, saved with APPLY. TOOLS: starts XODK Dash, which has the FTP server, or the disk check app. EXIT:
+// reboot, power off.
 // UDMA (spec/oxos_internal/57 §10): the hard disk's UDMA modes, as BOOT lists the kernels; START TEST tests them (UDMA 6 only when its box is ticked), A
 // enables a supported one ([compatibility] master_udma, used from the next power up).
 #include <oxos_kernel.h>
 #include <xodk/console/storage.hpp>
+#include <xodk/input/gamepad.hpp>
 #include <xodk/title/title.hpp>
+#include <xodk/ui/ui.hpp>
 
 #include "boot_data.hpp"
 #include "boot_manager_version.h"
 #include "live_update.hpp"
-#include "pad.hpp"
 #include "screen.hpp"
 #include "udma_tab.hpp"
 
@@ -32,88 +34,79 @@
 namespace {
 
 using namespace boot_manager;
-using pad::Button;
+namespace gamepad = xodk::input::gamepad;
+namespace ui = xodk::ui;
+using gamepad::Button;
+using ui::Direction;
 
-constexpr char XODK_DASH[] = "C:\\OXOS\\apps\\xodk_dash.xbe";
-constexpr ULONG RESET_THROUGH_SMC = 1; // HalReturnToFirmware: the console restarts from power-on, so the kernel in flash runs again
-// The D-pad held: pressed again after REPEAT_DELAY_MS, then every REPEAT_INTERVAL_MS (XODK Dash's).
-constexpr uint64_t REPEAT_DELAY_MS = 400;
-constexpr uint64_t REPEAT_INTERVAL_MS = 90;
+// A tool of the TOOLS tab: its name as its messages say it, and its XBE.
+struct ToolApp {
+    const char *name;
+    const char *path;
+};
+constexpr ToolApp TOOLS[screen::TOOL_COUNT] = {
+    {"XODK Dash", "C:\\OXOS\\apps\\xodk_dash.xbe"},
+    {"Hard Disk Checker", "C:\\OXOS\\apps\\oxos_disk_check.xbe"},
+};
 
 uint64_t Ticks()
 {
     return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
 }
 
-// --- Questions (XODK Dash's)
+// --- Questions and notices: the widgets' dialogs over the screen
 
-// Asks question (detail and an amber warning under it, when given) over the tab until A (yes, true) or B (no) is pressed; meanwhile the screen goes on
-// drawing.
-bool Confirm(screen::View &view, const std::string &question, const std::string &detail = {}, const std::string &warning = {})
+// The screen under a dialog or the launch animation.
+ui::DrawBehind Behind(const screen::View &view)
 {
-    view.question = question;
-    view.questionDetail = detail;
-    view.questionWarning = warning;
-    for (;;) {
-        pad::Event event;
-        while (pad::NextEvent(&event)) {
-            if (!event.pressed || (event.button != Button::A && event.button != Button::B))
-                continue;
-            view.question.clear();
-            view.questionDetail.clear();
-            view.questionWarning.clear();
-            return event.button == Button::A;
-        }
-        if (screen::IsOpen())
-            screen::Draw(view);
-        else
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
+    return [&view] {
+        screen::DrawBehind(view);
+    };
+}
+
+ui::Dialog MakeDialog(ui::DialogKind kind, const std::string &title, const std::string &detail, const std::string &alert)
+{
+    ui::Dialog dialog;
+    dialog.kind = kind;
+    dialog.title = title;
+    dialog.detail = detail;
+    dialog.alert = alert;
+    dialog.legend = screen::GetLegendPoint(); // its hints stand where the screen's legend does
+    return dialog;
+}
+
+// Asks question (detail and an amber warning under it, when given) over the tab until A (yes, true) or B (no) is pressed. Without a screen: no.
+bool Confirm(const screen::View &view, const std::string &question, const std::string &detail = {}, const std::string &warning = {})
+{
+    return screen::IsOpen() && ui::Ask(MakeDialog(ui::DialogKind::QUESTION, question, detail, warning), Behind(view), screen::GetDialogArea());
 }
 
 // Shows text (with detail under it) over the tab until A or B closes it.
-void Notify(screen::View &view, const std::string &text, const std::string &detail = {}, const std::string &warning = {})
+void Notify(const screen::View &view, const std::string &text, const std::string &detail = {}, const std::string &warning = {})
 {
-    view.questionIsNotice = true;
-    static_cast<void>(Confirm(view, text, detail, warning));
-    view.questionIsNotice = false;
+    if (screen::IsOpen())
+        ui::Notify(MakeDialog(ui::DialogKind::NOTICE, text, detail, warning), Behind(view), screen::GetDialogArea());
 }
 
 // --- Leaving
 
-// The screen flashes and says what starts, for a moment.
-void ShowLeaving(screen::View &view, const std::string &message)
+// The console restarts from power-on (the kernel's reboot, which closes the disk first): the kernel in flash runs again and boots the default kernel, or
+// the one Boot once named.
+[[noreturn]] void Restart(const screen::View &view, const std::string &message)
 {
-    view.launching = true;
-    view.message = message;
-    uint64_t start = Ticks();
-    while (screen::IsOpen() && Ticks() - start < 700)
-        screen::Draw(view);
+    if (screen::IsOpen())
+        ui::PlayLaunch(message, Behind(view));
+    screen::Close();
+    xodk::title::Reboot();
 }
 
-// The console restarts from power-on: the kernel in flash runs again and boots the default kernel, or the one Boot once named.
-[[noreturn]] void Restart(screen::View &view, const std::string &message)
+// Starts a tool with a way back: a tool that ends with xodk::title::ReturnToCaller() brings the Boot Manager back.
+void LaunchTool(const screen::View &view, const ToolApp &tool)
 {
-    ShowLeaving(view, message);
-    screen::Close();
-    pad::Stop();
-    HalReturnToFirmware(RESET_THROUGH_SMC);
-    for (;;) {
-        // The console restarts.
-    }
-}
-
-void LaunchXodkDash(screen::View &view)
-{
-    ShowLeaving(view, "Starting XODK Dash");
-    screen::Close();
-    pad::Stop();
-    static_cast<void>(xodk::title::LaunchTitle(XODK_DASH, nullptr));
-    // Not started: back to the screen.
-    pad::Start();
-    static_cast<void>(screen::Open());
-    view.launching = false;
-    Notify(view, "XODK Dash didn't start", "It should be at " + std::string(XODK_DASH) + ".");
+    ui::PlayLaunch(std::string("Starting ") + tool.name, Behind(view));
+    static_cast<void>(xodk::title::LaunchTitleAndReturn(tool.path, nullptr));
+    // Not started: the screen goes on.
+    Notify(view, std::string(tool.name) + " didn't start", "It should be at " + std::string(tool.path) + ".");
 }
 
 // --- Reading what is shown
@@ -137,7 +130,7 @@ void Reload(screen::View &view)
     // A kernel's row, never a heading's: the one selected before, else the next one down (the flashed kernel at the start).
     view.kernelSelected = std::clamp(view.kernelSelected, 0, screen::CountKernelRows(view) - 1);
     if (view.kernelRows[static_cast<size_t>(view.kernelSelected)].heading)
-        view.kernelSelected = screen::NextKernelRow(view, view.kernelSelected, 1);
+        view.kernelSelected = ui::StepSelection(screen::FindKernelRows(view), view.kernelSelected, 1);
     SetSwitches(view.settings, boot_data::ReadSettingSwitches());
     SetSwitches(view.extensions, boot_data::ReadExtensionSwitches());
 }
@@ -209,10 +202,9 @@ void DeleteImage(screen::View &view)
     const boot_data::Image *image = screen::RowImage(view, view.kernelSelected);
     if (!image)
         return;
-    view.confirmingDelete = true;
-    bool yes = Confirm(view, "");
-    view.confirmingDelete = false;
-    if (!yes)
+    // Red, with a warning sign: its name and that it cannot be undone.
+    ui::Dialog warning = MakeDialog(ui::DialogKind::WARNING, "Delete this kernel?", "OXOS " + image->version + "  " + image->name, "This cannot be undone.");
+    if (!screen::IsOpen() || !ui::Ask(warning, Behind(view), screen::GetDialogArea()))
         return;
     if (std::remove(image->path.c_str()) != 0)
         Notify(view, "Couldn't delete the kernel", image->name);
@@ -223,10 +215,9 @@ void PressOnKernels(screen::View &view, Button button)
 {
     const boot_data::Image *image = screen::RowImage(view, view.kernelSelected);
     bool isDefault = screen::IsDefault(view, view.kernelSelected);
-    if (button == Button::DPAD_UP)
-        view.kernelSelected = screen::NextKernelRow(view, view.kernelSelected, -1);
-    else if (button == Button::DPAD_DOWN)
-        view.kernelSelected = screen::NextKernelRow(view, view.kernelSelected, 1);
+    Direction direction = ui::GetDirection(button);
+    if (direction == Direction::UP || direction == Direction::DOWN)
+        view.kernelSelected = ui::StepSelection(screen::FindKernelRows(view), view.kernelSelected, direction == Direction::UP ? -1 : 1);
     else if (button == Button::A && !isDefault)
         SetDefault(view);
     else if (button == Button::X)
@@ -246,23 +237,36 @@ void InstallRelease(screen::View &view, const live_update::Release &release)
     if (!Confirm(view, (again ? "Reinstall " : "Install ") + name + "?", "This overwrites your current settings.\nNew trainers are not installed."))
         return;
     live_update::StartInstall(release);
-    view.installing = true;
-    for (;;) {
+    // The install box, over the tab until the install ends: what it does now and how far, with a bar (sweeping while the share is unknown). B cancels
+    // while it downloads: nothing is changed yet.
+    auto showInstall = [&view](ui::Dialog &box) {
         view.update = live_update::GetStatus();
         live_update::InstallStage stage = view.update.install;
-        if (stage == live_update::InstallStage::DONE || stage == live_update::InstallStage::FAILED || stage == live_update::InstallStage::CANCELLED)
-            break;
-        pad::Event event;
-        while (pad::NextEvent(&event)) {
-            if (event.pressed && event.button == Button::B && stage == live_update::InstallStage::DOWNLOADING)
-                live_update::CancelInstall();
-        }
-        if (screen::IsOpen())
-            screen::Draw(view);
-        else
+        bool downloading = stage == live_update::InstallStage::DOWNLOADING;
+        box.title = "Installing OXOS " + view.update.installVersion;
+        box.body = downloading                                      ? "Downloading"
+                   : stage == live_update::InstallStage::CHECKING   ? "Checking the download"
+                   : stage == live_update::InstallStage::BACKING_UP ? "Backing up C:\\OXOS"
+                                                                    : "Installing";
+        if (view.update.progress >= 0)
+            box.body += "  " + std::to_string(static_cast<int>(view.update.progress * 100)) + "%";
+        box.progress = view.update.progress;
+        box.sweep = view.update.progress < 0;
+        box.cancellable = downloading;
+        box.cancel = "Cancel";
+        box.detail = downloading ? "B cancels: nothing is changed yet" : "";
+        box.alert = downloading ? "" : "Don't turn the console off";
+        return stage == live_update::InstallStage::DONE || stage == live_update::InstallStage::FAILED || stage == live_update::InstallStage::CANCELLED;
+    };
+    ui::Dialog box;
+    box.legend = screen::GetLegendPoint();
+    if (screen::IsOpen()) {
+        while (!ui::Wait(box, showInstall, Behind(view), screen::GetDialogArea()))
+            live_update::CancelInstall(); // B, while it downloads
+    } else {
+        while (!showInstall(box))
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
-    view.installing = false;
     live_update::Status outcome = view.update;
     live_update::ClearInstall();
     view.update = live_update::GetStatus();
@@ -282,9 +286,10 @@ void PressOnLiveUpdate(screen::View &view, Button button)
     const std::vector<live_update::Release> &releases = view.update.releases;
     int count = static_cast<int>(releases.size());
     bool listed = view.update.list == live_update::ListStage::LISTED;
-    if (button == Button::DPAD_UP) {
+    Direction direction = ui::GetDirection(button);
+    if (direction == Direction::UP) {
         view.updateSelected = std::max(0, view.updateSelected - 1);
-    } else if (button == Button::DPAD_DOWN) {
+    } else if (direction == Direction::DOWN) {
         view.updateSelected = std::max(0, std::min(count - 1, view.updateSelected + 1));
     } else if (button == Button::Y && (listed || view.update.list == live_update::ListStage::FAILED)) {
         live_update::StartListing();
@@ -312,13 +317,14 @@ void PressOnSwitches(screen::View &view, screen::SwitchList &list, Button button
     int last = pending ? count : count - 1;
     int row = std::clamp(list.selected, 0, last);
     bool onButtons = pending && row == count;
-    if (button == Button::DPAD_UP) {
+    Direction direction = ui::GetDirection(button);
+    if (direction == Direction::UP) {
         SelectSwitch(list, std::max(0, row - 1));
-    } else if (button == Button::DPAD_DOWN) {
+    } else if (direction == Direction::DOWN) {
         SelectSwitch(list, std::min(last, row + 1));
-    } else if (button == Button::DPAD_LEFT && (onButtons || screen::IsUsable(list, row))) {
+    } else if (direction == Direction::LEFT && (onButtons || screen::IsUsable(list, row))) {
         list.column = screen::FIRST_COLUMN;
-    } else if (button == Button::DPAD_RIGHT && (onButtons || screen::IsUsable(list, row))) {
+    } else if (direction == Direction::RIGHT && (onButtons || screen::IsUsable(list, row))) {
         list.column = screen::SECOND_COLUMN;
     } else if (button == Button::A && onButtons && list.column == screen::FIRST_COLUMN) {
         if (!boot_data::WriteSwitches(list.rows, list.wanted)) {
@@ -339,34 +345,32 @@ void PressOnSwitches(screen::View &view, screen::SwitchList &list, Button button
 
 // --- The UDMA tab
 
-// Whether the cursor can stop on row: a supported mode, the check box, START TEST.
-bool IsUdmaRowSelectable(const screen::View &view, int row)
-{
-    if (row == screen::UDMA_START_ROW)
-        return true;
-    if (row == screen::UDMA_SIX_ROW)
-        return true;
-    return row >= 0 && row < udma::MODE_ROWS && oxos::disk_udma::IsChoosable(udma::FIRST_MODE + static_cast<uint32_t>(row), view.udma.results);
-}
-
-// The row next to row in direction (-1 up, 1 down) the cursor can stop on; row itself when there is none.
-int NextUdmaRow(const screen::View &view, int row, int direction)
-{
-    for (int next = row + direction; next >= 0 && next <= screen::UDMA_START_ROW; next += direction) {
-        if (IsUdmaRowSelectable(view, next))
-            return next;
-    }
-    return row;
-}
-
 // The cursor after the tab is read: on the default mode when it is supported, else on START TEST.
 void SelectUdmaDefault(screen::View &view)
 {
     int row = static_cast<int>(view.udma.setting) - static_cast<int>(udma::FIRST_MODE);
-    view.udmaSelected = IsUdmaRowSelectable(view, row) ? row : screen::UDMA_START_ROW;
+    std::vector<bool> rows = screen::FindUdmaRows(view);
+    view.udmaSelected = row >= 0 && row < static_cast<int>(rows.size()) && rows[static_cast<size_t>(row)] ? row : screen::UDMA_START_ROW;
 }
 
-// START TEST: asks, then tests UDMA 2 to 5, and 6 last when the check box is ticked, on the test thread (the screen shows its box until it ends).
+// A test that ended: what it found, then the tab read again.
+void ShowUdmaTestOutcome(screen::View &view)
+{
+    udma::Status outcome = udma::GetStatus();
+    if (outcome.test != udma::TestStage::DONE && outcome.test != udma::TestStage::FAILED)
+        return;
+    udma::ClearTest();
+    udma::Refresh();
+    view.udma = udma::GetStatus();
+    SelectUdmaDefault(view);
+    if (outcome.test == udma::TestStage::FAILED)
+        Notify(view, "The test couldn't run", outcome.message);
+    else
+        Notify(view, "Tested", outcome.message, "A supported mode can be enabled");
+}
+
+// START TEST: asks, then tests UDMA 2 to 5, and 6 last when the check box is ticked, on the test thread, with the box for the test over the screen
+// until it ends: the mode, what it is doing and how far. Nothing else is taken meanwhile: the disk is not at its usual mode.
 void StartUdmaTests(screen::View &view)
 {
     std::vector<uint32_t> modes = {2, 3, 4, 5};
@@ -378,7 +382,21 @@ void StartUdmaTests(screen::View &view)
                  six ? "UDMA 6 is last and may hang the console: then turn it off and on, holding B" : ""))
         return;
     udma::StartTests(modes);
-    view.udma = udma::GetStatus();
+    ui::Dialog box;
+    box.legend = screen::GetLegendPoint();
+    box.alert = "Don't turn the console off";
+    ui::Wait(
+        box,
+        [&view](ui::Dialog &shown) {
+            view.udma = udma::GetStatus();
+            shown.title = "Testing UDMA " + std::to_string(view.udma.testMode);
+            shown.body = view.udma.step;
+            shown.progress = view.udma.progress;
+            shown.sweep = view.udma.progress < 0;
+            return view.udma.test != udma::TestStage::RUNNING;
+        },
+        Behind(view), screen::GetDialogArea());
+    ShowUdmaTestOutcome(view);
 }
 
 // A on a supported mode: asks, then enables it (master_udma, used from the next power up), as the BOOT tab sets the default kernel.
@@ -400,62 +418,55 @@ void SetUdmaDefault(screen::View &view, uint32_t mode)
 
 void PressOnUdma(screen::View &view, Button button)
 {
-    if (view.udma.test == udma::TestStage::RUNNING || !view.udma.diskKnown)
+    if (!view.udma.diskKnown)
         return;
     int row = view.udmaSelected;
-    if (button == Button::DPAD_UP) {
-        view.udmaSelected = NextUdmaRow(view, row, -1);
-    } else if (button == Button::DPAD_DOWN) {
-        view.udmaSelected = NextUdmaRow(view, row, 1);
+    std::vector<bool> rows = screen::FindUdmaRows(view);
+    Direction direction = ui::GetDirection(button);
+    if (direction == Direction::UP || direction == Direction::DOWN) {
+        view.udmaSelected = ui::StepSelection(rows, row, direction == Direction::UP ? -1 : 1);
     } else if (button == Button::A && row == screen::UDMA_START_ROW) {
         StartUdmaTests(view);
     } else if (button == Button::A && row == screen::UDMA_SIX_ROW) {
         view.udmaTestSix = !view.udmaTestSix;
-    } else if (button == Button::A && IsUdmaRowSelectable(view, row) && view.udma.setting != udma::FIRST_MODE + static_cast<uint32_t>(row)) {
+    } else if (button == Button::A && rows[static_cast<size_t>(row)] && view.udma.setting != udma::FIRST_MODE + static_cast<uint32_t>(row)) {
         SetUdmaDefault(view, udma::FIRST_MODE + static_cast<uint32_t>(row));
     }
 }
 
-// A test that ended: what it found, then the tab read again.
-void ShowUdmaTestOutcome(screen::View &view)
+// --- The TOOLS and EXIT tabs: menus of large buttons
+
+void PressOnTools(screen::View &view, Button button, bool repeated)
 {
-    udma::Status outcome = udma::GetStatus();
-    if (outcome.test != udma::TestStage::DONE && outcome.test != udma::TestStage::FAILED)
-        return;
-    udma::ClearTest();
-    udma::Refresh();
-    view.udma = udma::GetStatus();
-    SelectUdmaDefault(view);
-    if (outcome.test == udma::TestStage::FAILED)
-        Notify(view, "The test couldn't run", outcome.message);
-    else
-        Notify(view, "Tested", outcome.message, "A supported mode can be enabled");
+    if (ui::PressMenu(view.toolMenu, screen::TOOL_COUNT, button, repeated) == ui::MenuResult::CHOSEN)
+        LaunchTool(view, TOOLS[view.toolMenu.selected]);
 }
 
-// --- The EXIT tab
-
-void PressOnExit(screen::View &view, Button button)
+void PressOnExit(screen::View &view, Button button, bool repeated)
 {
-    if (button == Button::DPAD_UP) {
-        view.exitSelected = std::max(0, view.exitSelected - 1);
-    } else if (button == Button::DPAD_DOWN) {
-        view.exitSelected = std::min(screen::EXIT_ACTION_COUNT - 1, view.exitSelected + 1);
-    } else if (button == Button::A) {
-        auto action = static_cast<screen::ExitAction>(view.exitSelected);
-        if (action == screen::ExitAction::REBOOT && Confirm(view, "Reboot the console?"))
-            Restart(view, "Rebooting");
-        else if (action == screen::ExitAction::POWER_OFF && Confirm(view, "Turn the console off?"))
-            xodk::title::PowerOff();
-    }
+    if (ui::PressMenu(view.exitMenu, screen::EXIT_ACTION_COUNT, button, repeated) != ui::MenuResult::CHOSEN)
+        return;
+    auto action = static_cast<screen::ExitAction>(view.exitMenu.selected);
+    if (action == screen::ExitAction::REBOOT && Confirm(view, "Reboot the console?"))
+        Restart(view, "Rebooting");
+    else if (action == screen::ExitAction::POWER_OFF && Confirm(view, "Turn the console off?"))
+        xodk::title::PowerOff();
 }
 
-void PressButton(screen::View &view, Button button)
+// A press, or a held direction pressed again (repeated).
+void PressButton(screen::View &view, Button button, bool repeated)
 {
-    // A UDMA test under way: the disk is not at its usual mode, and the test file is being written; nothing else until it ends.
-    if (view.udma.test == udma::TestStage::RUNNING)
-        return;
     if (button == Button::BACK)
         Restart(view, "Rebooting");
+    // The triggers switch tabs.
+    auto tab = static_cast<screen::Tab>(ui::PressTabs(static_cast<int>(view.tab), screen::TAB_COUNT, button));
+    if (tab != view.tab) {
+        view.tab = tab;
+        // The releases are asked for the first time the tab is shown.
+        if (view.tab == screen::Tab::LIVE_UPDATE && live_update::GetStatus().list == live_update::ListStage::IDLE)
+            live_update::StartListing();
+        return;
+    }
     switch (view.tab) {
     case screen::Tab::BOOT:
         PressOnKernels(view, button);
@@ -472,62 +483,22 @@ void PressButton(screen::View &view, Button button)
     case screen::Tab::EXTENSIONS:
         PressOnSwitches(view, view.extensions, button, "Settings applied on next title launch.");
         break;
-    case screen::Tab::FTP:
-        if (button == Button::A)
-            LaunchXodkDash(view);
+    case screen::Tab::TOOLS:
+        PressOnTools(view, button, repeated);
         break;
     case screen::Tab::EXIT:
-        PressOnExit(view, button);
+        PressOnExit(view, button, repeated);
         break;
     }
 }
-
-// The triggers switch tabs, once per pull.
-void PullTrigger(screen::View &view, Button trigger)
-{
-    if (view.udma.test == udma::TestStage::RUNNING)
-        return;
-    int tab = (static_cast<int>(view.tab) + (trigger == Button::LEFT_TRIGGER ? screen::TAB_COUNT - 1 : 1)) % screen::TAB_COUNT;
-    view.tab = static_cast<screen::Tab>(tab);
-    // The releases are asked for the first time the tab is shown.
-    if (view.tab == screen::Tab::LIVE_UPDATE && live_update::GetStatus().list == live_update::ListStage::IDLE)
-        live_update::StartListing();
-}
-
-// The D-pad's up or down held: pressed again after a moment, then quickly, while it stays down (XODK Dash's).
-struct Repeater {
-    Button button = Button::NONE;
-    uint64_t next = 0;
-
-    void Press(Button pressed, uint64_t now)
-    {
-        bool repeats = pressed == Button::DPAD_UP || pressed == Button::DPAD_DOWN;
-        button = repeats ? pressed : Button::NONE;
-        next = now + REPEAT_DELAY_MS;
-    }
-
-    void Release(Button released)
-    {
-        if (released == button)
-            button = Button::NONE;
-    }
-
-    void Run(screen::View &view, uint64_t now)
-    {
-        if (button == Button::NONE || now < next)
-            return;
-        next = now + REPEAT_INTERVAL_MS;
-        PressButton(view, button);
-    }
-};
 
 } // namespace
 
 int main()
 {
-    pad::Start();
     // The hard disk's drives (C:, E:, ...) by their letters, for the ini files and the images.
     static_cast<void>(xodk::console::storage::MountHardDiskDrives());
+    // The screen, and with it the controllers; without a screen (no AV pack) the controllers alone are started, so BACK still restarts the console.
     static_cast<void>(screen::Open());
     screen::View view;
     Reload(view);
@@ -537,7 +508,7 @@ int main()
     // A UDMA test that never ended: the console stopped during it (spec/oxos_internal/57 §10).
     if (view.udma.frozeMode) {
         // B held for safe mode would close the notice at once: the presses from before it are dropped.
-        for (pad::Event dropped; pad::NextEvent(&dropped);) {
+        for (gamepad::ButtonEvent dropped; gamepad::NextButtonEvent(&dropped);) {
             // Dropped.
         }
         view.tab = screen::Tab::UDMA;
@@ -545,7 +516,6 @@ int main()
         udma::ClearFroze();
         view.udma = udma::GetStatus();
     }
-    Repeater repeater;
     uint64_t temperaturesAt = Ticks();
     for (;;) {
         // The temperatures every few seconds (each read is a millisecond on the SMBus).
@@ -553,23 +523,13 @@ int main()
             temperaturesAt = Ticks();
             boot_data::ReadTemperatures(view.console);
         }
-        pad::Event event;
-        while (pad::NextEvent(&event)) {
-            bool trigger = event.button == Button::LEFT_TRIGGER || event.button == Button::RIGHT_TRIGGER;
-            if (trigger) {
-                if (event.pressed)
-                    PullTrigger(view, event.button);
-            } else if (event.pressed) {
-                repeater.Press(event.button, Ticks());
-                PressButton(view, event.button);
-            } else {
-                repeater.Release(event.button);
-            }
+        gamepad::ButtonEvent event;
+        while (gamepad::NextButtonEvent(&event)) {
+            if (event.pressed)
+                PressButton(view, event.button, event.repeat);
         }
-        repeater.Run(view, Ticks());
         view.update = live_update::GetStatus();
         view.udma = udma::GetStatus();
-        ShowUdmaTestOutcome(view);
         if (screen::IsOpen())
             screen::Draw(view);
         else

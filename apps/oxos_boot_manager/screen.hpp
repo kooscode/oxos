@@ -1,12 +1,14 @@
-// The OXOS Boot Manager's screen, XODK Dash's (sdk/tools/xodk_dash/screen.hpp in XODK, MIT) with the Boot Manager's tabs: the OXOS logo over "BOOT MANAGER",
-// the console card on the left, seven tabs (LIVE UPDATE, BOOT, SETTINGS, UDMA, EXTENSIONS, FTP, EXIT; it opens on BOOT) with the rest of the screen each,
-// questions, the install box, the UDMA test box and the delete box over the tab, the buttons' legend at the bottom. Drawn on the GPU with canvas.hpp in SDL's
-// debug font, on a canvas 480 units tall: 640 wide at 480p, 854 at 720p (when the console offers it).
+// The OXOS Boot Manager's screen, laid out as XODK Dash's: the OXOS logo over "BOOT MANAGER", the console card on the left, seven tabs (UPDATE,
+// BOOT, SETTINGS, UDMA, EXTENSIONS, TOOLS, EXIT; it opens on BOOT) joined to the panel each one fills, questions, the install box, the UDMA test box
+// and the delete box over the screen, the buttons' legend at the bottom. Drawn with XODK's widgets (<xodk/ui/ui.hpp>) in OXOS's theme
+// (apps/oxos_theme), on a screen 480 units tall: 640 wide at 480p, 854 at 720p (when the console offers it).
 #pragma once
 
 #include "boot_data.hpp"
 #include "live_update.hpp"
 #include "udma_tab.hpp"
+
+#include <xodk/ui/ui.hpp>
 
 #include <cstdint>
 #include <string>
@@ -15,15 +17,22 @@
 namespace boot_manager::screen {
 
 enum class Tab : uint8_t {
-    LIVE_UPDATE,
+    LIVE_UPDATE, // Live Update (spec/oxos_internal/54 §13); its tab is labelled UPDATE
     BOOT, // the tab the Boot Manager opens on
     SETTINGS,
     UDMA, // the hard disk's UDMA modes: tested, then chosen (spec/oxos_internal/57 §10)
     EXTENSIONS,
-    FTP,
+    TOOLS, // OXOS's other apps, each started from a button
     EXIT,
 };
 inline constexpr int TAB_COUNT = 7;
+
+// The TOOLS tab's buttons.
+enum class Tool : uint8_t {
+    XODK_DASH,  // XODK Dash, which has the FTP server
+    DISK_CHECK, // the disk check app (spec/oxos_internal/61)
+};
+inline constexpr int TOOL_COUNT = 2;
 
 // The EXIT tab's buttons.
 enum class ExitAction : uint8_t {
@@ -71,20 +80,13 @@ struct View {
     int kernelSelected = 0;               // a kernel's row, never a heading's
     live_update::Status update;           // the LIVE UPDATE tab's releases and the install under way (live_update::GetStatus, every frame)
     int updateSelected = 0;               // the selected release
-    bool installing = false;              // the install box is up, over the tab
     SwitchList settings;
     udma::Status udma;             // the UDMA tab: the disk, its results, the setting and the test under way (udma::GetStatus, every frame)
     int udmaSelected = 0;          // the selected row: a supported mode's (0 is UDMA 2), UDMA_SIX_ROW (the check box) or UDMA_START_ROW (START TEST)
     bool udmaTestSix = false;      // the check box: START TEST also tests UDMA 6 (it may hang the console)
     SwitchList extensions;
-    int exitSelected = 0;          // the selected ExitAction
-    bool confirmingDelete = false; // the BOOT tab asks whether to delete the selected image
-    std::string question;          // a question answered with A (yes) or B (no) over the tab, empty when none
-    bool questionIsNotice = false; // the question is a notice: A or B closes it
-    std::string questionDetail;    // a line under it in small text, empty when none
-    std::string questionWarning;   // a line under that in amber (an older kernel's extensions), empty when none
-    bool launching = false;
-    std::string message;           // what is starting, while launching
+    xodk::ui::MenuState toolMenu;  // the TOOLS tab's buttons: the selected Tool
+    xodk::ui::MenuState exitMenu;  // the EXIT tab's buttons: the selected ExitAction
 };
 
 // The BOOT tab's rows from view.images: CONSOLE FLASH and the flashed kernel, HDD KERNELS (C:\OXOS\bios\), HDD KERNELS (SERIAL)
@@ -93,8 +95,10 @@ void BuildKernelRows(View &view);
 // The row's image (nullptr: the flashed kernel, or a heading).
 [[nodiscard]] const boot_data::Image *RowImage(const View &view, int row);
 [[nodiscard]] int CountKernelRows(const View &view);
-// The kernel row next to row in direction (-1 up, 1 down), past headings; row itself when there is none.
-[[nodiscard]] int NextKernelRow(const View &view, int row, int direction);
+// The BOOT tab's rows the cursor stops on: the kernels, not the headings (for xodk::ui::StepSelection).
+[[nodiscard]] std::vector<bool> FindKernelRows(const View &view);
+// The UDMA tab's rows the cursor stops on: the supported modes, the check box and START TEST.
+[[nodiscard]] std::vector<bool> FindUdmaRows(const View &view);
 // The LIVE UPDATE tab: whether a release can be installed (it boots from disk), and the badges' facts.
 [[nodiscard]] bool IsInstallable(const live_update::Release &release);
 [[nodiscard]] bool IsOnDisk(const View &view, const live_update::Release &release);
@@ -104,15 +108,23 @@ void BuildKernelRows(View &view);
 [[nodiscard]] bool IsDefault(const View &view, int row);
 [[nodiscard]] bool IsBooted(const View &view, int row);
 
-// Sets the video mode (720p when offered, else 640 x 480), starts the GPU and makes the logo. False when the screen cannot be shown.
+// Opens the widgets' screen in OXOS's theme (the video mode, the controllers) and makes the logo. False when the screen cannot be shown.
 [[nodiscard]] bool Open();
 
-// Destroys what Open made and stops the GPU, before a launch.
+// Destroys the logo and closes the widgets' screen, before the console restarts.
 void Close();
 
 [[nodiscard]] bool IsOpen();
 
-// Draws view (animated: call it every frame) and shows it at the next vertical blank.
+// A whole frame: view with its legend (animated: call it every frame), shown at the next vertical blank.
 void Draw(const View &view);
+
+// The tabs' panel: where a question, a notice or a box for work under way stands, over the tab.
+[[nodiscard]] xodk::ui::Rect GetDialogArea();
+// Where the legend stands: a dialog's own hints are drawn there while it is up.
+[[nodiscard]] xodk::ui::Point GetLegendPoint();
+
+// view without its legend, inside a frame another part owns: what stands behind a dialog or the launch animation (xodk::ui::DrawBehind).
+void DrawBehind(const View &view);
 
 } // namespace boot_manager::screen

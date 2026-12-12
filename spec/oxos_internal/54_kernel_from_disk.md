@@ -208,10 +208,11 @@ it commits, and hands the next kernel a record instead of a command line. OXOS's
 "the payload comes from elsewhere".
 
 ## 12. Phase 2: the OXOS Boot Manager (user, 2026-12-05)
-`C:\OXOS\apps\oxos_boot_manager.xbe` (`apps/oxos_boot_manager/`), built with XODK. It is spec 39's "OXOS Setup", in XODK Dash's look: its screen, canvas
-and controller code are copied from XODK Dash (MIT, `screen.cpp`, `canvas.cpp`, `pad.cpp`, credited in each file and in THIRD_PARTY_NOTICES.md), with the
-Boot Manager's tabs. It edits the ini files with XODK's ini module, which keeps every line it does not change, and needs XODK 0.1.9 or later; `make -C kernel
-apps` builds it and the release zip ships it in `OXOS\apps\` (from 0.6.7).
+`C:\OXOS\apps\oxos_boot_manager.xbe` (`apps/oxos_boot_manager/`), built with XODK. It is spec 39's "OXOS Setup", in XODK Dash's look: its screen is
+laid out after XODK Dash's (MIT, `screen.cpp`, credited in the file and in THIRD_PARTY_NOTICES.md) and drawn with XODK's widgets (`xodk::ui`, its canvas
+and its gamepad events) in OXOS's theme (`apps/oxos_theme/`), with the Boot Manager's tabs. It edits the ini files with XODK's ini module, which keeps
+every line it does not change, and needs an XODK that has the widgets; `make -C kernel apps` builds it and the release zip ships it in `OXOS\apps\`
+(from 0.6.7).
 
 ### 12.1 What it shows
 | Part | Contents |
@@ -222,9 +223,9 @@ apps` builds it and the release zip ships it in `OXOS\apps\` (from 0.6.7).
 | BOOT | the tab it opens on: under CONSOLE FLASH, HDD KERNELS (`C:\OXOS\bios\`) and HDD KERNELS (SERIAL) (`C:\OXOS\bios\serial_debug_bios\`; any other folder there gets its own heading), each with its count: the flashed kernel and every image with a version record (images built before Kernel From Disk are left out); badges DEFAULT and ACTIVE. A sets the default (`[kernel_from_disk]`), X boots it once, Y deletes an image (not the default) |
 | SETTINGS | BOOT VIDEO (POWER ON), BOOT VIDEO (ALWAYS), TOASTS (ALL), TOASTS (VIDEO MODE), EXFAT SHOWN AS FATX, each with ON and OFF; a row whose feature needs another (ALWAYS needs POWER ON, VIDEO MODE needs ALL) is greyed out and shown OFF while that one is off, and keeps its own value in the file |
 | EXTENSIONS | each section of `oxos_extensions.ini` with ON and OFF |
-| FTP | "The FTP server is built into XODK Dash", LAUNCH XODK DASH |
+| TOOLS | OXOS's other apps, a button each: FTP (XODK DASH), which starts `C:\OXOS\apps\xodk_dash.xbe` (it has the FTP server), and HARD DISK CHECKER, which starts the disk check app, `C:\OXOS\apps\oxos_disk_check.xbe`; one that does not start is said so, with where it should be |
 | EXIT | REBOOT, POWER OFF |
-- Controls as XODK Dash's: LT and RT switch tabs, the D-pad moves (up and down repeat while held), left and right choose ON or OFF, A selects, BACK
+- Controls as XODK Dash's: LT and RT switch tabs, the D-pad or the left stick moves (repeating while held), left and right choose ON or OFF, A selects, BACK
   reboots; a change to switches shows APPLY and RESET; questions are answered with A (yes) and B (no), deletes in a red box.
 - A kernel older than the Boot Manager's own release (the version records compared, `0.6.7b` > `0.6.7`): the question warns that the extensions will be
   turned off, and every extension is switched off before the kernel is set (user, 2026-12-05: they may need what an older kernel lacks); a notice then says
@@ -246,7 +247,8 @@ apps` builds it and the release zip ships it in `OXOS\apps\` (from 0.6.7).
 | the 1.6 (flashed with this kernel): the splash, B into the Boot Manager, the tabs at 720p, the kernel list, settings and extensions saved | as designed (the user, on the console) |
 
 ## 13. Phase 3: Live Update (user, 2026-12-05)
-The Boot Manager's LIVE UPDATE tab (`apps/oxos_boot_manager/live_update.cpp`), the first tab (the Boot Manager opens on BOOT, the second; user, 2026-12-05). Generic parts come from XODK, never from the app
+The Boot Manager's first tab, labelled UPDATE (LIVE UPDATE until 2026-12-11: the user shortened the label so that every tab's label fits), in
+`apps/oxos_boot_manager/live_update.cpp` (the Boot Manager opens on BOOT, the second; user, 2026-12-05). Generic parts come from XODK, never from the app
 (user, 2026-12-05): HTTPS, JSON, zip, and (XODK 0.1.9) SHA-256, redirects and the download to a file.
 
 ### 13.1 The list

@@ -4,4 +4,6 @@ XODK_TITLE := OXOS image test
 XODK_TITLE_ID := FFFF0002
 APP_SOURCES := image_test.cpp
 XODK_DISC_FILES := picture.jpg
+# Its text is shown with OXOS's SDL text screen (tools/sdl_screen).
+OXOS_APP_TEXT_SCREEN := yes
 include $(dir $(lastword $(MAKEFILE_LIST)))../../tools/xodk_app.mk

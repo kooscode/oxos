@@ -11,7 +11,6 @@
 #include <string>
 #include <vector>
 
-#include <SDL3/SDL.h>
 #include <xodk.hpp>
 
 #include <graphics/vector_renderer.h>
@@ -19,22 +18,16 @@
 
 #include "oxos_splash.h"
 
-// The kernel's firmware return (XODK's library has its import): routine 2 is the quick reboot. The kernel runs the shutdown notifications first, XODK's
-// own among them (its USB host, sound and GPU).
-extern "C" void __stdcall HalReturnToFirmware(int Routine);
-
 namespace {
 
-constexpr int QUICK_REBOOT_ROUTINE = 2;
+namespace gamepad = xodk::input::gamepad;
+
 constexpr char SETTINGS_FILE[] = "C:\\OXOS\\oxos_settings.ini";
 constexpr char VIDEOS_FOLDER[] = "C:\\OXOS\\boot_videos\\";
 constexpr long MAX_SETTINGS_BYTES = 0x10000;
 // The screen's size: the video's middle 640 x 480 is shown (spec/oxos_internal/38 §1: 16:9 video at 848 x 480).
 constexpr int SCREEN_WIDTH = 640;
 constexpr int SCREEN_HEIGHT = 480;
-
-// SDL's controllers are open (the USB host runs).
-bool GamepadsOpen;
 
 void Log(const char *Format, const char *Text) {
     char line[400];
@@ -125,30 +118,18 @@ const char *DescribePlay(xodk::media::video::PlayResult Result) {
     return "?";
 }
 
-// The player's stop check: true when a button went down on any controller since the last check (controllers are opened as they connect).
+// The player's stop check: true when a button went down on any controller since the last check (XODK's gamepad events, which take controllers as they
+// connect). A trigger pulled or a stick pushed is no button: a stick that rests off its middle must not skip the video.
 bool IsButtonPressed(void *) {
     bool pressed = false;
-    SDL_Event event;
-    while (SDL_PollEvent(&event)) {
-        if (event.type == SDL_EVENT_GAMEPAD_ADDED && !SDL_GetGamepadFromID(event.gdevice.which)) {
-            SDL_OpenGamepad(event.gdevice.which);
-        }
-        if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
-            pressed = true;
-        }
-    }
+    for (gamepad::ButtonEvent event; gamepad::NextButtonEvent(&event);)
+        pressed |= event.pressed && gamepad::GetButtonKind(event.button) == gamepad::ButtonKind::BUTTON;
     return pressed;
 }
 
-// Stops SDL (its USB host), then quick-reboots; the launch data page is left as it is.
+// Quick-reboots; the launch data page is left as it is. XODK stops what it started first (the gamepad events' USB host).
 [[noreturn]] void StartNextTitle() {
-    if (GamepadsOpen) {
-        SDL_Quit();
-    }
-    HalReturnToFirmware(QUICK_REBOOT_ROUTINE);
-    for (;;) {
-        SDL_Delay(1000);
-    }
+    xodk::title::QuickReboot();
 }
 
 } // namespace
@@ -170,7 +151,7 @@ int main() {
         Log("%s", line);
         StartNextTitle();
     }
-    GamepadsOpen = SDL_Init(SDL_INIT_GAMEPAD);
+    gamepad::Start(false); // the pads arrive as they are found: the video does not wait for them
     media::PlayOptions options;
     options.fit = media::Fit::CROP;
     options.keepPicture = true; // the splash stays on screen until the video's first frame
