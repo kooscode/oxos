@@ -81,7 +81,11 @@ appears when the console has nothing else to run, and it ends when a title start
   drive list, a 300 KB upload into a new folder listed with its size and read back byte for byte from the disk image afterwards, `..` refused, a folder with a
   file in it not deleted (`409`), the file then the empty folder deleted, a drive not deleted (`403`), a folder created (`201`) and not created twice (`409`), a
   file renamed but not onto a name in use (`409`), a folder renamed with its files, a drive not renamed (`403`), the FTP server's XBE uploaded and launched (the
-  kernel runs it from `E:\app`).
+  kernel runs it from `E:\app`). Format Disk (2026-12-12): a 16 GB disk with junk in sector 0 (`--junk`) is taken for FATX and refuses an upload; `/api/format`
+  without `confirm=yes` is refused (`400`), a GET too (`405`); with it, `200`, the reboot, the page again on an exFAT disk (GPT, the folders, a clean volume)
+  that takes a 300 KB upload, read back byte for byte from the disk image afterwards.
+- Console (2026-12-11): a new disk that showed as `[FATX, ...]` with every upload failing was formatted with Format Disk, came back as exFAT, and has taken a
+  5960 dashboard and 2-5 GB disc images since.
 - `make test_format`: the three blank or foreign disks end in the upload server (no link in those runs), the boot-only pages kept.
 - Console (debug kit, 2026-11-08): the new 2BL netboots; after deleting all partitions the disk is formatted at boot and the server answers at its DHCP address
   with the page and the drives; uploads at 11.8 MB/s (network only, a drive that does not exist) and 10.9 MB/s to the disk (50 MB in 4.8 s); the FTP server's

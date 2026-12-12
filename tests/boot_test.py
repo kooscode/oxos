@@ -1214,6 +1214,58 @@ def upload_checks(mon, port, xbe, fs="exFAT"):
     return {"upload server": checks}
 
 
+def format_request_checks(mon, port):
+    """Format Disk (spec/oxos_internal/31 §3): a disk with junk in its first sector is neither blank nor foreign, so the boot leaves it alone and takes it
+    for FATX with partitions that are not there; the File Manager's format request makes it exFAT, the console reboots, and the page comes back (X is still
+    held) on the new disk, which takes an upload."""
+    import http.client, json
+    def request(method, path, body=None, timeout=30):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+        c.request(method, path, body=body)
+        r = c.getresponse()
+        data = r.read()
+        c.close()
+        return r.status, data
+    def wait_for_page(tries):
+        for _ in range(tries):  # the boot, DHCP
+            try:
+                status, page = request("GET", "/", timeout=5)
+                if status == 200:
+                    return page
+            except OSError:
+                pass
+            time.sleep(0.5)
+        return None
+    page = wait_for_page(240)
+    checks = {"the page is served": bool(page) and b"OXOS File Manager" in page}
+    if not checks["the page is served"]:
+        return {"format request": checks}
+    checks["the page has the Format Disk button"] = b"Format Disk" in page and b"/api/format?confirm=yes" in page
+    status, disk = request("GET", "/api/disk")
+    disk = json.loads(disk) if status == 200 else {}
+    checks[f"the junk disk is taken for FATX ({disk})"] = disk.get("fs") == "FATX"
+    status, _ = request("PUT", "/api/file?path=%2FE%2Fbefore.bin", b"b" * 1000)
+    checks[f"an upload to it fails ({status})"] = status != 201
+    status, _ = request("POST", "/api/format")
+    checks[f"no confirm=yes: refused (400: {status})"] = status == 400
+    status, _ = request("GET", "/api/format?confirm=yes")
+    checks[f"GET: refused (405: {status})"] = status == 405
+    status, text = request("POST", "/api/format?confirm=yes", timeout=120)
+    checks[f"the format request succeeds (200: {status} {text[:60]!r})"] = status == 200
+    time.sleep(5)  # the reboot: the old page stops answering before the new boot serves it again
+    page = wait_for_page(240)
+    checks["the page is served again after the reboot"] = bool(page)
+    if not page:
+        return {"format request": checks}
+    status, disk = request("GET", "/api/disk")
+    disk = json.loads(disk) if status == 200 else {}
+    checks[f"the disk is exFAT now ({disk})"] = disk.get("fs") == "exFAT" and disk.get("bytes", 0) >= 8 << 30
+    blob = bytes((i * 7 + 3) & 0xFF for i in range(300000))
+    status, _ = request("PUT", "/api/file?path=%2FE%2Fupload%20test%2Fdata.bin", blob)
+    checks[f"a 300 KB upload into a new folder (201: {status})"] = status == 201
+    return {"format request": checks}
+
+
 def blank_disk_checks(path, gigabytes):
     """The disk the kernel formatted: GPT, one exFAT partition from sector 2048, the folders, a clean volume."""
     q = Qcow2(path)
@@ -1450,6 +1502,8 @@ def main():
     ap.add_argument("--x-at-error", action="store_true", help="--blank-hdd: press X on a virtual pad once "
                     "error 13 is on screen, and check that the File Manager starts (spec/oxos_internal/32 §1)")
     ap.add_argument("--foreign", action="store_true", help="--blank-hdd: a PC disk instead (MBR, one NTFS partition)")
+    ap.add_argument("--junk", action="store_true", help="--blank-hdd --upload: junk in sector 0 (neither blank nor foreign: taken for FATX); check the "
+                    "File Manager's Format Disk instead (spec/oxos_internal/31 §3)")
     ap.add_argument("--dash", action="store_true", help="check the dashboard phase instead of the self-tests")
     ap.add_argument("--title", help="the kernel test title's XBE (tests/kernel_test_title), placed on the disc as default.xbe")
     ap.add_argument("--title-map")
@@ -1493,9 +1547,11 @@ def main():
             mkxiso.build(dvd, open(a.title, "rb").read() if a.title else None, a.relaunch, a.redirect, a.other_build)
     if a.blank_hdd:
         subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", hdd_copy, f"{a.blank_hdd}G"], check=True)
-        if a.blank_marker is not None or a.foreign:
+        if a.blank_marker is not None or a.foreign or a.junk:
             q = Qcow2(hdd_copy)
-            if a.blank_marker is not None:  # sector 1023 (kernel/src/storage/disk_format.h)
+            if a.junk:  # no partition table, no file system's signature: what a used or refurbished disk can hold
+                q.write(0, bytes((i * 37 + 11) & 0xFF or 1 for i in range(512)))
+            elif a.blank_marker is not None:  # sector 1023 (kernel/src/storage/disk_format.h)
                 q.write(1023 * 512, b"OXOS BLANK DISK\0" + struct.pack("<I", a.blank_marker))
             else:  # an MBR with one NTFS partition at sector 2048
                 mbr = bytearray(512)
@@ -1572,6 +1628,8 @@ def main():
             results = udf_checks(mon)
         elif a.fatal:
             results, fatal_code = fatal_checks(mon)
+        elif a.upload and a.junk:
+            results = format_request_checks(mon, a.upload)
         elif a.upload:
             results = upload_checks(mon, a.upload, a.upload_xbe, "exFAT" if a.blank_hdd else "FATX")
         elif a.blank_hdd:
