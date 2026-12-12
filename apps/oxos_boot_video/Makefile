@@ -9,8 +9,8 @@ XODK_BUILD_DIR := $(OXOS_ROOT)/build/apps/oxos_boot_video
 OXOS_BOOT_VIDEO_GENERATED := $(XODK_BUILD_DIR)/generated
 
 XODK_TITLE := OXOS boot video
-# The dashboard's ID, as the boot video player had with nxdk: the kernel's title patches and saves see no new title.
-XODK_TITLE_ID := FFFF0002
+# Its own title ID: every XBE OXOS builds has one (OX-NNN, listed in apps/README.md).
+XODK_TITLE_ID := OX-003
 XODK_SOURCES := oxos_boot_video.cpp ../../shared/ini_file/ini_file.cpp ../../shared/ini_file/settings_ini.cpp ../../shared/ini_file/launch_redirect_ini.cpp \
     ../../shared/graphics/vector_renderer.cpp
 XODK_CXXFLAGS_EXTRA := -I$(OXOS_ROOT)/shared -I$(OXOS_BOOT_VIDEO_GENERATED)

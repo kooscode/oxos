@@ -3,7 +3,8 @@
 # assets/oxos_trainers_logo.svg (tools/svg_splash.py).
 OXOS_TRAINERS_GENERATED := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))../../../../build/kernel/extensions/oxos_trainers/app/generated)
 XODK_TITLE := OXOS Trainers
-XODK_TITLE_ID := FFFF0002
+# Its own title ID: every XBE OXOS builds has one (OX-NNN, listed in apps/README.md).
+XODK_TITLE_ID := OX-005
 APP_SOURCES := oxos_trainers_app.cpp ../../../../shared/graphics/vector_renderer.cpp
 XODK_CXXFLAGS_EXTRA := -I$(OXOS_TRAINERS_GENERATED)
 include $(dir $(lastword $(MAKEFILE_LIST)))../../../../tools/xodk_app.mk

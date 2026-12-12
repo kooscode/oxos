@@ -18,6 +18,8 @@ tools in [`tools/README.md`](tools/README.md); the specifications in [`spec/`](s
   copyright lines and licence text, list it in `THIRD_PARTY_NOTICES.md` and credit it in the README (e.g. Cromwell; OGX-Mini's wired pad drivers, MIT).
   Never GPL-3.0-only, non-commercial or unclear licences.
 - **Everything OXOS puts on a console is named `oxos_...`** (`C:\OXOS\extensions\oxos_trainers.ini`), with descriptive names a user understands.
+- **Every XBE OXOS builds has its own title ID**, `OX-NNN` in its Makefile's `XODK_TITLE_ID` (the list: [`apps/README.md`](apps/README.md)); never the
+  dashboard's FFFF0002 or another title's.
 - Screen text is short: a title and a line or a list.
 - **Screenshots in READMEs, docs and release notes: at least two side by side where possible, never one full-size picture.** The size of the README's
   trainers pictures: a `<table>` with two `<td width="50%"><img width="100%" ...></td>` cells (pictures of the same shape), a row of centred `<em>` captions

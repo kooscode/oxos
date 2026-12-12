@@ -18,6 +18,24 @@ make -C kernel xodk_dash         # XODK Dash from the pinned XODK download, as a
 | [`oxos_loader/`](oxos_loader/) | `C:\OXOS\bios\oxos_vX.Y.Z.xbe` (a copy anywhere works too) | the OXOS Loader: OXOS on a console without OXOS in its flash (a softmodded one, or to try it without flashing), the release's image built in, with Kernel From Disk's code (`shared/kernel_handover`); its kernel then acts as a kernel in flash ([spec 55](../spec/oxos_internal/55_oxos_loader.md)) |
 | (XODK's) | `C:\OXOS\apps\xodk_dash.xbe` | XODK Dash: the FTP server (`SITE LAUNCH`, `SITE REBOOT`, on OXOS `SITE FORMAT-EXFAT`) and debug dashboard, XODK's own program, shipped unchanged; `netboot.py IMAGE --title build/apps/xodk_dash --title-name xodk_dash` runs it |
 
+## Title IDs
+
+Every XBE OXOS builds has a title ID of its own (`XODK_TITLE_ID` in its Makefile), so no two of them share save folders, title patches or what a
+debugger or a tool reports. They are `OX-NNN` (0x4F58 and the number: `OX-001` is 0x4F580001).
+
+| ID | XBE |
+|---|---|
+| OX-001 | the OXOS Boot Manager (`apps/oxos_boot_manager`) |
+| OX-002 | the disk check (`apps/oxos_disk_check`) |
+| OX-003 | the boot video player (`apps/oxos_boot_video`) |
+| OX-004 | the OXOS Loader (`apps/oxos_loader`); the kernel knows a loader by it and never starts one as its dashboard ([spec 55 §4](../spec/oxos_internal/55_oxos_loader.md)) |
+| OX-005 | Universal Trainers' menu (`kernel/extensions/oxos_trainers/app`) |
+| OX-101, OX-102 | the title launcher and the XBE launcher (`tools/`) |
+| OX-201 to OX-207 | the test titles: conformance, controller, disk speed, gdb, image, memory, partition probe (`tests/`) |
+
+A new XBE takes the next free number of its group. The XBE is not rebuilt when only its title ID changes: delete its build folder.
+
+
 The Boot Manager is spec 39's OXOS Setup ([spec 39](../spec/oxos_internal/39_oxos_setup.md)), grown.
 
 [`oxos_theme/`](oxos_theme/) is not an app: it is OXOS's theme for XODK's widgets (OXOS's colours, the grid behind every screen, the scanlines over it,
