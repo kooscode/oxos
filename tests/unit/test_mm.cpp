@@ -127,6 +127,29 @@ TEST_F(Mm, ContiguousMemoryHonoursTheRangeAndAlignment) {
     EXPECT_EQ(MmAllocateContiguousMemoryEx(0x200000, 0x1000000, 0x10FFFFF, 0, PAGE_READWRITE), nullptr) << "larger than the range";
 }
 
+// Where the stock kernel puts an aligned run (spec/stock/09 §4; observed with the conformance title's mm.contiguous.range_and_alignment): the place below
+// which it looks is rounded down to the alignment, and the run's length rounded up to it is taken off.
+TEST_F(Mm, AnAlignedContiguousRunLiesWhereTheStockKernelPutsIt) {
+    auto physical = [](ULONG pages, ULONG highest, ULONG alignment) {
+        auto p = MmAllocateContiguousMemoryEx(pages * 4096, 0, highest, alignment, PAGE_READWRITE);
+        ULONG pa = p ? MmGetPhysicalAddress(p) : 0xFFFFFFFF;
+        if (p)
+            MmFreeContiguousMemory(p);
+        return pa;
+    };
+    EXPECT_EQ(physical(3, 0x1F5FFF, 0), 0x1F3000u);
+    EXPECT_EQ(physical(3, 0x1F5FFF, 0x10000), 0x1E0000u) << "not 0x1F0000, where three pages would fit as well";
+    EXPECT_EQ(physical(0x13, 0x1F5FFF, 0x10000), 0x1D0000u);
+    EXPECT_EQ(physical(3, 0x1F5FFF, 0x4000), 0x1F0000u);
+    EXPECT_EQ(physical(1, 0x1FFFFF, 0x10000), 0x1F0000u);
+
+    // A page in the way: the search goes on below it by the same rule.
+    auto inTheWay = MmAllocateContiguousMemoryEx(4096, 0x1D3000, 0x1D3FFF, 0, PAGE_READWRITE);
+    ASSERT_NE(inTheWay, nullptr);
+    EXPECT_EQ(physical(0x13, 0x1F5FFF, 0x10000), 0x1B0000u);
+    MmFreeContiguousMemory(inTheWay);
+}
+
 TEST_F(Mm, ContiguousMemoryWithTheLowestAboveTheHighestClampsTheLowest) {
     // As the reference (0x8001dc6c): the lowest page is clamped to the highest, so only the highest page qualifies, below the requested lowest address.
     auto p = MmAllocateContiguousMemoryEx(4096, 0x2000000, 0x1FFFFF, 0, PAGE_READWRITE);
@@ -151,6 +174,18 @@ TEST_F(Mm, ContiguousMemoryTypes) {
     MmFreeContiguousMemory(uc);
     MmFreeContiguousMemory(wc);
     MmFreeContiguousMemory(ro);
+}
+
+TEST_F(Mm, TheOldVideoFlagStillGetsContiguousMemory) {
+    // Protect flag 0x800 (the public headers' PAGE_OLD_VIDEO): the stock kernel returns memory for it, read/write (the conformance title's
+    // mm.contiguous.old_video_flag). OXOS returned nothing, which leaves a title that passes the flag without the memory its graphics need.
+    constexpr ULONG OLD_VIDEO = 0x800;
+    auto memory = (uint32_t *)MmAllocateContiguousMemoryEx(4096, 0, 0xFFFFFFFF, 0, PAGE_READWRITE | OLD_VIDEO);
+    ASSERT_NE(memory, nullptr);
+    EXPECT_EQ(MmQueryAddressProtect(memory), (ULONG)PAGE_READWRITE);
+    memory[0] = 0x12345678;
+    EXPECT_EQ(memory[0], 0x12345678u);
+    MmFreeContiguousMemory(memory);
 }
 
 TEST_F(Mm, ContiguousRequestsMoveUnlockedPagesAndKeepTheirContents) {
@@ -536,6 +571,34 @@ TEST_F(Vm, AnywhereAllocationsAreGranularityAligned) {
     Free(a, 0, MEM_RELEASE);
     Free(b, 0, MEM_RELEASE);
     Free(t, 0, MEM_RELEASE);
+}
+
+// Where the stock kernel puts top-down reservations (observed with the conformance title's mm.virtual.top_down): one of a multiple of 64 KB leaves
+// the highest 64 KB free, which a later smaller one gets.
+TEST_F(Vm, TopDownReservationsLieWhereTheStockKernelPutsThem) {
+    ULONG first = 0, second = 0, page = 0, third = 0;
+    ASSERT_EQ(Allocate(&first, 0x10000, MEM_RESERVE | MEM_TOP_DOWN, PAGE_READWRITE), STATUS_SUCCESS);
+    ASSERT_EQ(Allocate(&second, 0x10000, MEM_RESERVE | MEM_TOP_DOWN, PAGE_READWRITE), STATUS_SUCCESS);
+    ASSERT_EQ(Allocate(&page, 0x1000, MEM_RESERVE | MEM_TOP_DOWN, PAGE_READWRITE), STATUS_SUCCESS);
+    ASSERT_EQ(Allocate(&third, 0x18000, MEM_RESERVE | MEM_TOP_DOWN, PAGE_READWRITE), STATUS_SUCCESS);
+    EXPECT_EQ(first, 0x7FFC0000u);
+    EXPECT_EQ(second, 0x7FFB0000u);
+    EXPECT_EQ(page, 0x7FFD0000u);
+    EXPECT_EQ(third, 0x7FF90000u);
+    for (ULONG region : {first, second, page, third})
+        Free(region, 0, MEM_RELEASE);
+}
+
+// The zero-bits limit is for a reservation the kernel places; one at an address the caller names is taken with any zero bits, as on the stock kernel.
+TEST_F(Vm, ZeroBitsDoNotRefuseAReservationAtAGivenAddress) {
+    PVOID base = (PVOID)0x00900000;
+    SIZE_T size = 0x10000;
+    ASSERT_EQ(NtAllocateVirtualMemory(&base, 1, &size, MEM_RESERVE, PAGE_READWRITE), STATUS_SUCCESS);
+    EXPECT_EQ(base, (PVOID)0x00900000);
+    EXPECT_EQ(Free(0x00900000, 0, MEM_RELEASE), STATUS_SUCCESS);
+    base = nullptr;
+    size = 0x10000;
+    EXPECT_EQ(NtAllocateVirtualMemory(&base, 1, &size, MEM_RESERVE, PAGE_READWRITE), (NTSTATUS)0xC000000D) << "a limit above the title's range";
 }
 
 TEST_F(Vm, StatisticsFollowTheAllocations) {

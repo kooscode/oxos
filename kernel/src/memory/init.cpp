@@ -366,7 +366,11 @@ bool AllocateContiguousPages(ULONG count, ULONG lowPfn, ULONG highPfn, ULONG ali
         return false;
     KIRQL old = KeRaiseIrqlToDpcLevel();
     bool found = false;
-    LONG start = (LONG)((highPfn - count + 1) & ~(alignPages - 1));
+    // Where the stock kernel puts a run (spec/stock/09 §4): below the highest page allowed, or below a page found in the way, by the run's length rounded
+    // up to its alignment, then rounded down to the alignment. So a run whose length is no multiple of its alignment lies one step lower than it could,
+    // and a title that claims a fixed range afterwards finds free what it found free there.
+    ULONG span = (count + alignPages - 1) & ~(alignPages - 1);
+    LONG start = (LONG)((highPfn + 1 - span) & ~(alignPages - 1)); // negative when no run fits below
     if (count <= AvailablePages) {
         while (start >= (LONG)lowPfn) {
             ULONG i = count;
@@ -376,9 +380,7 @@ bool AllocateContiguousPages(ULONG count, ULONG lowPfn, ULONG highPfn, ULONG ali
                 found = true;
                 break;
             }
-            // Below the page that is in the way, re-aligned.
-            LONG next = (LONG)(start + i - 1) - (LONG)count;
-            start = next < 0 ? -1 : (LONG)((ULONG)next & ~(alignPages - 1));
+            start = (LONG)((start + i - 1 - span) & ~(alignPages - 1));
         }
     }
     // Take the free pages first, so that a moved page cannot land inside the run, then move the rest.

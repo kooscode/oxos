@@ -85,6 +85,214 @@ class HddfsFatx : public testing::Test {
 
 } // namespace
 
+// --- What a title reads of a file and of the volume, as the stock kernel answered the conformance title (io.attributes, io.directory.record,
+// io.set_information.sizes, io.times, io.volume.values)
+
+namespace {
+
+// NtSetInformationFile's FileBasicInformation: a time of 0 leaves that time as it is, attributes of 0 leave the attributes.
+struct BASIC_INFORMATION {
+    LARGE_INTEGER CreationTime, LastAccessTime, LastWriteTime, ChangeTime;
+    ULONG FileAttributes;
+};
+
+constexpr NTSTATUS INVALID_PARAMETER = (NTSTATUS)0xC000000D;
+// 2003-02-01 01:02:03, 2005-06-15 12:34:57.123 and 2004-03-04 05:06:08 as the kernel counts time (100 ns units), and a second in those units.
+constexpr LONGLONG ODD_SECOND = 0x01C2C98D880E3780, BETWEEN_STEPS = 0x01C571A6A37BB330, EVEN_SECOND = 0x01C401A66726A000, SECOND = 10000000;
+
+// The times, sizes and attributes of the file or folder at Path.
+FILE_NETWORK_OPEN_INFORMATION Query(const std::string &path) {
+    OBJECT_STRING name = {(USHORT)path.size(), (USHORT)path.size(), (PCHAR)path.data()};
+    OBJECT_ATTRIBUTES attributes = {nullptr, &name, OBJ_CASE_INSENSITIVE};
+    FILE_NETWORK_OPEN_INFORMATION information = {};
+    EXPECT_EQ(NtQueryFullAttributesFile(&attributes, &information), STATUS_SUCCESS) << path;
+    return information;
+}
+
+// Through a handle with the right to write attributes only: a read-only file gives no other.
+NTSTATUS SetBasic(const std::string &path, const BASIC_INFORMATION &basic) {
+    constexpr ACCESS_MASK WRITE_ATTRIBUTES = 0x0100;
+    OBJECT_STRING name = {(USHORT)path.size(), (USHORT)path.size(), (PCHAR)path.data()};
+    OBJECT_ATTRIBUTES attributes = {nullptr, &name, OBJ_CASE_INSENSITIVE};
+    HANDLE file = nullptr;
+    IO_STATUS_BLOCK iosb;
+    EXPECT_EQ(NtOpenFile(&file, WRITE_ATTRIBUTES | SYNCHRONIZE, &attributes, &iosb, FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_SYNCHRONOUS_IO_NONALERT),
+              STATUS_SUCCESS)
+        << path;
+    NTSTATUS status = NtSetInformationFile(file, &iosb, (PVOID)&basic, sizeof(basic), FileBasicInformation);
+    NtClose(file);
+    return status;
+}
+
+NTSTATUS SetWriteTime(const std::string &path, LONGLONG time) {
+    BASIC_INFORMATION basic = {};
+    basic.LastWriteTime.QuadPart = time;
+    return SetBasic(path, basic);
+}
+
+} // namespace
+
+TEST_F(HddfsFatx, AWriteLeavesTheAttributesAsTheyAre) {
+    // The stock kernel never sets the archive attribute on FATX: a file made with none and written to reports FILE_ATTRIBUTE_NORMAL, and so does one
+    // that an overwriting open emptied. (Until 2026-12-11 every write and every overwrite added the archive bit, in the answer and on the disk. On
+    // exFAT they still do, as a PC does: test_hddfs_exfat.cpp.)
+    MakeFile(E + "\\a.bin", MakePatternData(5, 1));
+    EXPECT_EQ(Query(E + "\\a.bin").FileAttributes, (ULONG)FILE_ATTRIBUTE_NORMAL);
+    HANDLE file;
+    ASSERT_EQ(CreateFile(E + "\\a.bin", FILE_OVERWRITE_IF, &file), STATUS_SUCCESS);
+    EXPECT_EQ(WriteFile(file, 0, MakePatternData(7, 2)), STATUS_SUCCESS);
+    NtClose(file);
+    EXPECT_EQ(Query(E + "\\a.bin").FileAttributes, (ULONG)FILE_ATTRIBUTE_NORMAL);
+    EXPECT_EQ(Disk.Bytes(Volume.Check(Disk).Files["\\a.bin"].EntryOffset, 2)[1], 0) << "the attribute byte of its directory entry";
+}
+
+TEST_F(HddfsFatx, TheDirectoryAttributeIsLeftOutForAFile) {
+    // The stock kernel refuses the call (STATUS_INVALID_PARAMETER). OXOS refuses nothing that it can serve: the other attributes are set, and the file
+    // stays a file.
+    MakeFile(E + "\\a.bin", MakePatternData(5, 1));
+    BASIC_INFORMATION basic = {};
+    basic.FileAttributes = FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_DIRECTORY;
+    EXPECT_EQ(SetBasic(E + "\\a.bin", basic), STATUS_SUCCESS);
+    EXPECT_EQ(Query(E + "\\a.bin").FileAttributes, (ULONG)FILE_ATTRIBUTE_READONLY);
+}
+
+TEST_F(HddfsFatx, AFilesAllocationSizeIsItsLength) {
+    // The stock kernel reports a file's length as its allocation size, not the clusters it takes, in the file's own record and in a folder's listing; and
+    // a listing's entries carry no index.
+    MakeFolder(E + "\\folder");
+    MakeFolder(E + "\\folder\\inner");
+    MakeFile(E + "\\folder\\a.bin", MakePatternData(10, 1));
+    FILE_NETWORK_OPEN_INFORMATION information = Query(E + "\\folder\\a.bin");
+    EXPECT_EQ(information.EndOfFile.QuadPart, 10);
+    EXPECT_EQ(information.AllocationSize.QuadPart, 10);
+    HANDLE folder;
+    ASSERT_EQ(CreateFile(E + "\\folder", FILE_OPEN, &folder, FILE_DIRECTORY_FILE), STATUS_SUCCESS);
+    int files = 0, folders = 0;
+    for (;;) {
+        alignas(8) UCHAR record[0x40 + 64] = {};
+        IO_STATUS_BLOCK iosb;
+        if (NtQueryDirectoryFile(folder, nullptr, nullptr, nullptr, &iosb, record, sizeof(record), FileDirectoryInformation, nullptr, FALSE) != STATUS_SUCCESS)
+            break;
+        EXPECT_EQ(*(PULONG)(record + 4), 0u) << "FileIndex";
+        if (*(PULONG)(record + 0x38) & FILE_ATTRIBUTE_DIRECTORY) {
+            folders++;
+            EXPECT_EQ(*(ULONGLONG *)(record + 0x30), 0u) << "a folder's allocation size";
+        } else {
+            files++;
+            EXPECT_EQ(*(ULONGLONG *)(record + 0x28), 10u) << "the file's length";
+            EXPECT_EQ(*(ULONGLONG *)(record + 0x30), 10u) << "the file's allocation size";
+        }
+    }
+    NtClose(folder);
+    EXPECT_EQ(files, 1);
+    EXPECT_EQ(folders, 1);
+}
+
+TEST_F(HddfsFatx, AnAllocationSizeBelowTheLengthCutsTheFileToThatSize) {
+    // FileAllocationInformation with less than the file's length cuts the file to the size given; one above the length changes no length. (The stock
+    // kernel leaves the whole clusters that the size needs: 0x1000 on a file of 0x5000 bytes in 16 KB clusters leaves 0x4000. OXOS keeps its own rule:
+    // nothing reads the difference.)
+    std::vector<UCHAR> data = MakePatternData(0x5000, 1);
+    MakeFile(E + "\\a.bin", data);
+    auto setAllocation = [&](LONGLONG size) {
+        HANDLE file;
+        EXPECT_EQ(CreateFile(E + "\\a.bin", FILE_OPEN, &file), STATUS_SUCCESS);
+        IO_STATUS_BLOCK iosb;
+        LARGE_INTEGER allocation;
+        allocation.QuadPart = size;
+        NTSTATUS status = NtSetInformationFile(file, &iosb, &allocation, sizeof(allocation), FileAllocationInformation);
+        NtClose(file);
+        return status;
+    };
+    EXPECT_EQ(setAllocation(0x8000), STATUS_SUCCESS);
+    EXPECT_EQ(Query(E + "\\a.bin").EndOfFile.QuadPart, 0x5000);
+    EXPECT_EQ(setAllocation(0x1000), STATUS_SUCCESS);
+    EXPECT_EQ(Query(E + "\\a.bin").EndOfFile.QuadPart, 0x1000);
+    ExpectFileHolds(E + "\\a.bin", std::vector<UCHAR>(data.begin(), data.begin() + 0x1000));
+    EXPECT_EQ(Volume.Check(Disk).Leaks, std::vector<std::string>{});
+}
+
+TEST_F(HddfsFatx, ATimeIsStoredAsTheNextTwoSecondStep) {
+    // A directory entry's times go in steps of two seconds. The stock kernel stores a time between two steps as the later one, so a file's time is never
+    // before the moment it names; OXOS stored the earlier one.
+    MakeFile(E + "\\a.bin", MakePatternData(5, 1));
+    BASIC_INFORMATION basic = {};
+    basic.CreationTime.QuadPart = ODD_SECOND;
+    basic.LastWriteTime.QuadPart = BETWEEN_STEPS;
+    basic.LastAccessTime.QuadPart = EVEN_SECOND;
+    EXPECT_EQ(SetBasic(E + "\\a.bin", basic), STATUS_SUCCESS);
+    FILE_NETWORK_OPEN_INFORMATION information = Query(E + "\\a.bin");
+    EXPECT_EQ(information.CreationTime.QuadPart - ODD_SECOND, SECOND);
+    EXPECT_EQ(information.LastWriteTime.QuadPart - BETWEEN_STEPS, 8770000) << "12:34:57.123 becomes 12:34:58";
+    EXPECT_EQ(information.LastAccessTime.QuadPart - EVEN_SECOND, 0);
+    EXPECT_EQ(information.ChangeTime.QuadPart, information.LastWriteTime.QuadPart);
+}
+
+TEST_F(HddfsFatx, ATimeOfMinusOneLeavesTheStoredTime) {
+    MakeFile(E + "\\a.bin", MakePatternData(5, 1));
+    ASSERT_EQ(SetWriteTime(E + "\\a.bin", EVEN_SECOND), STATUS_SUCCESS);
+    EXPECT_EQ(SetWriteTime(E + "\\a.bin", -1), STATUS_SUCCESS);
+    EXPECT_EQ(Query(E + "\\a.bin").LastWriteTime.QuadPart, EVEN_SECOND);
+}
+
+TEST_F(HddfsFatx, ATimeTheEntryCannotHoldIsStoredAsTheNearestOneItCan) {
+    // A directory entry holds the years 2000 to 2127. The stock kernel refuses a time outside them (STATUS_INVALID_PARAMETER); OXOS refuses nothing that
+    // it can serve and stores the first or the last time an entry holds. 1999-12-31 23:59:58 and 2200-01-01 00:00:00, and the times 1 and -2 (the year 1601).
+    constexpr LONGLONG BEFORE_2000 = 0x01BF53EB243C1300, YEAR_2200 = 0x029F8E129EF10000;
+    TIME_FIELDS first = {2000, 1, 1, 0, 0, 0, 0, 0}, last = {2127, 12, 31, 23, 59, 58, 0, 0};
+    LARGE_INTEGER firstTime, lastTime;
+    ASSERT_TRUE(RtlTimeFieldsToTime(&first, &firstTime));
+    ASSERT_TRUE(RtlTimeFieldsToTime(&last, &lastTime));
+    MakeFile(E + "\\a.bin", MakePatternData(5, 1));
+    for (LONGLONG time : {BEFORE_2000, (LONGLONG)1, (LONGLONG)-2}) {
+        EXPECT_EQ(SetWriteTime(E + "\\a.bin", time), STATUS_SUCCESS) << time;
+        EXPECT_EQ(Query(E + "\\a.bin").LastWriteTime.QuadPart, firstTime.QuadPart) << time;
+    }
+    EXPECT_EQ(SetWriteTime(E + "\\a.bin", YEAR_2200), STATUS_SUCCESS);
+    EXPECT_EQ(Query(E + "\\a.bin").LastWriteTime.QuadPart, lastTime.QuadPart);
+}
+
+TEST_F(HddfsFatx, AFileWhoseDeleteIsPendingCanStillBeOpened) {
+    // A file deleted while a handle has it open goes when that handle is closed. Until then the stock kernel opens it for anybody who asks (the
+    // conformance title's io.delete_file); OXOS answered STATUS_DELETE_PENDING, as a PC does, and so refused an open that the stock kernel serves.
+    std::vector<UCHAR> data = MakePatternData(100, 1);
+    MakeFile(E + "\\a.bin", data);
+    auto open = [&](HANDLE *file) {
+        std::string path = E + "\\a.bin";
+        OBJECT_STRING name = {(USHORT)path.size(), (USHORT)path.size(), (PCHAR)path.data()};
+        OBJECT_ATTRIBUTES attributes = {nullptr, &name, OBJ_CASE_INSENSITIVE};
+        IO_STATUS_BLOCK iosb;
+        return NtOpenFile(file, GENERIC_READ | SYNCHRONIZE, &attributes, &iosb, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                          FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE);
+    };
+    HANDLE holder = nullptr, second = nullptr, third = nullptr;
+    ASSERT_EQ(open(&holder), STATUS_SUCCESS);
+    ASSERT_EQ(DeleteFile(E + "\\a.bin"), STATUS_SUCCESS);
+    ASSERT_EQ(open(&second), STATUS_SUCCESS) << "while its delete is pending";
+    std::vector<UCHAR> read;
+    EXPECT_EQ(ReadFile(second, 0, 100, &read), STATUS_SUCCESS);
+    EXPECT_TRUE(read == data);
+    NtClose(holder);
+    EXPECT_EQ(Volume.Check(Disk).Files.count("\\a.bin"), 1u) << "still there: the second handle has it open";
+    NtClose(second);
+    EXPECT_EQ(open(&third), (NTSTATUS)0xC0000034) << "STATUS_OBJECT_NAME_NOT_FOUND once the last handle is closed";
+    host::VolumeCheck check = Volume.Check(Disk);
+    EXPECT_EQ(check.Files.count("\\a.bin"), 0u);
+    EXPECT_EQ(check.Leaks, std::vector<std::string>{});
+}
+
+TEST_F(HddfsFatx, TheVolumeReportsNoAttributeFlags) {
+    HANDLE volume;
+    ASSERT_EQ(CreateFile(E + "\\", FILE_OPEN, &volume, FILE_DIRECTORY_FILE), STATUS_SUCCESS);
+    ULONG attribute[8] = {0x55555555};
+    IO_STATUS_BLOCK iosb;
+    EXPECT_EQ(NtQueryVolumeInformationFile(volume, &iosb, attribute, sizeof(attribute), FileFsAttributeInformation), STATUS_SUCCESS);
+    EXPECT_EQ(attribute[0], 0u) << "the file system's attribute flags";
+    EXPECT_EQ(attribute[1], 42u) << "the longest name";
+    EXPECT_EQ(attribute[3], 0x58544146u) << "FATX";
+    NtClose(volume);
+}
+
 // --- Operations that a power cut may only turn into a leak
 
 TEST_F(HddfsFatx, CreateWriteClose) {

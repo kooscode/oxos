@@ -58,9 +58,18 @@ dispatch (0x80025d9a) and the DEVICE_CONTROL code list (objdump at 0x80026289). 
 - Directory = a binary search tree of entries: {u16 left, u16 right (dword offsets, 0 = none), u32 start sector, u32 size, u8 attributes, u8 name length, name},
   4-aligned, never crossing a sector; the rest of a sector is 0xFF. Ordered by case-insensitive (upper-case) byte compare, prefix first.
 - Read-only:
-  - a create disposition other than OPEN/OPEN_IF, or write/delete access → STATUS_MEDIA_WRITE_PROTECTED (our choice for OPEN_IF of a missing name too)
+  - a create disposition other than OPEN/OPEN_IF, or write/delete access → STATUS_ACCESS_DENIED, also `NtDeleteFile`; FILE_OPEN_IF of a missing name →
+    OBJECT_NAME_NOT_FOUND (observed on the 4627 kernel with OXOS's conformance title, `io.disc_file.answers`, 2026-12-10; OXOS answered
+    STATUS_MEDIA_WRITE_PROTECTED to all of them until 2026-12-11)
   - a missing name → NAME_NOT_FOUND; a missing directory on the path → PATH_NOT_FOUND
-- Files are contiguous from their start sector. Enumeration is in tree order. Every time is the volume time.
+- Files are contiguous from their start sector. Every time is the volume time.
+- **A listing** gives the entries in the order they lie in the directory's table, not in the tree's (name) order: observed with the same check, where five
+  entries laid out root first, then the left side, then the right came back in exactly that order. (Until 2026-12-11 this section said "in tree order",
+  and OXOS listed by name, finding each entry by a walk from the tree's root: for a folder of a few thousand entries, millions of entry reads.)
+- **Other answers observed** with that check: a file's attributes read 1 (read-only) whatever its entry holds, so a title sees the same attributes
+  whichever tool made the disc image (OXOS reported the entry's own attributes, 0x80 when they were 0, until 2026-12-11; it now reports read-only, and
+  a folder's own bit with it); its AllocationSize is its length; volume attribute information fits in 16 bytes and reports flags 0, a longest name of
+  255 and the name "GDFX".
 - Read (reference dispatch 0x8002b430): dismounted volume → STATUS_VOLUME_DISMOUNTED; directory → STATUS_INVALID_DEVICE_REQUEST; length 0 → success with 0
   bytes; offset at or past the end of the file → STATUS_END_OF_FILE; otherwise the length is clipped to the end of the file. Non-cached reads go to the device
   with the transfer rounded up to whole sectors and the clipped length reported: **the length need not be a multiple of 2048** (Halo 2 reads its map files'

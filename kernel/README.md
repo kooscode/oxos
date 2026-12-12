@@ -335,3 +335,11 @@ All 364 exports of the 4627 retail kernel are implemented.
   on the disk, not in memory (spec oxos/59 §5).
 - `XeLoadSection`: a failed read returns its status to the title, where the stock kernel halts or restarts the dashboard (spec stock/05 §7).
 - FATX names: every byte from 0x7F up is legal, and `+ , ; =` too (spec stock/04b §1).
+- Known limitation: a named object (an event, a mutant, a semaphore, a timer) whose name ends in a separator (`Name\`) is refused with
+  `STATUS_OBJECT_NAME_INVALID`, where the stock kernel creates it. No title is known to make such a name; it gets fixed when one turns up.
+- Nothing is refused only because the stock kernel refuses it, and nothing is copied from it that no title or tool can observe. Setting a file time
+  outside the years a directory entry holds (2000 to 2127) stores the first or the last time it holds, and the directory attribute asked for a file is
+  left out, where the stock kernel answers `STATUS_INVALID_PARAMETER` to both; an allocation size set below a file's length cuts the file to that size,
+  where the stock kernel leaves whole clusters (spec stock/04b §2).
+  A flush of a disc file succeeds, an empty object name makes an object without a name, and a thread may wait on its own handle among others; the
+  stock kernel refuses all three. The differences that tests found are listed, one line each, in `tests/conformance_title/expected_differences.txt`.

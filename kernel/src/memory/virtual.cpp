@@ -126,7 +126,9 @@ static void InsertVad(MMVAD *vad) {
 // Find a free, 64 KB-aligned range of `size` bytes below `highest` (bottom-up or top-down).
 static ULONG FindFreeRange(ULONG size, ULONG highest, bool topDown) {
     if (topDown) {
-        ULONG candidate = (highest + 1 - size) & ~(ALLOCATION_GRANULARITY - 1);
+        // From `highest - size`, not one byte more, as the stock kernel does (spec/stock/09 §6): a size that is a multiple of 64 KB leaves the highest
+        // 64 KB free, so a title's top-down regions lie at the addresses it had there.
+        ULONG candidate = (highest - size) & ~(ALLOCATION_GRANULARITY - 1);
         while (candidate >= MM_LOWEST_USER_ADDRESS && candidate + size - 1 <= highest) {
             ULONG s = candidate >> PAGE_SHIFT, e = (candidate + size - 1) >> PAGE_SHIFT;
             if (RangeFree(s, e))
@@ -227,13 +229,14 @@ static NTSTATUS AllocateVirtualMemory(PVOID *BaseAddress, ULONG ZeroBits, PSIZE_
     NTSTATUS status = STATUS_SUCCESS;
     MMVAD *newVad = nullptr;
     if (base == 0 || (AllocationType & MEM_RESERVE)) {
-        ULONG highest = ZeroBits ? (0xFFFFFFFFu >> ZeroBits) : MM_HIGHEST_USER_ADDRESS;
-        if (highest > MM_HIGHEST_USER_ADDRESS) {
-            Unlock();
-            return STATUS_INVALID_PARAMETER;
-        }
         ULONG start, end;
         if (base == 0) {
+            // The zero-bits limit counts only here, where the kernel chooses the place: with an address given the stock kernel does not look at it.
+            ULONG highest = ZeroBits ? (0xFFFFFFFFu >> ZeroBits) : MM_HIGHEST_USER_ADDRESS;
+            if (highest > MM_HIGHEST_USER_ADDRESS) {
+                Unlock();
+                return STATUS_INVALID_PARAMETER;
+            }
             size = (size + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
             start = FindFreeRange(size, highest, AllocationType & MEM_TOP_DOWN);
             if (!start) {

@@ -427,17 +427,18 @@ def exfat_format_checks(mon, q):
 def dvd_checks(mon):
     wait_for_suite(mon, "KiTestDvdDone")  # it starts after the FATX suite
     big = mkxiso.TREE["media"]["big.bin"]
-    names = "".join(n + "|" for n in sorted(mkxiso.TREE, key=lambda n: n.upper().encode()))
+    names = "".join(n + "|" for n in mkxiso.listing_order(mkxiso.TREE))
     return {
         "\\Device\\CdRom0 + CHECK_VERIFY with a disc": mon.read("KiTestDvdDeviceOk") == 1,
         "XDVDFS: 300 KB file (DMA chunks) matches the image": mon.read("KiTestDvdBigLength") == len(big) and
             mon.read("KiTestDvdBigSum") == mkxiso.checksum(big),
         "XDVDFS: \\??\\CdRom0: link, nested dirs, offsets, EOF": mon.read("KiTestDvdReadOk") == 1,
-        "XDVDFS: root enumeration in tree order": mon.read("KiTestDvdDirOk") == 1
+        "XDVDFS: the root is listed in the order its entries lie on the disc": mon.read("KiTestDvdDirOk") == 1
             and read_string(mon, "KiTestDvdDirNames", 64) == names,
-        "XDVDFS: write-protected media, lookup errors": mon.read("KiTestDvdErrorsOk") == 1,
+        "XDVDFS: a create or an open for writing is refused as access denied, lookup errors": mon.read("KiTestDvdErrorsOk") == 1,
         "XDVDFS: physical sort key (GDFX name, start sector at FsContext)": mon.read("KiTestDvdSortKeyOk") == 1,
         "XDVDFS: a scatter read fills its pages with the file's data": mon.read("KiTestDvdScatterOk") == 1,
+        "XDVDFS: files read as read-only, folders as read-only folders": mon.read("KiTestDvdAttributesOk") == 1,
         "RAW: Partition0 volume reads, sector alignment, no names": mon.read("KiTestDvdRawOk") == 1,
         "DVD suite finished": mon.read("KiTestDvdDone") == 1,
     }

@@ -74,6 +74,23 @@ class Sparse:
         return bytes(out)
 
 
+def listing_order(names):
+    """The order in which write_image lays a folder's entries out in its table, which is the order a listing gives them in: the names sorted as the disc's
+    file system compares them, made a balanced tree (the middle name is the root of each range), written root first, then its left side, then its right."""
+    names = sorted(names, key=lambda n: n.upper().encode())
+    order = []
+
+    def pre(lo, hi):
+        if lo < hi:
+            mid = (lo + hi) // 2
+            order.append(names[mid])
+            pre(lo, mid)
+            pre(mid + 1, hi)
+
+    pre(0, len(names))
+    return order
+
+
 def write_image(path, tree):
     """An XISO of tree (name -> bytes, High or dict) at path. Returns the image: bytes, or a Sparse one when a High
     file puts it beyond 4 GB (the file on disk is then sparse)."""

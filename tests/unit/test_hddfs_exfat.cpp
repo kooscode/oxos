@@ -691,6 +691,14 @@ TEST_F(HddfsExfat, WhatTheConsoleAddsToAFileCountsAsWrittenAtOnce) {
     NtClose(file);
 }
 
+TEST_F(HddfsExfat, AWriteSetsTheArchiveAttribute) {
+    // As a PC does on exFAT, whose backup tools go by it. (On FATX a write leaves the attributes alone, as the stock kernel does: test_hddfs_fatx.cpp.)
+    MakeFile(E + "\\a.bin", MakePatternData(5, 1));
+    host::VolumeCheck check = Volume.Check(Disk);
+    ASSERT_EQ(check.Files.count("\\E\\a.bin"), 1u);
+    EXPECT_EQ(Disk.Bytes(check.Files["\\E\\a.bin"].EntryOffset, 6)[4], 0x20) << "the attributes of its file entry";
+}
+
 TEST_F(HddfsExfat, AStaleChecksumIsPutRightWhenTheSetIsRead) {
     // An entry set whose checksum is not the sum of its slots (a console that hung between the slots' writes left such sets) is read all the same. A PC's
     // check deletes it for the checksum, and with it a file the console shows: the first read of the set writes the checksum of what the set holds.

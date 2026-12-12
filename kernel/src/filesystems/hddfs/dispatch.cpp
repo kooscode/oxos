@@ -70,6 +70,12 @@ static NTSTATUS HDDFSOpenFcb(HDDFS_VOLUME *v, PIO_STACK_LOCATION s, HDDFS_FCB *f
     return STATUS_SUCCESS;
 }
 
+// The attribute a file gets when its data changes: the archive attribute on exFAT, as a PC sets it (its backup tools go by it), and none on FATX, where
+// the stock kernel never sets it (the conformance title's io.attributes: a file made with no attribute still reports FILE_ATTRIBUTE_NORMAL after a write).
+static UCHAR HDDFSArchiveOnChange(const HDDFS_VOLUME *v) {
+    return v->IsEXFAT ? FILE_ATTRIBUTE_ARCHIVE : 0;
+}
+
 static NTSTATUS HDDFSCommonCreate(HDDFS_VOLUME *v, PIRP Irp, ULONG_PTR *Information) {
     PIO_STACK_LOCATION s = IoGetCurrentIrpStackLocation(Irp);
     PFILE_OBJECT fo = s->FileObject;
@@ -198,12 +204,10 @@ static NTSTATUS HDDFSCommonCreate(HDDFS_VOLUME *v, PIRP Irp, ULONG_PTR *Informat
     }
 
     ACCESS_MASK access = s->Parameters.Create.DesiredAccess;
+    // A file whose delete is pending and that a handle still has open is opened as any other, as the stock kernel does (the conformance title's
+    // io.delete_file); it goes when its last handle is closed.
     HDDFS_FCB *f = HDDFSFindOpenFcb(parent, element.Buffer, element.Length);
     bool created = false;
-    if (f && (f->Flags & FCB_DELETE_PENDING)) {
-        HDDFSDereferenceFcb(parent);
-        return (NTSTATUS)0xC0000056; // STATUS_DELETE_PENDING
-    }
     if (!f) {
         HDDFS_ENTRY e;
         ULONG index;
@@ -275,7 +279,7 @@ static NTSTATUS HDDFSCommonCreate(HDDFS_VOLUME *v, PIRP Irp, ULONG_PTR *Informat
         status = HDDFSOpenFcb(v, s, f, fo);
     if (NT_SUCCESS(status) && !created &&
         (disposition == FILE_SUPERSEDE || disposition == FILE_OVERWRITE || disposition == FILE_OVERWRITE_IF)) {
-        f->Attributes = (UCHAR)(attributes | FILE_ATTRIBUTE_ARCHIVE);
+        f->Attributes = (UCHAR)(attributes | HDDFSArchiveOnChange(v));
         f->LastWriteTime = HDDFSCurrentTimestamp();
         status = HDDFSSetFileSize(v, f, 0);
         if (NT_SUCCESS(status)) {
@@ -524,7 +528,7 @@ static NTSTATUS NTAPI HDDFSFsdReadWrite(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
             done = length;
             f->EXFATUnwritten = 0; // a file the console writes to counts as written to its end (spec/oxos_internal/07_exfat_driver.md §2.0h)
             f->LastWriteTime = HDDFSCurrentTimestamp();
-            f->Attributes |= FILE_ATTRIBUTE_ARCHIVE;
+            f->Attributes |= HDDFSArchiveOnChange(v);
             f->Flags |= FCB_DIRENT_DIRTY;
         }
     } else {
@@ -574,12 +578,6 @@ static ULONG HDDFSAttributesOut(UCHAR a) {
     return a ? a : FILE_ATTRIBUTE_NORMAL;
 }
 
-static ULONGLONG HDDFSAllocationSize(HDDFS_VOLUME *v, HDDFS_FCB *f) {
-    if (f->Flags & FCB_DIRECTORY)
-        return 0;
-    return (HDDFSFileSize64(f) + v->BytesPerCluster - 1) & ~(ULONGLONG)(v->BytesPerCluster - 1);
-}
-
 static ULONG HDDFSFullName(HDDFS_FCB *f, PCHAR out, ULONG max) {
     if (f->Flags & FCB_ROOT) {
         if (max)
@@ -621,7 +619,7 @@ static NTSTATUS NTAPI HDDFSFsdQueryInformation(PDEVICE_OBJECT DeviceObject, PIRP
         break;
     case FileStandardInformation: {
         auto p = (PULONG)out;
-        *(ULONGLONG *)p = HDDFSAllocationSize(v, f);
+        *(ULONGLONG *)p = HDDFSFileSize64(f);
         p[2] = f->FileSize;
         p[3] = f->FileSizeHigh;
         p[4] = 1;
@@ -654,7 +652,7 @@ static NTSTATUS NTAPI HDDFSFsdQueryInformation(PDEVICE_OBJECT DeviceObject, PIRP
     case FileNetworkOpenInformation: {
         memcpy(out, times, 32);
         auto p = (PULONG)(out + 32);
-        *(ULONGLONG *)p = HDDFSAllocationSize(v, f);
+        *(ULONGLONG *)p = HDDFSFileSize64(f);
         p[2] = f->FileSize;
         p[3] = f->FileSizeHigh;
         p[4] = HDDFSAttributesOut(f->Attributes);
@@ -667,7 +665,7 @@ static NTSTATUS NTAPI HDDFSFsdQueryInformation(PDEVICE_OBJECT DeviceObject, PIRP
         memset(out, 0, 0x68);
         memcpy(out, times, 32);
         *(PULONG)(out + 32) = HDDFSAttributesOut(f->Attributes);
-        *(ULONGLONG *)(out + 40) = HDDFSAllocationSize(v, f);
+        *(ULONGLONG *)(out + 40) = HDDFSFileSize64(f);
         *(PULONG)(out + 48) = f->FileSize;
         *(PULONG)(out + 52) = f->FileSizeHigh;
         *(PULONG)(out + 56) = 1;
@@ -785,12 +783,15 @@ static NTSTATUS NTAPI HDDFSFsdSetInformation(PDEVICE_OBJECT DeviceObject, PIRP I
     NTSTATUS status = STATUS_SUCCESS;
     switch (s->Parameters.SetFile.FileInformationClass) {
     case FileBasicInformation: {
+        // A time of 0 or -1 leaves the stored one, as on the stock kernel (the conformance title's io.times). Nothing is refused: a time the entry cannot
+        // hold is stored as the nearest one it can (HDDFSTimeToTimestamp) and the directory attribute is left out for a file, where the stock kernel
+        // answers STATUS_INVALID_PARAMETER to both.
         auto t = (PLARGE_INTEGER)in;
-        if (t[0].QuadPart)
+        if ((ULONGLONG)t[0].QuadPart + 1 > 1)
             f->CreationTime = HDDFSTimeToTimestamp(&t[0]);
-        if (t[1].QuadPart)
+        if ((ULONGLONG)t[1].QuadPart + 1 > 1)
             f->LastAccessTime = HDDFSTimeToTimestamp(&t[1]);
-        if (t[2].QuadPart)
+        if ((ULONGLONG)t[2].QuadPart + 1 > 1)
             f->LastWriteTime = HDDFSTimeToTimestamp(&t[2]);
         ULONG a = *(PULONG)(in + 32);
         if (a) {
@@ -905,8 +906,7 @@ static NTSTATUS NTAPI HDDFSFsdDirectoryControl(PDEVICE_OBJECT DeviceObject, PIRP
         PUCHAR p = out + offset;
         memset(p, 0, fixed);
         ULONG nameLen = e->FileNameLength, room = len - offset - fixed;
-        if (cls == FileDirectoryInformation) {
-            *(PULONG)(p + 4) = ccb->NextIndex;
+        if (cls == FileDirectoryInformation) { // FileIndex stays 0, as the stock kernel leaves it (the conformance title's io.directory.record)
             HDDFSTimestampToTime(e->CreationTime, (PLARGE_INTEGER)(p + 8));
             HDDFSTimestampToTime(e->LastAccessTime, (PLARGE_INTEGER)(p + 0x10));
             HDDFSTimestampToTime(e->LastWriteTime, (PLARGE_INTEGER)(p + 0x18));
@@ -914,7 +914,7 @@ static NTSTATUS NTAPI HDDFSFsdDirectoryControl(PDEVICE_OBJECT DeviceObject, PIRP
             bool isDir = e->FileAttributes & FILE_ATTRIBUTE_DIRECTORY;
             ULONGLONG size = isDir ? 0 : (ULONGLONG)e->FileSizeHigh << 32 | e->FileSize;
             *(ULONGLONG *)(p + 0x28) = size;
-            *(ULONGLONG *)(p + 0x30) = (size + v->BytesPerCluster - 1) & ~(ULONGLONG)(v->BytesPerCluster - 1);
+            *(ULONGLONG *)(p + 0x30) = size; // AllocationSize: the length, as everywhere
             *(PULONG)(p + 0x38) = HDDFSAttributesOut(e->FileAttributes);
             *(PULONG)(p + 0x3C) = nameLen;
         } else {
@@ -1048,7 +1048,7 @@ static NTSTATUS NTAPI HDDFSFsdQueryVolumeInformation(PDEVICE_OBJECT DeviceObject
             status = STATUS_INFO_LENGTH_MISMATCH;
             break;
         }
-        ((PULONG)out)[0] = 2; // FILE_CASE_PRESERVED_NAMES
+        ((PULONG)out)[0] = 0; // no attribute flags, as the stock kernel reports (the conformance title's io.volume.values)
         ((PULONG)out)[1] = v->IsEXFAT ? HDDFS_MAX_NAME : FATX_MAX_NAME;
         { // the name: "FATX", or "exFAT" on an exFAT volume unless [compatibility] show_exfat_as_fatx = yes (spec/oxos_internal/05 §3.1)
             const char *name = v->IsEXFAT && !ExfatShownAsFatx ? "exFAT" : "FATX";

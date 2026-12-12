@@ -71,6 +71,23 @@ Evidence: batch_decompile `ev_484d7415…` (FatxMountVolume, RAW mount), `ev_059
   - Query: Basic, Standard, Internal, Ea, Position, Name, NetworkOpen, All
   - Set: Basic, Disposition (directories must be empty → DIRECTORY_NOT_EMPTY; read-only → CANNOT_DELETE), Position, EndOfFile, Allocation, Rename
     (ReplaceIfExists; no directory targets)
+  - **Answers observed on the 4627 kernel** with OXOS's conformance title (2026-12-10; its checks `io.attributes`, `io.directory.record`,
+    `io.set_information.sizes`, `io.times`, `io.volume.values`), on a volume with 16 KB clusters:
+
+    | What | The stock kernel's answer |
+    |---|---|
+    | The attributes of a file made with none, after a write | 0x80 (FILE_ATTRIBUTE_NORMAL): a write does not set the archive attribute. A file made with the archive attribute keeps it |
+    | Set Basic with the directory attribute, on a file | STATUS_INVALID_PARAMETER, the attributes unchanged. Attributes of 0 leave them as they are; FILE_ATTRIBUTE_NORMAL clears them |
+    | A file's AllocationSize (NetworkOpen, and a folder listing's record) | its length: 10 for 10 bytes, 4 after a cut to 4, 0x5000 after growing to 0x5000. A folder's is 0 |
+    | Set Allocation above the length (0x8000 on 0x5000 bytes) | success; the length and the reported AllocationSize stay 0x5000 |
+    | Set Allocation below the length (0x1000 on 0x5000 bytes) | success; the length becomes 0x4000, the whole clusters that the size needs. 0 empties the file |
+    | A listing record's FileIndex | 0, for files and folders |
+    | Set Basic with a time between two of the entry's two-second steps | stored as the later step: 01:02:03 reads back as 01:02:04, 12:34:57.123 as 12:34:58; a time on a step is stored as it is. ChangeTime reads as the write time |
+    | Set Basic with a write time of -1 | success, the stored time unchanged (as with 0); a later write through another handle sets the time |
+    | Set Basic with a write time in 1999 or 2200, or of 1 or -2 | STATUS_INVALID_PARAMETER, the stored time unchanged |
+    | Volume attribute information of the data partition | attribute flags 0, longest name 42, name "FATX" |
+    | A file deleted (`NtDeleteFile`) while another handle has it open, then opened again (`io.delete_file`) | the delete and the open succeed; the file is gone once the last handle is closed (OBJECT_NAME_NOT_FOUND from then on) |
+    | `NtDeleteFile` on a folder, full or empty | success, and nothing is deleted: the folder and its file open afterwards |
 - **Directory query:**
   - FileDirectoryInformation and FileNamesInformation, ANSI names
   - mask with `*` and `?` (default `*`), RestartScan

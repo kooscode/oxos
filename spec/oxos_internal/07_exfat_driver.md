@@ -60,7 +60,9 @@ bit 7 clear is a deleted entry.
 - **NameHash:** over the up-cased name, each UTF-16 character as its low byte then its high byte, with the same 16-bit formula.
 - **Directories** are files with attribute 0x10; their DataLength is a multiple of the cluster size and equals ValidDataLength. The root directory has no entry
   set: its size comes from its FAT chain.
-- **Attributes:** 0x01 read-only, 0x02 hidden, 0x04 system, 0x10 directory, 0x20 archive (the FATX values).
+- **Attributes:** 0x01 read-only, 0x02 hidden, 0x04 system, 0x10 directory, 0x20 archive (the FATX values). The driver sets the archive attribute when a
+  file's data changes (a write, an overwriting open), as a PC does on exFAT and as its backup tools expect; on a FATX volume it leaves the attributes alone,
+  as the stock kernel does there (since 2026-12-11; spec stock/04b §2).
 - **Timestamps:** bits 0–4 seconds / 2, 5–10 minute, 11–15 hour, 16–20 day, 21–24 month, 25–31 year − 1980; the 10 ms increment adds 0–199 × 10 ms; a UTC offset
   byte with bit 7 clear means "local time".
   - **Written** (since 2026-12-11): each of a set's three stamps with the offset byte 0x80 (bytes 22–24: offset valid, 0), since the kernel's clock is UTC

@@ -19,7 +19,9 @@ static ULONG BytesToPages(ULONG bytes) {
 XBAPI PVOID NTAPI MmAllocateContiguousMemoryEx(ULONG NumberOfBytes, ULONG LowestAcceptableAddress, ULONG HighestAcceptableAddress, ULONG Alignment,
                                                ULONG Protect) {
     ULONG pteBits;
-    if (!NumberOfBytes || !ProtectToPte(Protect, &pteBits))
+    // Protect flag 0x800 (PAGE_OLD_VIDEO in the public headers) is taken and changes nothing here. The stock kernel maps such memory with its page frame
+    // 0x40000 higher, so MmGetPhysicalAddress of it reads 0x40000000 above its place (spec/stock/09 §4); OXOS gives the frame itself.
+    if (!NumberOfBytes || !ProtectToPte(Protect & ~0x800u, &pteBits))
         return nullptr;
     ULONG highPfn = HighestAcceptableAddress >> PAGE_SHIFT;
     if (highPfn > MM_HIGHEST_CONTIGUOUS_PFN)

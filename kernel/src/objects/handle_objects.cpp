@@ -329,12 +329,12 @@ XBAPI NTSTATUS NTAPI NtWaitForMultipleObjectsEx(ULONG Count, HANDLE Handles[], W
     NTSTATUS status = STATUS_SUCCESS;
     ULONG n = 0;
     for (; n < Count; n++) {
-        // As the stock kernel answers (the conformance title's ob.wait.multiple): the calling thread's own pseudo handle is not taken in this call,
-        // and a wait for all of them cannot name the same object twice (a wait for any may).
-        status = Handles[n] == NtCurrentThread() ? STATUS_INVALID_HANDLE : ObReferenceObjectByHandle(Handles[n], nullptr, &objects[n]);
+        status = ObReferenceObjectByHandle(Handles[n], nullptr, &objects[n]);
         if (!NT_SUCCESS(status))
             break;
         waitables[n] = GetWaitableObject(objects[n]);
+        // A wait for all of them cannot name the same object twice, as on the stock kernel (the conformance title's ob.wait.multiple): the object would
+        // be taken twice, and a semaphore's count would go below zero. A wait for any may.
         for (ULONG i = 0; i < n; i++) {
             if (WaitType == WaitAll && objects[i] == objects[n])
                 status = STATUS_INVALID_PARAMETER_MIX;

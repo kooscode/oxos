@@ -7,7 +7,7 @@
 using namespace xk; // the kernel's subsystems as storage::, core::, ...
 
 volatile ULONG KiTestDvdDeviceOk, KiTestDvdBigSum, KiTestDvdBigLength, KiTestDvdReadOk, KiTestDvdDirOk, KiTestDvdErrorsOk, KiTestDvdRawOk, KiTestDvdSortKeyOk,
-    KiTestDvdScatterOk, KiTestDvdDone;
+    KiTestDvdScatterOk, KiTestDvdAttributesOk, KiTestDvdDone;
 volatile char KiTestDvdDirNames[64];
 volatile NTSTATUS KiTestDvdStatus[8];
 
@@ -71,6 +71,8 @@ static void UdfSuite(PUCHAR buf) {
         BOOLEAN restart = TRUE;
         while (NtQueryDirectoryFile(hd, nullptr, nullptr, nullptr, &iosb, e, sizeof(e), FileDirectoryInformation, nullptr, restart) == 0) {
             restart = FALSE;
+            if ((*(PULONG)(e + 0x38) & ~(ULONG)FILE_ATTRIBUTE_DIRECTORY) != FILE_ATTRIBUTE_READONLY) // listed as read-only too, a folder with its own bit
+                KiTestDvdAttributesOk = 0;
             for (ULONG i = 0; i < *(PULONG)(e + 0x3C) && n < 62; i++)
                 KiTestUdfDirNames[n++] = e[0x40 + i];
             KiTestUdfDirNames[n++] = '|';
@@ -141,6 +143,9 @@ static void NTAPI DvdControllerThread(PVOID) {
     if (buf && NT_SUCCESS(KiTestDvdStatus[0])) {
         ULONG std[6];
         NtQueryInformationFile(h, &iosb, std, sizeof(std), FileStandardInformation);
+        // A disc file reads as read-only whatever its directory entry holds (0 on this disc), as on the stock kernel (spec/stock/04c).
+        ULONG net[14] = {};
+        KiTestDvdAttributesOk = NtQueryInformationFile(h, &iosb, net, sizeof(net), FileNetworkOpenInformation) == 0 && net[12] == FILE_ATTRIBUTE_READONLY;
         KiTestDvdStatus[1] = NtReadFile(h, nullptr, nullptr, nullptr, &iosb, buf, 0x50000, nullptr);
         ok = KiTestDvdStatus[1] == 0;
         ULONG n = iosb.Information, sum = 0;
@@ -194,7 +199,7 @@ static void NTAPI DvdControllerThread(PVOID) {
         KiTestDvdScatterOk = scatter;
     }
 
-    // Root enumeration in tree (sorted) order.
+    // Root enumeration: the entries in the order they lie in the directory's table on the disc (boot_test.py compares with tests/mkxiso.py's layout).
     HANDLE hd;
     KiTestDvdStatus[2] = DvdOpen(&hd, "\\Device\\CdRom0\\", FILE_READ_DATA, FILE_OPEN, FILE_DIRECTORY_FILE);
     if (NT_SUCCESS(KiTestDvdStatus[2])) {
@@ -217,11 +222,12 @@ static void NTAPI DvdControllerThread(PVOID) {
 
     // Read-only media and lookup errors.
     HANDLE hx;
-    constexpr NTSTATUS WRITE_PROTECTED = (NTSTATUS)0xC00000A2;
+    constexpr NTSTATUS ACCESS_DENIED = (NTSTATUS)0xC0000022; // what the stock kernel answers a create or an open for writing on a game disc
     ok = DvdOpen(&hx, "\\Device\\CdRom0\\nofile") == STATUS_OBJECT_NAME_NOT_FOUND;
+    ok &= DvdOpen(&hx, "\\Device\\CdRom0\\nofile", GENERIC_READ, FILE_OPEN_IF) == STATUS_OBJECT_NAME_NOT_FOUND;
     ok &= DvdOpen(&hx, "\\Device\\CdRom0\\nodir\\x") == STATUS_OBJECT_PATH_NOT_FOUND;
-    ok &= DvdOpen(&hx, "\\Device\\CdRom0\\new.txt", GENERIC_READ, FILE_CREATE) == WRITE_PROTECTED;
-    ok &= DvdOpen(&hx, "\\Device\\CdRom0\\AAA.txt", GENERIC_WRITE) == WRITE_PROTECTED;
+    ok &= DvdOpen(&hx, "\\Device\\CdRom0\\new.txt", GENERIC_READ, FILE_CREATE) == ACCESS_DENIED;
+    ok &= DvdOpen(&hx, "\\Device\\CdRom0\\AAA.txt", GENERIC_WRITE) == ACCESS_DENIED;
     ok &= DvdOpen(&hx, "\\Device\\CdRom0\\media", GENERIC_READ, FILE_OPEN, FILE_NON_DIRECTORY_FILE) == (NTSTATUS)0xC00000BA;
     KiTestDvdErrorsOk = ok;
 

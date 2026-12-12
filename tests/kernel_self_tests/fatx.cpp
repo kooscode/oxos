@@ -527,7 +527,7 @@ static void EXFATLargeFileTest(PUCHAR buf) {
         ok &= NT_SUCCESS(NtWriteFile(h, nullptr, nullptr, nullptr, &iosb, buf, pastLength, &at));
         ok &= NT_SUCCESS(NtReadFile(h, nullptr, nullptr, nullptr, &iosb, check, pastLength, &at)) && memcmp(buf, check, pastLength) == 0;
         ULONGLONG allocation, size;
-        ok &= StandardSizes(h, &allocation, &size) && size == grown && allocation == (grown + cluster - 1) / cluster * cluster;
+        ok &= StandardSizes(h, &allocation, &size) && size == grown && allocation == grown; // the length, as the stock kernel reports a FATX file's
         ok &= FreeClusters(hv) + (grown + cluster - 1) / cluster == before;
         LARGE_INTEGER end;
         end.QuadPart = (LONGLONG)shrunk;

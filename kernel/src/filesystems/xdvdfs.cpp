@@ -28,7 +28,7 @@ struct XDVDFS_FCB {
 XK_OFFSET(XDVDFS_FCB, StartSector, 0);
 
 struct XDVDFS_CCB {
-    ULONG NextIndex; // in-order position for directory enumeration
+    ULONG NextOffset; // where in the directory's table the handle's next query goes on: a listing gives the entries in the order they lie on the disc
     BOOLEAN HaveMask;
     UCHAR MaskLength;
     CHAR Mask[64];
@@ -145,29 +145,6 @@ static NTSTATUS XdvdfsLookup(XDVDFS_VOLUME *v, XDVDFS_FCB *dir, const CHAR *name
     return (NTSTATUS)0xC0000032;
 }
 
-// The n-th entry of the directory in tree (sorted) order.
-static NTSTATUS XdvdfsNth(XDVDFS_VOLUME *v, XDVDFS_FCB *dir, ULONG offset, ULONG *n, XDVDFS_ENTRY *e, ULONG *where, ULONG depth) {
-    if (depth > 64)
-        return (NTSTATUS)0xC0000032;
-    NTSTATUS status = XdvdfsReadEntry(v, dir, offset, e);
-    if (!NT_SUCCESS(status))
-        return status;
-    USHORT left = e->Left, right = e->Right;
-    if (left) {
-        status = XdvdfsNth(v, dir, left * 4u, n, e, where, depth + 1);
-        if (status != STATUS_NO_MORE_ENTRIES)
-            return status;
-        XdvdfsReadEntry(v, dir, offset, e);
-    }
-    if ((*n)-- == 0) {
-        *where = offset;
-        return STATUS_SUCCESS;
-    }
-    if (right)
-        return XdvdfsNth(v, dir, right * 4u, n, e, where, depth + 1);
-    return STATUS_NO_MORE_ENTRIES;
-}
-
 // --- Opening files
 
 static NTSTATUS XdvdfsComplete(PIRP Irp, NTSTATUS Status, ULONG_PTR Information = 0) {
@@ -202,10 +179,10 @@ static NTSTATUS XdvdfsCreate(XDVDFS_VOLUME *v, PIRP Irp, ULONG_PTR *info) {
     XDVDFS_ENTRY e;
     ULONG where = 0;
     XDVDFS_FCB *dir = fo->RelatedFileObject ? (XDVDFS_FCB *)fo->RelatedFileObject->FsContext : nullptr;
-    if (access & (FILE_WRITE_DATA | FILE_APPEND_DATA | DELETE | FILE_WRITE_ATTRIBUTES))
-        return STATUS_MEDIA_WRITE_PROTECTED;
-    if (disposition != FILE_OPEN && disposition != FILE_OPEN_IF)
-        return STATUS_MEDIA_WRITE_PROTECTED;
+    // Nothing on a disc is written: an open that asks to, and a create, are STATUS_ACCESS_DENIED, as the stock kernel answers them (the conformance
+    // title's io.disc_file.answers); a title that then tries again for reading only gets its file.
+    if ((access & (FILE_WRITE_DATA | FILE_APPEND_DATA | DELETE | FILE_WRITE_ATTRIBUTES)) || (disposition != FILE_OPEN && disposition != FILE_OPEN_IF))
+        return STATUS_ACCESS_DENIED;
     SHARE_ACCESS share; // read-only media: nothing conflicts, but the file object needs its access bits
     IoSetShareAccess(access, s->Parameters.Create.ShareAccess, fo, &share);
     if (!dir && !rest.Length) { // the volume itself
@@ -259,7 +236,7 @@ static NTSTATUS XdvdfsCreate(XDVDFS_VOLUME *v, PIRP Irp, ULONG_PTR *info) {
         if (status == STATUS_OBJECT_NAME_NOT_FOUND) {
             if (rest.Length)
                 return STATUS_OBJECT_PATH_NOT_FOUND;
-            return disposition == FILE_OPEN_IF ? STATUS_MEDIA_WRITE_PROTECTED : STATUS_OBJECT_NAME_NOT_FOUND;
+            return STATUS_OBJECT_NAME_NOT_FOUND; // for FILE_OPEN_IF too: the name is missing, as the stock kernel says
         }
         if (!NT_SUCCESS(status))
             return status;
@@ -376,8 +353,10 @@ static NTSTATUS NTAPI XdvdfsFsdRead(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
     return XdvdfsComplete(Irp, status, NT_SUCCESS(status) ? length : 0);
 }
 
+// What a query or a listing reports for an entry: read-only, and a folder's own bit, whatever else the entry holds, as the stock kernel does
+// (spec/stock/04c): a title sees the same attributes whichever tool made the disc image.
 static ULONG XdvdfsAttributes(UCHAR a) {
-    return a ? a : 0x80;
+    return (a & FILE_ATTRIBUTE_DIRECTORY) | FILE_ATTRIBUTE_READONLY;
 }
 
 static NTSTATUS NTAPI XdvdfsFsdQueryInformation(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
@@ -388,7 +367,6 @@ static NTSTATUS NTAPI XdvdfsFsdQueryInformation(PDEVICE_OBJECT DeviceObject, PIR
     auto out = (PUCHAR)Irp->UserBuffer;
     if (!f || f->Volume)
         return XdvdfsComplete(Irp, STATUS_INVALID_PARAMETER);
-    ULONG alloc = (f->Size + XDVDFS_SECTOR - 1) & ~(XDVDFS_SECTOR - 1);
     switch (s->Parameters.QueryFile.FileInformationClass) {
     case FileBasicInformation:
         for (int i = 0; i < 4; i++)
@@ -397,7 +375,7 @@ static NTSTATUS NTAPI XdvdfsFsdQueryInformation(PDEVICE_OBJECT DeviceObject, PIR
         return XdvdfsComplete(Irp, STATUS_SUCCESS, 40);
     case FileStandardInformation:
         memset(out, 0, 24);
-        ((PULONG)out)[0] = alloc;
+        ((PULONG)out)[0] = f->Size; // AllocationSize: the length, as the stock kernel reports it
         ((PULONG)out)[2] = f->Size;
         ((PULONG)out)[4] = 1;
         out[21] = f->Directory;
@@ -413,7 +391,7 @@ static NTSTATUS NTAPI XdvdfsFsdQueryInformation(PDEVICE_OBJECT DeviceObject, PIR
         memset(out, 0, 56);
         for (int i = 0; i < 4; i++)
             ((PLARGE_INTEGER)out)[i] = v->Time;
-        ((PULONG)out)[8] = alloc;
+        ((PULONG)out)[8] = f->Size; // AllocationSize
         ((PULONG)out)[10] = f->Size;
         ((PULONG)out)[12] = XdvdfsAttributes(f->Attributes);
         return XdvdfsComplete(Irp, STATUS_SUCCESS, 56);
@@ -452,39 +430,43 @@ static NTSTATUS NTAPI XdvdfsFsdDirectoryControl(PDEVICE_OBJECT DeviceObject, PIR
         ccb->HaveMask = TRUE;
     }
     if (first || (s->Flags & SL_RESTART_SCAN)) {
-        ccb->NextIndex = 0;
+        ccb->NextOffset = 0;
         first = true;
     }
     ULONG len = s->Parameters.QueryDirectory.Length;
     KeWaitForSingleObject(&v->Lock, Executive, KernelMode, FALSE, nullptr);
     NTSTATUS status = (NTSTATUS)0x80000006; // STATUS_NO_MORE_FILES
     ULONG used = 0;
-    while (f->Size) {
+    // The entries as they lie in the directory's table, one after the other, which is the order the stock kernel lists them in (the conformance title's
+    // io.disc_file.answers) and takes one read of the table for a whole listing. (Until 2026-12-11 each entry was found by a walk of the name tree from
+    // its root: sorted by name, and a folder of a few thousand entries took millions of reads.)
+    while (ccb->NextOffset + 14 <= f->Size) {
         XDVDFS_ENTRY e;
-        ULONG n = ccb->NextIndex, where;
-        NTSTATUS st = XdvdfsNth(v, f, 0, &n, &e, &where, 0);
-        if (st == STATUS_NO_MORE_ENTRIES)
-            break;
+        ULONG where = ccb->NextOffset;
+        NTSTATUS st = XdvdfsReadEntry(v, f, where, &e);
+        if (st == (NTSTATUS)0xC0000032) { // here only its answer to a left link of 0xFFFF: the rest of this sector holds no entry (it is filled with 0xFF)
+            ccb->NextOffset = (where | (XDVDFS_SECTOR - 1)) + 1;
+            continue;
+        }
         if (!NT_SUCCESS(st)) {
             status = st;
             break;
         }
-        ccb->NextIndex++;
-        if (ccb->MaskLength && !MatchNamePattern(ccb->Mask, ccb->MaskLength, e.Name, e.NameLength))
+        ccb->NextOffset = where + ((14 + e.NameLength + 3) & ~3u);
+        if (!e.NameLength || (ccb->MaskLength && !MatchNamePattern(ccb->Mask, ccb->MaskLength, e.Name, e.NameLength)))
             continue;
         if (len < 0x40) {
             status = STATUS_BUFFER_TOO_SMALL_IO;
-            ccb->NextIndex--;
+            ccb->NextOffset = where;
             break;
         }
         auto p = (PUCHAR)Irp->UserBuffer;
-        memset(p, 0, 0x40);
-        *(PULONG)(p + 4) = where;
+        memset(p, 0, 0x40); // FileIndex stays 0
         for (int i = 0; i < 4; i++)
             ((PLARGE_INTEGER)(p + 8))[i] = v->Time;
         bool dir = e.Attributes & 0x10;
         *(PULONG)(p + 0x28) = dir ? 0 : e.Size;
-        *(PULONG)(p + 0x30) = dir ? 0 : (e.Size + XDVDFS_SECTOR - 1) & ~(XDVDFS_SECTOR - 1);
+        *(PULONG)(p + 0x30) = dir ? 0 : e.Size; // AllocationSize: the length
         *(PULONG)(p + 0x38) = XdvdfsAttributes(e.Attributes);
         *(PULONG)(p + 0x3C) = e.NameLength;
         ULONG room = len - 0x40, copy = e.NameLength < room ? e.NameLength : room;
@@ -521,14 +503,14 @@ static NTSTATUS NTAPI XdvdfsFsdQueryVolume(PDEVICE_OBJECT DeviceObject, PIRP Irp
         out[1] = 1; // FILE_REMOVABLE_MEDIA
         return XdvdfsComplete(Irp, STATUS_SUCCESS, 8);
     case FileFsAttributeInformation:
-        if (len < 18)
+        if (len < 16) // the three fields and the name's four bytes: the stock kernel answers into 16 bytes
             return XdvdfsComplete(Irp, STATUS_INFO_LENGTH_MISMATCH);
-        // The name titles' libraries expect for the disc's file system (XGetFilePhysicalSortKey).
-        out[0] = 0x80000;
+        // The name titles' libraries expect for the disc's file system (XGetFilePhysicalSortKey); no attribute flags, as the stock kernel reports.
+        out[0] = 0;
         out[1] = 255;
-        out[2] = 4; // FILE_READ_ONLY_VOLUME
+        out[2] = 4; // the name's length
         memcpy(out + 3, "GDFX", 4);
-        return XdvdfsComplete(Irp, STATUS_SUCCESS, 18);
+        return XdvdfsComplete(Irp, STATUS_SUCCESS, 16);
     case FileFsVolumeInformation:
         if (len < 18)
             return XdvdfsComplete(Irp, STATUS_INFO_LENGTH_MISMATCH);
@@ -572,8 +554,8 @@ DRIVER_OBJECT XdvdfsDriverObject = {
     nullptr,
     XdvdfsDeleteVolume,
     XdvdfsDismountVolume,
-    // A flush is refused (STATUS_INVALID_DEVICE_REQUEST), as the stock kernel answers one on a disc file.
-    {XdvdfsFsdCreate, XdvdfsFsdClose, XdvdfsFsdRead, IoInvalidDeviceRequest, XdvdfsFsdQueryInformation, XdvdfsFsdSetInformation, IoInvalidDeviceRequest,
+    // A flush succeeds: there is nothing to write (the stock kernel answers STATUS_INVALID_DEVICE_REQUEST on a disc file).
+    {XdvdfsFsdCreate, XdvdfsFsdClose, XdvdfsFsdRead, IoInvalidDeviceRequest, XdvdfsFsdQueryInformation, XdvdfsFsdSetInformation, XdvdfsFsdSuccess,
      XdvdfsFsdQueryVolume, XdvdfsFsdDirectoryControl, io::DismountOnlyFsControl, XdvdfsFsdPassDown, IoInvalidDeviceRequest, IoInvalidDeviceRequest,
      XdvdfsFsdSuccess}};
 

@@ -34,11 +34,20 @@ does nothing). RO → 0x61, RW → 0x63; NOCACHE → |0x10 (PCD); WRITECOMBINE �
 - `MmAllocateContiguousMemoryEx(size, low, high, align, protect)`:
   - high is capped at PFN 0x3FDF (below the GPU instance memory); a low above it is lowered to it, so the result can then lie below the requested low (only the
     highest page qualifies)
-  - finds the **highest** run that starts on an `align` boundary and whose pages are free or in use but unlocked; pages in use are moved out of the way (§8)
+  - finds a run that starts on an `align` boundary and whose pages are free or in use but unlocked, from the top down; pages in use are moved out of the
+    way (§8). **Where it looks:** the first place is `high + 1` rounded down to `align`, less the run's length rounded up to `align`; when a page of that
+    place cannot be taken, the next place is that page rounded down to `align`, less the same rounded length. A run whose length is no multiple of `align`
+    so lies one alignment step below the highest place it would fit. Observed on the 4627 kernel with OXOS's conformance title
+    (`mm.contiguous.range_and_alignment`): below 0x01FF6000, 3 and 19 pages aligned to 64 KB lie at 0x01FE0000 and 0x01FD0000, 3 pages aligned to 16 KB at
+    0x01FF0000, 3 pages with no alignment at 0x01FF3000. (Until 2026-12-11 this section said "the highest run", and OXOS put the two 64 KB ones one step
+    higher.)
   - maps them with the protection bits and sets bit 9 on the last page
   - flushes caches for NOCACHE/WRITECOMBINE
   - returns **0x80000000 | PA**
-  - the reference also has a protect flag 0x800 that adds 0x40000 to the page frame (a physical alias above 1 GB); not implemented
+  - the reference also has a protect flag 0x800 (PAGE_OLD_VIDEO in the public headers) that adds 0x40000 to the page frame (a physical alias above
+    1 GB). Observed on the 4627 kernel with OXOS's conformance title (`mm.contiguous.old_video_flag`): the call returns memory at 0x8xxxxxxx that reads
+    back as PAGE_READWRITE, and `MmGetPhysicalAddress` of it is 0x40000000 above its place. OXOS takes the flag and maps the frame itself (until
+    2026-12-11 it returned nothing)
 - `MmAllocateContiguousMemory(size)` = Ex(size, 0, ~0, 0, PAGE_READWRITE).
 - `MmFreeContiguousMemory(va)`: free pages up to and including the bit-9 page, with invlpg.
 - `MmQueryAllocationSize(va)`: at DISPATCH_LEVEL, count PTEs up to bit 9 → bytes (no bound: the caller passes the base of a live allocation).
@@ -86,6 +95,12 @@ does nothing). RO → 0x61, RW → 0x63; NOCACHE → |0x10 (PCD); WRITECOMBINE �
   - **Reserve** (base 0 or MEM_RESERVE):
     - with base 0, the size is rounded to pages and placed on a **64 KB** boundary, bottom-up from 0x10000 or top-down (MEM_TOP_DOWN) below 0x7FFDFFFF (or the
       ZeroBits limit)
+    - top-down, the first place tried is `limit − size` rounded down to 64 KB (not `limit + 1 − size`), then each 64 KB boundary below it: a size that
+      is a multiple of 64 KB leaves the highest 64 KB free, and a later, smaller request gets it. Observed on the 4627 kernel with OXOS's conformance
+      title (`mm.virtual.top_down`): 64 KB, 64 KB, one page and 96 KB reserved in that order lie at 0x7FFC0000, 0x7FFB0000, 0x7FFD0000 and 0x7FF90000.
+      (OXOS started one byte higher until 2026-12-11, which put the first three at 0x7FFD0000, 0x7FFC0000 and 0x7FFB0000.)
+    - the ZeroBits limit counts with base 0 only: a reservation at an explicit base succeeds with ZeroBits 1 (observed with the same title,
+      `mm.virtual.allocate_statuses`; OXOS answered STATUS_INVALID_PARAMETER until 2026-12-11)
     - with an explicit base, the base is rounded down to 64 KB; an overlap → STATUS_CONFLICTING_ADDRESSES (0xC0000018)
     - a VAD records the range (pool tag 'VadS'), and `VirtualMemoryBytesReserved` grows
   - **Commit:**

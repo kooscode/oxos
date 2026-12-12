@@ -376,11 +376,8 @@ static NTSTATUS LookupObjectNameEx(HANDLE RootDirectory, POBJECT_STRING ObjectNa
 XBAPI NTSTATUS NTAPI ObCreateObject(POBJECT_TYPE ObjectType, POBJECT_ATTRIBUTES ObjectAttributes, ULONG ObjectBodySize, PVOID *Object) {
     *Object = nullptr;
     POBJECT_STRING name = ObjectAttributes ? ObjectAttributes->ObjectName : nullptr;
-    // A name that is given but empty is no name the object could have: STATUS_OBJECT_NAME_INVALID, as the stock kernel answers (the conformance title's
-    // ob.named.create). Without a name the object has none.
-    if (name && !name->Length)
-        return STATUS_OBJECT_NAME_INVALID;
-    if (!name) {
+    // Without a name, or with an empty one, the object has none (the stock kernel refuses an empty name: STATUS_OBJECT_NAME_INVALID).
+    if (!name || !name->Length) {
         auto h = (POBJECT_HEADER)ObjectType->AllocateProcedure(ObjectBodySize + sizeof(OBJECT_HEADER), ObjectType->PoolTag);
         if (!h)
             return STATUS_INSUFFICIENT_RESOURCES_OB;

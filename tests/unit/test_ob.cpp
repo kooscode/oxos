@@ -330,9 +330,10 @@ TEST(ExObjects, EventsThroughHandles) {
     NtClose(e);
 }
 
-// The stock kernel's answers to the conformance title's ob.named.create: asking for the object that has a name (OBJ_OPENIF) when that object is of
-// another type is STATUS_OBJECT_TYPE_MISMATCH, not a name collision; and a name that is given but empty is STATUS_OBJECT_NAME_INVALID.
-TEST(ObNames, OpenIfOfAnotherTypeIsATypeMismatchAndAnEmptyNameIsInvalid) {
+// Asking for the object that has a name (OBJ_OPENIF) when that object is of another type is STATUS_OBJECT_TYPE_MISMATCH, not a name collision (the stock
+// kernel's answer to the conformance title's ob.named.create: the caller is not handed an object of a type it did not ask for). A name that is given
+// but empty makes an object without a name: the stock kernel refuses it (STATUS_OBJECT_NAME_INVALID), and OXOS refuses nothing that it can serve.
+TEST(ObNames, OpenIfOfAnotherTypeIsATypeMismatchAndAnEmptyNameIsNoName) {
     HANDLE dir = MakeDirectory("\\ObNamesTest");
     HANDLE event = MakeEvent("\\ObNamesTest\\Thing");
     HANDLE other = nullptr;
@@ -344,7 +345,10 @@ TEST(ObNames, OpenIfOfAnotherTypeIsATypeMismatchAndAnEmptyNameIsInvalid) {
     Name plain("\\ObNamesTest\\Thing");
     EXPECT_EQ(NtCreateMutant(&other, &plain.a, FALSE), NAME_COLLISION) << "without OBJ_OPENIF it is a collision";
     Name empty("", OBJ_CASE_INSENSITIVE, dir);
-    EXPECT_EQ(NtCreateEvent(&other, &empty.a, NotificationEvent, FALSE), (NTSTATUS)0xC0000033) << "STATUS_OBJECT_NAME_INVALID";
+    EXPECT_EQ(NtCreateEvent(&other, &empty.a, NotificationEvent, FALSE), STATUS_SUCCESS) << "an empty name is an object without one";
+    NtClose(other);
+    EXPECT_EQ(NtCreateEvent(&other, &empty.a, NotificationEvent, FALSE), STATUS_SUCCESS) << "and a second one: neither took a name";
+    NtClose(other);
     EXPECT_EQ(NtCreateEvent(&other, nullptr, NotificationEvent, FALSE), STATUS_SUCCESS) << "no name at all is an object without one";
     NtClose(other);
     NtClose(event);
@@ -366,9 +370,10 @@ TEST(ObHandles, ADuplicateThatClosesItsSourceKeepsTheHandleValue) {
     EXPECT_EQ(NtClose(event), STATUS_INVALID_HANDLE) << "one handle, closed once";
 }
 
-// The stock kernel's answers to the conformance title's ob.wait.multiple: a wait for all of them cannot name the same object twice, a wait for any may;
-// the calling thread's own pseudo handle is not taken in this call.
-TEST(ObWait, AllOfTheSameObjectTwiceAndTheOwnThreadsHandleAreRefused) {
+// A wait for all of several objects cannot name the same object twice (STATUS_INVALID_PARAMETER_MIX, as the stock kernel answers the conformance title's
+// ob.wait.multiple): served, the object would be taken twice, which drives a semaphore's count below zero. A wait for any may. The calling thread's own
+// pseudo handle is taken as any thread handle (the stock kernel refuses it in this call; OXOS refuses nothing that it can serve).
+TEST(ObWait, AllOfTheSameObjectTwiceIsRefusedAndTheOwnThreadsHandleIsTaken) {
     HANDLE event = nullptr;
     ASSERT_EQ(NtCreateEvent(&event, nullptr, NotificationEvent, TRUE), STATUS_SUCCESS);
     LARGE_INTEGER noWait;
@@ -376,8 +381,9 @@ TEST(ObWait, AllOfTheSameObjectTwiceAndTheOwnThreadsHandleAreRefused) {
     HANDLE twice[2] = {event, event};
     EXPECT_EQ(NtWaitForMultipleObjectsEx(2, twice, WaitAll, KernelMode, FALSE, &noWait), (NTSTATUS)0xC0000030) << "STATUS_INVALID_PARAMETER_MIX";
     EXPECT_EQ(NtWaitForMultipleObjectsEx(2, twice, WaitAny, KernelMode, FALSE, &noWait), STATUS_SUCCESS);
-    HANDLE withOwnThread[2] = {event, NtCurrentThread()};
-    EXPECT_EQ(NtWaitForMultipleObjectsEx(2, withOwnThread, WaitAny, KernelMode, FALSE, &noWait), (NTSTATUS)0xC0000008) << "STATUS_INVALID_HANDLE";
+    HANDLE withOwnThread[2] = {NtCurrentThread(), event};
+    EXPECT_EQ(NtWaitForMultipleObjectsEx(2, withOwnThread, WaitAny, KernelMode, FALSE, &noWait), (NTSTATUS)1) << "the event, second in the list";
+    EXPECT_EQ(NtWaitForMultipleObjectsEx(1, withOwnThread, WaitAny, KernelMode, FALSE, &noWait), (NTSTATUS)0x102) << "a running thread: a timeout";
     EXPECT_EQ(NtClose(event), STATUS_SUCCESS) << "no reference was left on the event";
 }
 

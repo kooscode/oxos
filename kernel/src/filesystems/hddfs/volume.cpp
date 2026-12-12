@@ -405,13 +405,18 @@ bool HDDFSNameEqual(const CHAR *a, ULONG alen, const CHAR *b, ULONG blen) {
     return alen == blen && strncasecmp(a, b, alen) == 0;
 }
 
-// FAT-style stamp: date (high word: day, month, year-2000) and time (low word: seconds/2, minute, hour).
+// FAT-style stamp: date (high word: day, month, year-2000) and time (low word: seconds/2, minute, hour). A time between two of its two-second steps
+// becomes the later one, as the stock kernel stores it (the conformance title's io.times): a file's time is then never before the moment it names. A time
+// outside the years a stamp holds (2000-2127) becomes the first or the last time it holds.
 ULONG HDDFSTimeToTimestamp(const LARGE_INTEGER *Time) {
     TIME_FIELDS f;
-    LARGE_INTEGER t = *Time;
+    LARGE_INTEGER t;
+    t.QuadPart = Time->QuadPart + 19999999; // one tick less than two seconds
     RtlTimeToTimeFields(&t, &f);
     if (f.Year < 2000)
         return (1 << 5 | 1) << 16; // 2000-01-01
+    if (f.Year > 2127)
+        return 0xFF9FBF7D; // 2127-12-31 23:59:58
     ULONG date = ((ULONG)(f.Year - 2000) << 9) | ((ULONG)f.Month << 5) | (ULONG)f.Day;
     ULONG time = ((ULONG)f.Hour << 11) | ((ULONG)f.Minute << 5) | ((ULONG)f.Second >> 1);
     return (date << 16) | time;
