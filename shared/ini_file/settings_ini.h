@@ -13,6 +13,10 @@
 //   [toasts]
 //   enabled = no                      no: no toasts over titles (spec/oxos_internal/36); yes or missing: toasts on
 //   show_video_mode = no              no: no toast when a title changes the video mode; yes or missing: one (spec/oxos_internal/36 §2)
+//   toast_location = TopRight         TopLeft, TopRight, BottomLeft, BottomRight, TopCenter or BottomCenter (missing: BottomCenter; §2.2)
+//   text_color = 255,255,255          the text's, the box's (bg_color) and its frame's (border_color) colour: red, green, blue from 0 to 255
+//   bg_color = 0,0,0
+//   border_color = 139,227,31
 //
 //   [compatibility]
 //   show_exfat_as_fatx = yes          yes: an exFAT disk names its file system "FATX" to titles; no or missing: "exFAT" (spec/oxos_internal/05 §3.1)
@@ -85,6 +89,17 @@ bool ReadToastsEnabled(const char *Text, uint32_t Length);
 
 // [toasts]'s show_video_mode (spec/oxos_internal/36 §2): true unless the file says "show_video_mode = no", as ReadToastsEnabled.
 bool ReadShowVideoMode(const char *Text, uint32_t Length);
+
+// Where toasts show and their three colours (spec/oxos_internal/36 §2.2).
+struct TOAST_LOOK_SETTINGS {
+    uint32_t Place;                                   // toast_location: the row (top 0, bottom 2) times three plus the column (left 0, centre 1, right 2)
+    uint32_t TextColor, BackgroundColor, BorderColor; // text_color, bg_color, border_color as 0xRRGGBB
+};
+
+// [toasts]'s toast_location (TopLeft, TopRight, BottomLeft, BottomRight, TopCenter or BottomCenter, any case) and text_color, bg_color and border_color
+// (three numbers from 0 to 255 with commas between them: red, green, blue; "255,255,255" is white) into *Look, which the caller has filled with the
+// defaults: a key that is missing or not understood has its default. Quotes around a value are allowed; a key given twice, the last one counts.
+void ReadToastLook(const char *Text, uint32_t Length, TOAST_LOOK_SETTINGS *Look);
 
 // [compatibility]'s show_exfat_as_fatx (spec/oxos_internal/05 §3.1): false unless the file says "show_exfat_as_fatx = yes" (any case; the last one counts).
 bool ReadShowExfatAsFatx(const char *Text, uint32_t Length);

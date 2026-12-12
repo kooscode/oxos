@@ -14,7 +14,7 @@
 
 #include <gamepad/gamepad.h>
 #include <graphics/graphics.h>
-#include <toasts/toast_layout.h>
+#include <toasts/toasts.h>
 #include <titles/titles.h>
 #include <graphics/vector_renderer.h>
 
@@ -57,19 +57,20 @@ static void DrawSplashLabel(ULONG *img) {
     graphics::DrawCentredText(img, HINT_Y, "  X  = File Manager      B  = Safe Mode  ", LABEL_SCALE, LABEL_COLOR);
 }
 
-// The line above the hint (ShowSplashLine), drawn as a toast is (the frame, the padding, the colours: toasts/toast_layout.h): in the picture, so the fade
-// and the saved display keep it. Asked for before the splash thread has its picture, the thread draws it there; after, in the picture and on the screen.
+// The line above the hint (ShowSplashLine), drawn as a toast is (the frame, the padding: toasts/toast_layout.h; the user's colours, toasts::ToastLook; its
+// place is the splash's own): in the picture, so the fade and the saved display keep it. Asked for before the splash thread has its picture, the thread draws
+// it there; after, in the picture and on the screen.
 static const char *volatile SplashLine; // the line asked for, or null
 static volatile bool PictureReady;      // the splash thread has drawn its picture (the scene or the emblem, and the hint)
 static void DrawLineBox(ULONG *img, const char *Text) {
     ULONG width = (strlen(Text) * toasts::TOAST_CHAR_WIDTH + 2 * toasts::TOAST_PADDING_X + toasts::TOAST_WIDTH_STEP - 1) / toasts::TOAST_WIDTH_STEP *
                   toasts::TOAST_WIDTH_STEP;
     ULONG height = toasts::TOAST_PADDING_TOP + toasts::TOAST_LINE_HEIGHT + toasts::TOAST_PADDING_BOTTOM, x = (SPLASH_W - width) / 2, y = HINT_Y - height - 8;
-    graphics::FillRectangle(img, x, y, width, height, toasts::TOAST_COLOR_FRAME);
+    graphics::FillRectangle(img, x, y, width, height, toasts::ToastLook.FrameColor);
     graphics::FillRectangle(img, x + toasts::TOAST_FRAME, y + toasts::TOAST_FRAME, width - 2 * toasts::TOAST_FRAME, height - 2 * toasts::TOAST_FRAME,
-                            toasts::TOAST_COLOR_BACKGROUND);
+                            toasts::ToastLook.BackgroundColor);
     graphics::DrawText(img, SPLASH_W, x + (width - strlen(Text) * toasts::TOAST_CHAR_WIDTH) / 2, y + toasts::TOAST_PADDING_TOP, Text, toasts::TOAST_SCALE,
-                       toasts::TOAST_COLOR_TEXT);
+                       toasts::ToastLook.TextColor);
 }
 void ShowSplashLine(const char *Text) {
     SplashLine = Text;

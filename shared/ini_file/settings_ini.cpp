@@ -139,6 +139,80 @@ bool ReadShowVideoMode(const char *Text, uint32_t Length) {
     return ReadSwitch(Text, Length, TOASTS_SECTION, KEY_SHOW_VIDEO_MODE, true);
 }
 
+constexpr char KEY_TOAST_LOCATION[] = "toast_location";
+constexpr char KEY_TEXT_COLOR[] = "text_color";
+constexpr char KEY_BACKGROUND_COLOR[] = "bg_color";
+constexpr char KEY_BORDER_COLOR[] = "border_color";
+
+// toast_location's names and their places.
+struct TOAST_LOCATION_NAME {
+    const char *Name;
+    uint32_t Place;
+};
+constexpr TOAST_LOCATION_NAME TOAST_LOCATIONS[] = {{"TopLeft", 0},    {"TopCenter", 1},    {"TopRight", 2},
+                                                   {"BottomLeft", 6}, {"BottomCenter", 7}, {"BottomRight", 8}};
+
+static bool IsBlank(char Character) {
+    return Character == ' ' || Character == '\t';
+}
+
+// Three numbers from 0 to 255 with commas between them (blanks around a number allowed) as 0xRRGGBB in *Color; false, *Color untouched: not that.
+static bool ReadColor(const char *Value, uint32_t Length, uint32_t *Color) {
+    uint32_t color = 0, at = 0;
+    for (uint32_t part = 0; part < 3; part++) {
+        while (at < Length && IsBlank(Value[at]))
+            at++;
+        uint32_t number = 0, digits = 0;
+        for (; at < Length && Value[at] >= '0' && Value[at] <= '9' && digits < 4; at++, digits++)
+            number = number * 10 + (uint32_t)(Value[at] - '0');
+        if (digits == 0 || number > 255)
+            return false;
+        while (at < Length && IsBlank(Value[at]))
+            at++;
+        if (part < 2 && (at >= Length || Value[at++] != ','))
+            return false;
+        color = color << 8 | number;
+    }
+    if (at != Length)
+        return false;
+    *Color = color;
+    return true;
+}
+
+void ReadToastLook(const char *Text, uint32_t Length, TOAST_LOOK_SETTINGS *Look) {
+    const TOAST_LOOK_SETTINGS defaults = *Look;
+    bool inSection = false;
+    INI_READER reader = {Text, Text + Length};
+    INI_LINE line;
+    while (NextLine(&reader, &line)) {
+        if (line.Kind == INI_LINE_KIND::SECTION || line.Kind == INI_LINE_KIND::BAD_SECTION) {
+            inSection = line.Kind == INI_LINE_KIND::SECTION && IsSection(line, TOASTS_SECTION);
+            continue;
+        }
+        if (!inSection || line.Kind != INI_LINE_KIND::KEY)
+            continue;
+        const char *value = line.Value;
+        uint32_t length = line.ValueLength;
+        Unquote(value, length);
+        if (IsKey(line, KEY_TOAST_LOCATION)) {
+            Look->Place = defaults.Place;
+            for (const TOAST_LOCATION_NAME &location : TOAST_LOCATIONS) {
+                if (length == strlen(location.Name) && strncasecmp(value, location.Name, length) == 0)
+                    Look->Place = location.Place;
+            }
+        } else if (IsKey(line, KEY_TEXT_COLOR)) {
+            Look->TextColor = defaults.TextColor;
+            ReadColor(value, length, &Look->TextColor);
+        } else if (IsKey(line, KEY_BACKGROUND_COLOR)) {
+            Look->BackgroundColor = defaults.BackgroundColor;
+            ReadColor(value, length, &Look->BackgroundColor);
+        } else if (IsKey(line, KEY_BORDER_COLOR)) {
+            Look->BorderColor = defaults.BorderColor;
+            ReadColor(value, length, &Look->BorderColor);
+        }
+    }
+}
+
 constexpr char COMPATIBILITY_SECTION[] = "compatibility";
 constexpr char KEY_SHOW_EXFAT_AS_FATX[] = "show_exfat_as_fatx";
 constexpr char KEY_REPORTED_KERNEL_VERSION[] = "reported_kernel_version";

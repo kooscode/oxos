@@ -23,6 +23,7 @@ struct TOAST_EVENT_ENTRY {
 
 XK_PERSIST bool ToastsOff;                         // toasts.h
 XK_PERSIST bool VideoModeToastOff;                 // toasts.h
+XK_PERSIST TOAST_LOOK ToastLook = {OXOS_TOAST_BOTTOM_CENTRE, TOAST_COLOR_TEXT, TOAST_COLOR_BACKGROUND, TOAST_COLOR_FRAME}; // toasts.h
 static volatile ULONG TitleMode;                   // the mode word of the title's last mode set
 static ULONG NamedMode;                            // the title's mode word last named in a toast; 0 before its first
 static QUEUED_TOAST Queue[TOAST_QUEUE_LENGTH]; // the waiting toasts, oldest at QueueFirst

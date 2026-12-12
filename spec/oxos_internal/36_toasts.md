@@ -64,6 +64,24 @@ User, 2026-11-23: a toast names the mode a title runs in ("Video Mode: 720p"), a
   hardware's and shows over either.
 - **Off:** `[toasts] show_video_mode = no` (default yes; `enabled = no` turns it off with all toasts).
 
+### 2.2 Where toasts show, and their colours (2026-12-11)
+User, 2026-12-11: "i want a setting to be TopLeft, TopRight, BottomLeft, BottomRight, TopCenter, BottomCenter and default is BottomCenter and a
+text_color, bg_color, border_color in RGB 255,255,255 = white so toast location and colors are customizable."
+
+| Key in `[toasts]` | Value | Missing or not understood |
+|---|---|---|
+| `toast_location` | `TopLeft`, `TopRight`, `BottomLeft`, `BottomRight`, `TopCenter` or `BottomCenter`, in any letter case | `BottomCenter` |
+| `text_color` | three numbers from 0 to 255 with commas between them: red, green, blue (`255,255,255` is white); blanks around a number are allowed | `244,255,230` |
+| `bg_color` | the same, for the box | `0,0,0` |
+| `border_color` | the same, for the box's 3-pixel frame | `139,227,31` |
+
+- **Read** at the cold boot with the other settings (`ReadToastLook`, `shared/ini_file/settings_ini.cpp`), by the kernel settings module, which writes them
+  into `toasts::ToastLook` (kept across quick reboots). In safe mode, without the file or without the kernel modules: the defaults.
+- **Which toasts move:** the ones asked for at the usual place, `OXOS_TOAST_BOTTOM_CENTRE` (`ChooseToastPlace`): every toast of the kernel, its notices
+  (the power-off's, the sound recovery's) and OXOS's own extensions. A toast an extension asked for at another of the nine places (§3.3) stays there.
+- **The colours** apply to every toast and notice, and to the line on the boot splash ("Loading Disc"), which keeps its own place on the splash.
+- **The six places** are the corners and centres of §3.3: 6% of the mode's width from a side, 10% of its height from the top or the bottom.
+
 ## 3. How the kernel shows one: the GPU's video overlay (PVIDEO)
 The NV2A has a video overlay: the CRTC blends a second picture, from its own buffer in memory, over the frame it scans out. The title's frames, its frame
 buffers and its GPU commands are never touched; the toast costs no drawing per frame. A pilot (2026-11-23, a throwaway kernel thread at each title start,
@@ -244,9 +262,12 @@ overlay never goes off. After a toast, the service puts back every register it c
 ## 9. Tests
 - **Host unit tests** (`tests/unit/test_toasts.cpp`): the queue (order, a full queue, copies, refused texts, closed and switched off, events to the owner, a
   failed extension's toasts), the box and the anchors in 640x480, 720x480 and 1280x720, the YUY2 conversion; `[toasts] enabled` and `show_video_mode` in
-  `test_settings_ini.cpp`; the video mode's names and timing (`EachTitlesVideoModeNamed`).
+  `test_settings_ini.cpp`; the video mode's names and timing (`EachTitlesVideoModeNamed`); `toast_location` and the colours (§2.2): the six names, the
+  colour forms that are and are not understood, the usual place following the setting and another place not, and the shipped `oxos_settings.ini`
+  giving the kernel's own defaults.
 - **xemu** (`make test_extensions`): extension_test queues a one-second toast at every launch and has a three-line one refused; its own toast must be shown
-  and hidden at least once over the launches, and no other toast's event may reach it. By hand (2026-11-23, `tools/xemu_screenshot.py`): a two-line toast
+  and hidden at least once over the launches, and no other toast's event may reach it; the test disk's `[toasts]` asks for the top right and three
+  colours, which the kernel must hold after the cold boot and after the quick reboots. By hand (2026-11-23, `tools/xemu_screenshot.py`): a two-line toast
   at the bottom centre and a one-line one at the top right over the xemu dashboard, centred once the mode was read from the display-end registers (§3.3);
   the in-game shortcuts' toast before their action (spec 48).
 - **Hardware:** the capture card on each encoder (Conexant, Focus, Xcalibur) in 480i, 480p, 720p and 1080i: the toast's place and text, no flicker, the game's

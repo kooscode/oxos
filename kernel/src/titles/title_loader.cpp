@@ -858,7 +858,7 @@ static void SuspendTitleThreads() {
     for (ULONG i = 0; i < count; i++)
         KeSuspendThread(threads[i]);
     core::SleepMilliseconds(50);
-    XK_SERIAL("title: %lu title threads suspended\n", count);
+    XK_SERIAL_NO_MARK("title: %lu title threads suspended\n", count);
 }
 
 NTSTATUS PauseTitle(BOOLEAN Pause) {
@@ -912,7 +912,7 @@ NTSTATUS SwitchTitle(const char *Path) {
         }
     }
     LaunchDataPage = page;
-    XK_SERIAL("launch: an extension starts %s\n", Path ? Path : "the dashboard");
+    XK_SERIAL_NO_MARK("launch: an extension starts %s\n", Path ? Path : "the dashboard");
     HalReturnToFirmware(2);
     return (NTSTATUS)0xC0000001; // STATUS_UNSUCCESSFUL: not reached
 }

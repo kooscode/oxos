@@ -147,6 +147,48 @@ TEST(SettingsIni, ToastsAreOnUnlessTurnedOff) {
     EXPECT_TRUE(oxos::ini_file::ReadToastsEnabled("", 0));
 }
 
+// [toasts]'s toast_location and colours (spec/oxos_internal/36 §2.2), read over defaults the caller gives.
+static oxos::ini_file::TOAST_LOOK_SETTINGS ReadLook(const std::string &text) {
+    oxos::ini_file::TOAST_LOOK_SETTINGS look = {7, 0x112233, 0x445566, 0x778899};
+    oxos::ini_file::ReadToastLook(text.data(), (uint32_t)text.size(), &look);
+    return look;
+}
+
+TEST(SettingsIni, ToastsShowWhereTheFileSays) {
+    EXPECT_EQ(ReadLook("").Place, 7u) << "nothing in the file: the caller's default";
+    EXPECT_EQ(ReadLook("[toasts]\nenabled = yes\n").Place, 7u);
+    // The six names, in any letter case: the place's row (top 0, bottom 2) times three plus its column (left 0, centre 1, right 2).
+    EXPECT_EQ(ReadLook("[toasts]\ntoast_location = TopLeft\n").Place, 0u);
+    EXPECT_EQ(ReadLook("[toasts]\ntoast_location = TopCenter\n").Place, 1u);
+    EXPECT_EQ(ReadLook("[toasts]\ntoast_location = TopRight\n").Place, 2u);
+    EXPECT_EQ(ReadLook("[toasts]\ntoast_location = BottomLeft\n").Place, 6u);
+    EXPECT_EQ(ReadLook("[toasts]\ntoast_location = BottomCenter\n").Place, 7u);
+    EXPECT_EQ(ReadLook("[toasts]\ntoast_location = BottomRight\n").Place, 8u);
+    EXPECT_EQ(ReadLook("[toasts]\ntoast_location = topright\n").Place, 2u);
+    EXPECT_EQ(ReadLook("[toasts]\nTOAST_LOCATION = \"BOTTOMLEFT\"\n").Place, 6u) << "quotes are allowed";
+    EXPECT_EQ(ReadLook("[toasts]\ntoast_location = TopLeft\ntoast_location = BottomRight\n").Place, 8u) << "the last one counts";
+    // Not one of the six: the default.
+    for (const char *wrong : {"Middle", "Top", "Top Left", "TopLeft2", "0", ""})
+        EXPECT_EQ(ReadLook(std::string("[toasts]\ntoast_location = TopLeft\ntoast_location = ") + wrong + "\n").Place, 7u) << wrong;
+    EXPECT_EQ(ReadLook("[boot_video]\ntoast_location = TopLeft\n").Place, 7u) << "another section's key";
+    EXPECT_EQ(ReadLook("[toasts]\ntoast_location = TopLeft\n").TextColor, 0x112233u) << "the colours stay";
+}
+
+TEST(SettingsIni, ToastsHaveTheColoursTheFileSays) {
+    auto look = ReadLook("[toasts]\ntext_color = 255,255,255\nbg_color = 0,0,128\nborder_color = 255, 128 ,0\n");
+    EXPECT_EQ(look.TextColor, 0xFFFFFFu) << "255,255,255 is white";
+    EXPECT_EQ(look.BackgroundColor, 0x000080u);
+    EXPECT_EQ(look.BorderColor, 0xFF8000u) << "red, green, blue; blanks around a number are allowed";
+    EXPECT_EQ(look.Place, 7u);
+    EXPECT_EQ(ReadLook("[toasts]\nTEXT_COLOR = \"1,2,3\"\n").TextColor, 0x010203u);
+    EXPECT_EQ(ReadLook("[toasts]\nbg_color = 0,0,0\n").BackgroundColor, 0u);
+    EXPECT_EQ(ReadLook("[toasts]\nbg_color = 9,9,9\nbg_color = 10,20,30\n").BackgroundColor, 0x0A141Eu) << "the last one counts";
+    // Not three numbers from 0 to 255: the default.
+    for (const char *wrong : {"256,0,0", "0,0,256", "1,2", "1,2,3,4", "1,,3", "1,2,", ",1,2", "red", "#FFFFFF", "0xFF,0,0", "1 2 3", "-1,2,3", "1000,2,3", ""})
+        EXPECT_EQ(ReadLook(std::string("[toasts]\nborder_color = 1,2,3\nborder_color = ") + wrong + "\n").BorderColor, 0x778899u) << wrong;
+    EXPECT_EQ(ReadLook("[compatibility]\ntext_color = 1,2,3\n").TextColor, 0x112233u) << "another section's key";
+}
+
 TEST(SettingsIni, TheDiscStartsAtPowerOnOnlyWhenTurnedOn) {
     EXPECT_FALSE(oxos::ini_file::ReadLaunchDvdAtBoot("", 0));
     const std::string on = "[compatibility]\nshow_exfat_as_fatx = no\nlaunch_dvd_at_boot = YES\n";

@@ -280,7 +280,8 @@ NTSTATUS oxos_title_pause(BOOLEAN Pause);
 //
 // A box with one or two lines of text, on the GPU's video overlay: the title's own picture is never touched. The kernel queues the toasts of every extension
 // (8 at most) and shows them one after the other, each for its time, once the title has set its video mode. The user can switch toasts off ([toasts] in
-// C:\OXOS\oxos_settings.ini); every call then returns STATUS_NOT_SUPPORTED.
+// C:\OXOS\oxos_settings.ini); every call then returns STATUS_NOT_SUPPORTED. The user also chooses the toasts' colours and where the ones at the usual
+// place show.
 //
 //   OXOS_TOAST toast = {"Saving: savegame.dat", OXOS_TOAST_TOP_RIGHT, 3};
 //   if (NT_SUCCESS(oxos_toast_enqueue(toast)))
@@ -294,7 +295,7 @@ typedef enum OXOS_TOAST_PLACE {
     OXOS_TOAST_MIDDLE_CENTRE,
     OXOS_TOAST_MIDDLE_RIGHT,
     OXOS_TOAST_BOTTOM_LEFT,
-    OXOS_TOAST_BOTTOM_CENTRE, // the usual place
+    OXOS_TOAST_BOTTOM_CENTRE, // the usual place: such a toast shows where the user's toast_location says ([toasts] in oxos_settings.ini)
     OXOS_TOAST_BOTTOM_RIGHT,
 } OXOS_TOAST_PLACE;
 

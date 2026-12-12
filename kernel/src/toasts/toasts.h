@@ -5,6 +5,7 @@
 #define OXOS_SDK_IN_KERNEL // oxos_sdk.h without oxos_kernel.h: the kernel has its own types
 #include <oxos_sdk.h>
 #include <oxos_extension_context.h>
+#include <toasts/toast_layout.h>
 
 namespace xk::toasts {
 
@@ -31,6 +32,9 @@ struct QUEUED_TOAST {
 
 extern XK_PERSIST bool ToastsOff;         // [toasts] enabled = no in oxos_settings.ini, read at the cold boot (spec/oxos_internal/36 §2)
 extern XK_PERSIST bool VideoModeToastOff; // [toasts] show_video_mode = no
+// [toasts] toast_location, text_color, bg_color and border_color, read at the cold boot by the kernel settings module (spec/oxos_internal/36 §2.2);
+// without the file, its keys or the module (safe mode): the bottom centre and TOAST_COLOR_*.
+extern XK_PERSIST TOAST_LOOK ToastLook;
 
 // Exported as oxos_toast_enqueue / oxos_toast_enqueue_wait (spec/oxos_internal/36 §5): the toast's owner is the extension the call comes from.
 NTSTATUS EnqueueToast(OXOS_TOAST &Toast);

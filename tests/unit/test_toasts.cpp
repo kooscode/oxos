@@ -2,9 +2,12 @@
 // (src/toasts/toast_layout.h), and the in-game shortcuts' wait for their toast (kernel/extensions/oxos_igs/shortcuts.h, spec/oxos_internal/48 §3.4).
 #include "kernel_test.h"
 
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
+#include <ini_file/settings_ini.h>
 #include <toasts/toast_layout.h>
 #include <toasts/toasts.h>
 
@@ -224,6 +227,51 @@ TEST(ToastLayout, PlacedTheSameInEveryMode) {
     toasts::TOAST_PLACEMENT right = toasts::PlaceToast(box, OXOS_TOAST_MIDDLE_RIGHT, 720, 480);
     EXPECT_EQ(right.X + right.Width, 720u - 43);
     EXPECT_EQ(right.Y, (480u - 44) / 2);
+}
+
+TEST(ToastLayout, AToastAtTheUsualPlaceGoesWhereTheUserSays) {
+    using namespace xk::toasts;
+    // Nothing set: the look the kernel starts with is the bottom centre in the splash's colours.
+    EXPECT_EQ(ToastLook.Place, OXOS_TOAST_BOTTOM_CENTRE);
+    EXPECT_EQ(ToastLook.TextColor, TOAST_COLOR_TEXT);
+    EXPECT_EQ(ToastLook.BackgroundColor, TOAST_COLOR_BACKGROUND);
+    EXPECT_EQ(ToastLook.FrameColor, TOAST_COLOR_FRAME);
+    EXPECT_EQ(ChooseToastPlace(OXOS_TOAST_BOTTOM_CENTRE, OXOS_TOAST_BOTTOM_CENTRE), OXOS_TOAST_BOTTOM_CENTRE);
+    for (OXOS_TOAST_PLACE usual : {OXOS_TOAST_TOP_LEFT, OXOS_TOAST_TOP_CENTRE, OXOS_TOAST_TOP_RIGHT, OXOS_TOAST_BOTTOM_LEFT, OXOS_TOAST_BOTTOM_RIGHT}) {
+        EXPECT_EQ(ChooseToastPlace(OXOS_TOAST_BOTTOM_CENTRE, usual), usual) << "the kernel's and OXOS's extensions' toasts";
+        EXPECT_EQ(ChooseToastPlace(OXOS_TOAST_MIDDLE_CENTRE, usual), OXOS_TOAST_MIDDLE_CENTRE) << "a toast an extension placed itself stays";
+    }
+    // The six places of toast_location in 640x480, for a 320x44 box: 6% from the sides, 10% from the top or the bottom, or centred.
+    TOAST_BOX box = {320, 44};
+    EXPECT_EQ(PlaceToast(box, OXOS_TOAST_TOP_LEFT, 640, 480).X, 38u);
+    EXPECT_EQ(PlaceToast(box, OXOS_TOAST_TOP_LEFT, 640, 480).Y, 48u);
+    EXPECT_EQ(PlaceToast(box, OXOS_TOAST_TOP_CENTRE, 640, 480).X, 160u);
+    EXPECT_EQ(PlaceToast(box, OXOS_TOAST_TOP_RIGHT, 640, 480).X, 640u - 38 - 320);
+    EXPECT_EQ(PlaceToast(box, OXOS_TOAST_BOTTOM_LEFT, 640, 480).Y, 480u - 48 - 44);
+    EXPECT_EQ(PlaceToast(box, OXOS_TOAST_BOTTOM_CENTRE, 640, 480).X, 160u);
+    EXPECT_EQ(PlaceToast(box, OXOS_TOAST_BOTTOM_RIGHT, 640, 480).X, 640u - 38 - 320);
+}
+
+TEST(ToastLayout, TheShippedSettingsFileGivesTheKernelsOwnLook) {
+    using namespace xk::toasts;
+    // From the tests' folder (where make runs them) or from the repository's root.
+    std::ifstream file;
+    for (const char *path : {"../../kernel/settings/oxos_settings.ini", "kernel/settings/oxos_settings.ini"}) {
+        file.open(path, std::ios::binary);
+        if (file.good())
+            break;
+        file.clear();
+    }
+    ASSERT_TRUE(file.good()) << "kernel/settings/oxos_settings.ini not found";
+    std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    ASSERT_NE(text.find("toast_location"), std::string::npos);
+    // Read over values no key gives: what comes back is what the file says, and that is the look the kernel has without the file.
+    oxos::ini_file::TOAST_LOOK_SETTINGS look = {4, 0x010101, 0x020202, 0x030303};
+    oxos::ini_file::ReadToastLook(text.data(), (uint32_t)text.size(), &look);
+    EXPECT_EQ(look.Place, (uint32_t)OXOS_TOAST_BOTTOM_CENTRE);
+    EXPECT_EQ(look.TextColor, TOAST_COLOR_TEXT);
+    EXPECT_EQ(look.BackgroundColor, TOAST_COLOR_BACKGROUND);
+    EXPECT_EQ(look.BorderColor, TOAST_COLOR_FRAME);
 }
 
 TEST(ToastLayout, YUY2ColoursAreBT601) {

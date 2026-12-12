@@ -602,6 +602,13 @@ def make_test_trainer(title_id, mark_address, mark=0xC0DE0001):
     return bytes(data)
 
 
+# [toasts]'s look for the extension test (spec/oxos_internal/36 §2.2), and what the kernel must hold after reading it: toasts::ToastLook's place (the
+# top right) and its text, background and frame colours.
+TOAST_LOOK_SETTINGS = ("; boot_test.py --extensions\r\n[toasts]\r\ntoast_location = TopRight\r\ntext_color = 255,255,255\r\n"
+                       "bg_color = 0, 0, 128\r\nborder_color = 255,128,0\r\n")
+TOAST_LOOK_WORDS = [2, 0xFFFFFF, 0x000080, 0xFF8000]
+
+
 def write_extensions(hdd_copy, folder, title_map=None):
     """C:\\OXOS\\oxos_extensions.ini and the test extensions in C:\\OXOS\\extensions, on a FATX test disk, with the Universal Trainers test trainer (title_map:
     the test title's map, for its XkTitleTrainerMark). disabled.xos and unlisted.xos are copies of failload.xos: neither may load."""
@@ -609,6 +616,7 @@ def write_extensions(hdd_copy, folder, title_map=None):
     w = FATXWriter(q, "C")
     w.makedirs("OXOS\\extensions")
     w.write_file("OXOS\\oxos_extensions.ini", EXTENSIONS_INI.encode())
+    write_settings(w, TOAST_LOOK_SETTINGS)
     # Universal Trainers for the test title (0x584B0001): its section has the first trainer set, off, and its cheat 1 on (off in the trainer file). The
     # trainer menu (oxos_trainers.xbe) comes up at the cold boot (its scan adds xktest_new.etm), and again at the relaunch when media\second.xbe is another
     # build (--other-build); at the last menu boot_test picks the second trainer and switches it and its cheat 1 on (TRAINER_MENU_KEYS). extension_test.xos
@@ -684,6 +692,7 @@ def extension_checks(mon, launches, hdd, other_build=False):
     persisted = persisted_pages_for_titles(mon)  # a page kept across quick reboots where titles claim memory: none, as on the stock kernel
     count = len(pages)
     x = words(pages[0], 25) if count >= 1 else [0] * 25
+    look = [mon.read_offset("toasts::ToastLook", 4 * i) for i in range(4)]
     c = words(pages[1], 3) if count >= 2 else [0] * 3
     p = words(pages[2], 6) if count >= 3 else [0] * 6
     t = words(pages[5], 1) if count >= 6 else [0]  # example_title_event: its launches
@@ -743,6 +752,8 @@ def extension_checks(mon, launches, hdd, other_build=False):
             all(0x80000000 <= page < 0x80061000 for page in pages),
         f"toasts (spec/oxos_internal/36): queued with an id and a wrong one refused at every launch; its own toast shown {x[20]} and hidden {x[21]} times "
         "(once a title has set its video mode), no event for another toast": x[19] == 1 and x[20] >= 1 and x[21] >= 1 and x[22] == 0,
+        "toasts: toast_location and the three colours of oxos_settings.ini reached the kernel at the cold boot and stayed across the quick reboots "
+        f"(place and colours {[hex(v) for v in look]})": look == TOAST_LOOK_WORDS,
         "events: a load and a loaded title per launch, an exit per quick reboot":
             x[7] >= launches and x[8] == launches and x[9] == launches - 1,
         "hook on NtOpenFile: the title's calls pass extension_test's hook, then chain's; its own (RunLoop) only chain's": x[10] > 0 and c[2] == x[10] + launches,

@@ -75,7 +75,7 @@ static PVOID DrawToast(const QUEUED_TOAST &Toast, TOAST_BOX Box) {
         for (ULONG i = 0; i < pixels; i++) {
             ULONG x = i % Box.Width, y = i / Box.Width;
             bool frame = x < TOAST_FRAME || x >= Box.Width - TOAST_FRAME || y < TOAST_FRAME || y >= Box.Height - TOAST_FRAME;
-            canvas[i] = frame ? TOAST_COLOR_FRAME : TOAST_COLOR_BACKGROUND;
+            canvas[i] = frame ? ToastLook.FrameColor : ToastLook.BackgroundColor;
         }
         char line[OXOS_TOAST_LINE_MAX + 1];
         ULONG y = TOAST_PADDING_TOP;
@@ -85,7 +85,7 @@ static PVOID DrawToast(const QUEUED_TOAST &Toast, TOAST_BOX Box) {
                 length++;
             memcpy(line, p, length);
             line[length] = 0;
-            graphics::DrawText(canvas, Box.Width, TOAST_PADDING_X, y, line, TOAST_SCALE, TOAST_COLOR_TEXT);
+            graphics::DrawText(canvas, Box.Width, TOAST_PADDING_X, y, line, TOAST_SCALE, ToastLook.TextColor);
             p += length + (p[length] == '\n');
         }
         for (ULONG i = 0; i < pixels; i += 2)
@@ -108,7 +108,7 @@ static bool ShowToast() {
         modeWidth = 640;
         modeHeight = 480;
     }
-    TOAST_PLACEMENT place = PlaceToast(box, Current.Place, modeWidth, modeHeight);
+    TOAST_PLACEMENT place = PlaceToast(box, ChooseToastPlace(Current.Place, ToastLook.Place), modeWidth, modeHeight);
     if (hardware::video::ScreenInterlaced) { // the overlay's lines are a field's: half the frame's (spec/oxos_internal/36 §3.3)
         place.Y /= 2;
         place.Height /= 2;
