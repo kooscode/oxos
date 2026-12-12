@@ -335,6 +335,8 @@ All 364 exports of the 4627 retail kernel are implemented.
   on the disk, not in memory (spec oxos/59 §5).
 - `XeLoadSection`: a failed read returns its status to the title, where the stock kernel halts or restarts the dashboard (spec stock/05 §7).
 - FATX names: every byte from 0x7F up is legal, and `+ , ; =` too (spec stock/04b §1).
+- FATX and exFAT: a rename with replace writes the renamed file over the replaced one before freeing it, where the stock kernel deletes the replaced
+  file first; a power cut in between leaves the file under both names, never the name without a file (spec oxos/07 §2.0d).
 - Known limitation: a named object (an event, a mutant, a semaphore, a timer) whose name ends in a separator (`Name\`) is refused with
   `STATUS_OBJECT_NAME_INVALID`, where the stock kernel creates it. No title is known to make such a name; it gets fixed when one turns up.
 - Known limitation: a title whose import table names a kernel ordinal above 366 gets OXOS's own export of that number (the C library and OXOS's

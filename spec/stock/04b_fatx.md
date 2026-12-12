@@ -79,7 +79,9 @@ Evidence: batch_decompile `ev_484d7415…` (FatxMountVolume, RAW mount), `ev_059
     Rename (4627 0x80028E0A): the new name is the last element of the name given (a trailing `\` dropped) and must pass the name test
     (OBJECT_NAME_INVALID), as must the target path (≤ 250); the root → FILE_CORRUPT_ERROR; a folder with anything open below it → ACCESS_DENIED; an
     existing target needs ReplaceIfExists and must not be read-only or a folder (else OBJECT_NAME_COLLISION) and must not be open (else
-    ACCESS_DENIED); it is then deleted and its entry slot reused
+    ACCESS_DENIED); it is then deleted and its entry slot reused. Ours: the renamed file's entry is written over the target's first, then its old
+    entry is cleared, then the target's clusters are freed, so a power cut never leaves the name without a file (spec oxos_internal/07 §2.0d); an
+    empty new name is STATUS_INVALID_PARAMETER, as on the stock kernel (spec 34 §5.7 (g))
   - **Answers observed on the 4627 kernel** with OXOS's conformance title (2026-12-10; its checks `io.attributes`, `io.directory.record`,
     `io.set_information.sizes`, `io.times`, `io.volume.values`), on a volume with 16 KB clusters:
 
