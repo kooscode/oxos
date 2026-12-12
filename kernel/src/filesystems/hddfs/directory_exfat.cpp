@@ -344,14 +344,21 @@ NTSTATUS EXFATFlushFcb(HDDFS_VOLUME *v, HDDFS_FCB *f) {
     EXFAT_SET set;
     EXFATBuildSet(&set, f->Name, f->NameLength, f->Attributes, f->CreationTime, f->LastWriteTime, f->LastAccessTime, f->FirstCluster,
                   isDir ? f->EXFATDirLength : HDDFSFileSize64(f), f->EXFATFlags & EXFAT_NOFATCHAIN);
-    NTSTATUS status = STATUS_SUCCESS;
-    if (set.Count != f->EXFATEntries) { // the name needs another number of entries: move the set
-        status = EXFATRemoveDirent(v, f);
+    NTSTATUS status;
+    if (set.Count != f->EXFATEntries) {
+        // The name needs another number of entries: the set moves. The new set is written before the old one is cleared, so a power cut in between leaves
+        // the file under both names and never under none; and a folder with no room for the new set keeps the old one.
+        ULONG index;
+        status = EXFATFindFree(v, parent, set.Count, &index);
         if (NT_SUCCESS(status))
-            status = EXFATFindFree(v, parent, set.Count, &f->DirentIndex);
-    }
-    if (NT_SUCCESS(status))
+            status = EXFATWriteSet(v, parent, index, &set);
+        if (NT_SUCCESS(status)) {
+            status = EXFATRemoveDirent(v, f);
+            f->DirentIndex = index;
+        }
+    } else {
         status = EXFATWriteSet(v, parent, f->DirentIndex, &set);
+    }
     if (NT_SUCCESS(status)) {
         f->EXFATEntries = (UCHAR)set.Count;
         f->Flags &= ~FCB_DIRENT_DIRTY;
@@ -451,12 +458,12 @@ NTSTATUS EXFATWalk(HDDFS_VOLUME *v, HDDFS_FCB *dir, bool Delete, ULONG Depth, UL
         if (!NT_SUCCESS(status))
             return status;
         *Used += clusters;
-        if (Delete) {
-            status = EXFATFreeFile(v, &child);
+        if (Delete) { // the set cleared first, then its clusters freed: a power cut in between leaves clusters no file owns, not a file in free clusters
             for (ULONG i = 0; i < set.Count; i++)
                 set.e[i][0] &= 0x7F;
+            status = EXFATWriteSlots(v, dir, slot, &set);
             if (NT_SUCCESS(status))
-                status = EXFATWriteSlots(v, dir, slot, &set);
+                status = EXFATFreeFile(v, &child);
             if (!NT_SUCCESS(status))
                 return status;
         }

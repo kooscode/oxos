@@ -436,6 +436,9 @@ ULONG HDDFSCurrentTimestamp() {
 
 // Grow or shrink the cluster chain to cover NewSize bytes. FATX sizes are 32-bit; exFAT files may be 4 GB or more (spec/oxos_internal/07_exfat_driver.md §2).
 // STATUS_DISK_FULL for a size the format or the volume cannot hold.
+// The order of the writes is what a power cut may leave: growing, the clusters are allocated before the entry names them; shrinking, the entry is written
+// before the chain is cut and its clusters freed. Either way a cut leaves at most clusters no file owns, never an entry that names free clusters (which the
+// next file to be written would take).
 NTSTATUS HDDFSSetFileSize(HDDFS_VOLUME *v, HDDFS_FCB *f, ULONGLONG NewSize) {
     ULONGLONG clusters = (NewSize + v->BytesPerCluster - 1) >> v->ClusterShift;
     if ((!v->IsEXFAT && NewSize > 0xFFFFFFFFull) || clusters > v->NumberOfClusters)
@@ -450,6 +453,7 @@ NTSTATUS HDDFSSetFileSize(HDDFS_VOLUME *v, HDDFS_FCB *f, ULONGLONG NewSize) {
     NTSTATUS status = HDDFSFileChain(v, f, &have, &last);
     if (!NT_SUCCESS(status))
         return status;
+    ULONG keep = 0, cut = 0; // shrinking: the last cluster kept (0: none), and the first one cut off
     if (need > have) {
         ULONG first;
         status = HDDFSAllocateClusters(v, last, need - have, &first);
@@ -458,29 +462,30 @@ NTSTATUS HDDFSSetFileSize(HDDFS_VOLUME *v, HDDFS_FCB *f, ULONGLONG NewSize) {
         if (!f->FirstCluster)
             f->FirstCluster = first;
     } else if (need < have) {
-        f->HintCluster = 0;
-        if (need == 0) {
-            status = HDDFSFreeChain(v, f->FirstCluster, have);
-            f->FirstCluster = 0;
-        } else {
-            ULONG keep;
+        cut = f->FirstCluster;
+        if (need) {
             status = HDDFSClusterAtIndex(v, f, need - 1, &keep);
-            ULONG next = 0;
             if (NT_SUCCESS(status))
-                status = HDDFSGetFatEntry(v, keep, &next);
-            if (NT_SUCCESS(status))
-                status = HDDFSSetFatEntry(v, keep, HDDFS_CLUSTER_LAST);
-            if (NT_SUCCESS(status))
-                status = HDDFSFreeChain(v, next, have - need);
+                status = HDDFSGetFatEntry(v, keep, &cut);
+            if (!NT_SUCCESS(status))
+                return status;
+        } else {
+            f->FirstCluster = 0;
         }
-        if (!NT_SUCCESS(status))
-            return status;
+        f->HintCluster = 0;
     }
     f->FileSize = (ULONG)NewSize;
     f->FileSizeHigh = (ULONG)(NewSize >> 32);
     f->EXFATAllocClusters = need;
     f->Flags |= FCB_DIRENT_DIRTY;
-    return HDDFSFlushFcb(v, f);
+    status = HDDFSFlushFcb(v, f);
+    if (need < have && NT_SUCCESS(status)) {
+        if (keep)
+            status = HDDFSSetFatEntry(v, keep, HDDFS_CLUSTER_LAST);
+        if (NT_SUCCESS(status))
+            status = HDDFSFreeChain(v, cut, have - need);
+    }
+    return status;
 }
 
 } // namespace xk::filesystems

@@ -1,5 +1,6 @@
 // Boot the kernel core in the host test process, then run the tests on a kernel thread.
 #include "host.h"
+#include "fake_disk.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -9,6 +10,8 @@
 #include <arch/arch.h>
 #include <hardware/chipset/chipset.h>
 #include <core/core.h>
+#include <filesystems/filesystems.h>
+#include <io/io.h>
 #include <memory/memory.h>
 #include <objects/objects.h>
 
@@ -94,7 +97,12 @@ class HarnessListener : public testing::EmptyTestEventListener {
 };
 } // namespace
 
+// The test thread: the I/O manager, the file systems and the fake hard disk start here, at PASSIVE_LEVEL on a thread as in the kernel's own start-up (they
+// wait on events), then the tests run.
 static int RunTests(void *) {
+    io::InitIoSystem();
+    filesystems::InitFileSystems();
+    host::InitFakeDisk();
     testing::UnitTest::GetInstance()->listeners().Append(new HarnessListener);
     return RUN_ALL_TESTS();
 }

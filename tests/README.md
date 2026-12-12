@@ -12,7 +12,7 @@ Each phase boots xemu on a copy of the default hard disk (the xemu-dashboard ima
 | `make test_fatal` | no hard disk: the fatal error (LED, EEPROM history, screen) |
 | `make test_udf` | a UDF (DVD-video) disc |
 | `make test_mcpx` | `test_dash` through a real MCPX boot ROM (`MCPX_ROM=...` only) |
-| `make test_exfat` | the self-tests on an exFAT disk, Halo 2's cache format, the volume checked (spec oxos_internal/07; about 8 minutes) |
+| `make test_exfat` | the self-tests on an exFAT disk, Halo 2's cache format, the volume checked by `exfat.py` and the host's `fsck.exfat` (spec oxos_internal/07; about 8 minutes) |
 | `make test_lba48` | a 2 TB disk: sectors either side of the 28-bit limit and at the end (spec oxos_internal/04) |
 | `make test_fatx_layouts` | nine FATX disks as disk formatters make them, up to 4 TB (spec oxos_internal/45 §8–9); `ONLY_CASES=name,...` |
 | `make test_extensions` | the test extensions, the SDK's examples and the shipped ones over a cold boot and two quick reboots (spec oxos_internal/34 §9.3) |
@@ -30,10 +30,12 @@ Each phase boots xemu on a copy of the default hard disk (the xemu-dashboard ima
 | `make test_kernel_from_disk` | Kernel From Disk (spec oxos_internal/54): the release kernel in flash hands the console to another build's image on the disk; its version, the dashboard, the boot record |
 | `make test_oxos_loader` | the OXOS Loader (spec oxos_internal/55) under `STOCK_BIOS`, a BIOS of your own that starts unsigned XBEs (a modified 4627 one), with the boot ROM it needs (`STOCK_MCPX_ROM`): the hand-over to the release image, the loader's loop guard starting XODK Dash, the boot record |
 | `make test_memory` | the memory the kernel gives a title (its free pages and its own), with and without the "limit to 64 MB" flag; `MEMORY=128`, `MEMORY_BIOS=...` |
+| `make test_power_cut` | power cuts during file operations (the test extension power_cut, `power_cut_test.py`): xemu killed at a random moment while files on E: are overwritten, cut down, renamed, moved, created and deleted, 20 times on an exFAT disk and 20 on the FATX disk (`ROUNDS=N`); each round is clean, leaked clusters only, or damage, which is reported and fails only with `STRICT=1` (`KEEP=DIR` keeps the damaged disks); about 5 minutes; not in the regression |
 | `make image_test` / `run_image_test` | the image test title ([`image_test_title/`](image_test_title/README.md)); not in the regression |
 
 Needs: `test_format`, `test_upload`, `test_controller`, `test_usb` and `test_boot_video` write access to `/dev/uinput`; `test_controller` and `test_memory` XODK (`make -C
-kernel xodk`) and cmake, flex, bison; `test_boot_video` ffmpeg and the PC's X display.
+kernel xodk`) and cmake, flex, bison; `test_boot_video` ffmpeg and the PC's X display; `test_power_cut` qemu-img. `fsck.exfat` (exfatprogs) is used when it is
+installed: `test_exfat`, `test_format`, `test_upload` and `test_power_cut` check their exFAT volumes with it too, and print `[SKIP]` without it.
 
 ## Regression run
 `make regression` (in `kernel/`): the host unit tests, then every phase above (about 20 minutes).
@@ -53,8 +55,9 @@ again.
 | `boot_test.py` | the runner of most phases: test disc, disk copy, xemu, results over QMP |
 | `kernel_self_tests/` | the boot self-tests compiled into the self-test kernel, one file per part |
 | `unit/` | the host unit tests ([`unit/README.md`](unit/README.md), spec oxos_internal/11) |
-| `extensions/` | the test extensions for `test_extensions` (hook chain, failing load, wrong version, slow run loop, plain C), `test_crash_dump` (crash_now) and `test_format` (format_now) |
+| `extensions/` | the test extensions for `test_extensions` (hook chain, failing load, wrong version, slow run loop, plain C), `test_crash_dump` (crash_now), `test_format` (format_now) and `test_power_cut` (power_cut) |
 | `format_from_title_test.py` | `test_format`'s format asked for by a running title: the serial log and the disk each run leaves |
+| `power_cut_test.py` | `test_power_cut`: boots, kills xemu, checks the disk and its files against the extension's serial log; `--only exfat`, `--seed N`, `--max-delay S` |
 | `kernel_test_title/` | the kernel test title: loading, clock, pool, disc reads, threads, drive letters, sections, SHA-1, relaunch |
 | `controller_test_title/` | shows every controller input and records what arrived (XODK, SDL3) |
 | `memory_test_title/` | counts the memory a title gets (XODK, SDL3) |
@@ -68,7 +71,7 @@ again.
 | `mkxiso.py` | the XDVDFS test disc, or any folder as a disc |
 | `mkcci.py` | a CCI image from an ISO |
 | `mkudf.py` | the UDF test disc |
-| `fatx.py` | reads FATX disks, writes test disks: `python3 tests/fatx.py SRC.qcow2 --add "E:\Folder=host/folder" --out NEW.qcow2` |
-| `exfat.py` | builds and checks exFAT disks: `--from-fatx SRC DST`, `--check IMG`, `--ls IMG /path`, `--add /F/dir=HOST` |
-| `qcow2.py` | reads xemu disk images (never writes the source); `--grow SRC DST 2T` |
+| `fatx.py` | reads and checks FATX disks (`--check IMG`: chains into free clusters, clusters used twice, leaked clusters), writes test disks: `python3 tests/fatx.py SRC.qcow2 --add "E:\Folder=host/folder" --out NEW.qcow2` |
+| `exfat.py` | builds and checks exFAT disks: `--from-fatx SRC DST`, `--check IMG`, `--ls IMG /path`, `--add /F/dir=HOST`; `fsck_exfat()` runs the host's `fsck.exfat -n` on the volume inside a disk image |
+| `qcow2.py` | reads xemu disk images (never writes the source), and raw ones; `--grow SRC DST 2T` |
 | `test_lzx_frames.py` | checks the LZX compressor: `python3 tests/test_lzx_frames.py` |

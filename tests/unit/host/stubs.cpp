@@ -17,6 +17,7 @@
 #include <io/io.h>
 #include <hardware/chipset/chipset.h>
 #include <extensions/extension_state.h>
+#include <filesystems/filesystems.h>
 #include <kernel_modules/kernel_modules.h>
 
 using namespace xk; // the kernel's subsystems as storage::, core::, ...
@@ -121,10 +122,14 @@ void SaveExceptionLastWords(ULONG, ULONG) {
 }
 } // namespace xk::diagnostics
 
-// filesystems/cache.cpp: the file-system cache is not under test (no cache pages exist, so no page has this owner).
+// filesystems/xdvdfs.cpp, udf.cpp: no DVD drive in host tests, so no disc for the two file systems filesystems/mount.cpp tries on one.
 namespace xk::filesystems {
-ULONG *CachePte(ULONG) {
-    return nullptr;
+NTSTATUS XdvdfsMountVolume(PDEVICE_OBJECT) {
+    return STATUS_UNRECOGNIZED_VOLUME;
+}
+
+NTSTATUS UdfMountVolume(PDEVICE_OBJECT) {
+    return STATUS_UNRECOGNIZED_VOLUME;
 }
 } // namespace xk::filesystems
 
@@ -155,11 +160,3 @@ bool IsNetbootTitlePage(ULONG) {
     return false;
 }
 } // namespace xk::titles
-
-// io/device.cpp: no device objects in host tests; the type is only compared against (objects::CreateSymbolicLink).
-XBAPI OBJECT_TYPE IoDeviceObjectType = {};
-
-// io/file.cpp: no file systems in host tests, so nothing can be opened (objects::CreateSymbolicLink opens a title's path-link folder with it).
-XBAPI NTSTATUS NTAPI NtOpenFile(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES, PIO_STATUS_BLOCK, ULONG, ULONG) {
-    return STATUS_OBJECT_NAME_NOT_FOUND;
-}

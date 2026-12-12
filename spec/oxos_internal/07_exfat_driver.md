@@ -162,6 +162,27 @@ bit 7 clear is a deleted entry.
   `filesystems::ReadCachePartitions` at a cold boot. `make test_exfat` checks it with two boots: the self-tests format X:, then the release kernel cold-boots
   the disk they left and the kernel test title finds X:'s serial and cluster size (`boot_test.py --kept-cache-format`).
 
+### 2.0d The order of the writes: what a power cut may leave (2026-12-10)
+A file operation is several writes, and the console can lose power (or be reset) between any two of them. The driver orders them so that every state in
+between is one of two harmless ones: clusters marked used that no file owns (a leak, which a check on a PC reclaims), or one file under two names. It is never
+an entry that names free clusters (the next file written would take them: two files in the same clusters), nor a file without an entry. FATX and exFAT share
+the code (`filesystems/hddfs/`), so the rules hold for both.
+
+| Operation | Order of the writes | A cut leaves at worst |
+|---|---|---|
+| Growing a file | the new clusters allocated and chained, the link from the old last cluster (§2.0b), then the entry | a leak |
+| Shrinking, truncating, an overwriting open (`HDDFSSetFileSize`) | the entry with the new size (and no first cluster when nothing is kept), then the chain's new end mark, then the clusters freed | a leak |
+| A rename whose name needs another number of exFAT name entries (`EXFATFlushFcb`) | the new entry set in a free place, then the old set cleared; a folder with no room keeps the old set | two names |
+| A move to another folder (`HDDFSRename`) | an empty entry under the new name, the file's own entry over it, then the old entry cleared | an empty file beside the old one, then two names |
+| A FATX folder that needs another cluster (`FATXMapDirent`) | the cluster allocated, filled with end markers, then linked into the folder's chain | a leak |
+| Emptying a cache folder (`EXFATWalk` with Delete) | each entry set cleared, then its clusters freed | a leak |
+
+Until 2026-12-10 the shrinking paths freed the clusters first, the rename cleared the old set first, the move wrote the first cluster without the length and
+cleared the old entry before the length, and the FATX folder linked its new cluster before filling it; each left a state the table excludes. Not covered by
+these rules: a rename onto an existing file with replace deletes the target first (for two writes neither file has the target's name; nothing is damaged),
+and a single write request is taken as whole (a torn 4 KB block is not modelled). Tests: §3's host unit tests cut the power after every write of each
+operation and class the volume left (`tests/unit/test_hddfs_exfat.cpp`, `test_hddfs_fatx.cpp`).
+
 ## 3. Tests
 - `tests/exfat.py` builds GPT disks with an exFAT volume from host folders (the writer) and checks a volume completely (the checker: boot checksums, entry-set
   checksums, name hashes, FAT chains, the bitmap against every allocation, free count).
@@ -171,3 +192,6 @@ bit 7 clear is a deleted entry.
   `E:\XkStale.stale`, which the image builder gives a FAT chain running two clusters past its length into clusters free in the bitmap (the driver must allocate
   3 new clusters, not reuse the stale ones), and creates `E:\XkPre.bin` with a 256 KB allocation size (nothing may be allocated past its 100 bytes). The checker
   then finds any cluster used but free, or marked but unowned.
+- Host unit tests (`tests/unit/test_hddfs_exfat.cpp`, `tests/unit/README.md`): the driver on a disk in memory that the kernel's formatter made. Create,
+  write, append, delete, overwrite, truncate, rename, move and replace, each with the power cut after every one of its writes and the volume checked (and
+  given to `fsck.exfat`); contiguous files as a PC writes them; entry sets with a first cluster or a length outside the cluster heap.

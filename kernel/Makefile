@@ -486,7 +486,8 @@ test_lba48: $(BUILD)/bios.bin $(TEST_TITLE).xbe $(LBA48_HDD)
 # exFAT disks (spec/oxos_internal/07_exfat_driver.md): the self-tests on a GPT disk with one exFAT volume (256 GB, 16 KB clusters, sparse), the test disk's C:
 # and E: copied into /C and /E by tests/exfat.py; kept in xemu_state/oxos_xemu_exfat/. The partition starts at sector 34 with its FAT at disk sector 2048, as
 # Ubuntu's Disks app lays it out (spec/oxos_internal/05 §4); OXOS's own format (partition at 2048) is booted by test_format and test_upload. The FATX suite then
-# runs on E: as a folder of the volume, and tests/exfat.py checks the whole volume afterwards (checksums, chains, bitmap).
+# runs on E: as a folder of the volume, and tests/exfat.py and the host's fsck.exfat check the whole volume afterwards (checksums, chains, bitmap); on the
+# source disk fsck.exfat must find the two defects built into it (XkStale.stale, XkTorn) and nothing else.
 EXFAT_STATE := $(ROOT)/xemu_state/oxos_xemu_exfat
 EXFAT_HDD   := $(EXFAT_STATE)/hdd.qcow2
 $(EXFAT_HDD): $(HDD_FETCH)
@@ -1030,6 +1031,18 @@ test_crash_dump: $(HDD_FETCH)
 	    --crash $(TEST_EXTENSIONS_DIR)/crash_now.xos --kernel-elf $(SERIAL_BUILD)/oxoskrnl.elf \
 	    --symbols $(abspath $(SERIAL_BUILD)) --symbols $(TEST_EXTENSIONS_DIR) --symbols $(SHIPPED_EXTENSIONS_DIR)
 
+# Power cuts (tests/power_cut_test.py; spec/oxos_internal/07_exfat_driver.md §2.0b): the test extension power_cut overwrites, cuts down, renames, moves,
+# creates and deletes files on E: in a tight loop on the serial-log kernel; xemu is killed at a random moment, 20 times on an exFAT disk and 20 on the FATX
+# dashboard disk (ROUNDS=N), and each disk the cut leaves is checked: clean, leaked clusters only, or damage. Damage is reported, not failed, unless
+# STRICT=1; KEEP=DIR keeps the damaged disks and their serial logs. Not a phase of the regression.
+test_power_cut: $(XDASH_HDD)
+	$(MAKE) BUILD=$(SERIAL_BUILD) SELFTEST=0 SERIAL=1 $(SERIAL_BUILD)/bios.bin
+	$(MAKE) -C $(ROOT)/sdk
+	mkdir -p $(TEST_EXTENSIONS_DIR)
+	$(MAKE) -C $(ROOT)/tests/extensions $(EXTENSION_SYMBOLS) OXOS_OUT=$(TEST_EXTENSIONS_DIR)
+	python3 -I $(ROOT)/tests/power_cut_test.py --bios $(SERIAL_BUILD)/bios.bin --extension $(TEST_EXTENSIONS_DIR)/power_cut.xos --hdd $(XDASH_HDD) \
+	    $(if $(ROUNDS),--rounds $(ROUNDS)) $(if $(filter 1,$(STRICT)),--strict) $(if $(KEEP),--keep $(abspath $(KEEP)))
+
 # The full regression run (tests/README.md, "Regression run"): the host unit tests and every xemu phase above, one after another, with one summary in
 # build/regression/. MCPX_ROM=... is used for test_mcpx only (skipped without it); ONLY=test_exfat,test_iso runs some phases.
 regression:
@@ -1045,4 +1058,4 @@ run_stock: $(PLAY_FETCH)
 clean:
 	rm -rf $(OUT)
 
-.PHONY: all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test_crash_dump test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_usb test_memory test_gdb test_gdb_extension test_gdb_network test_kernel_from_disk test_oxos_loader regression extensions release_zip xodk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher apps xodk_dash oxos_boot_video oxos_boot_manager oxos_loader oxos_intro_video test_boot_video test_iso iso_disc run_iso xodk_app_debug
+.PHONY: all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test_crash_dump test_power_cut test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_usb test_memory test_gdb test_gdb_extension test_gdb_network test_kernel_from_disk test_oxos_loader regression extensions release_zip xodk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher apps xodk_dash oxos_boot_video oxos_boot_manager oxos_loader oxos_intro_video test_boot_video test_iso iso_disc run_iso xodk_app_debug

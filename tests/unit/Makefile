@@ -26,7 +26,8 @@ DEFINES  := -DXK_HOST_TEST=1 -DXK_BOOT_SELFTEST=0 -DXK_DEBUG_SERIAL=1 -DXK_TRACE
             -DXK_RETAIL_MEDIA_POLICY=0
 COVFLAGS := $(if $(filter 1,$(COVERAGE)),-fprofile-instr-generate -fcoverage-mapping)
 
-# The core runtime under test: the kernel's own sources, unchanged apart from XK_HOST_TEST hooks.
+# Under test: the kernel's own sources, unchanged apart from XK_HOST_TEST hooks: the core runtime, the disk formatter, and the I/O manager with the file
+# system cache and the hard disk's file system driver (over the fake disk, host/fake_disk.cpp).
 KERNEL_SOURCES := \
     src/core/async_calls.cpp src/core/bugcheck.cpp src/core/clock.cpp src/core/processor.cpp src/core/deferred_calls.cpp src/core/event.cpp \
     src/core/interrupts.cpp src/core/float_state.cpp src/core/queue.cpp src/core/scheduler.cpp src/core/system_threads.cpp \
@@ -37,6 +38,11 @@ KERNEL_SOURCES := \
     src/runtime/status.cpp src/runtime/string.cpp src/runtime/sync.cpp src/runtime/time.cpp \
     src/hardware/chipset/interrupts_timers.cpp src/hardware/chipset/port_io.cpp src/user_interface/error_screen_text.cpp \
     src/storage/disk_format.cpp modules/disk_formatter.cpp modules/format_exfat.cpp \
+    src/io/device.cpp src/io/file.cpp src/io/io_requests.cpp \
+    src/filesystems/cache.cpp src/filesystems/mount.cpp src/filesystems/raw.cpp \
+    src/filesystems/hddfs/dispatch.cpp src/filesystems/hddfs/directory_exfat.cpp src/filesystems/hddfs/directory_fatx.cpp \
+    src/filesystems/hddfs/open_files.cpp src/filesystems/hddfs/volume.cpp src/filesystems/hddfs/volume_exfat.cpp \
+    src/filesystems/hddfs/volume_fatx.cpp \
     src/toasts/toast_queue.cpp src/debugger/debug_port.cpp modules/extension_parser.cpp
 # The code shared with the apps and tools (shared/README.md), built as the kernel builds it (OXOS_KERNEL: the kernel's C library).
 SHARED         := ../../shared
@@ -44,12 +50,14 @@ SDK_INCLUDES   := -I../../sdk/include -I../../sdk/src # oxos_sdk.h: the types th
 SHARED_SOURCES := graphics/vector_renderer.cpp ini_file/ini_file.cpp ini_file/title_patcher_ini.cpp ini_file/extensions_ini.cpp \
                   ini_file/launch_redirect_ini.cpp ini_file/settings_ini.cpp x86_access/x86_access.cpp \
                   screen_capture/screen_capture.cpp disk_udma/udma_tests.cpp
+# -Wno-unknown-pragmas: #pragma code_seg, which puts boot-only code in its own section of the console's kernel, means nothing to this target.
 KERNEL_FLAGS := -std=gnu++23 $(COMMON) $(DEFINES) -I$(KERNEL)/src $(KERNEL_OPT) -mno-sse -mno-mmx \
                 -ffreestanding -fno-exceptions -fno-rtti -fno-builtin -fno-stack-protector -fno-threadsafe-statics \
-                -Wall -Wextra -Wno-unused-parameter $(COVFLAGS) -I$(SHARED) $(SDK_INCLUDES) -DOXOS_KERNEL
+                -Wall -Wextra -Wno-unused-parameter -Wno-unknown-pragmas $(COVFLAGS) -I$(SHARED) $(SDK_INCLUDES) -DOXOS_KERNEL
 
 # The harness and the tests (host C++: exceptions, RTTI, the C++ library).
-TEST_SOURCES := host/hostcpu.cpp host/boot.cpp host/stubs.cpp host/checks.cpp $(sort $(wildcard test_*.cpp))
+TEST_SOURCES := host/hostcpu.cpp host/boot.cpp host/stubs.cpp host/checks.cpp host/fake_disk.cpp host/volume_check.cpp host/hddfs_test.cpp \
+                $(sort $(wildcard test_*.cpp))
 TEST_FLAGS   := -std=gnu++23 $(COMMON) $(DEFINES) -DXK_KERNEL_DIR=\"$(abspath ../../kernel)\" -DGTEST_HAS_PTHREAD=1 -Ihost -I$(KERNEL)/src \
                 -I$(SHARED) $(SDK_INCLUDES) -DOXOS_KERNEL -isystem $(GTEST_SRC)/include -isystem $(GTEST_SRC)
 

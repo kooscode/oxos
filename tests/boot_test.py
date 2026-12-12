@@ -1314,8 +1314,20 @@ def upload_checks(mon, port, xbe, fs="exFAT"):
     return {"upload server": checks}
 
 
+def fsck_checks(path, volume, what):
+    """The host's fsck.exfat -n on the volume of the disk at path (tests/exfat.py fsck_exfat): one check named what, which fails on anything it finds; no
+    check, and a [SKIP] line, when fsck.exfat or qemu-img is not installed."""
+    result = exfat.fsck_exfat(path, volume.lba, os.path.dirname(path))
+    if result is None:
+        print("  [SKIP] fsck.exfat (or qemu-img) is not installed")
+        return {}
+    if result[0]:
+        print("  (fsck.exfat: " + "; ".join(result[1].splitlines()[-6:]) + ")")
+    return {what: result[0] == 0}
+
+
 def blank_disk_checks(path, gigabytes):
-    """The disk the kernel formatted: GPT, one exFAT partition from sector 2048, the folders, a clean volume."""
+    """The disk the kernel formatted (and, in an upload run, wrote files to): GPT, one exFAT partition from sector 2048, the folders, a clean volume."""
     q = Qcow2(path)
     s0 = q.read(0, 512)
     checks = {"protective MBR (GPT)": s0[510:512] == b"\x55\xAA" and s0[446 + 4] == 0xEE}
@@ -1325,12 +1337,14 @@ def blank_disk_checks(path, gigabytes):
         return {**checks, f"exFAT volume ({e})": False}
     names = sorted(x.name for x in v.listdir("/") or [])
     in_c = [x.name for x in v.listdir("/C") or []]
+    problems, _, _ = v.check()
     checks.update({
         "the partition starts at sector 2048": v.lba == 2048,
         "folders C E F X Y Z, none of OXOS's at the root": names == ["C", "E", "F", "X", "Y", "Z"],
         f"C:\\OXOS is /C/OXOS ({in_c})": "OXOS" in in_c,
         f"volume fills the disk ({v.vol_len * 512 >> 20} MiB of {gigabytes} GiB)": v.vol_len * 512 >= (gigabytes << 30) - (4 << 20),
-        f"no problems found by the reader ({', '.join(v.problems) or 'none'})": not v.problems,
+        f"exFAT volume consistent: checksums, chains, bitmap ({'; '.join(problems[:4]) or 'no problems'})": not problems,
+        **fsck_checks(path, v, "fsck.exfat -n finds nothing on the volume"),
     })
     return checks
 
@@ -1419,8 +1433,27 @@ def rotated_log_ok(log_part):
     return parts == [list(range(0, 20)), list(range(20, 40)), list(range(40, 50))] and log_part("selftest_3.log") is None
 
 
-def disk_checks(hdd_copy):
-    """After xemu exits: what the kernel wrote must read back with an independent FATX (or exFAT) reader."""
+def source_defect_checks(source, work):
+    """test_exfat's source disk, as tests/exfat.py built it (kernel/Makefile): fsck.exfat must find its two deliberate defects and nothing else, which also
+    shows that the checker sees such defects: E:\\XkStale.stale's chain running on past its length, and the stale checksum of the entry set in E:\\XkTorn,
+    which it reports as the checksum and then each further entry of the set as unknown. No check when fsck.exfat is not installed."""
+    result = exfat.fsck_exfat(source, exfat.EXFAT(Qcow2(source)).lba, work)
+    if result is None:
+        return {}
+    errors = exfat.fsck_errors(result[1])
+    stale = [message for path, message in errors if path == "/E/XkStale.stale"]
+    torn = [message for path, message in errors if path == "/E/XkTorn"]
+    expected = (len(stale) == 1 and stale[0].startswith("more clusters are allocated") and len(torn) > 1 and torn[0] == "the checksum of a file is wrong"
+                and all(message.startswith("unknown entry type") for message in torn[1:]) and len(stale) + len(torn) == len(errors))
+    if not expected:
+        print("  (fsck.exfat on the source disk: " + "; ".join(result[1].splitlines()[-8:]) + ")")
+    return {"the source disk: fsck.exfat -n finds its two deliberate defects (XkStale.stale's chain, XkTorn's checksum) and nothing else": expected}
+
+
+def disk_checks(hdd_copy, source=None):
+    """After xemu exits: what the kernel wrote must read back with an independent FATX (or exFAT) reader, and an exFAT volume must be clean for the host's
+    fsck.exfat too. source: test_exfat's source disk, whose deliberate defects the checker must find (the self-tests then take them off the disk: the stale
+    chain by growing the file, the torn set by deleting it)."""
     q = Qcow2(hdd_copy)
     if is_exfat_disk(q):
         v = exfat.EXFAT(q)
@@ -1429,6 +1462,7 @@ def disk_checks(hdd_copy):
             print("  (exFAT checker: " + "; ".join(problems[:6]) + ")")
         listing = v.listdir("/E/XkTest")
         return {
+            **(source_defect_checks(source, os.path.dirname(hdd_copy)) if source else {}),
             "E:\\XkTest\\keep.bin readable by the host exFAT reader": v.read_file("/E/XkTest/keep.bin") == b"open xbox kernel fatx test",
             "deleted/renamed entries gone, directory consistent": listing is not None and sorted(x.name for x in listing) == ["keep.bin"],
             "exFAT volume consistent (checksums, chains, bitmap)": not problems,
@@ -1438,6 +1472,7 @@ def disk_checks(hdd_copy):
             "E:\\XkPre.bin (allocation size 256 KB, 100 bytes written) reads back": v.read_file("/E/XkPre.bin") == b"p" * 100,
             "E:\\XkLarge.bin (over 4 GB) has its size and reads back across the 4 GB mark": large_file_ok(v),
             "C:\\OXOS\\log: a log rotated at its size limit into selftest_2.log, selftest_1.log, selftest.log": rotated_log_ok(lambda name: v.read_file(f"/C/OXOS/log/{name}")),
+            **fsck_checks(hdd_copy, v, "fsck.exfat -n finds nothing on the volume the run leaves"),
         }
     e = FATX(q, "E")
     names = sorted(n for n, *_ in e.listdir(e.lookup("XkTest")[2])) if e.lookup("XkTest") else None
@@ -1766,7 +1801,8 @@ def main():
             ok &= passed
     if ok and a.hdd and not a.dash and not a.relaunch and not a.udf and not a.encoder and not a.iso_launch \
             and not a.upload and not a.kfd and not a.loader:  # the self-test's files; an upload run has none
-        for name, passed in {**disk_checks(hdd_copy), **lba48_disk_checks(Qcow2(hdd_copy), Qcow2(a.hdd))}.items():
+        source = None if a.kept_cache_format else a.hdd  # the second boot starts from the disk the first one left
+        for name, passed in {**disk_checks(hdd_copy, source), **lba48_disk_checks(Qcow2(hdd_copy), Qcow2(a.hdd))}.items():
             print(f"  [{'PASS' if passed else 'FAIL'}] disk: {name}")
             ok &= passed
     if a.blank_hdd:  # xemu has written the disk back

@@ -18,7 +18,9 @@ static NTSTATUS FATXMapDirent(HDDFS_VOLUME *v, HDDFS_FCB *dir, ULONG Index, FATX
             return STATUS_END_OF_FILE;
         if (count * v->BytesPerCluster >= 4096 * sizeof(FATX_DIRENT))
             return (NTSTATUS)0xC000007F; // directories hold at most 4096 entries
-        status = HDDFSAllocateClusters(v, last, 1, &cluster);
+        // The new cluster is filled with end markers before the chain reaches it: linked first, a power cut would leave the folder ending in whatever the
+        // cluster held before.
+        status = HDDFSAllocateClusters(v, 0, 1, &cluster);
         if (!NT_SUCCESS(status))
             return status;
         LONGLONG base = HDDFSClusterOffset(v, cluster);
@@ -30,6 +32,8 @@ static NTSTATUS FATXMapDirent(HDDFS_VOLUME *v, HDDFS_FCB *dir, ULONG Index, FATX
                 status = HDDFSWriteBlockRange(v, base + off, 0, HDDFS_BLOCK_SIZE);
             }
         }
+        if (NT_SUCCESS(status))
+            status = HDDFSSetFatEntry(v, last, cluster);
     }
     if (!NT_SUCCESS(status))
         return status;

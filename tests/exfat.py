@@ -12,20 +12,24 @@ retail reserved area (Partition0 bytes 0-0x7FFFF: refurb record, cache database)
 Reader: EXFAT(Qcow2(path)) finds the volume through the GPT (or an MBR), and .check() verifies the boot checksums, the up-case table checksum, every entry set's
 checksum and name hash, FAT chains, that no cluster is used twice, and that the allocation bitmap marks exactly the clusters in use.
 
+The host's own checker: fsck_exfat(path, volume.lba, folder) runs fsck.exfat -n (exfatprogs) on the volume inside a disk image, and fsck_errors() lists what
+it found. It knows the format from another implementation than this file's reader and the kernel's driver, so the tests run both on the disks the kernel
+leaves; the reader alone finds clusters the bitmap marks that no file uses, which fsck.exfat does not report.
+
 Shell:
   exfat.py --from-fatx SRC.qcow2 OUT.qcow2 [--size 2T] [--cluster 128K]   copy a FATX disk's C: and E: into /C and /E;
        [--add /F/dir=HOST ...]                                              also copy a host file or folder in
        [--whole-disk]                                                       exFAT on the whole disk, no partition table
        [--part-start 34]                                                    the partition from sector 34, its FAT at disk sector 2048
        (OUT.raw: a sparse raw disk, the added files streamed: for disc images larger than memory)
-  exfat.py --check IMG.qcow2                                                check a volume, list problems
+  exfat.py --check IMG.qcow2                                                check a volume, list problems (IMG may be a raw disk, here and below)
   exfat.py --has IMG.qcow2 'F:\\dir\\x.xbe'                                    is that file there (exit 0)
   exfat.py --ls IMG.qcow2 [/path]                                           list a directory
 """
-import os, struct, sys, zlib
+import json, os, re, shutil, struct, subprocess, sys, zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from qcow2 import Qcow2  # noqa: E402
+from qcow2 import Qcow2, open_image  # noqa: E402
 
 SECTOR = 512
 PART_START = 2048          # first partition sector (1 MiB)
@@ -583,6 +587,8 @@ class EXFAT:
         def walk(raw, path):
             for e in self.entries(raw, path):
                 full = path + e.name
+                if bool(e.first) != bool(e.size):  # clusters and a length come together: a first cluster alone owns nothing, a length alone has no data
+                    self.problems.append(f"{full}: first cluster {e.first} with length {e.size}")
                 cl = self.clusters(e.first, e.size, e.nofat)
                 if e.is_dir:
                     if e.size % self.cs or e.valid != e.size:
@@ -596,12 +602,57 @@ class EXFAT:
 
         walk(self.dir_bytes(self.root_cluster, None, False), "/")
         marked = {c + 2 for c in range(self.count) if self.bitmap[c // 8] >> (c % 8) & 1}
-        # Full lists for repair tools; the problem text shows the counts and the first 8 of each.
-        self.unowned, self.unmarked = sorted(marked - set(owner)), sorted(set(owner) - marked)
+        # Full lists for repair tools and the power-cut test, and each cluster's owner; the problem text shows the counts and the first 8 of each.
+        self.unowned, self.unmarked, self.owner = sorted(marked - set(owner)), sorted(set(owner) - marked), owner
         if marked != set(owner):
             self.problems.append(f"bitmap: marked but unused {len(self.unowned)} {self.unowned[:8]}, "
                                  f"used but not marked {len(self.unmarked)} {self.unmarked[:8]}")
         return self.problems, files, self.count - len(marked)
+
+
+# --- The host's checker
+
+def fsck_tool():
+    """The host's fsck.exfat (exfatprogs), or None when it is not installed, or qemu-img is not, which reads the volume out of a disk image for it."""
+    fsck = shutil.which("fsck.exfat") or ("/usr/sbin/fsck.exfat" if os.path.exists("/usr/sbin/fsck.exfat") else None)
+    return fsck if fsck and shutil.which("qemu-img") else None
+
+
+def fsck_exfat(disk, volume_lba, work):
+    """The host's fsck.exfat -n (it reads and repairs nothing) on the exFAT volume that starts at sector volume_lba of the disk image disk (qcow2 or raw):
+    (exit code, output), exit code 0 when it found nothing. None when fsck.exfat or qemu-img is not installed: the caller then skips the check. qemu-img
+    copies the volume out of the image into a sparse file in the folder work, deleted again afterwards; it copies only what the image holds, so a 256 GB
+    volume takes no longer than a small one, and the volume may start at any sector."""
+    fsck = fsck_tool()
+    if not fsck:
+        return None
+    image = open_image(disk)
+    boot = image.read(volume_lba * SECTOR, SECTOR)
+    length = min(struct.unpack_from("<Q", boot, 72)[0] << boot[108], image.size - volume_lba * SECTOR)  # VolumeLength, in sectors of 1 << BytesPerSectorShift
+    source = {"driver": "file", "filename": os.path.abspath(disk)}
+    if isinstance(image, Qcow2):
+        source = {"driver": "qcow2", "file": source}
+    source = {"driver": "raw", "offset": volume_lba * SECTOR, "size": length, "file": source}
+    volume = os.path.join(work, "fsck_volume.raw")
+    try:
+        subprocess.run(["qemu-img", "convert", "-O", "raw", "json:" + json.dumps(source), volume], check=True, timeout=600)
+        done = subprocess.run([fsck, "-n", volume], capture_output=True, text=True, timeout=600)
+    finally:
+        if os.path.exists(volume):
+            os.remove(volume)
+    return done.returncode, (done.stdout + done.stderr).strip()
+
+
+def fsck_errors(output):
+    """What fsck.exfat found, from its output: a (path, message) pair for each "ERROR: PATH: MESSAGE at 0xOFFSET. QUESTION (y/N)? n" line (path "" for an
+    error that names no file)."""
+    errors = []
+    for line in output.splitlines():
+        found = re.match(r"ERROR: (?:(/.*?): )?(.*)", line.strip())
+        if found:
+            message = re.sub(r"\. [^.]*\(y/N\)\? ?\w*$", "", found.group(2))
+            errors.append((found.group(1) or "", re.sub(r" at 0x[0-9a-f]+$", "", message)))
+    return errors
 
 
 def from_fatx(src, out, size, cluster, extra=(), whole_disk=False, part_start=PART_START):
@@ -643,7 +694,7 @@ if __name__ == "__main__":
                   part_start=int(opts.get("--part-start", PART_START)))
         print(f"{a[2]}: written")
     elif a[:1] == ["--check"]:
-        v = EXFAT(Qcow2(a[1]))
+        v = EXFAT(open_image(a[1]))
         problems, files, free = v.check()
         print(f"{len(files)} files and folders, {free} free clusters of {v.count} ({v.cs // 1024} KB)")
         for p in problems:
@@ -655,13 +706,13 @@ if __name__ == "__main__":
         if len(path) > 1 and path[1] == ":":
             path = "/" + path[0].upper() + path[2:]
         try:
-            v = EXFAT(Qcow2(a[1]))
+            v = EXFAT(open_image(a[1]))
         except Exception:
             sys.exit(2)
         e = v.lookup(path)
         sys.exit(0 if e is not None and e != "root" and not e.is_dir else 1)
     elif a[:1] == ["--ls"]:
-        v = EXFAT(Qcow2(a[1]))
+        v = EXFAT(open_image(a[1]))
         for e in v.listdir(a[2] if len(a) > 2 else "/") or []:
             print(f"{'d' if e.is_dir else '-'} {e.size:>12} {e.name}")
     else:

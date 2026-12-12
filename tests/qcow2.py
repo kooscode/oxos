@@ -3,8 +3,11 @@ copy-with-changes writing: write() keeps changes in memory, save() writes a new 
 
 save() writes a fresh qcow2 version 2 image with the same cluster size and virtual size: header, L1 table, reference-count table and blocks (every used cluster
 counted once), L2 tables and the data clusters, uncompressed; clusters that are entirely zero are left out. grow() raises the virtual size first, so save()
-makes a bigger disk: the added space is unallocated and costs nothing on the host (`qcow2.py --grow SRC DST SIZE` from the shell)."""
-import struct, zlib
+makes a bigger disk: the added space is unallocated and costs nothing on the host (`qcow2.py --grow SRC DST SIZE` from the shell).
+
+RawImage reads a raw disk image the same way (read(), size), and open_image() gives the reader for either kind of file: the readers built on Qcow2
+(tests/fatx.py, tests/exfat.py) take both."""
+import os, struct, zlib
 
 
 class Qcow2:
@@ -153,7 +156,6 @@ class Qcow2:
                 f.write(struct.pack(f">{l2n}Q", *l2[t]))
             for idx in sorted(data):
                 f.write(data[idx])
-        import os
         os.replace(path + ".part", path)
 
     def grow(self, size):
@@ -183,6 +185,25 @@ class Qcow2:
             offset += n
             length -= n
         return bytes(out)
+
+
+class RawImage:
+    """A raw disk image, read as Qcow2 reads one (never written)."""
+
+    def __init__(self, path):
+        self.f = open(path, "rb")
+        self.size = os.fstat(self.f.fileno()).st_size
+
+    def read(self, offset, length):
+        self.f.seek(offset)
+        return self.f.read(length).ljust(length, b"\0")
+
+
+def open_image(path):
+    """The reader for a disk image: Qcow2, or RawImage for a file that is not a qcow2 image."""
+    with open(path, "rb") as f:
+        qcow2 = f.read(4) == b"QFI\xfb"
+    return Qcow2(path) if qcow2 else RawImage(path)
 
 
 if __name__ == "__main__":

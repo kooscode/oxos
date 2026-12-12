@@ -712,22 +712,43 @@ static NTSTATUS HDDFSRename(HDDFS_VOLUME *v, HDDFS_FCB *f, PFILE_OBJECT target, 
         memcpy(f->Name, element.Buffer, element.Length);
         return HDDFSFlushFcb(v, f);
     }
-    // Move: new entry in the target directory, then drop the old one (the clusters move with it).
-    status = HDDFSCreateDirent(v, dir, &element, f->Attributes, f->FirstCluster, &index);
+    // Move: an empty entry under the new name, then the file's own entry written over it, then the old entry cleared (the clusters move with the entry). A
+    // power cut in between leaves the file where it was, with an empty one beside the new name at most, or under both names: never without its clusters.
+    status = HDDFSCreateDirent(v, dir, &element, f->Attributes, 0, &index);
+    HDDFS_ENTRY placed;
+    if (NT_SUCCESS(status))
+        status = HDDFSReadEntry(v, dir, index, &placed);
     if (!NT_SUCCESS(status))
         return status;
-    status = HDDFSRemoveDirent(v, f);
-    RemoveEntryList(&f->SiblingLink);
-    HDDFS_FCB *oldParent = f->Parent;
-    InsertTailList(&dir->ChildList, &f->SiblingLink);
-    dir->ReferenceCount++;
+    HDDFS_FCB old = {}, *oldParent = f->Parent; // the entry the file leaves
+    old.Parent = oldParent;
+    old.DirentIndex = f->DirentIndex;
+    UCHAR oldEntries = f->EXFATEntries, oldNameLength = f->NameLength;
+    CHAR oldName[sizeof(f->Name)];
+    memcpy(oldName, f->Name, oldNameLength);
     f->Parent = dir;
     f->DirentIndex = index;
+    f->EXFATEntries = placed.EXFATEntries;
     f->NameLength = (UCHAR)element.Length;
     memcpy(f->Name, element.Buffer, element.Length);
+    status = HDDFSFlushFcb(v, f);
+    if (!NT_SUCCESS(status)) { // the file stays where it was; the empty entry is cleared again
+        HDDFS_FCB empty = {};
+        empty.Parent = dir;
+        empty.DirentIndex = index;
+        HDDFSRemoveDirent(v, &empty);
+        f->Parent = oldParent;
+        f->DirentIndex = old.DirentIndex;
+        f->EXFATEntries = oldEntries;
+        f->NameLength = oldNameLength;
+        memcpy(f->Name, oldName, oldNameLength);
+        return status;
+    }
+    status = HDDFSRemoveDirent(v, &old);
+    RemoveEntryList(&f->SiblingLink);
+    InsertTailList(&dir->ChildList, &f->SiblingLink);
+    dir->ReferenceCount++;
     HDDFSDereferenceFcb(oldParent);
-    if (NT_SUCCESS(status))
-        status = HDDFSFlushFcb(v, f);
     return status;
 }
 

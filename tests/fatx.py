@@ -2,6 +2,7 @@
 a host folder) for preparing disk images; the changes go through Qcow2.write() and are saved as a new image with Qcow2.save() (spec/stock/04b for the format).
 
 usage: fatx.py IMAGE                                   list each partition's root
+       fatx.py IMAGE --check                           check the retail partitions (FATX.check): problems, leaked clusters; IMAGE may be a raw disk
        fatx.py IMAGE --add DRIVE:\\PATH=HOST_PATH ... --out NEW_IMAGE
                                                        copy host files or folders into a copy of IMAGE
        fatx.py IMAGE --format-f --out NEW_IMAGE        a copy of IMAGE (larger than 8 GB) with an empty F:"""
@@ -70,6 +71,63 @@ class FATX:
     def read_file(self, path):
         e = self.lookup(path)
         return None if e is None else self.read_chain(e[2], e[3])
+
+    def check(self):
+        """Walks the whole tree; returns (problems, files, leaked). problems: what no file system may hold: an entry whose chain reaches a cluster the FAT
+        marks free, leaves the volume or ends before the file's size, a cluster two entries use, an entry that is not one. files: each path's size
+        ("\\dir\\name"; None for a folder, whose path ends in "\\"). leaked: the clusters the FAT marks used that no entry reaches, which cost space and
+        nothing else (a format tool's or a test's leftovers, or what a power cut may leave)."""
+        raw = self.disk.read(self.fat, (self.clusters + 1) * self.esize)
+        fat = list(struct.unpack(f"<{self.clusters + 1}{'H' if self.esize == 2 else 'I'}", raw))
+        if self.esize == 2:
+            fat = [v | 0xFFFF0000 if v >= 0xFFF0 else v for v in fat]
+        problems, files, owner = [], {}, {}
+
+        def claim(first, needed, what):
+            """what's chain from first, to its end mark: needed clusters at least (a file's size; None for a folder). Returns the clusters, up to the
+            first problem."""
+            out, c = [], first
+            while 1 <= c <= self.clusters:
+                if fat[c] == 0:
+                    problems.append(f"{what}: cluster {c} of its chain is free in the FAT")
+                    return out
+                if c in owner:
+                    problems.append(f"cluster {c} used by {owner[c]} and {what}" if owner[c] != what else f"{what}: its chain loops at cluster {c}")
+                    return out
+                owner[c] = what
+                out.append(c)
+                c = fat[c]
+            if c < 0xFFFFFFF8:
+                problems.append(f"{what}: its chain leaves the volume after {len(out)} clusters (to {c:#x})")
+            elif needed is not None and len(out) < needed:
+                problems.append(f"{what}: {len(out)} clusters in its chain, its size needs {needed}")
+            return out
+
+        def walk(first, path):
+            data = b"".join(self.disk.read(self.data + (c - 1) * self.cluster, self.cluster) for c in claim(first, None, path))
+            for i in range(0, len(data), 64):
+                n, attr = data[i], data[i + 1]
+                if n in (0, 0xFF):
+                    break
+                if n == 0xE5:
+                    continue
+                name = data[i + 2:i + 2 + min(n, 42)].decode("latin-1")
+                start, size = struct.unpack_from("<II", data, i + 44)
+                if n > 42 or any(not 0x20 <= ord(ch) <= 0x7E for ch in name):
+                    problems.append(f"{path}: entry {i // 64} is not an entry (name length {n}, name {name!r})")
+                elif attr & 0x10:
+                    files[path + name + "\\"] = None
+                    walk(start, path + name + "\\")
+                else:
+                    files[path + name] = size
+                    if start:
+                        claim(start, (size + self.cluster - 1) // self.cluster, path + name)
+                    elif size:
+                        problems.append(f"{path}{name}: {size} bytes without a first cluster")
+
+        walk(self.root, "\\")
+        leaked = [c for c in range(1, self.clusters + 1) if fat[c] not in (0, 0xFFFFFFF7) and c not in owner]
+        return problems, files, leaked
 
 
 # F: on a disk without a partition table (kernel/src/storage/disk_layout.cpp, spec/oxos_internal/45 §5): from the retail partitions' end up to sector 0x0FFFFFFF
@@ -233,8 +291,17 @@ class FATXWriter(FATX):
 if __name__ == "__main__":
     import sys
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # qcow2.py, also under python3 -I
-    from qcow2 import Qcow2
-    d = Qcow2(sys.argv[1])
+    from qcow2 import Qcow2, open_image
+    d = Qcow2(sys.argv[1]) if "--format-f" in sys.argv or "--add" in sys.argv else open_image(sys.argv[1])
+    if "--check" in sys.argv:
+        found = 0
+        for letter in "CEXYZ":
+            problems, files, leaked = FATX(d, letter).check()
+            print(f"{letter}: {len(files)} files and folders, {len(leaked)} leaked clusters")
+            for problem in problems:
+                print("PROBLEM:", problem)
+            found += len(problems)
+        sys.exit(1 if found else 0)
     if "--format-f" in sys.argv:
         out = sys.argv[sys.argv.index("--out") + 1]
         lba, sectors = f_partition(d.size)

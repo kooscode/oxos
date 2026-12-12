@@ -14,7 +14,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 from qcow2 import Qcow2  # noqa: E402
 from fatx import FATX  # noqa: E402
-from exfat import EXFAT, SECTOR  # noqa: E402
+from exfat import EXFAT, fsck_exfat  # noqa: E402
 
 SCREENSHOT = os.path.join(ROOT, "tools", "xemu_screenshot.py")
 failures = 0
@@ -53,21 +53,6 @@ def returned(lines):
         if "format_now: oxos_disk_format returned" in line:
             return int(line.split("returned")[1].split()[0], 16)
     return None
-
-
-def fsck_exfat(disk, volume_lba, work):
-    """The host's fsck.exfat -n on the volume inside a qcow2 disk: (exit code, output), or None when fsck.exfat or qemu-img is missing."""
-    fsck = shutil.which("fsck.exfat") or ("/usr/sbin/fsck.exfat" if os.path.exists("/usr/sbin/fsck.exfat") else None)
-    if not fsck or not shutil.which("qemu-img"):
-        return None
-    raw, volume = os.path.join(work, "disk.raw"), os.path.join(work, "volume.raw")
-    subprocess.run(["qemu-img", "convert", "-O", "raw", disk, raw], check=True, timeout=600)
-    subprocess.run(["dd", f"if={raw}", f"of={volume}", "bs=1M", f"skip={volume_lba * SECTOR // (1 << 20)}", "conv=sparse", "status=none"], check=True,
-                   timeout=600)
-    os.remove(raw)
-    done = subprocess.run([fsck, "-n", volume], capture_output=True, text=True, timeout=600)
-    os.remove(volume)
-    return done.returncode, (done.stdout + done.stderr).strip()
 
 
 def main():
