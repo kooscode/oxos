@@ -83,6 +83,7 @@ BOOLEAN ArmSmcEvents(BOOLEAN Dashboard);
 void HandleSmcEvents(ULONG reason);
 extern volatile ULONG BootFlags;
 void SetBootLed(UCHAR Pattern); // the front LED's boot status (spec/oxos_internal/03 §6)
+bool IsPoweringOff(); // the power-off sequence has begun (spec/oxos_internal/58): the file system holds new requests
 constexpr UCHAR LED_GREEN = 0x0F, LED_GREEN_FLASHING = 0x05; // SMC LED sequences: green all four quarters; green on, off, on, off (fast)
 } // namespace xk::hardware::chipset
 

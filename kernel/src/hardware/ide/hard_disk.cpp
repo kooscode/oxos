@@ -208,7 +208,23 @@ static void NTAPI DiskTimeout() {
 
 static void DiskPassThrough(PIRP Irp);
 
+// FLUSH CACHE, started from the request queue like every other command, so it never meets a command in flight and waits its turn behind the queued ones
+// (it used to be skipped, and reported done, whenever the channel was busy). The command is short: polled, 2 s at most, its error reported.
+static void DiskFlushCache(PIRP Irp) {
+    KIRQL old = KfRaiseIrql(IdexChannelObject.InterruptIrql);
+    outb(IDE_DRIVE, 0xE0);
+    outb(IDE_COMMAND, 0xE7);
+    bool done = WaitForIdeStatus(IDE_STATUS_BSY, 0, 2000000) && !(inb(IDE_STATUS) & IDE_STATUS_ERR);
+    KfLowerIrql(old);
+    Irp->IoStatus.Status = done ? STATUS_SUCCESS : STATUS_IO_DEVICE_ERROR;
+    Irp->IoStatus.Information = 0;
+    IofCompleteRequest(Irp, 1);
+    StartNextIdePacket();
+}
+
 static void NTAPI DiskStartIo(PDEVICE_OBJECT, PIRP Irp) {
+    if (IoGetCurrentIrpStackLocation(Irp)->MajorFunction == IRP_MJ_FLUSH_BUFFERS)
+        return DiskFlushCache(Irp);
     if (IoGetCurrentIrpStackLocation(Irp)->MajorFunction == IRP_MJ_DEVICE_CONTROL)
         return DiskPassThrough(Irp);
     IdexChannelObject.FinishIoRoutine = DiskFinishIo;
@@ -324,20 +340,14 @@ static void DiskPassThrough(PIRP Irp) {
     StartNextIdePacket();
 }
 
-static NTSTATUS NTAPI DiskFlush(PDEVICE_OBJECT, PIRP Irp) {
-    // The drive's write cache is flushed with FLUSH CACHE; the command is short, so it is polled.
-    KIRQL old = KeRaiseIrqlToDpcLevel();
-    NTSTATUS status = STATUS_SUCCESS;
-    if (!IdexChannelObject.CurrentIrp) {
-        KIRQL o2 = KfRaiseIrql(IdexChannelObject.InterruptIrql);
-        outb(IDE_DRIVE, 0xE0);
-        outb(IDE_COMMAND, 0xE7);
-        if (!WaitForIdeStatus(IDE_STATUS_BSY, 0, 2000000) || (inb(IDE_ALT_STATUS) & IDE_STATUS_ERR))
-            status = STATUS_IO_DEVICE_ERROR;
-        KfLowerIrql(o2);
-    }
-    KfLowerIrql(old);
-    return CompleteIrpWith(Irp, status, 0);
+static NTSTATUS NTAPI DiskFlush(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
+    IoMarkIrpPending(Irp);
+    StartIdePacket(DeviceObject, Irp); // DiskFlushCache, in its turn
+    return STATUS_PENDING;
+}
+
+PDEVICE_OBJECT WholeDiskDevice() {
+    return DiskPartitionTable[0];
 }
 
 DRIVER_OBJECT DiskDriverObject = {

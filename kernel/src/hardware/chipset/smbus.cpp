@@ -1,5 +1,8 @@
 // SMBus host controller (MCPX, I/O 0xC000), SMC services, firmware return (spec/stock/12).
 #include <hardware/chipset/chipset.h>
+#include <io/io.h>
+#include <filesystems/hddfs/hddfs.h>
+#include <toasts/toasts.h>
 #include <hardware/ide/ide.h>
 #include <kernel_handover/bus_masters.h>
 #include <hardware/video/video.h>
@@ -241,7 +244,24 @@ extern "C" void KiQuickRebootQuiesce() {
 // reset's reboot (spec/oxos_internal/22 §6), now the kernel's last resort and oxos_console_reset(OXOS_RESET_COLD). A reset (0x02 = 1, then port 0xCF9) while a
 // title is using the GPU left most of the X-codes' GPU and memory set-up undone at the next boot (spec/oxos_internal/22 §5). The SMBus is polled, so this works
 // at any IRQL. If the SMC does not cut the power within two seconds, the reference reset follows.
+// Before a reset or a power cycle the kernel makes itself (spec/oxos_internal/58 §4), not after a fatal error: the file system's requests in progress
+// are waited for, 1 s at most, and the disk's cache is flushed through its request queue. At passive level only: at a raised IRQL neither can wait, and
+// the restart goes on without.
+static void FlushDiskBeforeRestart() {
+    PDEVICE_OBJECT disk = hardware::ide::WholeDiskDevice();
+    if (!disk || KeGetCurrentIrql() != PASSIVE_LEVEL)
+        return;
+    for (ULONG ms = 0; filesystems::HDDFSCallsInProgress && ms < 1000; ms += 10) {
+        LARGE_INTEGER pause;
+        pause.QuadPart = -10000LL * 10;
+        KeDelayExecutionThread(KernelMode, FALSE, &pause);
+    }
+    [[maybe_unused]] NTSTATUS status = IoSynchronousFsdRequest(IRP_MJ_FLUSH_BUFFERS, disk, nullptr, 0, nullptr);
+    XK_SERIAL("restart: disk flushed (%#lx), %ld file-system requests in progress\n", status, filesystems::HDDFSCallsInProgress);
+}
+
 void PowerCycle() {
+    FlushDiskBeforeRestart();
     for (int i = 0; i < 5 && !NT_SUCCESS(HalWriteSMBusValue(SMC_ADDRESS, 0x02, FALSE, 0x40)); i++) {
         // Retry until the SMC accepts the power cycle (up to five tries).
     }
@@ -272,6 +292,8 @@ XBAPI void NTAPI HalReturnToFirmware(ULONG Routine) {
     if (Routine != 2) {
         if (Routine == 4)
             HalWriteSMBusValue(SMC_ADDRESS, SMC_SCRATCH, FALSE, 2);
+        else
+            FlushDiskBeforeRestart();
         // OXOS: the SMC's reset alone, and port 0xCF9 only if the SMC has not reset the console within two seconds. The reference writes 0xCF9 right after the
         // SMC request: the chipset then restarts and runs the X-codes at once, and the SMC's reset, which arrives later over the SMBus, can undo their GPU and
         // memory set-up (1 warm reboot in 10 on the 1.4 test console: every X-code setting at its power-on value, the next boot stopped; spec/oxos_internal/22
@@ -295,6 +317,7 @@ XBAPI void NTAPI HalReturnToFirmware(ULONG Routine) {
 // --- SMC events (spec/stock/12 §4). The SMC raises EXTSMI# (ACPI GPE0 bit 1) on the SCI, IRQ 12. The reference runs an
 // asynchronous SMBus state machine; ours runs the same register writes in a DPC (SmcDpcRoutine).
 
+constexpr UCHAR SMC_OS_READY = 0x1A;
 constexpr UCHAR SMC_AV_PACK = 0x04, SMC_SHUTDOWN_NOTICE = 0x0B, SMC_TRAY_EJECT = 0x0C, SMC_OS_RESPONSE = 0x0D, SMC_INTERRUPT_REASON = 0x11,
                 SMC_RESET_ON_EJECT = 0x19;
 volatile ULONG SmcEventCount, SmcLastReason, SciCount; // diagnostics (boot tests)
@@ -324,6 +347,9 @@ static void WriteSmc(UCHAR Register, ULONG Value) {
 #pragma code_seg(".xkb")
 void InitSmcColdBoot(bool HandedOver) {
     ULONG v;
+    // "The OS is ready": without it the SMC cuts the power 0.2 s after the power button whatever the kernel answers; with it the kernel has about 1 s to
+    // answer "button seen" and then about 5.4 s until it says "ready" (two consoles, 2026-12-10; spec/oxos_internal/58 §2).
+    HalWriteSMBusValue(SMC_ADDRESS, SMC_OS_READY, FALSE, 1);
     if (NT_SUCCESS(HalReadSMBusValue(SMC_ADDRESS, SMC_AV_PACK, FALSE, &v)))
         BootAvPack = v & 7;
     if (HandedOver) {
@@ -362,12 +388,11 @@ void InitSmcColdBoot(bool HandedOver) {
     HalWriteSMBusValue(SMC_ADDRESS, SMC_SHUTDOWN_NOTICE, FALSE, 1);
     outb(0x80D3, 5);
     if ((Register == SMC_OS_RESPONSE && Value == 1) || (Register == SMC_RESET && Value == 0x80)) {
-        // Powering off: flush the disk cache and spin it down first, then give it 125 ms.
-        outb(0x1F6, 0xA0);
-        outb(0x1F7, 0xE7); // FLUSH CACHE
-        for (ULONG i = 0; i < 1000000 && (inb(0x3F6) & 0x80); i++)
-            KeStallExecutionProcessor(1);
-        outb(0x1F7, 0xE0); // STANDBY IMMEDIATE
+        // Powering off, its cache flushed by the power-off sequence: the disk is spun down, unless a command is in flight, and given 125 ms.
+        if (!IdexChannelObject.CurrentIrp) {
+            outb(0x1F6, 0xA0);
+            outb(0x1F7, 0xE0); // STANDBY IMMEDIATE
+        }
         KeStallExecutionProcessor(125000);
     }
     WriteSmc(Register, Value);
@@ -382,15 +407,85 @@ static void RequestSmc(UCHAR Register, UCHAR Value) {
     KeInsertQueueDpc(&SmcDpc, nullptr, nullptr);
 }
 
+// --- The power-off sequence (spec/oxos_internal/58 §3), for the power button and HalInitiateShutdown. From DPCs and a request's completion only: no
+// thread (its stack would cost every title pages), so the title's threads and the disk's DPCs keep running while it waits.
+//   1. the notice "Powering Off - Please Wait"; the file system holds new requests;
+//   2. until no file-system request is in progress, 2 s at most: a change to a volume that was half-way is finished;
+//   3. FLUSH CACHE through the disk's request queue, behind whatever is queued; 4.2 s after the start at most;
+//   4. the SMC is told (SmcShutdown): the disk spun down, 125 ms, then "ready" (or the power-off command).
+constexpr ULONG POWER_OFF_FILE_SYSTEM_MS = 2000, POWER_OFF_FLUSH_BY_MS = 4200;
+static KTIMER PowerOffTimer;      // the next look at the file system
+static KDPC PowerOffDpc;          // PowerOffStep
+static ULONG PowerOffStarted;     // KeTickCount when it began
+static volatile UCHAR PowerOffAt; // 0 not powering off, 1 waiting for the file system, 2 flushing, 3 the SMC told
+static UCHAR PowerOffRegister, PowerOffValue; // what the SMC is told at the end
+
+bool IsPoweringOff() {
+    return PowerOffAt != 0;
+}
+
+static void TellSmcPowerOff() {
+    if (PowerOffAt == 3)
+        return;
+    PowerOffAt = 3;
+    XK_SERIAL("power: off after %lu ms\n", KeTickCount - PowerOffStarted);
+    RequestSmc(PowerOffRegister, PowerOffValue);
+}
+
+static NTSTATUS NTAPI PowerOffFlushed(PDEVICE_OBJECT, PIRP Irp, PVOID) {
+    XK_SERIAL("power: disk flushed (%#lx) after %lu ms\n", Irp->IoStatus.Status, KeTickCount - PowerOffStarted);
+    IoFreeIrp(Irp);
+    TellSmcPowerOff();
+    return STATUS_MORE_PROCESSING_REQUIRED; // the request is freed
+}
+
+static void NTAPI PowerOffStep(PKDPC, PVOID, PVOID, PVOID) {
+    ULONG waited = KeTickCount - PowerOffStarted;
+    if (PowerOffAt == 1 && (!filesystems::HDDFSCallsInProgress || waited >= POWER_OFF_FILE_SYSTEM_MS)) {
+        XK_SERIAL("power: file system idle after %lu ms (%ld in progress)\n", waited, filesystems::HDDFSCallsInProgress);
+        PowerOffAt = 2;
+        PDEVICE_OBJECT disk = hardware::ide::WholeDiskDevice();
+        PIRP irp = disk ? IoAllocateIrp(disk->StackSize) : nullptr;
+        if (!irp)
+            return TellSmcPowerOff();
+        IoGetNextIrpStackLocation(irp)->MajorFunction = IRP_MJ_FLUSH_BUFFERS;
+        IoSetCompletionRoutine(irp, PowerOffFlushed, nullptr, true, true, true);
+        IofCallDriver(disk, irp);
+    }
+    if (PowerOffAt == 2 && waited >= POWER_OFF_FLUSH_BY_MS)
+        return TellSmcPowerOff(); // the flush did not come back in time: the SMC would cut the power itself soon
+    if (PowerOffAt != 3) {
+        LARGE_INTEGER due;
+        due.QuadPart = -10000LL * 10;
+        KeSetTimer(&PowerOffTimer, due, &PowerOffDpc);
+    }
+}
+
+// Begins the sequence; Register and Value are what the SMC is told at its end. Any IRQL.
+static void BeginPowerOff(UCHAR Register, UCHAR Value) {
+    if (PowerOffAt)
+        return;
+    PowerOffRegister = Register;
+    PowerOffValue = Value;
+    PowerOffStarted = KeTickCount;
+    PowerOffAt = 1;
+    toasts::RequestNotice("Powering Off - Please Wait");
+    KeInitializeDpc(&PowerOffDpc, PowerOffStep, nullptr);
+    KeInitializeTimerEx(&PowerOffTimer, NotificationTimer);
+    LARGE_INTEGER due; // 20 ms: the run loop draws the notice before the first step (an idle console is through the rest in 2 ms)
+    due.QuadPart = -10000LL * 20;
+    KeSetTimer(&PowerOffTimer, due, &PowerOffDpc);
+}
+
 XBAPI void NTAPI HalInitiateShutdown() {
-    RequestSmc(SMC_RESET, 0x80); // power off
+    BeginPowerOff(SMC_RESET, 0x80); // power off
 }
 
 void HandleSmcEvents(ULONG reason) {
     bool manufacturing = titles::ConsoleGameRegion & 0x80000000;
-    if (reason & 0x01) { // power button
+    if (reason & 0x01) { // power button: "button seen" at once (the SMC waits about 1 s for it), then the power-off sequence
         WriteSmc(SMC_OS_RESPONSE, 2);
-        SmcShutdown(SMC_OS_RESPONSE, 1);
+        BeginPowerOff(SMC_OS_RESPONSE, 1);
     }
     if ((reason & 0x10) && !manufacturing) // AV pack removed: outputs off
         video::SmcSetOutputs(false);

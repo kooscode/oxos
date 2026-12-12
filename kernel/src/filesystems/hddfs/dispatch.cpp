@@ -2,6 +2,7 @@
 #include <filesystems/hddfs/hddfs.h>
 #include <diagnostics/diagnostics.h>
 #include <hardware/ide/ide.h>
+#include <hardware/chipset/chipset.h>
 #define OXOS_SDK_IN_KERNEL // oxos_sdk.h without oxos_kernel.h: the kernel has its own types
 #include <oxos_sdk.h>
 
@@ -1085,13 +1086,32 @@ static void NTAPI HDDFSDeleteVolume(PDEVICE_OBJECT DeviceObject) {
     ObfDereferenceObject(v->MountTarget);
 }
 
+// Every request enters through HDDFSFsd: the requests in progress are counted, so a power-off can wait for the one that is half-way through a change
+// (a rename, a file growing) before the disk is flushed, and a request that arrives once the power-off has begun is held for good, so the count can only
+// fall (spec/oxos_internal/58 §3).
+volatile LONG HDDFSCallsInProgress; // hddfs.h
+static const PDRIVER_DISPATCH HDDFSDispatch[14] = {
+    HDDFSFsdCreate, HDDFSFsdClose, HDDFSFsdReadWrite, HDDFSFsdReadWrite, HDDFSFsdQueryInformation, HDDFSFsdSetInformation, HDDFSFsdFlushOrDeviceControl,
+    HDDFSFsdQueryVolumeInformation, HDDFSFsdDirectoryControl, HDDFSFsdFileSystemControl, HDDFSFsdFlushOrDeviceControl, IoInvalidDeviceRequest,
+    IoInvalidDeviceRequest, HDDFSFsdCleanup};
+
+static NTSTATUS NTAPI HDDFSFsd(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
+    while (hardware::chipset::IsPoweringOff() && KeGetCurrentIrql() == PASSIVE_LEVEL) {
+        LARGE_INTEGER second;
+        second.QuadPart = -10000LL * 1000;
+        KeDelayExecutionThread(KernelMode, FALSE, &second);
+    }
+    InterlockedIncrement(&HDDFSCallsInProgress);
+    NTSTATUS status = HDDFSDispatch[IoGetCurrentIrpStackLocation(Irp)->MajorFunction](DeviceObject, Irp);
+    InterlockedDecrement(&HDDFSCallsInProgress);
+    return status;
+}
+
 DRIVER_OBJECT HDDFSDriverObject = {
     nullptr,
     HDDFSDeleteVolume,
     HDDFSDismountVolume,
-    {HDDFSFsdCreate, HDDFSFsdClose, HDDFSFsdReadWrite, HDDFSFsdReadWrite, HDDFSFsdQueryInformation, HDDFSFsdSetInformation, HDDFSFsdFlushOrDeviceControl,
-     HDDFSFsdQueryVolumeInformation, HDDFSFsdDirectoryControl, HDDFSFsdFileSystemControl, HDDFSFsdFlushOrDeviceControl, IoInvalidDeviceRequest,
-     IoInvalidDeviceRequest, HDDFSFsdCleanup}};
+    {HDDFSFsd, HDDFSFsd, HDDFSFsd, HDDFSFsd, HDDFSFsd, HDDFSFsd, HDDFSFsd, HDDFSFsd, HDDFSFsd, HDDFSFsd, HDDFSFsd, HDDFSFsd, HDDFSFsd, HDDFSFsd}};
 
 
 // Export 415, oxos_file_sectors (spec/oxos_internal/53 §8.2): the open File's place on the hard disk, as runs of absolute sectors of the whole disk, in file

@@ -57,6 +57,11 @@ void WriteSerial(const char *Text, ULONG Length) {
     HostLogWrite(Text, Length);
 }
 
+// The power-off sequence (kernel/src/hardware/chipset/smbus.cpp is not built for the host): never under way, so the file system holds no request.
+bool IsPoweringOff() {
+    return false;
+}
+
 } // namespace xk::hardware::chipset
 
 // The DVD drive (kernel/src/hardware/ide/dvd_drive.cpp is not built for the host): none, and no disc change, for the I/O manager's mount step.

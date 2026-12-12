@@ -56,5 +56,8 @@ void HideToast();  // at once (the title ends); the picture is freed at passive 
 // Text on the overlay at once, between titles, bypassing the queue and the title's 5 seconds: the kernel's notice before it powers the console off and on
 // (the sound recovery, spec/oxos_internal/46 §3). It stays until the power goes. False when it could not be drawn.
 bool ShowNotice(const char *Text);
+// The same from any IRQL, over a running title: the run loop shows it within a millisecond and it stays (the power-off's notice, spec/oxos_internal/58
+// §3). Nothing with toasts off, or where no run loop runs (safe mode).
+void RequestNotice(const char *Text);
 
 } // namespace xk::toasts

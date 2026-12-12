@@ -780,7 +780,9 @@ static void NTAPI ObControllerThread(PVOID) {
     NtClose(ApcWaitEventHandle);
 
     // Everything created above was released (the Q: link and its directory are permanent).
-    Sleep(5);
+    // Up to 1 s for it: a request of another thread still in the disk's queue (a flush waits its turn there) holds its blocks until it completes.
+    for (ULONG tries = 0; tries < 200 && memory::PoolBlocks > poolBefore + 6; tries++)
+        Sleep(5);
     KiTestObPoolBalanced = memory::PoolBlocks <= poolBefore + 6;
     KiTestObDone = 1;
 }

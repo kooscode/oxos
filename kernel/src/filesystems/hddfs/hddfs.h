@@ -157,6 +157,7 @@ struct HDDFS_VOLUME {
 // --- Volume layer (volume.cpp): shared by both formats. One lock serves all volumes; blocks come from the file system
 // cache (filesystems/cache.cpp) and a block mapped while the lock is held stays usable until the lock is released.
 
+extern volatile LONG HDDFSCallsInProgress; // requests inside the driver now (dispatch.cpp HDDFSFsd): 0 = no change to a volume is half-way
 void HDDFSForgetVolume(HDDFS_VOLUME *v);
 void HDDFSAcquireVolume(HDDFS_VOLUME *v);
 void HDDFSReleaseVolume(HDDFS_VOLUME *v);

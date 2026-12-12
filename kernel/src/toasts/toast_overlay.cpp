@@ -185,8 +185,23 @@ void HideToast() {
 }
 
 
+static const char *volatile RequestedNotice; // RequestNotice's text for the run loop to show, or null
+
+void RequestNotice(const char *Text) {
+    if (!ToastsOff)
+        RequestedNotice = Text;
+}
+
 void RunToasts() {
     ULONG now = KeTickCount;
+    if (const char *text = RequestedNotice) { // before anything queued, and it stays: the console is powering off
+        RequestedNotice = nullptr;
+        if (ShowNotice(text)) {
+            Current.Seconds = TOAST_SECONDS_MAX;
+            ShownAt = now;
+        }
+        return;
+    }
     if (TitleSettled())
         QueueVideoModeToast();
     if (Showing) {

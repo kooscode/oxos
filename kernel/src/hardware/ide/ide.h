@@ -137,6 +137,7 @@ extern volatile bool DvdMediaChanged;
 // "Disc Read Error" was shown since the disc was last mounted (the launch then shows no second notice, spec/oxos_internal/36 §2).
 bool DiscReadErrorShownSinceMount();
 extern PDEVICE_OBJECT DvdDeviceObject;
+PDEVICE_OBJECT WholeDiskDevice(); // the hard disk as one device (partition 0), or null without a disk: where a flush is sent
 extern volatile ULONG DvdAbsentReason; // 0: a DVD drive; else why none was found (spec/oxos_internal/08 §1): CdRom0 then acts as an empty tray
 void EmulatedDvdSecurityReply(const UCHAR *cdb, PUCHAR data, ULONG length, NTSTATUS *status, ULONG *got);
 bool IsDvdSecurityCommand(const UCHAR *cdb, const UCHAR *data, ULONG length);

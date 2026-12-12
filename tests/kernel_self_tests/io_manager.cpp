@@ -349,7 +349,9 @@ static void NTAPI IoControllerThread(PVOID) {
     ok &= NtOpenFile(&hx, GENERIC_READ, &a2, &iosb, 0, 0) == STATUS_OBJECT_PATH_NOT_FOUND;
     KiTestIoDeleteOk = ok;
 
-    Sleep(5);
+    // Up to 1 s for it: a request of another thread still in the disk's queue (a flush waits its turn there) holds its blocks until it completes.
+    for (ULONG tries = 0; tries < 200 && memory::PoolBlocks > poolBefore + 2; tries++)
+        Sleep(5);
     KiTestIoPoolBalanced = memory::PoolBlocks <= poolBefore + 2;
     KiTestIoDone = 1;
 }

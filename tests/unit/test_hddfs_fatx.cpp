@@ -96,6 +96,15 @@ TEST_F(HddfsFatx, CreateWriteClose) {
     ExpectFileHolds(E + "\\a.bin", data);
 }
 
+TEST_F(HddfsFatx, NoRequestStaysCountedAsInProgress) {
+    // The power-off sequence waits for this count to reach 0 (spec/oxos_internal/58 §3): every way out of a request must give its count back.
+    MakeFile(E + "\\a.bin", MakePatternData(2 * Cluster + 1000, 1));
+    ExpectFileHolds(E + "\\a.bin", MakePatternData(2 * Cluster + 1000, 1));
+    EXPECT_EQ(DeleteFile(E + "\\a.bin"), STATUS_SUCCESS);
+    EXPECT_NE(DeleteFile(E + "\\not_there.bin"), STATUS_SUCCESS) << "a request that fails is counted out too";
+    EXPECT_EQ(filesystems::HDDFSCallsInProgress, 0);
+}
+
 TEST_F(HddfsFatx, Delete) {
     MakeFile(E + "\\a.bin", MakePatternData(3 * Cluster, 1));
     PowerCutReport report = CutPower({.Deletes = {"\\a.bin"}}, [&] {
