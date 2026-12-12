@@ -41,7 +41,7 @@ volatile uint64_t SListPopRestarts;
 
 static int PhysFd = -1, DevFd = -1;
 static uint8_t *PhysView;
-constexpr uint32_t DEV_BASE = 0xFD000000, DEV_SIZE = 0x01000000; // the GPU register window (zeros, writable)
+constexpr uint32_t DEV_BASE = 0xFD000000, DEV_SIZE = 0x02000000; // the device registers: the GPU's, up to the USB controller's (zeros, writable)
 
 uint8_t *Phys(uint32_t pa) {
     return PhysView + pa;

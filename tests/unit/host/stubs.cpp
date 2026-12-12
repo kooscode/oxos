@@ -44,6 +44,9 @@ void KiTrap45() {
 }
 }
 
+// hardware/chipset/init.cpp (not built for the host): the console's hardware flags and revisions, which a test sets as it needs them.
+XBOX_HARDWARE_INFO XboxHardwareInfo;
+
 // hardware/chipset/serial.cpp: the kernel log goes to the harness (shown for failing tests, or with OXOS_TEST_LOG=1).
 namespace xk::hardware::chipset {
 

@@ -293,8 +293,41 @@ extern "C" void KiDispatchHardwareInterrupt(ULONG irq) {
 // --- Interrupt objects (spec/stock/06 §3). The IDT keeps fixed per-IRQ stubs that look up the
 // connected object, so DispatchCode is only filled with a recognisable marker.
 
+// --- The control endpoints of a title with an early USB library (spec/stock/32 §1.3, §12.2, §12.4)
+
+// Two empty endpoint descriptors for the head of the USB controller's control list, 32 bytes each. On a console from 1.1 on the control list starts
+// with two of them: a title's libraries from 4831 on put their own there, and for the libraries up to 4627, which put none, the stock kernels from 5530
+// on supply them here. What the controller needs them for is not established (spec/stock/32 §11).
+alignas(32) static ULONG UsbControlEndpoints[2][8];
+
+// The record is the title's USB driver's controller record: its first word is the controller's register base, its word at 0x40C the head of its
+// control list. Only for such a record, and only while the registers are the controller's own: an extension that stands in for the controller takes
+// their page away, and the title's driver then runs as it does on a 1.0 console.
+static void GiveUsbControlEndpoints(PULONG record) {
+    constexpr ULONG USB0_REGISTERS = 0xFED00000, CONTROL_HEAD_REGISTER = 0x20, RECORD_CONTROL_HEAD = 0x40C / 4;
+    if (!MmIsAddressValid(record) || !MmIsAddressValid(&record[RECORD_CONTROL_HEAD]) || record[0] != USB0_REGISTERS ||
+        !MmIsAddressValid((PVOID)(USB0_REGISTERS + CONTROL_HEAD_REGISTER)))
+        return;
+    ULONG *first = UsbControlEndpoints[0], *second = UsbControlEndpoints[1];
+    ULONG firstPhysical = MmGetPhysicalAddress(first), secondPhysical = MmGetPhysicalAddress(second);
+    // Device address 0, endpoint 0, direction from the transfer, full speed, not skipped, 8-byte packets; no transfers (head and tail stay 0).
+    first[0] = (first[0] & 0xF808FFFF) | 0x00080000;
+    second[0] = (second[0] & 0xF808FFFF) | 0x00080000;
+    first[3] = secondPhysical; // the next endpoint; the second's stays 0: the list's end
+    first[5] = firstPhysical;  // the library's own two words in each: its physical address, and the next one's address as a pointer
+    first[6] = (ULONG)second;
+    second[5] = secondPhysical;
+    record[RECORD_CONTROL_HEAD] = (ULONG)first;
+    *(volatile ULONG *)(USB0_REGISTERS + CONTROL_HEAD_REGISTER) = firstPhysical;
+    XK_SERIAL_NO_MARK("usb: a title's early USB driver gets the kernel's two empty control endpoints\n");
+}
+
 XBAPI void NTAPI KeInitializeInterrupt(PKINTERRUPT Interrupt, PKSERVICE_ROUTINE ServiceRoutine, PVOID ServiceContext, ULONG Vector, KIRQL Irql,
                                        KINTERRUPT_MODE InterruptMode, BOOLEAN ShareVector) {
+    // The first USB controller's interrupt, shared, on a console from 1.1 on (no flag 1; flag 8 as the stock kernel tests it): the driver of a title's
+    // libraries up to 4627.
+    if (Vector == HAL_IRQ_BASE_VECTOR + 1 && ShareVector == 1 && !(XboxHardwareInfo.Flags & 0x09) && ServiceContext)
+        GiveUsbControlEndpoints((PULONG)ServiceContext);
     Interrupt->ServiceRoutine = ServiceRoutine;
     Interrupt->ServiceContext = ServiceContext;
     Interrupt->BusInterruptLevel = Vector - HAL_IRQ_BASE_VECTOR;

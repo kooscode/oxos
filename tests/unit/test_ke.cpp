@@ -765,6 +765,58 @@ BOOLEAN NTAPI SyncRoutine(PVOID ctx) {
 }
 } // namespace
 
+// The two empty control endpoints the kernel gives the USB driver of a title built with libraries up to 4627, on a console from 1.1 on
+// (spec/stock/32 §1.3, §12.2, §12.4): such a driver shares the vector and brings none of its own; a later one does not share it and brings its own.
+TEST(Interrupt, UsbControlEndpoints) {
+    constexpr ULONG USB0 = 0xFED00000, CONTROL_HEAD = 0x20, RECORD_HEAD = 0x40C / 4;
+    auto controlHead = (volatile ULONG *)(USB0 + CONTROL_HEAD);
+    // The driver's controller record, in memory the kernel maps (as a title's is): its first word is the controller's registers, +0x40C its control
+    // list's head.
+    constexpr ULONG RECORD_BYTES = 0x4E0;
+    auto record = (ULONG *)MmAllocateSystemMemory(RECORD_BYTES, PAGE_READWRITE);
+    ASSERT_NE(record, nullptr);
+    KINTERRUPT intr;
+    ULONG flags0 = XboxHardwareInfo.Flags;
+    auto initialize = [&](PVOID context, ULONG vector, BOOLEAN share, ULONG hardwareFlags) {
+        memset(record, 0, RECORD_BYTES);
+        record[0] = USB0;
+        *controlHead = 0x1234;
+        XboxHardwareInfo.Flags = hardwareFlags;
+        KeInitializeInterrupt(&intr, CountingIsr, context, vector, 25, LevelSensitive, share);
+    };
+    initialize(record, 0x31, TRUE, 0x60);
+    auto a = (ULONG *)record[RECORD_HEAD];
+    ASSERT_NE(a, nullptr) << "the driver's list head";
+    auto b = (ULONG *)a[6];
+    ASSERT_NE(b, nullptr);
+    EXPECT_EQ((ULONG)a & 0xF, 0u) << "an endpoint descriptor lies on a 16-byte boundary";
+    EXPECT_EQ(a[0], 0x00080000u) << "address 0, endpoint 0, 8-byte packets, not skipped";
+    EXPECT_EQ(b[0], 0x00080000u);
+    EXPECT_EQ(a[1] | a[2] | b[1] | b[2] | b[3] | b[6], 0u) << "no transfers on either, and the second ends the list";
+    EXPECT_EQ(a[3], MmGetPhysicalAddress(b));
+    EXPECT_EQ(a[5], MmGetPhysicalAddress(a));
+    EXPECT_EQ(b[5], MmGetPhysicalAddress(b));
+    EXPECT_EQ(*controlHead, MmGetPhysicalAddress(a)) << "the controller's control list starts at the first";
+    // Not for a driver that does not share the vector, a 1.0 console, another vector, or a context that is not such a record.
+    initialize(record, 0x31, FALSE, 0x60);
+    EXPECT_EQ(record[RECORD_HEAD], 0u);
+    EXPECT_EQ(*controlHead, 0x1234u);
+    initialize(record, 0x31, TRUE, 0x61);
+    EXPECT_EQ(record[RECORD_HEAD], 0u);
+    initialize(record, 0x36, TRUE, 0x60);
+    EXPECT_EQ(record[RECORD_HEAD], 0u);
+    initialize(nullptr, 0x31, TRUE, 0x60);
+    EXPECT_EQ(*controlHead, 0x1234u);
+    initialize(record, 0x31, TRUE, 0x60);
+    memset(record, 0, RECORD_BYTES); // its first word is not the controller's registers
+    *controlHead = 0x1234;
+    KeInitializeInterrupt(&intr, CountingIsr, record, 0x31, 25, LevelSensitive, TRUE);
+    EXPECT_EQ(record[RECORD_HEAD], 0u);
+    EXPECT_EQ(*controlHead, 0x1234u);
+    XboxHardwareInfo.Flags = flags0;
+    MmFreeSystemMemory(record, RECORD_BYTES);
+}
+
 TEST(Interrupt, ConnectedServiceRoutineRunsAtItsLevel) {
     KINTERRUPT intr;
     KIRQL irql;

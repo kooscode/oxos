@@ -193,8 +193,9 @@ functions + screenshots"; XODK's `xodk pad`). The PC sends `OXOS-PAD ...` to the
   the suspect (untested with a powered hub).
 - **A stuck GIP pad** (seen, no input) needs unplugging; the cause of the second time is open (§8.2).
 - **USB1** (0xFED08000) is left to the title; no title checked uses it (spec/stock/32 §2).
-- **Older titles** (XDK 4627 and before) on 1.1-1.6 consoles rely on the stock kernel's dummy-ED hook in `KeInitializeInterrupt` (spec/stock/32 §1.3,
-  §12.4), which OXOS does not have yet. With the extension such a title drives the virtual controller, which presumably needs no dummy EDs (not tested).
+- **Older titles** (XDK 4627 and before) on 1.1-1.6 consoles get two empty control endpoints from the kernel's `KeInitializeInterrupt` when they drive
+  the real controller (spec/stock/32 §1.3, §12.4). With the extension such a title drives the virtual controller, and the kernel leaves that step out
+  (the registers' page is not mapped then); the virtual controller presumably needs no such endpoints (not tested with such a title).
 - The cost of a trapped access on hardware is not measured.
 
 ## 11. Planned: a USB driver per controller type (`.usb` files)

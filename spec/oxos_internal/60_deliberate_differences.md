@@ -45,6 +45,7 @@ User, 2026-12-11: OXOS is its own kernel, not a copy of the stock one.
 | The serial port's chip is looked for only by a `SERIAL=1` build | the port is a build option | spec 03 |
 | `KdDebuggerEnabled` is 0 and `KdDebuggerNotPresent` 1 whatever the hardware, and 1 and 0 while gdb is attached | OXOS has no kernel debugger of the stock kind for a title's break paths to reach; with gdb there is one | spec 51 §6.5 |
 | On 128 MB the upper 64 MB are used as the development-kit kernel uses them | titles get the memory | spec/stock/09 §10 |
+| The two empty USB control endpoints for a title with an early USB library are given only to a controller record that names the first controller's registers, and not while an extension stands in for that controller | the stock step writes through whatever its caller's context holds; a virtual controller is not the hardware they are for | spec/stock/32 §1.3 |
 
 ## 5. Video
 | Difference | Why | Details |

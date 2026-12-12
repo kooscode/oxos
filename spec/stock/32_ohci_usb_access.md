@@ -66,6 +66,11 @@ Code searched:
   them the hook does nothing. Titles built with XDK 4627 or older libraries pass ShareVector = 1 and get the dummy EDs from the kernel (§12.2).
 - Present (same byte pattern) in the 5530, 5713 and 5838 images; absent in 4627, 4817 and 5101. 4627's `KeInitializeInterrupt` (0x800195F0) only fills
   the interrupt object.
+- **Ours** (`kernel/src/core/interrupts.cpp`): the same five steps under the same conditions (vector 0x31, ShareVector 1, flags 0x09 clear), and two more
+  conditions. The context must be mapped memory, its word at +0x40C included, with 0xFED00000 as its first word: a caller's context that is not the
+  library's controller record is not written to. And the page of the register must be mapped: while the virtual controller of spec/oxos_internal/50
+  holds that page the step is left out, and the title's driver runs as it does on a 1.0 console. Unit test `Interrupt.UsbControlEndpoints`; on a 1.6
+  console a title built with a 3911 library got the two endpoints at its start (the serial log's `usb:` line) and its pad worked.
 
 ### 1.4 Kernel exports and data the USB library relies on (A3)
 | Export | Use (Halo 2 call sites; Brute Force the same set) |

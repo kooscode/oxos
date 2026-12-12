@@ -32,7 +32,9 @@ struct IDE_PRD {
     ULONG Physical;
     ULONG Count; // bytes in bits 0-15 (0 = 64 KB), bit 31 = end of table
 };
-alignas(8) XK_PERSIST static IDE_PRD PrdTable[33];
+// The last thing in the persisted data (.persist$z sorts after everything in .persist): the kernel's growth moved the 64 KB boundary 0x80040000 into
+// the persisted data, and a table at its end stays on the far side of that boundary as the kernel grows further.
+alignas(8) __attribute__((section(".persist$z"))) static IDE_PRD PrdTable[33];
 
 volatile ULONG BadDmaPages; // diagnostics: transfers refused because a page was not valid RAM
 
