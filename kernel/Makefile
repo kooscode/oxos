@@ -599,7 +599,8 @@ test_format:
 
 # The upload server (spec/oxos_internal/31): a blank disk formatted at once (exFAT), no dashboard on it, so the kernel serves the upload page; the test uploads
 # a file and the FTP server's XBE through xemu's NAT network and launches it. Then the same on two FATX disks (copies), opened with X held during the splash:
-# the 8 GB dashboard disk (no F:), and that disk grown to 16 GB with an empty F: (tests/fatx.py --format-f; kept in xemu_state/oxos_xemu_fatx16/).
+# the 8 GB dashboard disk (no F:), and that disk grown to 16 GB with an empty F: (tests/fatx.py --format-f; kept in xemu_state/oxos_xemu_fatx16/). Last, a
+# disk with junk in sector 0, taken for FATX: Format Disk makes it exFAT, and after the reboot it takes an upload (spec/oxos_internal/31 §3).
 FATX16_STATE := $(ROOT)/xemu_state/oxos_xemu_fatx16
 FATX16_HDD   := $(FATX16_STATE)/hdd.qcow2
 $(FATX16_HDD): $(XDASH_HDD)
@@ -615,6 +616,7 @@ test_upload: $(XODK_DASH_XBE) $(XDASH_HDD) $(FATX16_HDD)
 	$(FORMAT_TEST) --blank-marker 0 --upload 18080 --upload-xbe $(XODK_DASH_XBE)
 	$(UPLOAD_FATX_TEST) --hdd $(XDASH_HDD)
 	$(UPLOAD_FATX_TEST) --hdd $(FATX16_HDD)
+	$(FORMAT_TEST) --junk --upload 18080
 
 # UDF phase (milestone 8): the self-test build with a UDF disc (tests/mkudf.py) instead of the XISO.
 test_udf: $(BUILD)/bios.bin $(HDD_FETCH)

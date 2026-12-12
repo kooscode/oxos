@@ -44,6 +44,7 @@ HTTP/1.1, one request per connection (`Connection: close`). Paths use the FTP se
 | `POST /api/rename?path=/E/Apps/old&name=new` | renames that file or folder in its folder (`FileRenameInformation`); `200`. A name in use: `409`; a drive (FATX) or top-level folder (exFAT): `403` ("Cannot rename E:\\ (a drive)" or "Cannot rename /E (a top-level folder)"); a name FATX does not allow: `400` |
 | `DELETE /api/file?path=/E/Apps/old.bin` | deletes that file, or that folder when it is empty (`NtDeleteFile`); `200`. A folder with anything in it: `409`, nothing deleted (nothing is deleted recursively). A drive or top-level folder (`/E`): `403` ("Cannot delete E:\\ (a drive)", or "/E (a top-level folder)" on exFAT) |
 | `POST /api/launch?path=/E/Apps/x/default.xbe` | `200`, then the server stops and the kernel starts that XBE as a title |
+| `POST /api/format?confirm=yes` | formats the whole disk as exFAT (`oxos_disk_format`, spec/oxos_internal/30 §2), whatever it holds; `200`, then a cold reboot (the old layout refuses writes until the next boot). Without `confirm=yes`: `400`; a failed format: `500` with its status, nothing rebooted |
 
 Paths are percent-decoded; `..`, empty parts and characters FATX does not allow are refused (`400`). A file system error answers `500` with the NT status.
 Uploads stream: the body goes to the disk as it arrives, in 128 KB writes; `Expect: 100-continue` (curl's large uploads) is answered. `GET /api/list?path=/`
@@ -58,6 +59,8 @@ status line: `E:\Apps\x.xbe` on a FATX disk (partitions), `/E/Apps/x.xbe` on an 
 form. Then the current folder (a path, the folder's entries; folders open, an `.xbe` has a Launch button, every file and folder but `..` and the drives has
 Rename (asks for the new name) and Delete (asks first); the `..` row has Create Folder, which asks for the name), "Upload files" (several at once) and "Upload a
 folder" (the browser sends every file with its path inside the folder: a whole dashboard in one go). Files go one at a time with `PUT` and a progress line.
+"Format Disk" asks for the disk's size as the header shows it (`2.0 TB`) to be typed back before it sends `/api/format` (added 2026-12-11: a disk the boot
+took for neither blank nor foreign, e.g. a new one with leftover data in the sectors the blank check reads, shows as FATX with no partitions to write to).
 
 ## 5. The screen
 The OXOS File Manager's screen: spec/oxos_internal/32 §5. Its status line shows the network's state, then the last upload, create, delete or launch.
@@ -78,7 +81,11 @@ appears when the console has nothing else to run, and it ends when a title start
   drive list, a 300 KB upload into a new folder listed with its size and read back byte for byte from the disk image afterwards, `..` refused, a folder with a
   file in it not deleted (`409`), the file then the empty folder deleted, a drive not deleted (`403`), a folder created (`201`) and not created twice (`409`), a
   file renamed but not onto a name in use (`409`), a folder renamed with its files, a drive not renamed (`403`), the FTP server's XBE uploaded and launched (the
-  kernel runs it from `E:\app`).
+  kernel runs it from `E:\app`). Format Disk (2026-12-12): a 16 GB disk with junk in sector 0 (`--junk`) is taken for FATX and refuses an upload; `/api/format`
+  without `confirm=yes` is refused (`400`), a GET too (`405`); with it, `200`, the reboot, the page again on an exFAT disk (GPT, the folders, a clean volume)
+  that takes a 300 KB upload, read back byte for byte from the disk image afterwards.
+- Console (2026-12-11): a new disk that showed as `[FATX, ...]` with every upload failing was formatted with Format Disk, came back as exFAT, and has taken a
+  5960 dashboard and 2-5 GB disc images since.
 - `make test_format`: the three blank or foreign disks end in the upload server (no link in those runs), the boot-only pages kept.
 - Console (debug kit, 2026-11-08): the new 2BL netboots; after deleting all partitions the disk is formatted at boot and the server answers at its DHCP address
   with the page and the drives; uploads at 11.8 MB/s (network only, a drive that does not exist) and 10.9 MB/s to the disk (50 MB in 4.8 s); the FTP server's
