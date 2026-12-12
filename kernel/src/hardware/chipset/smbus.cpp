@@ -18,7 +18,7 @@ namespace xk::hardware::chipset {
 constexpr UCHAR SMC_ADDRESS = 0x20, SMC_RESET = 0x02, SMC_TRAY_STATE = 0x03, SMC_SCRATCH = 0x1B;
 
 static volatile ULONG CurrentTrayState = 0xFFFFFFFF, TrayStateChanges; // updated by SMC events
-static bool TrayClosing; // the tray is closing: the LED flashes until the SMC reports its state (user, 2026-12-10)
+bool TrayClosing; // the tray is closing: the LED flashes until the SMC reports its state (user, 2026-12-10)
 static volatile UCHAR ShutdownPending;                                 // a shutdown or reset is under way
 static ULONG SmcScratch;                                               // the scratch register as last written
 volatile LONG ConsoleStopping;                                         // an extension's launch or reset is under way: the first one wins
@@ -114,8 +114,15 @@ static NTSTATUS SMBusAttempt(UCHAR Address, UCHAR Command, ULONG Size, bool Read
 // protocol: the bytes go through the FIFO (0xC009), low byte first, with the byte count in the data register. Each attempt runs with interrupts disabled:
 // callers at DISPATCH_LEVEL and above (DPCs, a title's interrupt routine) cannot take the lock, and one of them preempting a transaction half-way overwrote its
 // address, command and data registers (a write could reach the wrong SMC register). An attempt takes well under 1 ms.
+#if XK_BOOT_SELFTEST
+volatile ULONG SMBusTransactionCount;
+#endif
+
 static NTSTATUS SMBusTransaction(UCHAR Address, UCHAR Command, ULONG Size, bool Read, ULONG *Value) {
     XK_MARK("mark: SMBus transaction");
+#if XK_BOOT_SELFTEST
+    SMBusTransactionCount = SMBusTransactionCount + 1;
+#endif
     for (int attempt = 0; attempt < 20; attempt++) {
         UCHAR status;
         ULONG flags = save_flags_cli();
@@ -153,7 +160,10 @@ XBAPI NTSTATUS NTAPI HalWriteSMBusValue(UCHAR SlaveAddress, UCHAR CommandCode, B
 
 // Tray state: 0x10 open/closing, 0x40 no media, 0x60 media present (other values read as 0x10).
 XBAPI NTSTATUS NTAPI HalReadSMCTrayState(PULONG TrayState, PULONG TrayStateChangeCount) {
+    // State and count as one pair: the SMC events' DPC cannot run between the two reads.
+    ULONG flags = save_flags_cli();
     ULONG state = CurrentTrayState, count = TrayStateChanges;
+    restore_flags(flags);
     NTSTATUS status = STATUS_SUCCESS;
     if (state == 0xFFFFFFFF) {
         ULONG v;
@@ -162,6 +172,12 @@ XBAPI NTSTATUS NTAPI HalReadSMCTrayState(PULONG TrayState, PULONG TrayStateChang
             state = v & 0x70;
             if (state != 0x40 && state != 0x60)
                 state = 0x10;
+            // Kept, as the stock kernel keeps it, so that a title or dashboard asking every frame costs no SMBus transaction (GAP-HAL-03); not when a tray
+            // event came in during the read, which then decides the state.
+            flags = save_flags_cli();
+            if (TrayStateChanges == count && CurrentTrayState == 0xFFFFFFFF)
+                CurrentTrayState = state;
+            restore_flags(flags);
         }
     }
     *TrayState = state;
@@ -557,9 +573,12 @@ void HandleSmcEvents(ULONG reason) {
     if (reason & 0x40) { // tray opening (on a console, 2026-12-10, it came as the tray was being closed)
         TrayStateChanges = TrayStateChanges + 1;
         CurrentTrayState = 0;
-        // The front LED flashes green fast until the drive has looked at what is in the tray (spec/oxos_internal/36 §2).
-        TrayClosing = true;
-        SetBootLed(LED_GREEN_FLASHING);
+        // The front LED flashes green fast until the drive has looked at what is in the tray (spec/oxos_internal/36 §2). Not on a console without a DVD
+        // drive: its SMC reports this event after each power-on and no result ever follows, so the LED flashed for as long as the console was on.
+        if (!hardware::ide::DvdAbsentReason) {
+            TrayClosing = true;
+            SetBootLed(LED_GREEN_FLASHING);
+        }
     }
     if (reason & 0x02) { // tray state changed: read it from the SMC again
         TrayStateChanges = TrayStateChanges + 1;

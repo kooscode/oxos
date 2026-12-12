@@ -5,6 +5,7 @@
 #include <runtime/runtime.h>
 #include <filesystems/filesystems.h>
 #include <hardware/chipset/chipset.h>
+#include <hardware/ide/ide.h>
 #include <hardware/video/video.h>
 #include <hardware/ethernet/ethernet.h>
 #include <core/core.h>
@@ -128,9 +129,11 @@ static ULONG KiTestAvPack(ULONG fb) {
     return ok;
 }
 
+volatile ULONG KiTestMiscTrayCacheOk; // a second read of the tray state made no SMBus transaction
 volatile ULONG KiTestMiscDismountOk, KiTestMiscDiscRemountOk, KiTestMiscFscOk, KiTestMiscPhyStatus, KiTestMiscPhyLink, KiTestMiscCmosOk, KiTestMiscSmcOk,
     KiTestMiscScatterOk, KiTestMiscDone;
 volatile ULONG KiTestMiscPmTicksPerSecond, KiTestMiscPerfOk;
+volatile ULONG KiTestMiscLedOk; // the tray events' LED flash: bit per check, 7 = all passed
 
 static NTSTATUS OpenClose(PCSZ path) {
     OBJECT_STRING s;
@@ -202,6 +205,30 @@ static void NTAPI MiscControllerThread(PVOID) {
     hardware::chipset::HandleSmcEvents(0x02);
     ok &= NT_SUCCESS(HalReadSMCTrayState(&tray, &count2)) && tray == 0x60 && count2 == count1 + 1;
     KiTestMiscSmcOk = ok;
+    // The state read from the SMC is kept, as the stock kernel keeps it (GAP-HAL-03): a second call makes no SMBus transaction and answers the same.
+    ULONG transactions = hardware::chipset::SMBusTransactionCount, count3;
+    KiTestMiscTrayCacheOk = NT_SUCCESS(HalReadSMCTrayState(&tray, &count3)) && tray == 0x60 && count3 == count2 &&
+                            hardware::chipset::SMBusTransactionCount == transactions;
+
+    // The front LED on those two events (spec/oxos_internal/36 §2): it flashes green fast from "tray opening" until the next "tray state changed", and
+    // not at all on a console without a DVD drive, whose SMC reports the first event after each power-on and never a result. Seen as the kernel's own
+    // record of the flash (xemu's SMC does not give the LED sequence back): bit 0 flashing, bit 1 ended by the result, bit 2 no flash without a drive.
+    {
+        ULONG leds = 0, absent = hardware::ide::DvdAbsentReason;
+        hardware::chipset::HandleSmcEvents(0x40);
+        if (hardware::chipset::TrayClosing)
+            leds |= 1;
+        hardware::chipset::HandleSmcEvents(0x02);
+        if (!hardware::chipset::TrayClosing)
+            leds |= 2;
+        hardware::ide::DvdAbsentReason = 1;
+        hardware::chipset::HandleSmcEvents(0x40);
+        if (!hardware::chipset::TrayClosing)
+            leds |= 4;
+        hardware::chipset::HandleSmcEvents(0x02);
+        hardware::ide::DvdAbsentReason = absent;
+        KiTestMiscLedOk = leds;
+    }
 
     // FATX scatter/gather: three pages written with NtWriteFileGather, read back into pages in reverse order with NtReadFileScatter, then the file is deleted.
     {

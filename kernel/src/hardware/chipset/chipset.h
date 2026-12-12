@@ -81,8 +81,12 @@ void InitSmcColdBoot(bool HandedOver);
 void StartSmcEvents();
 BOOLEAN ArmSmcEvents(BOOLEAN Dashboard);
 void HandleSmcEvents(ULONG reason);
+#if XK_BOOT_SELFTEST
+extern volatile ULONG SMBusTransactionCount; // SMBus transactions made since the boot (the self-test kernel only: the boot tests read it)
+#endif
 extern volatile ULONG BootFlags;
 void SetBootLed(UCHAR Pattern); // the front LED's boot status (spec/oxos_internal/03 §6)
+extern bool TrayClosing;        // the tray is closing and the front LED flashes, until the SMC reports the tray's state (the boot tests read it)
 bool IsPoweringOff(); // the power-off sequence has begun (spec/oxos_internal/58): the file system holds new requests
 constexpr UCHAR LED_GREEN = 0x0F, LED_GREEN_FLASHING = 0x05; // SMC LED sequences: green all four quarters; green on, off, on, off (fast)
 } // namespace xk::hardware::chipset

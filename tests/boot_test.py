@@ -1020,6 +1020,9 @@ def misc_checks(mon):
         "PhyInitialize completes (success or E_FAIL), link state read": mon.read("KiTestMiscPhyStatus") in (0, 0x801F0001),
         "CMOS clock-set signature: write, verify, damaged byte detected": mon.read("KiTestMiscCmosOk") == 1,
         "SMC tray events update the tray cache and change count": mon.read("KiTestMiscSmcOk") == 1,
+        "the tray state read from the SMC is kept: a second read makes no SMBus transaction": mon.read("KiTestMiscTrayCacheOk") == 1,
+        f"the LED flashes while the tray closes until its result, and not on a console without a DVD drive ({mon.read('KiTestMiscLedOk'):#x}, "
+        f"7 = all)": mon.read("KiTestMiscLedOk") == 7,
         "performance counter: 3.375 MHz, monotonic, matches the clock": mon.read("KiTestMiscPerfOk") == 1,
         "FATX scatter/gather: NtWriteFileGather + NtReadFileScatter round trip": mon.read("KiTestMiscScatterOk") == 1,
         "ACPI SCI (IRQ 12) delivered and acknowledged (PM timer overflow)": mon.read("hardware::chipset::SciCount") >= 1,
