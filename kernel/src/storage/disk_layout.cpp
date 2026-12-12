@@ -422,7 +422,7 @@ static void DiskReadLayout() {
 void DetectDiskLayout() {
     if (DiskLayoutKnown)
         return;
-    KeWaitForSingleObject(&DiskLayoutLock, Executive, KernelMode, FALSE, nullptr);
+    core::WaitForObject(&DiskLayoutLock);
     if (!DiskLayoutKnown) {
         // A blank or foreign disk is formatted only on a cold boot, while the boot-only code that recognises it is there: a quick reboot finds the disk the
         // cold boot left.
@@ -448,7 +448,7 @@ void DetectDiskLayout() {
         XK_SERIAL("disk: format %s\n", DiskHasEXFATLayout ? "exFAT" : DiskHasForeignLayout ? "foreign (no partitions)" : "FATX");
         DiskLayoutKnown = 1;
     }
-    KeSetEvent(&DiskLayoutLock, 0, FALSE);
+    core::SignalEvent(&DiskLayoutLock);
 }
 
 // --- The OXOS exports (spec/oxos_internal/30_disk_format.md)
@@ -515,12 +515,12 @@ NTSTATUS NTAPI FormatHardDisk(PCSZ KeepPath) {
             return status;
     }
     DetectDiskLayout();
-    KeWaitForSingleObject(&DiskLayoutLock, Executive, KernelMode, FALSE, nullptr);
+    core::WaitForObject(&DiskLayoutLock);
     DISK_FORMAT_FILE file = {path, data, length};
     NTSTATUS status = DiskFormat(KeepPath ? &file : nullptr);
     if (status != STATUS_DRIVER_UNABLE_TO_LOAD)
         DiskReformatted = TRUE;
-    KeSetEvent(&DiskLayoutLock, 0, FALSE);
+    core::SignalEvent(&DiskLayoutLock);
     if (data)
         MmFreeSystemMemory(data, allocated);
     return status;
@@ -532,7 +532,7 @@ NTSTATUS NTAPI DeleteHardDiskPartitions(ULONG CountdownSeconds) {
     if (KeGetCurrentIrql() != PASSIVE_LEVEL)
         return STATUS_INVALID_PARAMETER;
     DetectDiskLayout();
-    KeWaitForSingleObject(&DiskLayoutLock, Executive, KernelMode, FALSE, nullptr);
+    core::WaitForObject(&DiskLayoutLock);
     ULONGLONG starts[14];
     ULONG count = 0;
     for (ULONG i = 1; i < 15; i++) {
@@ -548,7 +548,7 @@ NTSTATUS NTAPI DeleteHardDiskPartitions(ULONG CountdownSeconds) {
     if (status != STATUS_DRIVER_UNABLE_TO_LOAD)
         DiskReformatted = TRUE;
     XK_SERIAL("disk: all partitions deleted: %#lx\n", status);
-    KeSetEvent(&DiskLayoutLock, 0, FALSE);
+    core::SignalEvent(&DiskLayoutLock);
     return status;
 }
 

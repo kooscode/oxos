@@ -159,7 +159,7 @@ static ULONG Capabilities() {
 volatile ULONG EncoderWriteErrors; // diagnostics: encoder writes that did not complete on the bus
 // Xcalibur: the last value written to each register. A read-modify-write uses it when the 4-byte read fails (xemu models the Xcalibur as byte registers, so
 // only the writes complete there).
-volatile ULONG XcShadow[0x100];
+volatile ULONG XcShadow[XC_SHADOW_REGISTERS];
 
 static bool IsJapanRegion() {
     return titles::ConsoleGameRegion == 2; // the reference compares the game region with 2
@@ -169,13 +169,13 @@ static ULONG ReadEncoder(UCHAR Register, BOOLEAN Word) {
     ULONG v = 0;
     if (NT_SUCCESS(HalReadSMBusValue(EncoderAddress, Register, Word, &v)))
         return v;
-    return EncoderAddress == AV_ENCODER_XCALIBUR ? XcShadow[Register] : 0;
+    return EncoderAddress == AV_ENCODER_XCALIBUR && Register < XC_SHADOW_REGISTERS ? XcShadow[Register] : 0;
 }
 
 static void WriteEncoder(UCHAR Register, BOOLEAN Word, ULONG Value) {
     if (!NT_SUCCESS(HalWriteSMBusValue(EncoderAddress, Register, Word, Value)))
         EncoderWriteErrors = EncoderWriteErrors + 1;
-    if (EncoderAddress == AV_ENCODER_XCALIBUR)
+    if (EncoderAddress == AV_ENCODER_XCALIBUR && Register < XC_SHADOW_REGISTERS)
         XcShadow[Register] = Value;
 }
 

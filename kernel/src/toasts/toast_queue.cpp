@@ -108,7 +108,7 @@ NTSTATUS EnqueueToastWait(OXOS_TOAST &Toast, ULONG TimeoutMs) {
         timeout.QuadPart = -(LONGLONG)(TimeoutMs - waited) * 10000;
         KeWaitForSingleObject(&QueueRoom, Executive, KernelMode, FALSE, &timeout);
         if (!QueueOpen) {
-            KeSetEvent(&QueueRoom, 0, FALSE); // the next waiter ends too
+            core::SignalEvent(&QueueRoom); // the next waiter ends too
             return STATUS_CANCELLED_;
         }
     }
@@ -206,7 +206,7 @@ void CloseToasts() {
     restore_flags(flags);
     HideToast();
     if (open)
-        KeSetEvent(&QueueRoom, 0, FALSE);
+        core::SignalEvent(&QueueRoom);
 }
 
 bool TakeNextToast(QUEUED_TOAST &Toast) {
@@ -219,7 +219,7 @@ bool TakeNextToast(QUEUED_TOAST &Toast) {
     }
     restore_flags(flags);
     if (taken)
-        KeSetEvent(&QueueRoom, 0, FALSE);
+        core::SignalEvent(&QueueRoom);
     return taken;
 }
 

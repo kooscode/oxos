@@ -261,7 +261,7 @@ void TitleExiting() {
     FireEvent(OXOS_EVENT_TITLE_EXITING, &data);
     // The run loop stops after the RunLoop call in progress, which gets up to half a second to return; a title that reboots at a raised IRQL cannot wait.
     if (state->LoopThread) {
-        KeSetEvent(&state->LoopStop, 0, FALSE);
+        core::SignalEvent(&state->LoopStop);
         LARGE_INTEGER timeout;
         timeout.QuadPart = -(LONGLONG)LOOP_DELAY_WARNING_MS * 10000;
         if (KeGetCurrentIrql() == 0 && KeGetCurrentThread() != state->LoopThreadObject &&

@@ -170,10 +170,9 @@ class HddfsExfat : public testing::Test {
 
     // An orderly power-off or restart, as the kernel makes it (hardware/chipset/smbus.cpp, not built here): it writes the sector the driver hands it.
     void EndOrderly() {
-        PDEVICE_OBJECT device;
         LARGE_INTEGER offset;
-        if (PVOID sector = filesystems::TakeCleanEXFATBootSector(&device, &offset))
-            EXPECT_EQ(IoSynchronousFsdRequest(IRP_MJ_WRITE, device, sector, host::DISK_SECTOR_SIZE, &offset), STATUS_SUCCESS);
+        if (PVOID sector = filesystems::TakeCleanEXFATBootSector(&offset))
+            EXPECT_EQ(IoSynchronousFsdRequest(IRP_MJ_WRITE, storage::EXFATVolumeDevice, sector, host::DISK_SECTOR_SIZE, &offset), STATUS_SUCCESS);
     }
 
     const std::string E = "\\Device\\Harddisk0\\Partition1"; // the volume's folder E as a title names it: "\E" in the checks' paths

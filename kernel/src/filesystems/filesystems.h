@@ -77,9 +77,10 @@ NTSTATUS EXFATFormatVolume(ULONGLONG Start, ULONGLONG Sectors, ULONG Serial, ULO
 // exFAT timestamp: year (1980-2107), month, day, hour, minute, second.
 ULONG EXFATTimestamp(ULONG Year, ULONG Month, ULONG Day, ULONG Hour, ULONG Minute, ULONG Second);
 
-// At an orderly power-off or restart: the exFAT volume's first sector with its dirty flag clear, for the caller to write (512 bytes at Offset of Device),
-// when this console set the flag; null when there is nothing to write. Any IRQL (filesystems/hddfs/volume_exfat.cpp, spec/oxos_internal/07 §2.0g).
-PVOID TakeCleanEXFATBootSector(PDEVICE_OBJECT *Device, LARGE_INTEGER *Offset);
+// At an orderly power-off or restart: the exFAT volume's first sector with its dirty flag clear, for the caller to write (512 bytes at Offset of
+// storage::EXFATVolumeDevice), when this console set the flag; null when there is nothing to write. Any IRQL (filesystems/hddfs/volume_exfat.cpp,
+// spec/oxos_internal/07 §2.0g).
+PVOID TakeCleanEXFATBootSector(LARGE_INTEGER *Offset);
 // The same with the sector written and waited for. Passive level.
 void MarkEXFATVolumeClean();
 

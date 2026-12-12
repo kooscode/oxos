@@ -92,10 +92,10 @@ void NTAPI CompleteRequest(PKAPC Apc, PKNORMAL_ROUTINE *, PVOID *, PVOID *System
         if (irp->PendingReturned && fo) {
             if (syncApi) {
                 *irp->UserIosb = irp->IoStatus;
-                KeSetEvent(irp->UserEvent ? irp->UserEvent : &fo->Event, 0, FALSE);
+                core::SignalEvent(irp->UserEvent ? irp->UserEvent : &fo->Event);
             } else {
                 fo->FinalStatus = status;
-                KeSetEvent(&fo->Event, 0, FALSE);
+                core::SignalEvent(&fo->Event);
             }
         }
         if (fo && !(irp->Flags & IRP_CREATE_OPERATION))
@@ -112,18 +112,18 @@ void NTAPI CompleteRequest(PKAPC Apc, PKNORMAL_ROUTINE *, PVOID *, PVOID *System
     if (irp->UserIosb)
         *irp->UserIosb = irp->IoStatus;
     if (irp->UserEvent) {
-        KeSetEvent(irp->UserEvent, 0, FALSE);
+        core::SignalEvent(irp->UserEvent);
         if (fo) {
             if (!syncApi)
                 ObfDereferenceObject(irp->UserEvent);
             if (fo->Flags & FO_SYNCHRONOUS_IO) {
                 fo->FinalStatus = status;
-                KeSetEvent(&fo->Event, 0, FALSE);
+                core::SignalEvent(&fo->Event);
             }
         }
     } else if (fo) {
         fo->FinalStatus = status;
-        KeSetEvent(&fo->Event, 0, FALSE);
+        core::SignalEvent(&fo->Event);
     }
     if (fo && (irp->Flags & IRP_CREATE_OPERATION)) {
         keepFileReference = true; // the create path owns the file object
@@ -306,7 +306,7 @@ XBAPI NTSTATUS NTAPI IoSynchronousFsdRequest(ULONG MajorFunction, PDEVICE_OBJECT
         return STATUS_INSUFFICIENT_RESOURCES;
     NTSTATUS status = IofCallDriver(DeviceObject, irp);
     if (status == STATUS_PENDING) {
-        KeWaitForSingleObject(&event, Executive, KernelMode, FALSE, nullptr);
+        core::WaitForObject(&event);
         status = iosb.Status;
     }
     return status;
@@ -325,7 +325,7 @@ XBAPI NTSTATUS NTAPI IoSynchronousDeviceIoControlRequest(ULONG IoControlCode, PD
         return STATUS_INSUFFICIENT_RESOURCES;
     NTSTATUS status = IofCallDriver(DeviceObject, irp);
     if (status == STATUS_PENDING) {
-        KeWaitForSingleObject(&event, Executive, KernelMode, FALSE, nullptr);
+        core::WaitForObject(&event);
         status = iosb.Status;
     }
     if (ReturnedOutputBufferLength)

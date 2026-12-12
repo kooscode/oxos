@@ -46,11 +46,11 @@ static void LockEeprom() {
     }
     // Held inside a critical region: a thread suspended in the middle of a save would leave the checksum written and the settings not.
     KeEnterCriticalRegion();
-    KeWaitForSingleObject(&EepromLock, Executive, KernelMode, FALSE, nullptr);
+    core::WaitForObject(&EepromLock);
 }
 
 static void UnlockEeprom() {
-    KeSetEvent(&EepromLock, 0, FALSE);
+    core::SignalEvent(&EepromLock);
     KeLeaveCriticalRegion();
 }
 

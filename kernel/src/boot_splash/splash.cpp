@@ -231,7 +231,7 @@ static void NTAPI SplashThread(PVOID) {
     if (ULONG ms = sinceMs(shown); ms < showMs)
         sleepMs(showMs - ms);
     gamepad::StopWatchingControllers();
-    KeSetEvent(&SplashDone, 0, FALSE);
+    core::SignalEvent(&SplashDone);
 }
 
 // Cold boot, with an AV pack connected.
@@ -254,7 +254,7 @@ void StartSplash() {
 }
 
 void WaitForSplash() {
-    KeWaitForSingleObject(&SplashDone, Executive, KernelMode, FALSE, nullptr);
+    core::WaitForObject(&SplashDone);
 }
 
 // The splash's last picture as the saved display for the first title, as the stock kernel's boot animation leaves its last frame (spec/stock/33 §5): a
@@ -306,9 +306,9 @@ static void HalpFreeBootPages() {
 static void FinishSplash(SplashPicture Picture) {
     if (!SplashScreen)
         return;
-    KeWaitForSingleObject(&SplashDone, Executive, KernelMode, FALSE, nullptr);
+    core::WaitForObject(&SplashDone);
     if (SplashThreadObject) { // until it has exited: the next switch back frees its stack
-        KeWaitForSingleObject(SplashThreadObject, Executive, KernelMode, FALSE, nullptr);
+        core::WaitForObject(SplashThreadObject);
         ObfDereferenceObject(SplashThreadObject);
         SplashThreadObject = nullptr;
     }
@@ -336,9 +336,9 @@ ULONG HandOverSplash(ULONG *Bytes) {
     *Bytes = 0;
     if (!SplashScreen)
         return 0;
-    KeWaitForSingleObject(&SplashDone, Executive, KernelMode, FALSE, nullptr);
+    core::WaitForObject(&SplashDone);
     if (SplashThreadObject) {
-        KeWaitForSingleObject(SplashThreadObject, Executive, KernelMode, FALSE, nullptr);
+        core::WaitForObject(SplashThreadObject);
         ObfDereferenceObject(SplashThreadObject);
         SplashThreadObject = nullptr;
     }

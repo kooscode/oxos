@@ -25,17 +25,17 @@ static NTSTATUS NTAPI RawCreate(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
     ULONG disposition = s->Parameters.Create.Options >> 24;
     if (disposition != FILE_OPEN && disposition != FILE_OPEN_IF)
         return RawComplete(Irp, STATUS_ACCESS_DENIED);
-    KeWaitForSingleObject(&v->Lock, Executive, KernelMode, FALSE, nullptr);
+    core::WaitForObject(&v->Lock);
     NTSTATUS status = IoCheckShareAccess(s->Parameters.Create.DesiredAccess, s->Parameters.Create.ShareAccess, s->FileObject, &v->ShareAccess, TRUE);
-    KeSetEvent(&v->Lock, 0, FALSE);
+    core::SignalEvent(&v->Lock);
     return RawComplete(Irp, status, NT_SUCCESS(status) ? 1 /*FILE_OPENED*/ : 0);
 }
 
 static NTSTATUS NTAPI RawCleanup(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
     auto v = (RAW_VOLUME *)DeviceObject->DeviceExtension;
-    KeWaitForSingleObject(&v->Lock, Executive, KernelMode, FALSE, nullptr);
+    core::WaitForObject(&v->Lock);
     IoRemoveShareAccess(IoGetCurrentIrpStackLocation(Irp)->FileObject, &v->ShareAccess);
-    KeSetEvent(&v->Lock, 0, FALSE);
+    core::SignalEvent(&v->Lock);
     return RawComplete(Irp, STATUS_SUCCESS);
 }
 

@@ -197,12 +197,12 @@ static void NTAPI CheckForStall(PKDPC, PVOID, PVOID Idle, PVOID) {
     titleSwitches = switches;
     stalledSamples = stalled ? stalledSamples + 1 : 0;
     if (stalledSamples == 3 || stalledSamples == 12)
-        KeSetEvent(&HangDumpEvent, 0, FALSE);
+        core::SignalEvent(&HangDumpEvent);
 }
 
 static void NTAPI RunHangDumps(PVOID) {
     for (;;) {
-        KeWaitForSingleObject(&HangDumpEvent, Executive, KernelMode, FALSE, nullptr);
+        core::WaitForObject(&HangDumpEvent);
         KIRQL old = KfRaiseIrql(DISPATCH_LEVEL);
         diagnostics::StartLogCapture(HangDumpText, sizeof(HangDumpText));
         DumpThreads();

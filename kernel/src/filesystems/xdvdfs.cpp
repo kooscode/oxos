@@ -263,10 +263,10 @@ static NTSTATUS XdvdfsCreate(XDVDFS_VOLUME *v, PIRP Irp, ULONG_PTR *info) {
 
 static NTSTATUS NTAPI XdvdfsFsdCreate(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
     XDVDFS_VOLUME *v = XdvdfsVolume(DeviceObject);
-    KeWaitForSingleObject(&v->Lock, Executive, KernelMode, FALSE, nullptr);
+    core::WaitForObject(&v->Lock);
     ULONG_PTR info = 0;
     NTSTATUS status = XdvdfsCreate(v, Irp, &info);
-    KeSetEvent(&v->Lock, 0, FALSE);
+    core::SignalEvent(&v->Lock);
     return XdvdfsComplete(Irp, status, NT_SUCCESS(status) ? info : 0);
 }
 
@@ -275,13 +275,13 @@ static NTSTATUS NTAPI XdvdfsFsdCreate(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
 static NTSTATUS NTAPI XdvdfsFsdClose(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
     XDVDFS_VOLUME *v = XdvdfsVolume(DeviceObject);
     PFILE_OBJECT fo = IoGetCurrentIrpStackLocation(Irp)->FileObject;
-    KeWaitForSingleObject(&v->Lock, Executive, KernelMode, FALSE, nullptr);
+    core::WaitForObject(&v->Lock);
     if (fo->FsContext)
         ExFreePool(fo->FsContext);
     if (fo->FsContext2)
         ExFreePool(fo->FsContext2);
     fo->FsContext = fo->FsContext2 = nullptr;
-    KeSetEvent(&v->Lock, 0, FALSE);
+    core::SignalEvent(&v->Lock);
     return XdvdfsComplete(Irp, STATUS_SUCCESS);
 }
 
@@ -320,7 +320,7 @@ static NTSTATUS NTAPI XdvdfsFsdRead(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
     // completion): on an asynchronous file object it completes as a pended one. A synchronous file object gets the final status, as the reference's caller
     // after the I/O manager's wait.
     bool pend = (fo->Flags & FO_NO_INTERMEDIATE_BUFFERING) && !(fo->Flags & FO_SYNCHRONOUS_IO);
-    KeWaitForSingleObject(&v->Lock, Executive, KernelMode, FALSE, nullptr);
+    core::WaitForObject(&v->Lock);
     // Cached reads go through the file system cache (CachedRead decides what is copied from cache buffers).
     auto read = [&](ULONG done, PVOID buffer, ULONG bytes) {
         if (fo->Flags & FO_NO_INTERMEDIATE_BUFFERING)
@@ -338,7 +338,7 @@ static NTSTATUS NTAPI XdvdfsFsdRead(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
             done += run;
         }
     }
-    KeSetEvent(&v->Lock, 0, FALSE);
+    core::SignalEvent(&v->Lock);
     if (!NT_SUCCESS(status)) {
         XK_SERIAL("xdvdfs: read %#lx at %#lx (file sector %#lx, %s): %#lx\n", length, offset.LowPart, f->StartSector,
                   (fo->Flags & FO_NO_INTERMEDIATE_BUFFERING) ? "non-cached" : "cached", status);
@@ -434,7 +434,7 @@ static NTSTATUS NTAPI XdvdfsFsdDirectoryControl(PDEVICE_OBJECT DeviceObject, PIR
         first = true;
     }
     ULONG len = s->Parameters.QueryDirectory.Length;
-    KeWaitForSingleObject(&v->Lock, Executive, KernelMode, FALSE, nullptr);
+    core::WaitForObject(&v->Lock);
     NTSTATUS status = (NTSTATUS)0x80000006; // STATUS_NO_MORE_FILES
     ULONG used = 0;
     // The entries as they lie in the directory's table, one after the other, which is the order the stock kernel lists them in (the conformance title's
@@ -475,7 +475,7 @@ static NTSTATUS NTAPI XdvdfsFsdDirectoryControl(PDEVICE_OBJECT DeviceObject, PIR
         status = copy < e.NameLength ? (NTSTATUS)0x80000005 : STATUS_SUCCESS;
         break;
     }
-    KeSetEvent(&v->Lock, 0, FALSE);
+    core::SignalEvent(&v->Lock);
     if (status == (NTSTATUS)0x80000006 && first)
         status = (NTSTATUS)0xC000000F; // STATUS_NO_SUCH_FILE
     return XdvdfsComplete(Irp, status, used);

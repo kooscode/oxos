@@ -487,6 +487,10 @@ PKTHREAD CreateSystemThread(void(NTAPI *StartRoutine)(PVOID), PVOID Context, ULO
 void TerminateThread() __attribute__((noreturn));
 // The calling thread sleeps for Milliseconds (a wait in kernel mode that nothing alerts; 0 yields): the kernel's own pauses, in one place.
 void SleepMilliseconds(ULONG Milliseconds);
+// The kernel's own waits and signals, in one place each (a call with one argument where the exports take five and three): a wait for Object with no
+// time limit, in kernel mode, that nothing alerts; and Event set with no priority boost.
+NTSTATUS WaitForObject(PVOID Object);
+void SignalEvent(PKEVENT Event);
 } // namespace xk::core
 extern "C" void KiThreadReturned(); // a system thread's routine returned instead of terminating the thread
 

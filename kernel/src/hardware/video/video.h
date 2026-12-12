@@ -42,7 +42,8 @@ extern volatile ULONG ScreenWidth;       // the frame's width as the CRTC scans 
 extern volatile bool ScreenInterlaced;   // the CRTC scans out fields (CR39 not 0xFF: 1080i), from the last mode set (video.cpp)
 extern volatile ULONG EncoderProgrammed; // diagnostics: the last mode word whose encoder registers were written
 extern volatile ULONG EncoderMismatches; // diagnostics: registers that read back differently after that mode set
-extern volatile ULONG XcShadow[0x100];   // the Xcalibur's registers as last written
+constexpr ULONG XC_SHADOW_REGISTERS = 0x90; // the Xcalibur registers the kernel writes end at 0x81 (video_modes.inc AvpXcWrites)
+extern volatile ULONG XcShadow[XC_SHADOW_REGISTERS]; // the Xcalibur's registers as last written
 
 // The NV2A graphics engine (nv2a.cpp): cold boot, after the GPU reset.
 void InitGraphicsEngine();

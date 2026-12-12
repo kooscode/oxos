@@ -51,13 +51,13 @@ static void AcquireSMBus() {
     // Held inside a critical region (spec/stock/12 §1): a thread is not suspended in the middle of a transaction, with the bus locked for everyone else.
     if (KeGetCurrentIrql() < DISPATCH_LEVEL) {
         KeEnterCriticalRegion();
-        KeWaitForSingleObject(&SMBusLock, Executive, KernelMode, FALSE, nullptr);
+        core::WaitForObject(&SMBusLock);
     }
 }
 
 static void ReleaseSMBus() {
     if (KeGetCurrentIrql() < DISPATCH_LEVEL) {
-        KeSetEvent(&SMBusLock, 0, FALSE);
+        core::SignalEvent(&SMBusLock);
         KeLeaveCriticalRegion();
     }
 }
@@ -469,9 +469,9 @@ static void NTAPI PowerOffStep(PKDPC, PVOID, PVOID, PVOID) {
         PowerOffAt = 2;
         // With no change half-way, an exFAT volume this console marked dirty is marked clean before the flush (spec/oxos_internal/07 §2.0g): the sector
         // the driver hands over, written through the disk's request queue.
-        PDEVICE_OBJECT volume;
+        PDEVICE_OBJECT volume = storage::EXFATVolumeDevice;
         LARGE_INTEGER at;
-        PVOID sector = filesystems::HDDFSCallsInProgress ? nullptr : filesystems::TakeCleanEXFATBootSector(&volume, &at);
+        PVOID sector = filesystems::HDDFSCallsInProgress ? nullptr : filesystems::TakeCleanEXFATBootSector(&at);
         PIRP irp = sector ? IoBuildAsynchronousFsdRequest(IRP_MJ_WRITE, volume, sector, 512, &at, nullptr) : nullptr;
         if (irp) {
             IoSetCompletionRoutine(irp, PowerOffMarkedClean, nullptr, true, true, true);
@@ -591,7 +591,7 @@ static void NTAPI SmcDpcRoutine(PKDPC, PVOID, PVOID, PVOID) {
         XK_SERIAL("smc: event %#lx\n", reason);
         HandleSmcEvents(reason);
     }
-    KeSetEvent(&SMBusLock, 0, FALSE);
+    core::SignalEvent(&SMBusLock);
 }
 
 // SCI: the PM timer overflow (folded into the performance counter) and the SMC's GPE.

@@ -30,11 +30,11 @@ static KEVENT CacheReadComplete; // notification: set when a read finishes
 static KEVENT CacheSizeLock;     // serialises FscSetCacheSize
 
 static void Lock() {
-    KeWaitForSingleObject(&CacheLock, Executive, KernelMode, FALSE, nullptr);
+    core::WaitForObject(&CacheLock);
 }
 
 static void Unlock() {
-    KeSetEvent(&CacheLock, 0, FALSE);
+    core::SignalEvent(&CacheLock);
 }
 
 static inline ULONG CacheUsage(FSC_ELEMENT *e) {
@@ -117,7 +117,7 @@ static FSC_ELEMENT *TakeIdleCacheBlock() {
         }
         KeResetEvent(&CacheBufferFree);
         Unlock();
-        KeWaitForSingleObject(&CacheBufferFree, Executive, KernelMode, FALSE, nullptr);
+        core::WaitForObject(&CacheBufferFree);
         Lock();
     }
 }
@@ -137,7 +137,7 @@ NTSTATUS MapCacheBuffer(FSCACHE_EXTENSION *ext, LONGLONG offset, BOOLEAN writabl
             e->CacheBuffer |= FSC_READ_WAITERS;
             KeResetEvent(&CacheReadComplete);
             Unlock();
-            KeWaitForSingleObject(&CacheReadComplete, Executive, KernelMode, FALSE, nullptr);
+            core::WaitForObject(&CacheReadComplete);
             Lock();
             continue;
         }
@@ -164,12 +164,12 @@ NTSTATUS MapCacheBuffer(FSCACHE_EXTENSION *ext, LONGLONG offset, BOOLEAN writabl
             bool waiters = e->CacheBuffer & FSC_READ_WAITERS;
             e->CacheBuffer &= ~(FSC_READ_IN_PROGRESS | FSC_READ_WAITERS);
             if (waiters)
-                KeSetEvent(&CacheReadComplete, 0, FALSE);
+                core::SignalEvent(&CacheReadComplete);
             if (!NT_SUCCESS(status)) {
                 e->CacheBuffer = CacheVirtualAddress(e);
                 e->CacheExtension = nullptr;
                 MoveToCacheHead(e);
-                KeSetEvent(&CacheBufferFree, 0, FALSE);
+                core::SignalEvent(&CacheBufferFree);
                 Unlock();
                 return status;
             }
@@ -219,7 +219,7 @@ void UnmapCacheBuffer(PVOID buffer) {
         e->CacheBuffer--;
     if (!CacheUsage(e)) { // read-only again once nobody has it mapped (the reference: at every unmap)
         SetCacheWritable(va, false);
-        KeSetEvent(&CacheBufferFree, 0, FALSE);
+        core::SignalEvent(&CacheBufferFree);
     }
     Unlock();
 }
@@ -233,7 +233,7 @@ void DiscardCacheBuffer(PVOID buffer) {
     e->CacheBuffer = va | (e->CacheBuffer & FSC_DISCARDING);
     e->CacheExtension = nullptr;
     MoveToCacheHead(e);
-    KeSetEvent(&CacheBufferFree, 0, FALSE);
+    core::SignalEvent(&CacheBufferFree);
     Unlock();
 }
 
@@ -265,7 +265,7 @@ static void InvalidateCacheBlocks(FSCACHE_EXTENSION *ext, ULONG firstBlock, ULON
             MoveToCacheHead(e);
         }
     }
-    KeSetEvent(&CacheBufferFree, 0, FALSE);
+    core::SignalEvent(&CacheBufferFree);
     Unlock();
 }
 
@@ -361,7 +361,7 @@ static void WaitForCacheReads() {
         reading->CacheBuffer |= FSC_READ_WAITERS;
         KeResetEvent(&CacheReadComplete);
         Unlock();
-        KeWaitForSingleObject(&CacheReadComplete, Executive, KernelMode, FALSE, nullptr);
+        core::WaitForObject(&CacheReadComplete);
         Lock();
     }
 }
@@ -409,7 +409,7 @@ static NTSTATUS ShrinkCache(ULONG pages) {
         if (excess) {
             KeResetEvent(&CacheBufferFree);
             Unlock();
-            KeWaitForSingleObject(&CacheBufferFree, Executive, KernelMode, FALSE, nullptr);
+            core::WaitForObject(&CacheBufferFree);
             Lock();
         }
     }
@@ -429,7 +429,7 @@ static NTSTATUS ShrinkCache(ULONG pages) {
     CacheElementArray = elements;
     CachePages = pages;
     RebuildCacheList();
-    KeSetEvent(&CacheBufferFree, 0, FALSE);
+    core::SignalEvent(&CacheBufferFree);
     return STATUS_SUCCESS;
 }
 
@@ -440,7 +440,7 @@ XBAPI ULONG NTAPI FscGetCacheSize() {
 XBAPI NTSTATUS NTAPI FscSetCacheSize(ULONG NumberOfCachePages) {
     if (NumberOfCachePages > 0x800)
         return STATUS_INVALID_PARAMETER;
-    KeWaitForSingleObject(&CacheSizeLock, Executive, KernelMode, FALSE, nullptr);
+    core::WaitForObject(&CacheSizeLock);
     Lock();
     NTSTATUS status = STATUS_SUCCESS;
     if (NumberOfCachePages > CachePages)
@@ -448,7 +448,7 @@ XBAPI NTSTATUS NTAPI FscSetCacheSize(ULONG NumberOfCachePages) {
     else if (NumberOfCachePages < CachePages)
         status = ShrinkCache(NumberOfCachePages);
     Unlock();
-    KeSetEvent(&CacheSizeLock, 0, FALSE);
+    core::SignalEvent(&CacheSizeLock);
     return status;
 }
 
@@ -462,7 +462,7 @@ XBAPI void NTAPI FscInvalidateIdleBlocks() {
             MoveToCacheHead(e);
         }
     }
-    KeSetEvent(&CacheBufferFree, 0, FALSE);
+    core::SignalEvent(&CacheBufferFree);
     Unlock();
 }
 

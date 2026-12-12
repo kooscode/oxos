@@ -479,24 +479,23 @@ void EXFATNoteChange(HDDFS_VOLUME *v) {
 }
 
 // At an orderly end (power-off, restart, the hand-over to another kernel): the volume's first sector with the dirty flag clear, for the caller to write
-// (512 bytes at Offset of Device), when this console set the flag; null when there is nothing to write. Any IRQL: nothing is waited for here.
-PVOID TakeCleanEXFATBootSector(PDEVICE_OBJECT *Device, LARGE_INTEGER *Offset) {
+// (512 bytes at Offset of storage::EXFATVolumeDevice), when this console set the flag; null when there is nothing to write. Any IRQL: nothing is waited
+// for here.
+PVOID TakeCleanEXFATBootSector(LARGE_INTEGER *Offset) {
     EXFAT_DISK *x = EXFATDisk;
     if (!x || !x->Mounted || !EXFATDirtyIsOurs)
         return nullptr;
     EXFATDirtyIsOurs = FALSE;
     x->BootSector[106] &= ~EXFAT_VOLUME_DIRTY;
-    *Device = storage::EXFATVolumeDevice;
     Offset->QuadPart = x->BootSectorOffset;
     return x->BootSector;
 }
 
 // The same at passive level, the sector written and waited for: before a restart the kernel makes itself, and before another kernel is handed the console.
 void MarkEXFATVolumeClean() {
-    PDEVICE_OBJECT device;
     LARGE_INTEGER offset;
-    if (PVOID sector = TakeCleanEXFATBootSector(&device, &offset))
-        IoSynchronousFsdRequest(IRP_MJ_WRITE, device, sector, 512, &offset);
+    if (PVOID sector = TakeCleanEXFATBootSector(&offset))
+        IoSynchronousFsdRequest(IRP_MJ_WRITE, storage::EXFATVolumeDevice, sector, 512, &offset);
 }
 
 NTSTATUS EXFATMountVolume(PDEVICE_OBJECT Target, PCSZ Folder) {

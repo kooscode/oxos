@@ -61,14 +61,14 @@ bool LockModules() {
         return false;
     if (!ModulesLock.Header.Size)
         KeInitializeEvent(&ModulesLock, SynchronizationEvent, TRUE);
-    KeWaitForSingleObject(&ModulesLock, Executive, KernelMode, FALSE, nullptr);
+    core::WaitForObject(&ModulesLock);
     ModulesMapper = self;
     return true;
 }
 
 void UnlockModules() {
     ModulesMapper = nullptr;
-    KeSetEvent(&ModulesLock, 0, FALSE);
+    core::SignalEvent(&ModulesLock);
 }
 
 // The kernel's PE TimeDateStamp: the image must have been linked against this build.

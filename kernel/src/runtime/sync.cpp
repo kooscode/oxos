@@ -21,7 +21,7 @@ XBAPI void NTAPI RtlEnterCriticalSection(PRTL_CRITICAL_SECTION CriticalSection) 
             CriticalSection->RecursionCount++;
             return;
         }
-        KeWaitForSingleObject(&CriticalSection->Synchronization, Executive, KernelMode, FALSE, nullptr);
+        core::WaitForObject(&CriticalSection->Synchronization);
     }
     CriticalSection->OwningThread = self;
     CriticalSection->RecursionCount = 1;
@@ -79,7 +79,7 @@ XBAPI void NTAPI ExAcquireReadWriteLockExclusive(PERWLOCK ReadWriteLock) {
         ReadWriteLock->WritersWaitingCount++;
     restore_flags(flags);
     if (wait)
-        KeWaitForSingleObject(&ReadWriteLock->WriterEvent, Executive, KernelMode, FALSE, nullptr);
+        core::WaitForObject(&ReadWriteLock->WriterEvent);
 }
 
 XBAPI void NTAPI ExAcquireReadWriteLockShared(PERWLOCK ReadWriteLock) {
@@ -92,7 +92,7 @@ XBAPI void NTAPI ExAcquireReadWriteLockShared(PERWLOCK ReadWriteLock) {
         ReadWriteLock->ReadersEntryCount++;
     restore_flags(flags);
     if (wait)
-        KeWaitForSingleObject(&ReadWriteLock->ReaderSemaphore, Executive, KernelMode, FALSE, nullptr);
+        core::WaitForObject(&ReadWriteLock->ReaderSemaphore);
 }
 
 XBAPI void NTAPI ExReleaseReadWriteLock(PERWLOCK ReadWriteLock) {
