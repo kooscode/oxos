@@ -161,11 +161,12 @@ extern "C" void KiDispatchTrap(KTRAP_FRAME_XK *Frame) {
     auto handler = TrapHandler;
     if ((Frame->Vector == 14 || Frame->Vector == 1) && handler && handler(reinterpret_cast<OXOS_TRAP_FRAME *>(Frame), TrapContext))
         return; // an extension's (spec/oxos_internal/50 §4.1): a page fault on a page it took away, the single step after it
-    if (debugger::HandleTrap(Frame))
-        return; // the debugger's: a breakpoint, a single step, a break-in, a fault in its own memory access
     // A page fault in the S-list pop's read of an entry another thread popped and freed meanwhile: the pop starts over (spec/stock/14, "Page faults").
+    // Before the debugger, which may stop on every exception: this one is the kernel's own business.
     if (Frame->Vector == 14 && KiRestartSListPop(Frame->Eip, Frame->EFlags & 0x200))
         return;
+    if (debugger::HandleTrap(Frame))
+        return; // the debugger's: a breakpoint, a single step, a break-in, a fault in its own memory access, an exception it stops on first
     EXCEPTION_RECORD record = {};
     record.ExceptionAddress = (PVOID)Frame->Eip;
     ULONG vector = Frame->Vector;

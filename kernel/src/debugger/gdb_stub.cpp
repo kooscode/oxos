@@ -15,6 +15,12 @@ namespace xk::debugger {
 
 XK_PERSIST static oxos::gdb_stub::SESSION Session; // breakpoints and watchpoints, kept across quick reboots so gdb follows the console into the next title
 
+// The kernel's debugger flags follow gdb: while it is attached a title sees a debugger, and DbgBreakPoint, RtlAssert and RtlRip stop in it.
+static void ShowDebugger(bool Attached) {
+    core::KdDebuggerEnabled = Attached;
+    core::KdDebuggerNotPresent = !Attached;
+}
+
 void InitGdbStub(bool QuickBoot) {
     if (!QuickBoot)
         memset(&Session, 0, sizeof(Session));
@@ -22,6 +28,7 @@ void InitGdbStub(bool QuickBoot) {
     oxos::gdb_stub::serial_transport::Start();
     oxos::gdb_stub::Start(Session, port, oxos::gdb_stub::serial_transport::Transport());
     oxos::gdb_stub::SetMemorySize((memory::HighestPhysicalPage + 1) * 4096);
+    oxos::gdb_stub::SetAttachNotice(ShowDebugger);
     AttachKernelDebugger(&oxos::gdb_stub::Debugger());
     XK_SERIAL("gdb: stub ready\n"); // the bridge forwards gdb's bytes from here on
     if (XK_GDB_WAIT && !QuickBoot) {
@@ -44,6 +51,14 @@ static void NTAPI RunGdbLauncher(PVOID) {
 
 void StartGdbLauncher() {
     core::CreateSystemThread(RunGdbLauncher, nullptr, 0, 8);
+}
+
+void NoteSectionLoaded() {
+    oxos::gdb_stub::SectionLoaded();
+}
+
+void NoteSectionUnloading(ULONG Address, ULONG Length) {
+    oxos::gdb_stub::SectionUnloading(Address, Length);
 }
 
 } // namespace xk::debugger

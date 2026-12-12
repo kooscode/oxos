@@ -44,6 +44,7 @@ struct SESSION {
     bool WaitAtTitle;     // TitleLoaded stops (as at a breakpoint) until gdb has attached: the title's first instruction can be debugged
     uint8_t WaitChoice;   // `monitor wait on|off` (WAIT_ASKED_ON, WAIT_ASKED_OFF): WaitAtTitle for every launch, whatever the settings say
     bool LaunchRequested; // gdb asked for LaunchPath to start (vRun, `monitor launch`): TakeLaunchRequest hands it on once the target runs
+    bool FirstChance;     // `monitor firstchance on`: an exception stops at its instruction before the title's handlers see it; off again at a detach
     BREAKPOINT Breakpoints[MAX_BREAKPOINTS];
     WATCHPOINT Watchpoints[4];
     char TitleFilter[64];         // `monitor title NAME`: the title gdb debugs (part of its path); its breakpoints go only into it
@@ -91,6 +92,13 @@ const char *TakeLaunchRequest();
 // The status line `monitor info` answers with (oxos_gdb.xos: its discovery answer, spec/oxos_internal/52 §4.5): Build writes it into Out (Size bytes with
 // its zero) and returns its length, 0 when it does not fit. Without one (a GDB=1 kernel's own stub) `monitor info` says there is none.
 void SetStatusLine(uint32_t (*Build)(char *Out, uint32_t Size));
+// Notice is told whether gdb is attached: now, and whenever gdb attaches or detaches. The caller sets the kernel's debugger flags with it
+// (KdDebuggerEnabled, KdDebuggerNotPresent), so the kernel's breakpoint exports stop in gdb and a title sees a debugger while one is there.
+void SetAttachNotice(void (*Notice)(bool Attached));
+// A title loaded one of its sections (XeLoadSection): the breakpoints that waited for its pages go in.
+void SectionLoaded();
+// A title is about to unload the section at Address (Length bytes) for good: the breakpoints in it come out of memory and wait for its next load.
+void SectionUnloading(uint32_t Address, uint32_t Length);
 // Before the stub's code goes away (the extension's end): every int3 out of memory and the debug registers off; the session keeps them, pending, for the
 // next Start.
 void PrepareForUnload();

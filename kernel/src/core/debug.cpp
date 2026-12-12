@@ -5,8 +5,8 @@
 
 namespace xk::core {
 
-// Exported: there is no kernel debugger (titles and the XDK check these).
-XBAPI BOOLEAN KdDebuggerEnabled, KdDebuggerNotPresent;
+// Exported: there is no kernel debugger (titles and the XDK check these). A debugger with gdb attached (a GDB=1 kernel's stub, oxos_gdb.xos) sets them
+// to 1 and 0 for as long as gdb stays (spec/oxos_internal/51 §6.5): the breakpoint exports below then stop in gdb.
 XBAPI BOOLEAN KdDebuggerEnabled = FALSE;
 XBAPI BOOLEAN KdDebuggerNotPresent = TRUE;
 

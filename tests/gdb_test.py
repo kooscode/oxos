@@ -21,6 +21,12 @@ Checks, in order (the boot stop's checks 1-3 only with a GDB_WAIT=1 kernel; the 
       `monitor symbols main.exe` names its file, at its first section; `monitor info` answers oxos_gdb's status line (a GDB=1 kernel: that it has none);
       `monitor display` answers the frame buffer on screen in its one-line form, its first pixels readable at 0xF0000000 + its address;
       watchpoints in pieces: an unaligned one takes three debug registers, one too long for the four is refused
+  5r. what the title does on request, within one round: its call of the kernel's breakpoint export (DbgBreakPoint) stops in gdb and goes on (the kernel's
+      debugger flags show a debugger while gdb is attached); with `monitor firstchance on` an access violation the title handles itself stops at its
+      instruction first, 'c' runs it again, 'C0b' hands it to the title's handler, and with it off there is no stop; a breakpoint set in a section that
+      is not loaded goes in when the title loads the section, and again after the title unloaded and loaded it
+  With --overflow, a session of its own that ends after step 4: the title uses up its stack (the console's double fault); the stop comes as SIGSEGV
+  with eip in the title's function and the stack pointer at the stack's end, registers and memory can still be read, and nothing resumes from it.
   5b. vRun with no path starts the title again: the stop reply comes at once, and after 'c' a library stop (T05 library:) as the console comes back with
       the title; then the title breakpoint, set again, is hit in the new launch (gdb follows the console from one title into the next)
   6. a write watchpoint (Z2 on GdbTestCounter) stops with its address
@@ -72,6 +78,118 @@ def first_section(exe):
     """The lowest section address of a PE file (where gdb relocates it from)."""
     out = subprocess.run(["objdump", "-h", exe], capture_output=True, text=True, check=True, timeout=60).stdout
     return min(int(f[3], 16) for f in (line.split() for line in out.splitlines()) if len(f) >= 7 and f[0].isdigit())
+
+
+def without_preload(xbe, name):
+    """The XBE with its section `name` marked as not preloaded (flag 2 off in its section header): the kernel then loads it only when the title asks for
+    it (XeLoadSection)."""
+    data = bytearray(xbe)
+    base, count, headers = (struct.unpack_from("<I", data, at)[0] for at in (0x104, 0x11C, 0x120))
+    for header in range(headers - base, headers - base + count * 0x38, 0x38):
+        name_at = struct.unpack_from("<I", data, header + 0x14)[0] - base
+        if data[name_at:name_at + len(name) + 1] == name.encode() + b"\0":
+            struct.pack_into("<I", data, header, struct.unpack_from("<I", data, header)[0] & ~2)
+            return bytes(data)
+    sys.exit(f"  [FAIL] the title has no section {name}\nRESULT: FAIL")
+
+
+def request_checks(stub, kernel_map, title, report):
+    """5r: what the title does on request (GdbTestRequest), each followed by the title's stop in NoteGdbTestRequestServed."""
+    request, served_count, served, fault_at, on_demand = (title[n] for n in ("GdbTestRequest", "GdbTestRequestsServed", "NoteGdbTestRequestServed",
+                                                                             "GdbTestFaultAt", "GdbTestOnDemand"))
+    break_point = map_symbol(kernel_map, "_DbgBreakPoint@0")
+    flags = [map_symbol(kernel_map, n) for n in ("_KdDebuggerEnabled", "_KdDebuggerNotPresent")]
+
+    def ask(number):
+        stub.command(b"M%x,4:%s" % (request, number.to_bytes(4, "little").hex().encode()))
+
+    def resume(packet=b"c"):
+        stub.send(packet)
+        return stub.reply(30)
+
+    def is_served(stop, before):
+        """The stop is the breakpoint at NoteGdbTestRequestServed's start, with `before` requests counted so far."""
+        done = stub.memory(served_count, 4)
+        return b"swbreak" in stop and stop_eip(stop) == served and done == before.to_bytes(4, "little")
+
+    def step_off(address):
+        """Past the breakpoint the title is stopped at, as gdb does it: out, one step, in again."""
+        stub.command(b"z0,%x,1" % address)
+        stub.command(b"s")
+        stub.command(b"Z0,%x,1" % address)
+
+    def monitor(command):
+        return stub.command(b"qRcmd," + command.hex().encode())
+
+    stub.command(b"Z0,%x,1" % served)
+    shown = [stub.memory(flag, 1) for flag in flags]
+    report("the kernel's debugger flags while gdb is attached: KdDebuggerEnabled 1, KdDebuggerNotPresent 0", shown == [b"\x01", b"\x00"], repr(shown))
+
+    # The breakpoint export: the stop is in the kernel's DbgBreakPoint, just after its int3, with no breakpoint of gdb's there.
+    ask(1)
+    stop = resume()
+    eip = stop_eip(stop)
+    report("DbgBreakPoint called by the title stops in gdb (SIGTRAP in the kernel's export)", stop.startswith(b"T05") and b"swbreak" not in stop
+           and eip is not None and break_point < eip <= break_point + 0x20, f"{stop[:40]!r}, eip {eip and hex(eip)}, DbgBreakPoint {break_point:#x}")
+    stop = resume()
+    report("... and the title goes on after it", is_served(stop, 0), stop[:60].decode(errors="replace"))
+    step_off(served)
+
+    # First-chance stops: the title's own handler would take the access violation at GdbTestFaultAt.
+    answer = monitor(b"firstchance on")
+    ask(2)
+    stop = resume()
+    report("monitor firstchance on: an access violation the title handles stops at its instruction first (SIGSEGV)", answer == b"OK"
+           and stop.startswith(b"T0b") and stop_eip(stop) == fault_at, f"{answer!r} {stop[:40]!r}, eip {stop_eip(stop) and hex(stop_eip(stop))}")
+    stop = resume()
+    report("... 'c' runs the instruction again: the same stop", stop.startswith(b"T0b") and stop_eip(stop) == fault_at, stop[:40].decode(errors="replace"))
+    stop = resume(b"C0b")
+    report("... 'C0b' hands it to the title's handler: the title goes on", is_served(stop, 1), stop[:60].decode(errors="replace"))
+    step_off(served)
+    answer = monitor(b"firstchance off")
+    ask(2)
+    stop = resume()
+    report("monitor firstchance off: the handled access violation does not stop", answer == b"OK" and is_served(stop, 2),
+           f"{answer!r} {stop[:60]!r}")
+    step_off(served)
+
+    # A section loaded on demand: the breakpoint waits for its pages, goes in at XeLoadSection, comes out at XeUnloadSection and goes in again.
+    absent = stub.memory(on_demand, 1)
+    answer = stub.command(b"Z0,%x,1" % on_demand)
+    report("a section that is not preloaded: no memory there yet, a breakpoint in it is taken", absent is None and answer == b"OK",
+           f"{absent!r} {answer!r}")
+    ask(3)
+    stop = resume()
+    report("... and is hit at the first call after the title loaded the section", b"swbreak" in stop and stop_eip(stop) == on_demand,
+           f"{stop[:60]!r}, eip {stop_eip(stop) and hex(stop_eip(stop))}")
+    step_off(on_demand)
+    stop = resume()
+    report("... and again after the title unloaded and loaded it", b"swbreak" in stop and stop_eip(stop) == on_demand,
+           f"{stop[:60]!r}, eip {stop_eip(stop) and hex(stop_eip(stop))}")
+    step_off(on_demand)
+    stop = resume()
+    report("... and the title goes on after it", is_served(stop, 3), stop[:60].decode(errors="replace"))
+    stub.command(b"z0,%x,1" % on_demand)
+    stub.command(b"z0,%x,1" % served)
+
+
+def overflow_checks(stub, title, step, report):
+    """--overflow: the title calls itself until its stack is used up. The double fault stops in gdb where it happened; the console halts after it."""
+    request, overflow = title["GdbTestRequest"], title["GdbTestOverflow"]
+    stub.command(b"z0,%x,1" % step)  # the title is stopped at this breakpoint: out, so that it goes on
+    stub.command(b"M%x,4:%s" % (request, (4).to_bytes(4, "little").hex().encode()))
+    stub.send(b"c")
+    stop = stub.reply(60)
+    eip = stop_eip(stop)
+    report("a stack used up (a double fault) stops in gdb: SIGSEGV in the title's function", stop.startswith(b"T0b") and eip is not None
+           and overflow <= eip < overflow + 0x80, f"{stop[:60]!r}, eip {eip and hex(eip)}, GdbTestOverflow {overflow:#x}")
+    registers = stub.command(b"g")
+    esp = int.from_bytes(bytes.fromhex(registers[32:40].decode()), "little") if len(registers) >= 40 else 0
+    below, above = stub.memory(esp - 0x10, 4), stub.memory((esp | 0xFFF) + 1, 4)
+    report("its stack pointer is at the stack's end: the page below it is not there, the page above it is",
+           esp != 0 and above is not None and (below is None or stub.memory((esp & ~0xFFF) - 4, 4) is None), f"esp {esp:#x}, below {below!r}, above {above!r}")
+    code = stub.memory(overflow, 4)
+    report("memory can still be read at that stop", code is not None and len(code) == 4, repr(code))
 
 
 def free_port():
@@ -357,6 +475,9 @@ def gone_client_checks(stub, net_port, discovery_port, step, crash_round, report
     rounds = [int(n) for n in re.findall(r"gdb test: round (\d+) ", text)]
     report("gdb gone without a detach: the title runs on past its breakpoint (its rounds, read with OXOS-LOG? while it runs)",
            len(rounds) >= 5, f"rounds {rounds[:3]}...{rounds[-3:]} in {len(text)} bytes, {headers[:2]}")
+    flags = re.findall(r"gdb test: round \d+ result \d+ kd (\d+) ", text)
+    report("... and the title reads the kernel's debugger flags as no debugger again (KdDebuggerEnabled 0, KdDebuggerNotPresent 1)",
+           len(flags) >= 2 and flags[-1] == "01", f"first {flags[:2]}, last {flags[-2:]}")
     answer = discover(discovery_port)
     report("discovery after it: attached=0 peer= held=0", " attached=0 peer= waiting=0 held=0 " in answer, answer)
     stub = Stub(net_port, network=True)
@@ -387,7 +508,7 @@ def run(a, work, report):
     text_start = first_section(os.path.join(a.title, "bin", "main.exe"))
 
     iso, cfg, hdd = (os.path.join(work, n) for n in ("test.iso", "xemu.toml", "hdd.qcow2"))
-    mkxiso.write_image(iso, {"default.xbe": open(os.path.join(a.title, "xbox", "default.xbe"), "rb").read()})
+    mkxiso.write_image(iso, {"default.xbe": without_preload(open(os.path.join(a.title, "xbox", "default.xbe"), "rb").read(), "ondem")})
     shutil.copyfile(a.hdd, hdd)
     if a.extension:
         write_extension(hdd, a.extension, a.network)
@@ -435,6 +556,9 @@ def run(a, work, report):
                f"{stop[:60]!r}, eip {eip and hex(eip)}")
 
         float_checks(stub, "float registers before the title's first float instruction (save area)", report)
+        if a.overflow:
+            overflow_checks(stub, title, step, report)
+            return
 
         # 5. Threads, a call, a single step.
         threads = stub.command(b"qfThreadInfo")
@@ -549,6 +673,8 @@ def run(a, work, report):
         report("watchpoints in pieces (unaligned: three registers; 16 bytes unaligned: refused)", pieces == b"OK" and too_long.startswith(b"E")
                and removed == b"OK", f"{pieces!r} {too_long!r} {removed!r}")
 
+        request_checks(stub, kernel_map, title, report)
+
         if a.network:  # `monitor wait off` over oxos_gdb.ini's wait_for_gdb = yes: the next launch does not wait (checked in 5c)
             stub.command(b"qRcmd," + b"wait off".hex().encode())
         # 5b. Start the title again (vRun, no path): the console comes back with it, a library stop, and the breakpoint in the new launch.
@@ -586,6 +712,8 @@ def run(a, work, report):
         # The new launch's rounds (over the network, those after 5c's new connection, whichever they are).
         printed = "gdb test: round " if a.network else "gdb test: round 2 result 6"
         report("title's DbgPrint as O packets", any(printed in line for line in stub.lines))
+        report("the title read the kernel's debugger flags as a debugger's while gdb was attached (kd 10 in its lines)",
+               any(printed in line and " kd 10 " in line for line in stub.lines))
         if a.extension:  # oxos_gdb's entry in the extension list (spec/oxos_internal/34 §4.5, 51 §3.5): installed, listed, enabled, loaded, gdb attached
             line = next((line for line in stub.lines if printed in line and " debugger " in line), "")
             state = int(line.split()[-1], 16) if line else 0
@@ -646,6 +774,7 @@ def main():
     ap.add_argument("--extension", help="oxos_gdb.xos: put it on the disk, enabled, and debug through it (a release kernel)")
     ap.add_argument("--bridge", action="store_true", help="through tools/gdb_bridge.py, as gdb on the Modxo rig")
     ap.add_argument("--network", action="store_true", help="with --extension: over the network (transport = network), gdb straight to the console")
+    ap.add_argument("--overflow", action="store_true", help="a short session of its own: the title uses up its stack, and the double fault stops in gdb")
     ap.add_argument("--mcpx-rom")
     ap.add_argument("--xemu", default=shutil.which("xemu") or os.path.expanduser("~/.local/bin/xemu"))
     a = ap.parse_args()

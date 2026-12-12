@@ -153,8 +153,12 @@ uint32_t StoppedFramesBottom;            // while stopped: the lowest address of
 bool StackWritten;                       // gdb wrote between StoppedFramesBottom and StoppedStackTop (gdb `call` puts its arguments there)
 oxos::sound_hold::SOUND_HOLD StoppedSound; // the title's sound, held while stopped, else it buzzes (spec oxos/51 §6)
 bool StopResumed;                        // ServeDebugger's answer for this stop: gdb resumed (true) or detached
+bool ResumedWithSignal;                  // gdb resumed this stop with a signal to deliver ('C', 'S'): a first-chance stop's exception goes to the title
+void (*AttachNotice)(bool Attached);     // told whenever gdb attaches or detaches (SetAttachNotice), or null
 OXOS_TRAP_FRAME StoppedFrame;            // the stopped code's registers, as gdb reads and changes them
 uint32_t StoppedEsp;                     // its stack pointer (gdb may move it: `call`)
+bool StoppedOnOwnTask;                   // the stop is a double fault's or an NMI's, on its task's own small stack: nothing resumes from it
+bool StopReplyPending;                   // the stop reply is still to be sent, once on the stub's stack
 STUB_BUFFER char Packet[PACKET_SIZE + 1]; // the packet being read, NUL-terminated
 STUB_BUFFER char Reply[PACKET_SIZE + 1];  // the reply being built
 uint32_t ReplyLength;                    // a binary reply's length ('x'); 0: Reply is text, up to its NUL
@@ -979,6 +983,13 @@ void BuildStopReply(const OXOS_TRAP_FRAME *Frame, int Signal, const char *Reason
     *out = 0;
 }
 
+// gdb is attached or not: in the session, and for whoever asked to be told.
+void SetAttached(bool Attached) {
+    Session->Attached = Attached;
+    if (AttachNotice)
+        AttachNotice(Attached);
+}
+
 void DetachDebugger() {
     for (auto &b : Session->Breakpoints) {
         if (b.Address)
@@ -986,7 +997,8 @@ void DetachDebugger() {
     }
     memset(Session->Watchpoints, 0, sizeof(Session->Watchpoints));
     LoadDebugRegisters();
-    Session->Attached = false;
+    SetAttached(false);
+    Session->FirstChance = false;
     Session->WaitingForStop = false;
     Session->Stepping = false;
 }
@@ -1096,8 +1108,12 @@ void HandleMonitorCommand(const char *Hex) {
         Session->WaitChoice = Session->WaitAtTitle ? WAIT_ASKED_ON : WAIT_ASKED_OFF;
         message = Session->WaitAtTitle ? "the title waits for gdb at its start (while gdb is not attached), until a cold boot\n"
                                        : "titles start without waiting for gdb, until a cold boot\n";
+    } else if (!strncmp(command, "firstchance", 11)) { // exceptions stop before the title's handlers see them (HandleTrap), until gdb detaches
+        Session->FirstChance = strncmp(argument, "off", 3) != 0;
+        message = Session->FirstChance ? "exceptions stop at their instruction first: continue hands one to the title's handlers, signal 0 runs it again\n"
+                                       : "exceptions stop only when no handler of the title takes them\n";
     } else {
-        message = "monitor commands: info, display, title [NAME], symbols [FILE], launch [PATH], wait [on|off]\n";
+        message = "monitor commands: info, display, title [NAME], symbols [FILE], launch [PATH], wait [on|off], firstchance [on|off]\n";
     }
     char *out = Reply;
     *out++ = 'O';
@@ -1353,7 +1369,7 @@ bool ServeDebugger(OXOS_TRAP_FRAME *Frame) {
         }
         if (length < 0)
             continue; // Ctrl-C while stopped
-        Session->Attached = true;
+        SetAttached(true);
         const char *p = Packet + 1;
         Reply[0] = 0;
         ReplyLength = 0;
@@ -1420,9 +1436,9 @@ bool ServeDebugger(OXOS_TRAP_FRAME *Frame) {
                 SetReply(SetWatchpoint((uint8_t)(Packet[1] - '0'), address, ParseHexNumber(p), Packet[0] == 'Z') ? "OK" : "E28");
             }
             break;
-        case 'C': // with a signal: there is nothing to deliver it to, so as 'c' / 's'
+        case 'C': // with a signal: a first-chance stop's exception then goes to the title's handlers (HandleTrap); otherwise as 'c' / 's'
         case 'S':
-            ParseHexNumber(p);
+            ResumedWithSignal = ParseHexNumber(p) != 0;
             if (*p == ';')
                 p++;
             [[fallthrough]];
@@ -1487,9 +1503,11 @@ bool ServeDebugger(OXOS_TRAP_FRAME *Frame) {
 
 // On the stub's stack: serve gdb. A resume that moved the stack pointer, or follows writes into the frames below it, does not come back here.
 void ServeOnStubStack() {
+    if (StopReplyPending)
+        SendPacket(StopReply); // from here, not from the trap's stack: a double fault's task has a kilobyte of it
     StopResumed = ServeDebugger(&StoppedFrame);
     oxos::sound_hold::ReleaseSound(StoppedSound); // before either way back to the target
-    if (StoppedEsp != StoppedStackTop || StackWritten)
+    if (!StoppedOnOwnTask && (StoppedEsp != StoppedStackTop || StackWritten))
         ResumeStoppedFrame(); // after a detach too: an exception's instruction runs again and, without gdb, goes on to the bug check
 }
 
@@ -1500,15 +1518,17 @@ bool StopTarget(OXOS_TRAP_FRAME *Frame, int Signal, const char *Reason, bool Sen
     SelectedThread = 0;
     __asm__ volatile("mov %0, %%dr7" ::"r"(0u)); // the stub's own reads of a watched variable must not trap: on again when the target resumes
     StoppedFrame = *Frame;
-    StoppedStackTop = (uint32_t)(&Frame->EFlags + 1);
+    // A double fault (8) and an NMI (2) come through a task of their own: their frame is the kernel's copy of what the task switch saved, on that
+    // task's stack, with the stopped code's stack pointer in the frame's fourth word. The caller halts the console afterwards.
+    StoppedOnOwnTask = Frame->Vector == 8 || Frame->Vector == 2;
+    StoppedStackTop = StoppedOnOwnTask ? Frame->EspIgnored : (uint32_t)(&Frame->EFlags + 1);
     StoppedEsp = StoppedStackTop + StackPop;
     uint32_t esp;
     __asm__ volatile("mov %%esp, %0" : "=r"(esp));
     StoppedFramesBottom = esp - 32; // and GdbStubCallOnStack's frame, below this function's
     StackWritten = false;
     BuildStopReply(&StoppedFrame, Signal, Reason);
-    if (SendReply)
-        SendPacket(StopReply);
+    StopReplyPending = SendReply;
     Session->WaitingForStop = false;
     // Only once the sound hardware is mapped: a stop at power-on (`wait_for_debugger`, a GDB_WAIT kernel) comes before the kernel maps it.
     if (Port->IsAddressValid((PVOID)oxos::sound_hold::AC97_PCM_OUT_CONTROL) && Port->IsAddressValid((PVOID)oxos::sound_hold::APU_SETUP_CONTROL))
@@ -1588,6 +1608,26 @@ void ClearPushedTrapFlag(const OXOS_TRAP_FRAME *Frame) {
 
 // --- The debugger's functions (OXOS_DEBUGGER)
 
+// gdb's signal for an exception's vector.
+int SignalOfVector(uint32_t Vector) {
+    switch (Vector) {
+    case 0:
+    case 16:
+    case 19: return SIGFPE_;
+    case 6: return SIGILL_;
+    case 17: return SIGBUS_;
+    case 2: return SIGINT_; // an NMI
+    case 1:
+    case 3:
+    case 0x2D: return SIGTRAP_; // a debug service nobody took (int 2Dh) is a breakpoint of the code's own, not a fault
+    default: return SIGSEGV_;
+    }
+}
+
+// The vectors that are a title's exceptions, one bit each: divide error, overflow, bounds, invalid opcode, general protection, page fault, the x87's and
+// SSE's errors, alignment check.
+constexpr uint32_t EXCEPTION_VECTORS = 1u << 0 | 1u << 4 | 1u << 5 | 1u << 6 | 1u << 13 | 1u << 14 | 1u << 16 | 1u << 17 | 1u << 19;
+
 BOOLEAN HandleTrap(OXOS_TRAP_FRAME *Frame) {
     uint32_t vector = Frame->Vector;
     if (InMemoryAccess && (vector == 13 || vector == 14) &&
@@ -1629,6 +1669,12 @@ BOOLEAN HandleTrap(OXOS_TRAP_FRAME *Frame) {
         }
         return FALSE;
     }
+    // `monitor firstchance on`: an exception stops at its instruction before the title's handlers see it. gdb's `continue` (C, with the signal) hands it
+    // on to them; `signal 0` (c) runs the instruction again, with what gdb changed. A detach during the stop hands it on as well.
+    if (Session->FirstChance && Session->Attached && vector < 32 && (EXCEPTION_VECTORS >> vector & 1)) {
+        ResumedWithSignal = false;
+        return StopTarget(Frame, SignalOfVector(vector), "", Session->WaitingForStop) && !ResumedWithSignal;
+    }
     if (vector != 1)
         return FALSE;
     uint32_t dr6;
@@ -1656,19 +1702,8 @@ BOOLEAN StopOnUnhandledException(OXOS_TRAP_FRAME *Frame) {
     ForgetEndedClient();
     if (!Session->Attached)
         return FALSE;
-    int signal;
-    switch (Frame->Vector) {
-    case 0:
-    case 16:
-    case 19: signal = SIGFPE_; break;
-    case 6: signal = SIGILL_; break;
-    case 17: signal = SIGBUS_; break;
-    case 1:
-    case 3: signal = SIGTRAP_; break;
-    default: signal = SIGSEGV_; break;
-    }
     ReportedException = true;
-    return StopTarget(Frame, signal, "", Session->WaitingForStop);
+    return StopTarget(Frame, SignalOfVector(Frame->Vector), "", Session->WaitingForStop);
 }
 
 void StopOnBugCheck(ULONG Code) {
@@ -1818,6 +1853,26 @@ const char *TakeLaunchRequest() {
         return nullptr;
     Session->LaunchRequested = false;
     return Session->LaunchPath;
+}
+
+void SetAttachNotice(void (*Notice)(bool Attached)) {
+    AttachNotice = Notice;
+    Notice(Session->Attached);
+}
+
+void SectionLoaded() {
+    uint32_t flags = SaveFlagsAndDisableInterrupts();
+    InsertPendingBreakpoints();
+    RestoreFlags(flags);
+}
+
+void SectionUnloading(uint32_t Address, uint32_t Length) {
+    uint32_t flags = SaveFlagsAndDisableInterrupts();
+    for (auto &b : Session->Breakpoints) {
+        if (b.Address - Address < Length)
+            WithdrawBreakpoint(b);
+    }
+    RestoreFlags(flags);
 }
 
 void PrepareForUnload() {

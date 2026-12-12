@@ -44,7 +44,7 @@ Each place calls the attached debugger's function, and returns at once without o
 
 | Function | Called from | The debugger's answer |
 |---|---|---|
-| `HandleTrap(Frame)` | `KiDispatchTrap`, the first thing for every processor trap (before the S-list page-fault restart, the debug service, the exception dispatch) | TRUE: the trap was its own (breakpoint, single step, break-in, a fault in its own memory access); the frame resumes |
+| `HandleTrap(Frame)` | `KiDispatchTrap`, for every processor trap, before the debug service and the exception dispatch; after the S-list page-fault restart, the kernel's own business, which a debugger that stops on every exception must not see (§6.5; until 2026-12-11 the debugger came first) | TRUE: the trap was its own (breakpoint, single step, break-in, a fault in its own memory access, an exception it stopped on first and gdb ran again); the frame resumes |
 | `StopOnUnhandledException(Frame)` | the exception dispatch, when no handler took the exception, before the unhandled-exception lines and the bug check | TRUE: resume the frame (gdb changed it); FALSE: the bug check follows |
 | `StopOnBugCheck(Code)` | `KeBugCheckEx`, after the last-words record, before the screen | returns when gdb resumes |
 | `WaitAfterBugCheck()` | after the bug-check screen, again and again (without a debugger: `hlt`) | serves gdb: a debugger that connects after the crash looks at the console as it was |
@@ -92,8 +92,9 @@ Its run loop (spec 34 §4.3) starts the XBE gdb asked for (§6.3) with `oxos_tit
 
 ### 3.2 The session
 `oxos::gdb_stub::SESSION` (well under the 4096-byte state page): a magic (a zeroed page is a new session), gdb attached, waiting for a stop reply, stepping,
-the wait at the title's start, a launch asked for, the 64 breakpoints (address, saved byte, inserted), the four debug registers (address, kind, length,
-and the watchpoint each is part of), the title filter, the title's symbol file, the debugged title's path (from `TitleLoaded`) and the path of a launch.
+the wait at the title's start, a launch asked for, first-chance stops on (§6.5), the 64 breakpoints (address, saved byte, inserted), the four debug
+registers (address, kind, length, and the watchpoint each is part of), the title filter, the title's symbol file, the debugged title's path (from
+`TitleLoaded`) and the path of a launch.
 gdb's session goes on across launches: a breakpoint in the dashboard's code is hit in the next launch of the dashboard; gdb waiting for a stop reply (after
 `c`) keeps waiting through the launch and gets a library stop when the title it debugs is there again (§6.2).
 
@@ -170,14 +171,15 @@ The GDB remote serial protocol, from the public GDB documentation ("Remote Proto
 interrupts off, on the stub's own 8 KB stack (so gdb may write below the stopped stack pointer, as `call` does), until gdb resumes or detaches.
 - **Packets served:** `?`, `qSupported` (`PacketSize=2000;swbreak+;hwbreak+;qXfer:libraries:read+;qXfer:features:read+`, and `;binary-upload+` over the
   network, also with `transport = both` while gdb talks over the network, 2026-12-07), `qAttached`, `qC`, `qfThreadInfo`/`qsThreadInfo`, `qThreadExtraInfo`, `qSymbol`, `qXfer:libraries:read` (§6.1), `qXfer:features:read:target.xml`
-  (§6.1), `qSearch:memory` (§6.2), `qRcmd` (gdb's `monitor`: `title [NAME]`, `symbols [FILE]`, `launch [PATH]`), `H`g, `T`, `g`/`G` (16 registers, gdb's i386
+  (§6.1), `qSearch:memory` (§6.2), `qRcmd` (gdb's `monitor`: `title`, `symbols`, `launch`, and §6.3's and §6.5's), `H`g, `T`, `g`/`G` (16 registers, gdb's i386
   order), `p`/`P` (also 16-40: st0-st7, the x87 control registers, xmm0-xmm7, mxcsr; 41 orig_eax, -1), `m`/`M` (hex; reads take aligned dwords whole and check
   the page table once a page, 2026-12-07), `x` (binary reads, over the network only: `b` and the bytes, `#$}*` escaped), `Z0`-`Z4`/`z0`-`z4`, `c`, `s`, `C`,
   `S`, `D`, `k`, `!` (extended-remote mode), `vRun` (§6.3), `vKill`. Anything else gets the empty reply. Over the serial port nothing binary (`X`, `x`) is
   offered: the Modxo's stream carries its own marker bytes (0xFC, 0xFE, 0xFD), so everything there is plain ASCII. Acks stay on: a packet emptied by a boot
   (the SuperIO's set-up empties the Modxo's buffers) is sent again (eight tries, 330 ms apart).
 - **Stops:** `T05` with `swbreak:`, `hwbreak:`, `watch:ADDR`, `rwatch:`, `awatch:`, `library:`, the thread, and esp, ebp, eip expedited; `T02` for a
-  break-in; `T0b`, `T04`, `T07`, `T08` for the unhandled exceptions (by vector); `T06` after a bug check.
+  break-in; `T0b`, `T04`, `T07`, `T08` for the unhandled exceptions (by vector), and for every exception with first-chance stops on (§6.5); `T06` after
+  a bug check.
 - **The title's sound held while stopped** (2026-12-08, `oxos_gdb` 1.2.2; `shared/sound_hold`, which the kernel's title pause shares, spec 49 §1.3): a stopped
   CPU does not stop the sound hardware, so every stop (a breakpoint, a step, a screenshot's attach) looped the title's last fraction of a second, a loud buzz,
   until gdb resumed. At each stop, when an AC'97 output plays, the APU's sample counter is stopped (0xFE802000 bits 3-4 cleared), then both outputs' run
@@ -188,7 +190,7 @@ interrupts off, on the stub's own 8 KB stack (so gdb may write below the stopped
   piece that triggered.
 - **Title breakpoints** (below 0x80000000) go into memory only once `TitleLoaded` says the title gdb debugs is there: before, the low addresses map other
   pages (at a cold boot, the kernel's own), and an int3 there once hung a console's boot. A breakpoint on a page that is not present stays pending until a
-  resume finds it present.
+  resume finds it present, or the title loads the section it is in (§6.5).
 - **Writes** go through read-only pages too (CR0.WP off for the byte); every byte is copied with a recovery point, so a fault in the stub's own access
   answers an error instead of a crash.
 - **gdb `call`** returns to a breakpoint gdb puts on the stack above the code segment's limit (0xBFFFFFFF): the function's `ret` raises #GP on a console. When
@@ -286,6 +288,46 @@ a mapped page is read directly, so only the answer crosses the serial line; the 
 that wants every match asks again from the match plus one. Titles also keep data in contiguous memory, which they see through the kernel's window at
 0x80000000 and up (a game's weapon state was found there, not below 0x4000000): search both ranges.
 
+### 6.5 The kernel's breakpoint exports, first-chance stops, sections loaded on demand (2026-12-11)
+- **The kernel's debugger flags follow gdb.** The stub tells its caller whenever gdb attaches or detaches (`SetAttachNotice`), and the caller sets the
+  kernel's exported flags: `KdDebuggerEnabled` 1 and `KdDebuggerNotPresent` 0 (data exports 88 and 89) while gdb is attached, 0 and 1 otherwise: after a
+  detach, after a connection that ended without one (§3.2), and when `oxos_gdb.xos` ends with its title (the next title's start sets them again when gdb
+  is still attached; so does a `GDB=1` kernel after a quick reboot, whose data starts over).
+  - The kernel's `DbgBreakPoint` and `DbgBreakPointWithStatus` (exports 5 and 6) execute their breakpoint only while `KdDebuggerEnabled` is set, and
+    `RtlAssert` and `RtlRip` (264, 352) end in `DbgBreakPoint`. With gdb attached all four now stop in gdb: `T05` without `swbreak` (the int3 is the
+    kernel's own), and a resume goes on after it. Before, nothing set the flag and gdb never saw them.
+  - Title code that reads the flags before it breaks, as debug builds of libraries do, breaks too: a title sees a debugger exactly while one is there.
+  - Without gdb nothing changes: the four exports return.
+- **`monitor firstchance [on|off]`**: off at the start and again after a detach. On: an exception (vectors 0, 4, 5, 6, 13, 14, 16, 17, 19) stops at its
+  instruction before the kernel's exception dispatch, so before any handler of the title; the stop reply is the unhandled exception's (`T0b`, `T08`, `T04`,
+  `T07`).
+  - gdb's `continue` passes the signal (`C0b`): the stub hands the trap back to the kernel, whose dispatch runs the title's handlers; when none takes it,
+    the unhandled stop follows. A detach during the stop does the same.
+  - gdb's `signal 0` (`c`): the instruction runs again, with what gdb changed.
+  - Anywhere else `C` and `S` stay `c` and `s`: there is nothing to deliver a signal to.
+  - Not seen: an exception raised by software (`RtlRaiseException`, a C++ throw), which comes through no trap; and the kernel's own restart of an S-list
+    pop's page fault (§2.2).
+- **Sections loaded on demand.** A breakpoint in a section the title has not loaded waits: its page is not there. `oxos_gdb.xos` hooks the title's
+  `XeLoadSection` and `XeUnloadSection` (exports 327 and 328); a `GDB=1` kernel calls the stub from the two exports itself.
+  - After a load that succeeded the waiting breakpoints go in (`SectionLoaded`).
+  - Before the unload that frees the section (its load count is 1), the breakpoints inside it (its address and size, from its header) come out of memory
+    and wait (`SectionUnloading`): the next load reads the section from the XBE again, and they go in again.
+  - Before this a breakpoint went in only at the next stop and resume, so the first call into a section just loaded ran past it; and one in a section
+    unloaded and loaded again was lost, while the stub still counted it as in memory.
+  - Cost: two more of a title's imports go through a hook (spec 34 §7.1) while `oxos_gdb.xos` is loaded.
+- **A debug service nobody takes** (`int 2Dh` with a service other than the kernel's own 1, 3, 4, 7, 8 and 0xB: spec/stock/14), and that no handler
+  takes, stops as `T05`: it is a breakpoint of the code's own. It showed as `T0b`, a fault.
+- **A stack that is used up** ends in a double fault: the page below a thread's stack is not there, and the fault's own frame cannot be pushed. The
+  double fault and the NMI run as tasks of their own on a 1 KB stack (`core/processor.cpp`); after the POST code and the last-words record the kernel
+  now hands the debugger a frame made from what the task switch saved (the registers, vector 8 or 2, the stopped stack pointer in the frame's fourth
+  word) through `StopOnUnhandledException`, and halts when the debugger returns, whatever gdb answered.
+  - The stub takes the stopped stack pointer from the frame for these two vectors, reports `T0b` (a double fault) or `T02` (an NMI), and resumes
+    nothing: after `continue` or a detach the console is halted, as it was without a debugger.
+  - The stop reply is sent from the stub's own 8 KB stack, for every stop (before, from the trap's stack: too deep for the task's kilobyte with the
+    network transport).
+  - gdb then shows where the stack ended: eip in the function that used it up, the stack pointer at the stack's lowest page. Without gdb nothing
+    changes: POST code 0xDF and the record for the next boot (no bug-check screen and no crash dump: there is no stack for them).
+
 ## 7. Limits
 - The kernel's steps before the first title are debugged only by a `GDB=1` kernel; `oxos_gdb.xos` loads with the first title.
 - A hang with interrupts off cannot be broken into (no NMI on the Xbox).
@@ -312,6 +354,14 @@ to `oxoskrnl.exe`:
   float registers from the save area and the processor, the thread list, a `call`, a step, the library list (with `monitor symbols`), watchpoints in
   pieces, `vRun` starting the title again with its library stop and the breakpoint hit in the new launch, a write watchpoint, the title's access
   violation, its DbgPrint as O packets, attaching after the bug check, the kernel's code unchanged.
+  - On the title's request (2026-12-11, §6.5): its call of `DbgBreakPoint` stops in the kernel's export and goes on, with the kernel's flags reading
+    1 and 0; with `monitor firstchance on` an access violation under the title's own handler stops at its instruction, `c` stops there again, `C0b` lets
+    the handler take it, and with it off there is no stop; a breakpoint set in a section the test marked as not preloaded in the XBE is hit at the first
+    call after the title loaded the section, and again after the title unloaded and loaded it. The title prints the flags in every round's line: 10
+    while gdb is attached, and (the network run) 01 in the rounds after gdb's connection was reset.
+  - A session of its own (`gdb_test.py --overflow`, after each of the three sessions): the title calls itself until its stack is used up; gdb gets
+    `T0b` with eip in that function, the stack pointer at the stack's end (the page below it unreadable, the page above it readable), and memory can
+    still be read.
 - `make -C kernel test_gdb_extension` (`gdb_test.py --extension --bridge`): the release kernel with `oxos_gdb.xos` enabled on the disk (`wait_for_gdb = yes`,
   `title = CdRom0`): the same session from the title's start, through `tools/gdb_bridge.py` as on the Modxo rig (the bridge waits for `gdb: stub ready`).
 - gdb-multiarch itself (2026-11-27, xemu, by hand): with `target extended-remote` it loaded `oxoskrnl.elf` and `oxos_gdb.xos` from the library list at their

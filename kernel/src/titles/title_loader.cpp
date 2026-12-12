@@ -19,6 +19,7 @@
 #include <crypto/crypto.h>
 #include <boot_splash/boot_splash.h>
 #include <hardware/ide/ide.h>
+#include <debugger/gdb_stub.h>
 #include <filesystems/filesystems.h>
 #include <gamepad/gamepad.h>
 #include <webserver/webserver.h>
@@ -225,6 +226,10 @@ XBAPI NTSTATUS NTAPI XeLoadSection(XBE_SECTION_HEADER *Section) {
             status = LoadXbeSection(h, Section);
             NtClose(h);
         }
+#if XK_GDB
+        if (NT_SUCCESS(status))
+            debugger::NoteSectionLoaded(); // gdb's breakpoints in the section go in
+#endif
     }
     RtlLeaveCriticalSectionAndRegion(&SectionLock);
     return status;
@@ -233,10 +238,14 @@ XBAPI NTSTATUS NTAPI XeLoadSection(XBE_SECTION_HEADER *Section) {
 XBAPI NTSTATUS NTAPI XeUnloadSection(XBE_SECTION_HEADER *Section) {
     NTSTATUS status = STATUS_SUCCESS;
     RtlEnterCriticalSectionAndRegion(&SectionLock);
-    if (!Section->SectionReferenceCount)
+    if (!Section->SectionReferenceCount) {
         status = STATUS_INVALID_PARAMETER;
-    else if (--Section->SectionReferenceCount == 0)
+    } else if (--Section->SectionReferenceCount == 0) {
+#if XK_GDB
+        debugger::NoteSectionUnloading(Section->VirtualAddress, Section->VirtualSize); // gdb's breakpoints come out before the pages go
+#endif
         UnloadXbeSection(Section);
+    }
     RtlLeaveCriticalSectionAndRegion(&SectionLock);
     return status;
 }

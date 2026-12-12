@@ -423,6 +423,29 @@ static void TitleLoadedHook(const char *Path) {
     gdb_stub::Debugger().TitleLoaded(Path);
 }
 
+// The kernel's debugger flags follow gdb (the stub's attach notice): while it is attached a title sees a debugger, and the kernel's DbgBreakPoint,
+// RtlAssert and RtlRip stop in it (spec/oxos_internal/51 §6.5). Back to "no debugger" when gdb detaches and when the extension ends.
+static void ShowDebugger(bool Attached) {
+    KdDebuggerEnabled = Attached;
+    KdDebuggerNotPresent = !Attached;
+}
+
+// A title's sections loaded on demand (spec/oxos_internal/51 §6.5): gdb's breakpoints in one go in when the title has loaded it, and come out before
+// the unload that frees its pages (the load count, the header's seventh word, is 1; its address and size are the second and third).
+static NTSTATUS NTAPI LoadSectionHook(XBE_SECTION_HEADER *Section) {
+    NTSTATUS status = XeLoadSection(Section);
+    if (NT_SUCCESS(status))
+        gdb_stub::SectionLoaded();
+    return status;
+}
+
+static NTSTATUS NTAPI UnloadSectionHook(XBE_SECTION_HEADER *Section) {
+    auto header = reinterpret_cast<const ULONG *>(Section);
+    if (header[6] == 1)
+        gdb_stub::SectionUnloading(header[1], header[2]);
+    return XeUnloadSection(Section);
+}
+
 // A crash, for the crash dump (crash_dump.h, spec/oxos_internal/53): the exception nothing handled, the bug check, and after its screen the dump (when no
 // gdb client is attached: one that is looks at the console itself), then the stub's wait for gdb as before.
 static BOOLEAN StopOnUnhandledExceptionHook(OXOS_TRAP_FRAME *Frame) {
@@ -461,6 +484,9 @@ static BOOLEAN ExtensionStart(void) {
     gdb_stub::Start(session, *Port, SERIAL_TRANSPORT);
     gdb_stub::SetStatusLine(BuildStatusLine);
     gdb_stub::SetTransportFacts({IsGdbOnNetwork, TextRoom});
+    gdb_stub::SetAttachNotice(ShowDebugger);
+    if (!oxos_hook(XeLoadSection, LoadSectionHook) || !oxos_hook(XeUnloadSection, UnloadSectionHook))
+        oxos_log("No hook on the title's section loads: a breakpoint in a section loaded later goes in at the next stop.");
     MM_STATISTICS memory = {sizeof(memory)};
     if (NT_SUCCESS(MmQueryStatistics(&memory))) {
         gdb_stub::SetMemorySize(memory.TotalPhysicalPages * 4096);
@@ -500,6 +526,7 @@ static BOOLEAN ExtensionStart(void) {
         oxos_log("No memory for the debug text ring: OXOS-LOG? gets no answer.");
     if (!NT_SUCCESS(Port->AttachDebugger(&Hooks))) {
         debug_text::Stop();
+        ShowDebugger(false);
         gdb_stub::PrepareForUnload();
         oxos_log("Another debugger is attached (a GDB=1 kernel's own).");
         return FALSE;
@@ -579,6 +606,7 @@ static void ExtensionTerminate(void) {
     static_cast<GDB_STATE *>(oxos_state())->GdbOnSerial = SerialActive;
     crash_dump::Release();
     debug_text::Stop();
+    ShowDebugger(false); // no stub from here to the next title: a breakpoint export must not break into nothing
     gdb_stub::PrepareForUnload();
     if (NetworkRunning) {
         title_network::Withdraw(); // before the title's shutdown routines, which call its drain method (spec/oxos_internal/34 §4.3)

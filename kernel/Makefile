@@ -205,9 +205,9 @@ $(call KERNEL_OBJECT,$(FAST_SRCS)): FILE_OPT := -O2
 endif
 
 # A debug kernel with the gdb stub (DEBUG=1 GDB=1: make test_gdb) is the largest image there is, and its 256 KB bank is nearly full. So that it fits,
-# the code least stepped through in it is built for size there: the disk formatter and the ini parsers (both covered by the host unit tests). The
-# debug kernel without the stub (make run_gdb) builds them unoptimised like everything else.
-SMALL_IN_GDB_DEBUG_SRCS := modules/disk_formatter.cpp modules/format_exfat.cpp $(wildcard $(ROOT)/shared/ini_file/*.cpp)
+# the code least stepped through in it is built for size there: the disk formatter, the ini parsers and the crypto routines (all covered by the host
+# unit tests). The debug kernel without the stub (make run_gdb) builds them unoptimised like everything else.
+SMALL_IN_GDB_DEBUG_SRCS := modules/disk_formatter.cpp modules/format_exfat.cpp $(wildcard $(ROOT)/shared/ini_file/*.cpp) $(wildcard src/crypto/*.cpp)
 ifeq ($(DEBUG)$(GDB),11)
 $(call KERNEL_OBJECT,$(SMALL_IN_GDB_DEBUG_SRCS)): FILE_OPT := -Oz
 endif
@@ -988,6 +988,9 @@ test_gdb: $(GDB_TITLE_XBE) $(HDD_FETCH)
 	$(MAKE) BUILD=$(GDB_BUILD) SELFTEST=0 DEBUG=1 GDB=1 GDB_WAIT=1 $(GDB_BUILD)/bios.bin
 	python3 -I $(ROOT)/tests/gdb_test.py --bios $(GDB_BUILD)/bios.bin --map $(GDB_BUILD)/oxoskrnl.map --title $(GDB_TITLE_BUILD) \
 	    --hdd $(HDD_IMAGE) $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM))
+	# ... and a session in which the title uses up its stack: the double fault stops in gdb.
+	python3 -I $(ROOT)/tests/gdb_test.py --bios $(GDB_BUILD)/bios.bin --map $(GDB_BUILD)/oxoskrnl.map --title $(GDB_TITLE_BUILD) \
+	    --hdd $(HDD_IMAGE) --overflow $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM))
 
 # The GDB debugger as a kernel extension (oxos_gdb.xos, kernel/extensions/oxos_gdb, spec/oxos_internal/51 §3): the release kernel with oxos_gdb.xos enabled
 # on the test disk, its title waiting for gdb at its start; tests/gdb_test.py --extension drives the same session as test_gdb from there, through
@@ -1002,6 +1005,8 @@ test_gdb_extension: $(GDB_TITLE_XBE) $(HDD_FETCH)
 	$(MAKE) -C extensions/oxos_gdb OXOS_OUT=$(SHIPPED_EXTENSIONS_DIR)/oxos_gdb
 	python3 -I $(ROOT)/tests/gdb_test.py --bios $(RELEASE_BUILD)/bios.bin --map $(RELEASE_BUILD)/oxoskrnl.map --title $(GDB_TITLE_BUILD) \
 	    --hdd $(HDD_IMAGE) --extension $(GDB_EXTENSION) --bridge $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM))
+	python3 -I $(ROOT)/tests/gdb_test.py --bios $(RELEASE_BUILD)/bios.bin --map $(RELEASE_BUILD)/oxoskrnl.map --title $(GDB_TITLE_BUILD) \
+	    --hdd $(HDD_IMAGE) --extension $(GDB_EXTENSION) --bridge --overflow $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM))
 
 # The same session over the network (spec/oxos_internal/52): oxos_gdb.xos with transport = network, gdb straight to the console through xemu's NAT port
 # forward to its port 2159; the TCP connection carries on through the quick reboot of vRun.
@@ -1014,6 +1019,8 @@ test_gdb_network: $(GDB_TITLE_XBE) $(HDD_FETCH)
 	$(MAKE) -C extensions/oxos_gdb OXOS_OUT=$(SHIPPED_EXTENSIONS_DIR)/oxos_gdb
 	python3 -I $(ROOT)/tests/gdb_test.py --bios $(RELEASE_BUILD)/bios.bin --map $(RELEASE_BUILD)/oxoskrnl.map --title $(GDB_TITLE_BUILD) \
 	    --hdd $(HDD_IMAGE) --extension $(GDB_EXTENSION) --network $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM))
+	python3 -I $(ROOT)/tests/gdb_test.py --bios $(RELEASE_BUILD)/bios.bin --map $(RELEASE_BUILD)/oxoskrnl.map --title $(GDB_TITLE_BUILD) \
+	    --hdd $(HDD_IMAGE) --extension $(GDB_EXTENSION) --network --overflow $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM))
 
 
 # The boot video player (apps/oxos_boot_video, spec/oxos_internal/38): the kernel starts it before the first title when C:\OXOS\oxos_settings.ini asks.

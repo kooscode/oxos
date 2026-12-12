@@ -3,6 +3,7 @@
 #include <core/core.h>
 #include <diagnostics/diagnostics.h>
 #include <arch/arch.h>
+#include <debugger/debug_port.h>
 
 KPCR KiPcr; // the processor control region (FS:0): outside the namespace, the unit tests' assembly uses it
 
@@ -104,6 +105,11 @@ extern "C" void KiFaultTaskReport(ULONG Kind) {
         post((UCHAR)(KiTss.Eip >> (8 * i)));
     for (int i = 1; i < 4; i++)
         post((UCHAR)(KiTss.Esp >> (8 * i)));
+    // A debugger gets the stop, with the registers the task switch saved (spec/oxos_internal/51 §6.5): a stack that was used up ends here, and gdb
+    // then shows where. Nothing resumes from it: the caller halts whatever the debugger answers.
+    KTRAP_FRAME_XK frame = {KiTss.Edi, KiTss.Esi, KiTss.Ebp, KiTss.Esp, KiTss.Ebx, KiTss.Edx, KiTss.Ecx, KiTss.Eax, Kind, 0, KiTss.Eip, KiTss.Cs,
+                            KiTss.EFlags};
+    debugger::StopOnUnhandledException(&frame);
 }
 
 // --- Descriptor tables and the PCR

@@ -685,6 +685,9 @@ OXOS_IMPORT extern volatile ULONG KeTickCount;
 // The running title's XBE as the kernel loaded it (\\Device\\...), and the launch data page (null when there is none).
 OXOS_IMPORT extern OBJECT_STRING XeImageFileName;
 OXOS_IMPORT extern PVOID LaunchDataPage;
+// What a title reads to see whether a kernel debugger is there (0 and 1: none). A debugger extension sets them to 1 and 0 while its client is
+// attached, and puts them back: the kernel's breakpoint exports (DbgBreakPoint, RtlAssert, RtlRip) break only while KdDebuggerEnabled is set.
+OXOS_IMPORT extern BOOLEAN KdDebuggerEnabled, KdDebuggerNotPresent;
 
 #ifdef __cplusplus
 }

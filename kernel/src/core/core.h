@@ -574,6 +574,8 @@ namespace xk::core {
 extern volatile ULONG LastExceptionVector, LastExceptionCode, LastExceptionEip;
 extern volatile ULONG IrqCounts[16];
 void PrintDebugString(const char *Text, ULONG Length);
+// The exported debugger flags (core/debug.cpp): no debugger there, until a GDB=1 kernel's own stub or a debugger extension has gdb attached.
+XBAPI BOOLEAN KdDebuggerEnabled, KdDebuggerNotPresent;
 } // namespace xk::core
 XBAPI ULONG __cdecl DbgPrint(const char *Format, ...);
 

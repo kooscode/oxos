@@ -337,6 +337,9 @@ All 364 exports of the 4627 retail kernel are implemented.
 - FATX names: every byte from 0x7F up is legal, and `+ , ; =` too (spec stock/04b §1).
 - Known limitation: a named object (an event, a mutant, a semaphore, a timer) whose name ends in a separator (`Name\`) is refused with
   `STATUS_OBJECT_NAME_INVALID`, where the stock kernel creates it. No title is known to make such a name; it gets fixed when one turns up.
+- Known limitation: a title whose import table names a kernel ordinal above 366 gets OXOS's own export of that number (the C library and OXOS's
+  functions for extensions start at 367), where a retail kernel refuses the image with `STATUS_ORDINAL_NOT_FOUND`. Only a build linked for a debug
+  kernel imports such ordinals (374-378 there); none is known to be run on a retail console, and it gets fixed when one turns up.
 - Nothing is refused only because the stock kernel refuses it, and nothing is copied from it that no title or tool can observe. Setting a file time
   outside the years a directory entry holds (2000 to 2127) stores the first or the last time it holds, and the directory attribute asked for a file is
   left out, where the stock kernel answers `STATUS_INVALID_PARAMETER` to both; an allocation size set below a file's length cuts the file to that size,
