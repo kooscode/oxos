@@ -276,6 +276,38 @@ ValidDataLength = DataLength with every entry set, so that after a rename on the
   has ValidDataLength = DataLength on the disk while its handle is still open. xemu (`make test_exfat`): `E:\XkPartly.partly`, built with 100 of its
   3 000 bytes written, reads as 100 bytes and zeros in the kernel, is renamed there, and its entry set on the disk afterwards still says 100 of 3 000.
 
+### 2.0i The boot sector's fields are checked, and volumes past 16 TiB (2026-12-12)
+A boot region whose checksum is right can still hold fields that do not agree: a formatter's bug, or a disk made to harm. The mount used them as they were,
+so the FAT's reads and writes could land in the boot regions or in files. And a volume larger than 16 TiB, which a disk of 18 TB or more gives, mounted
+and lost data: the file system cache (spec/stock/16, the cache) numbered its 4 KB blocks in 32 bits, as the stock kernel does, and 32 bits of 4 KB blocks
+end at 16 TiB. A block past it took the number of the block 16 TiB lower: it was read from there, and two blocks 16 TiB apart shared one cache buffer.
+The folders, the FAT, the bitmap and every partial-sector file transfer go through the cache, so a folder stored past 16 TiB lost its files.
+
+**The mount refuses** (STATUS_UNRECOGNIZED_VOLUME, as for the checks it made already: the shifts, the FAT count, a heap inside the partition and on a 4 KB
+boundary, a valid root cluster) a boot sector that fails one of these, the checks Linux's driver and `fsck.exfat` make:
+
+| Field (§1.1) | Must be |
+|---|---|
+| FileSystemRevision | major version 1 |
+| Bytes 11–63 | zero (a FAT volume's parameters are there: a FAT volume under the name "EXFAT" is not taken for one) |
+| FatOffset | 24 or more: after the main and the backup boot regions |
+| FatLength | at least (ClusterCount + 2) × 4 bytes: an entry for every cluster |
+| ClusterHeapOffset | at least FatOffset + NumberOfFats × FatLength: the heap after the FATs |
+| ClusterCount | at most 0xFFFFFFF5: the values above it are a FAT entry's marks (bad cluster, end of chain) |
+
+**Large volumes:** the cache numbers blocks in 64 bits (its element is 24 bytes, the stock kernel's 20; nothing outside the cache reads it), and the FAT's
+byte offset is 64 bits (a second FAT on a large volume may start past 4 GB). The IDE driver already sent 48-bit sector numbers, and the formatter takes up to
+0xFFFFFFF5 clusters (512 TiB with its 128 KB clusters). No size limit is added: a volume of any size the format allows mounts.
+
+- **Cost:** 264 bytes of resident code (about 160 for the checks and the 64-bit FAT offset, about 100 for the 64-bit block numbers) and 4 bytes of
+  pool per cache page; the pages a title gets are unchanged (16 212).
+- **Tests.** Host (§3): each check, with the field changed alone and the checksum made to match, leaves the volume unmounted; on a 20 TiB disk (sparse), a
+  file whose cluster is past 16 TiB reads and writes a few bytes there and not 16 TiB lower, and a folder given clusters past 16 TiB keeps its file after the
+  disk is put back in. Each failed before the change. xemu (`make test_exfat_large`): `test_exfat`'s run on a 20 TiB disk whose root, folders and files
+  `tests/exfat.py --data-past 16T` puts 16 TiB into the volume, so the dashboard's files and everything the self-tests read and write lie past 16 TiB, at
+  disk sectors past 32 bits, with FAT entries past 4 GB into the FAT; `tests/exfat.py`'s checker reads the volume afterwards (the host's `fsck.exfat` is
+  skipped: a copy of the volume would be larger than a file on ext4 can be).
+
 ## 3. Tests
 - `tests/exfat.py` builds GPT disks with an exFAT volume from host folders (the writer) and checks a volume completely (the checker: boot checksums, entry-set
   checksums, name hashes, FAT chains, the bitmap against every allocation, free count).

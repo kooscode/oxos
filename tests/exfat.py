@@ -23,6 +23,7 @@ Shell:
        [--add /F/dir=HOST ...]                                              also copy a host file or folder in
        [--whole-disk]                                                       exFAT on the whole disk, no partition table
        [--part-start 34]                                                    the partition from sector 34, its FAT at disk sector 2048
+       [--data-past 16T]                                                    the root, folders and files that far into the volume
        (OUT.raw: a sparse raw disk, the added files streamed: for disc images larger than memory)
   exfat.py --check IMG.qcow2                                                check a volume, list problems (IMG may be a raw disk, here and below)
   exfat.py --has IMG.qcow2 'F:\\dir\\x.xbe'                                    is that file there (exit 0)
@@ -228,10 +229,12 @@ class Builder:
             struct.pack_into("<H", out, 2, sum16(out, (2, 3)))
         return bytes(out)
 
-    def write(self, path, reserved=None, raw=False, whole_disk=False, part_start=PART_START):
+    def write(self, path, reserved=None, raw=False, whole_disk=False, part_start=PART_START, data_past=0):
         """whole_disk: exFAT on the whole disk with no partition table (as a PC formats a bare disk), its FAT at
         sector 2048 as mkfs.exfat places it, so the reserved area (1024-2047) is in the unused space before it.
-        part_start: the partition's first sector; below 2048 (Ubuntu's Disks app: 34) the FAT goes to disk sector 2048, as mkfs.exfat aligns it."""
+        part_start: the partition's first sector; below 2048 (Ubuntu's Disks app: 34) the FAT goes to disk sector 2048, as mkfs.exfat aligns it.
+        data_past: the root, the folders and the files start that many bytes into the volume (the bitmap and the up-case table stay at the heap's
+        start), so that everything a driver reads and writes in them is past that offset (16 TiB: past 32 bits of 4 KB blocks)."""
         sectors = self.size // SECTOR
         part_start = 0 if whole_disk else part_start
         last_usable = sectors - 1 if whole_disk else sectors - 34
@@ -262,6 +265,8 @@ class Builder:
         up_cl = alloc((len(up_raw) + cs - 1) // cs)
         chain(bitmap_cl)
         chain(up_cl)
+        if data_past:
+            nxt[0] = max(nxt[0], 2 + (data_past - heap * SECTOR + cs - 1) // cs)
 
         def dir_entries(node):
             n = 3 if node is self.root else 0
@@ -605,7 +610,9 @@ class EXFAT:
                     files[full] = e.size
 
         walk(self.dir_bytes(self.root_cluster, None, False), "/")
-        marked = {c + 2 for c in range(self.count) if self.bitmap[c // 8] >> (c % 8) & 1}
+        # Only the bitmap's non-zero bytes are looked at: a volume of many terabytes has hundreds of millions of bits, nearly all clear.
+        marked = {m.start() * 8 + b + 2 for m in re.finditer(rb"[^\x00]", self.bitmap) for b in range(8)
+                  if self.bitmap[m.start()] >> b & 1 and m.start() * 8 + b < self.count}
         # Full lists for repair tools and the power-cut test, and each cluster's owner; the problem text shows the counts and the first 8 of each.
         self.unowned, self.unmarked, self.owner = sorted(marked - set(owner)), sorted(set(owner) - marked), owner
         if marked != set(owner):
@@ -624,15 +631,18 @@ def fsck_tool():
 
 def fsck_exfat(disk, volume_lba, work):
     """The host's fsck.exfat -n (it reads and repairs nothing) on the exFAT volume that starts at sector volume_lba of the disk image disk (qcow2 or raw):
-    (exit code, output), exit code 0 when it found nothing. None when fsck.exfat or qemu-img is not installed: the caller then skips the check. qemu-img
-    copies the volume out of the image into a sparse file in the folder work, deleted again afterwards; it copies only what the image holds, so a 256 GB
-    volume takes no longer than a small one, and the volume may start at any sector."""
+    (exit code, output), exit code 0 when it found nothing. None when fsck.exfat or qemu-img is not installed, or the volume is 16 TiB or more (its copy
+    would be larger than a file on ext4 can be): the caller then skips the check. qemu-img copies the volume out of the image into a sparse file in the
+    folder work, deleted again afterwards; it copies only what the image holds, so a 256 GB volume takes no longer than a small one, and the volume may
+    start at any sector."""
     fsck = fsck_tool()
     if not fsck:
         return None
     image = open_image(disk)
     boot = image.read(volume_lba * SECTOR, SECTOR)
     length = min(struct.unpack_from("<Q", boot, 72)[0] << boot[108], image.size - volume_lba * SECTOR)  # VolumeLength, in sectors of 1 << BytesPerSectorShift
+    if length >= 16 << 40:  # the copy would be larger than a file can be on ext4 (16 TiB)
+        return None
     source = {"driver": "file", "filename": os.path.abspath(disk)}
     if isinstance(image, Qcow2):
         source = {"driver": "qcow2", "file": source}
@@ -659,7 +669,7 @@ def fsck_errors(output):
     return errors
 
 
-def from_fatx(src, out, size, cluster, extra=(), whole_disk=False, part_start=PART_START):
+def from_fatx(src, out, size, cluster, extra=(), whole_disk=False, part_start=PART_START, data_past=0):
     """OUT ending in .raw: a sparse raw disk, with the --add files read while it is written (no size limit from
     memory; qemu-img convert -O qcow2 makes a qcow2 of it)."""
     import fatx
@@ -683,7 +693,7 @@ def from_fatx(src, out, size, cluster, extra=(), whole_disk=False, part_start=PA
             b.add_tree(dest, host, lazy=raw)
         else:
             b.add(dest, HostFile(host) if raw else open(host, "rb").read())
-    b.write(out, disk.read(0, 0x400 * SECTOR), raw=raw, whole_disk=whole_disk, part_start=part_start)
+    b.write(out, disk.read(0, 0x400 * SECTOR), raw=raw, whole_disk=whole_disk, part_start=part_start, data_past=data_past)
 
 
 if __name__ == "__main__":
@@ -695,7 +705,7 @@ if __name__ == "__main__":
         opts = dict(pairs)
         extra = [tuple(v.split("=", 1)) for k, v in pairs if k == "--add"]
         from_fatx(a[1], a[2], parse_size(opts.get("--size", "2T")), parse_size(opts.get("--cluster", "128K")), extra, whole_disk=whole,
-                  part_start=int(opts.get("--part-start", PART_START)))
+                  part_start=int(opts.get("--part-start", PART_START)), data_past=parse_size(opts.get("--data-past", "0")))
         print(f"{a[2]}: written")
     elif a[:1] == ["--check"]:
         v = EXFAT(open_image(a[1]))

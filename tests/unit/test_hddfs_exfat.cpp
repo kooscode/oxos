@@ -68,11 +68,17 @@ class HddfsExfat : public testing::Test {
   protected:
     static constexpr uint64_t DISK_SECTORS = 1ull << 21; // 1 GiB: the smallest disk the formatter takes
 
+    // The disk's size in sectors: DISK_SECTORS, or a larger disk for a fixture that needs one (the disk is sparse: it costs what is written).
+    virtual uint64_t CountDiskSectors() const {
+        return DISK_SECTORS;
+    }
+
     void SetUp() override {
+        Disk = host::DiskImage(CountDiskSectors());
         std::vector<UCHAR> scratch(DISK_FORMAT_SCRATCH);
         DISK_FORMAT_IO io = {&Disk, WriteSectors, ReadSectors};
         DISK_FORMAT_RESULT result = {};
-        ASSERT_EQ(storage::FormatDiskEXFAT(DISK_SECTORS, 0x4F584F53, filesystems::EXFATTimestamp(2026, 12, 10, 12, 0, 0), nullptr, &io, scratch.data(),
+        ASSERT_EQ(storage::FormatDiskEXFAT(CountDiskSectors(), 0x4F584F53, filesystems::EXFATTimestamp(2026, 12, 10, 12, 0, 0), nullptr, &io, scratch.data(),
                                            &result),
                   STATUS_SUCCESS);
         Volume = {&Disk, result.PartitionStart, result.PartitionSectors, true};
@@ -170,6 +176,41 @@ class HddfsExfat : public testing::Test {
 
     bool IsMarkedDirty() {
         return ReadBootSector()[106] & 2;
+    }
+
+    // Takes the disk out, lets Change alter the volume's main boot sector, writes its region's checksum to match (the sum of the first 11 sectors without
+    // the flags and the percentage in use, repeated through sector 11) and puts the disk back in.
+    void ChangeBootSector(const std::function<void(uint8_t *boot)> &change) {
+        EXPECT_EQ(host::EjectDisk(), 0u) << "a file was left open";
+        uint64_t at = Volume.StartSector * host::DISK_SECTOR_SIZE;
+        std::vector<uint8_t> region = Disk.Bytes(at, 12 * host::DISK_SECTOR_SIZE);
+        change(region.data());
+        uint32_t sum = 0;
+        for (size_t i = 0; i < 11 * host::DISK_SECTOR_SIZE; i++) {
+            if (i != 106 && i != 107 && i != 112)
+                sum = ((sum >> 1) | (sum << 31)) + region[i];
+        }
+        for (size_t i = 11 * host::DISK_SECTOR_SIZE; i < region.size(); i += 4)
+            memcpy(&region[i], &sum, sizeof(sum));
+        Disk.Write(at, region.data(), region.size());
+        host::InsertEXFATDisk(&Disk, Volume.StartSector, Volume.Sectors);
+    }
+
+    // The volume was not mounted: a file on it cannot be opened, and nothing was read or written outside it.
+    void ExpectNotMounted() {
+        HANDLE file;
+        NTSTATUS status = CreateFile(E + "\\a.bin", FILE_OPEN, &file);
+        if (NT_SUCCESS(status))
+            NtClose(file);
+        EXPECT_EQ(status, STATUS_UNRECOGNIZED_VOLUME);
+        EXPECT_TRUE(host::ListRefusedDiskRequests().empty()) << "a request reached outside the volume";
+    }
+
+    // Marks Cluster in use in the allocation bitmap on the disk (the disk out of the drive).
+    void MarkInBitmap(uint32_t cluster) {
+        uint64_t at = Geometry.BitmapOffset + (cluster - 2) / 8;
+        uint8_t byte = Disk.Bytes(at, 1)[0] | (uint8_t)(1 << ((cluster - 2) & 7));
+        Disk.Write(at, &byte, 1);
     }
 
     // An orderly power-off or restart, as the kernel makes it (hardware/chipset/smbus.cpp, not built here): it writes the sector the driver hands it.
@@ -884,6 +925,144 @@ TEST_F(HddfsExfat, OverwriteBadLength) {
     // Until 2026-12-10: chain values are written over the allocation bitmap (the cluster after the FAT) and the first 100 bytes of the up-case table after it.
     EXPECT_EQ(!stray.empty(), TODAY_DAMAGED_SET_WRITES_ASTRAY) << stray;
     EXPECT_TRUE(host::ListRefusedDiskRequests().empty()) << "a request reached outside the volume";
+}
+
+// --- Boot sectors whose checksum is right but whose fields do not agree (a formatter's bug, a hostile disk): the volume is not mounted, since its "FAT"
+// would be read from and written into other places (the boot regions, the clusters of files). The boot sector's fields: FatOffset at 80, FatLength at 84,
+// ClusterHeapOffset at 88 (all in sectors), FileSystemRevision at 104 (minor, major), MustBeZero at 11 to 63.
+
+// The boot sector written again as it was, its checksum made again: the volume mounts (ChangeBootSector's own check).
+TEST_F(HddfsExfat, BootRewritten) {
+    MakeFile(E + "\\a.bin", MakePatternData(Cluster, 1));
+    ChangeBootSector([](uint8_t *) {});
+    ExpectFileHolds(E + "\\a.bin", MakePatternData(Cluster, 1));
+}
+
+// A FAT too short for the clusters it describes: entries past its end would be in the sectors before the heap, or in the heap.
+TEST_F(HddfsExfat, BootFatTooShort) {
+    ChangeBootSector([](uint8_t *boot) {
+        uint32_t fatLength = 1;
+        memcpy(boot + 84, &fatLength, sizeof(fatLength));
+    });
+    ExpectNotMounted();
+}
+
+// A FAT inside the boot regions (sectors 0 to 23): its entries would be the backup boot region's bytes.
+TEST_F(HddfsExfat, BootFatTooEarly) {
+    ChangeBootSector([](uint8_t *boot) {
+        uint32_t fatOffset = 16;
+        memcpy(boot + 80, &fatOffset, sizeof(fatOffset));
+    });
+    ExpectNotMounted();
+}
+
+// A cluster heap that starts inside the FAT: the last FAT entries would be the first clusters' bytes. The heap's first clusters (the bitmap, the up-case
+// table, the root) are moved down with it, so that only the overlap is wrong.
+TEST_F(HddfsExfat, BootHeapInFat) {
+    uint32_t fatOffset, fatLength, heap;
+    std::vector<uint8_t> boot = ReadBootSector();
+    memcpy(&fatOffset, &boot[80], sizeof(fatOffset));
+    memcpy(&fatLength, &boot[84], sizeof(fatLength));
+    memcpy(&heap, &boot[88], sizeof(heap));
+    uint32_t moved = fatOffset + fatLength - 8; // 4 KB into the FAT's end, still on a 4 KB boundary
+    ChangeBootSector([&](uint8_t *boot) {
+        memcpy(boot + 88, &moved, sizeof(moved));
+        std::vector<uint8_t> first = Disk.Bytes(Geometry.HeapOffset, 8 * Cluster);
+        Disk.Write(Geometry.HeapOffset - (uint64_t)(heap - moved) * host::DISK_SECTOR_SIZE, first.data(), first.size());
+    });
+    ExpectNotMounted();
+}
+
+// Bytes 11 to 63 hold something (a FAT volume's BIOS parameter block under an "EXFAT" name): not an exFAT boot sector.
+TEST_F(HddfsExfat, BootNotZeroed) {
+    ChangeBootSector([](uint8_t *boot) {
+        boot[11] = 0x00;
+        boot[12] = 0x02; // 512 bytes per sector, as a FAT volume says it
+    });
+    ExpectNotMounted();
+}
+
+// A file system revision 2.x: a later layout this driver does not know.
+TEST_F(HddfsExfat, BootRevisionTwo) {
+    ChangeBootSector([](uint8_t *boot) {
+        boot[105] = 2;
+    });
+    ExpectNotMounted();
+}
+
+// --- Volumes larger than 16 TiB: the file cache numbers the 4 KB blocks of a device, and 32 bits of them end at 16 TiB
+
+// A disk of 20 TiB (sparse: it costs what is written), formatted by the kernel's formatter: 128 KB clusters, the cluster heap to the disk's end.
+class HddfsExfatLarge : public HddfsExfat {
+  protected:
+    static constexpr uint64_t TIB = 1ull << 40;
+
+    uint64_t CountDiskSectors() const override {
+        return 20 * TIB / host::DISK_SECTOR_SIZE;
+    }
+
+    // The first cluster that starts 16 TiB or more into the volume.
+    uint32_t FindFirstClusterPast16TiB() const {
+        return 2 + (uint32_t)((Geometry.VolumeOffset + 16 * TIB - Geometry.HeapOffset + Cluster - 1) / Cluster);
+    }
+
+    // A cluster past 16 TiB whose twin 16 TiB lower (where a block number cut to 32 bits leads) is a free cluster near the heap's start.
+    uint32_t FindClusterWithFreeTwin() const {
+        return 2 + 4096 + (uint32_t)(16 * TIB / Cluster); // the bitmap, the up-case table and the root are the heap's first 170 or so
+    }
+};
+
+// A file whose cluster is 16 TiB into the volume: a read and a write of a few bytes (through the cache: whole sectors go straight to the disk) reach that
+// cluster, not the one 16 TiB lower.
+TEST_F(HddfsExfatLarge, FilePast16TiB) {
+    std::vector<UCHAR> high = MakePatternData(Cluster, 2), low = MakePatternData(Cluster, 3), piece = MakePatternData(50, 4);
+    MakeFile(E + "\\high.bin", MakePatternData(Cluster, 1));
+    uint32_t far = FindClusterWithFreeTwin();
+    uint64_t farAt = Geometry.ClusterOffset(far), lowAt = farAt - 16 * TIB;
+    ASSERT_GE(farAt - Geometry.VolumeOffset, 16 * TIB);
+    ChangeEntrySet("\\E\\high.bin", [&](uint8_t *set) {
+        SetAllocation(set, far, Cluster, true);
+        MarkInBitmap(far);
+        Disk.Write(farAt, high.data(), high.size());
+        Disk.Write(lowAt, low.data(), low.size());
+    });
+    HANDLE file;
+    ASSERT_EQ(CreateFile(E + "\\high.bin", FILE_OPEN, &file), STATUS_SUCCESS);
+    std::vector<UCHAR> read;
+    EXPECT_EQ(ReadFile(file, 10, 100, &read), STATUS_SUCCESS);
+    EXPECT_TRUE(read == std::vector<UCHAR>(high.begin() + 10, high.begin() + 110)) << "the bytes read are not the file's";
+    EXPECT_EQ(WriteFile(file, 7, piece), STATUS_SUCCESS);
+    NtClose(file);
+    EXPECT_EQ(host::EjectDisk(), 0u);
+    std::copy(piece.begin(), piece.end(), high.begin() + 7);
+    EXPECT_TRUE(Disk.Bytes(farAt, Cluster) == high) << "the file's cluster does not hold what was written";
+    EXPECT_TRUE(Disk.Bytes(lowAt, Cluster) == low) << "the cluster 16 TiB lower was written";
+}
+
+// With every cluster below 16 TiB in use, a new folder and a file in it are given clusters past it: after the disk is put back in, the folder still lists
+// the file and the file reads back (a folder's entries always go through the cache).
+TEST_F(HddfsExfatLarge, FolderPast16TiB) {
+    uint32_t far = FindFirstClusterPast16TiB();
+    EXPECT_EQ(host::EjectDisk(), 0u);
+    std::vector<uint8_t> used((far - 2) / 8, 0xFF);
+    Disk.Write(Geometry.BitmapOffset, used.data(), used.size());
+    for (uint32_t cluster = 2 + (far - 2) / 8 * 8; cluster < far; cluster++)
+        MarkInBitmap(cluster);
+    std::vector<uint8_t> boot = Disk.Bytes(Geometry.VolumeOffset, 12 * host::DISK_SECTOR_SIZE);
+    host::InsertEXFATDisk(&Disk, Volume.StartSector, Volume.Sectors);
+    std::vector<UCHAR> data = MakePatternData(1000, 5);
+    MakeFolder(E + "\\folder");
+    MakeFile(E + "\\folder\\a.bin", data);
+    EXPECT_EQ(host::EjectDisk(), 0u);
+    host::VolumeCheck check = Volume.Check(Disk);
+    ASSERT_EQ(check.Files.count("\\E\\folder"), 1u);
+    EXPECT_GE(check.Files["\\E\\folder"].Clusters.at(0), far);
+    EXPECT_EQ(check.Files.count("\\E\\folder\\a.bin"), 1u) << "the folder does not list the file";
+    std::vector<uint8_t> bootAfter = Disk.Bytes(Geometry.VolumeOffset, 12 * host::DISK_SECTOR_SIZE);
+    bootAfter[106] = boot[106]; // the volume flags (dirty) change with use
+    EXPECT_TRUE(bootAfter == boot) << "the boot region was written";
+    host::InsertEXFATDisk(&Disk, Volume.StartSector, Volume.Sectors);
+    ExpectFileHolds(E + "\\folder\\a.bin", data);
 }
 
 // --- The volume check itself: each kind of finding, made by changing a clean volume's bytes with the disk out of the drive

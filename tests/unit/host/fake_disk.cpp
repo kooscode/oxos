@@ -303,6 +303,8 @@ uint32_t EjectDisk() {
         IoDeleteDevice(device);
         device = nullptr;
     }
+    // And the blocks a mount read before it gave up (a boot sector it refused): no volume holds their key, and the next disk must not find them.
+    FscInvalidateIdleBlocks();
     if (storage::EXFATVolumeDevice)
         IoDeleteDevice(storage::EXFATVolumeDevice);
     if (filesystems::EXFATDisk)

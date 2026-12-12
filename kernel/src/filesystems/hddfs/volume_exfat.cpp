@@ -348,6 +348,16 @@ static NTSTATUS EXFATMountDisk(HDDFS_VOLUME *v) {
     UCHAR fats = b[110];
     if (!count || (fats != 1 && fats != 2) || bias + ((ULONGLONG)heap << 9) + ((ULONGLONG)count << clusterShift) > (ULONGLONG)v->PartitionLength)
         return STATUS_UNRECOGNIZED_VOLUME;
+    // The fields must agree, as Linux's driver and fsck.exfat check them: a checksum that is right over wrong fields (a formatter's bug, a hostile disk)
+    // would put the FAT's reads and writes into the boot regions or into files. Revision 1.x; bytes 11-63 zero (a FAT volume's parameters are there); the
+    // FAT after the two boot regions, long enough for every cluster (128 entries a sector), and the heap after the one or two FATs; no more clusters than a
+    // FAT entry can name. In 32 bits, exactly: the count is checked first, and a heap before the FAT fails before the subtraction.
+    bool zeroed = true;
+    for (ULONG i = 11; i < 64; i++)
+        zeroed = zeroed && !b[i];
+    if (b[105] != 1 || !zeroed || count > 0xFFFFFFF5 || fatOffset < 24 || fatLength <= (count + 1) >> 7 || heap < fatOffset ||
+        ((heap - fatOffset) >> (fats - 1)) < fatLength)
+        return STATUS_UNRECOGNIZED_VOLUME;
     // Clusters are read and written in the cache's 4 KB blocks: the heap must start on one.
     if ((bias + (heap << 9)) & (HDDFS_BLOCK_SIZE - 1)) {
         XK_SERIAL("exfat: cluster heap at %#lx bytes into the device is not on a 4 KB boundary: not mounted\n", bias + (heap << 9));
@@ -356,7 +366,7 @@ static NTSTATUS EXFATMountDisk(HDDFS_VOLUME *v) {
     x->ClusterShift = clusterShift;
     x->BytesPerCluster = 1u << clusterShift;
     x->ClusterCount = count;
-    x->FatByteOffset = bias + ((fatOffset + (fats == 2 && (flags & 1) ? fatLength : 0)) << 9);
+    x->FatByteOffset = bias + (((LONGLONG)fatOffset + (fats == 2 && (flags & 1) ? fatLength : 0)) << 9);
     x->HeapByteOffset = bias + ((LONGLONG)heap << 9);
     x->Serial = serial;
     v->ClusterShift = clusterShift;

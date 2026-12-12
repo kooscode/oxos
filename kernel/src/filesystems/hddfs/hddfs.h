@@ -153,7 +153,7 @@ struct HDDFS_VOLUME {
     BOOLEAN Dismounted;
     ULONG BytesPerCluster;
     ULONG NumberOfClusters; // data clusters are numbered FirstClusterNumber..FirstClusterNumber+NumberOfClusters-1
-    ULONG FatByteOffset;
+    LONGLONG FatByteOffset; // 64 bits: an exFAT volume's second FAT may start past 4 GB
     LONGLONG DataByteOffset;
     ULONG SerialNumber;
     HDDFS_FCB RootFcb;
@@ -276,8 +276,8 @@ extern const HDDFS_FORMAT FATXFormat;
 struct EXFAT_DISK {
     BOOLEAN Mounted;
     UCHAR ClusterShift;
-    ULONG BytesPerCluster, ClusterCount, FatByteOffset, Serial;
-    LONGLONG HeapByteOffset, BitmapByteOffset;
+    ULONG BytesPerCluster, ClusterCount, Serial;
+    LONGLONG FatByteOffset, HeapByteOffset, BitmapByteOffset;
     HDDFS_ALLOC Alloc;
     USHORT Upcase[256];
     HDDFS_FCB Root; // the volume's root directory (it has no entry set)

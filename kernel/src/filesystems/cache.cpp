@@ -1,6 +1,7 @@
 // File system cache (spec/stock/16 §Fsc): one pool of 4 KB buffers shared by FATX, XDVDFS and UDF, in the reference's structure. Each buffer is a page of
-// system memory counted as file-cache pages (MmQueryStatistics), mapped read-only except while a caller writes it, described by a 20-byte element; the elements
-// form one most-recently- used list. 16 pages at boot; FscSetCacheSize changes it (the dashboard asks for 256).
+// system memory counted as file-cache pages (MmQueryStatistics), mapped read-only except while a caller writes it, described by a 24-byte element (the
+// reference's 20 with a 64-bit block number: 32 bits of 4 KB blocks end at 16 TiB, and a larger disk's blocks past it took the numbers of those 16 TiB
+// lower); the elements form one most-recently-used list. 16 pages at boot; FscSetCacheSize changes it (the dashboard asks for 256).
 #include <filesystems/filesystems.h>
 #include <io/io.h>
 #include <core/core.h>
@@ -14,12 +15,12 @@ constexpr NTSTATUS STATUS_NO_MEMORY = (NTSTATUS)0xC0000017;
 // CacheBuffer: page VA, the low byte = number of mappings, plus these flags.
 constexpr ULONG FSC_READ_IN_PROGRESS = 0x100, FSC_READ_WAITERS = 0x200, FSC_DISCARDING = 0x400;
 struct FSC_ELEMENT {
-    ULONG BlockNumber;                 // byte offset >> 12 on the extension's device
+    ULONGLONG BlockNumber;             // byte offset >> 12 on the extension's device
     FSCACHE_EXTENSION *CacheExtension; // nullptr = empty
     ULONG CacheBuffer;                 // see the flags above
     LIST_ENTRY ListEntry;              // head = least recently used, empty elements first
 };
-static_assert(sizeof(FSC_ELEMENT) == 0x14);
+static_assert(sizeof(FSC_ELEMENT) == 0x18);
 
 static FSC_ELEMENT *CacheElementArray; // one element per cache page
 static ULONG CachePages;
@@ -92,7 +93,7 @@ static void MoveToCacheTail(FSC_ELEMENT *e) {
 }
 
 // Most recently used first; the walk stops at the first empty element.
-static FSC_ELEMENT *LookUpCacheBlock(FSCACHE_EXTENSION *ext, ULONG block) {
+static FSC_ELEMENT *LookUpCacheBlock(FSCACHE_EXTENSION *ext, ULONGLONG block) {
     for (PLIST_ENTRY l = CacheLruList.Blink; l != &CacheLruList; l = l->Blink) {
         auto e = CONTAINING_RECORD(l, FSC_ELEMENT, ListEntry);
         if (!e->CacheExtension)
@@ -129,7 +130,7 @@ static NTSTATUS CacheDeviceIo(FSCACHE_EXTENSION *ext, UCHAR major, LONGLONG offs
 }
 
 NTSTATUS MapCacheBuffer(FSCACHE_EXTENSION *ext, LONGLONG offset, BOOLEAN writable, PVOID *buffer) {
-    ULONG block = (ULONG)(offset >> PAGE_SHIFT);
+    ULONGLONG block = (ULONGLONG)offset >> PAGE_SHIFT;
     Lock();
     for (;;) {
         FSC_ELEMENT *e = LookUpCacheBlock(ext, block);
@@ -184,7 +185,7 @@ NTSTATUS MapCacheBuffer(FSCACHE_EXTENSION *ext, LONGLONG offset, BOOLEAN writabl
 
 // A buffer for a block that will be written whole: no read, filled with 0xFF, writable.
 NTSTATUS MapEmptyCacheBuffer(FSCACHE_EXTENSION *ext, LONGLONG offset, PVOID *buffer) {
-    ULONG block = (ULONG)(offset >> PAGE_SHIFT);
+    ULONGLONG block = (ULONGLONG)offset >> PAGE_SHIFT;
     Lock();
     FSC_ELEMENT *e = LookUpCacheBlock(ext, block);
     if (e && (e->CacheBuffer & FSC_READ_IN_PROGRESS)) {
@@ -251,7 +252,7 @@ NTSTATUS WriteCacheBuffer(FSCACHE_EXTENSION *ext, LONGLONG offset, ULONG length,
 }
 
 // Unmapped blocks of the extension in [firstBlock, lastBlock] become empty; mapped ones stay.
-static void InvalidateCacheBlocks(FSCACHE_EXTENSION *ext, ULONG firstBlock, ULONG lastBlock) {
+static void InvalidateCacheBlocks(FSCACHE_EXTENSION *ext, ULONGLONG firstBlock, ULONGLONG lastBlock) {
     Lock();
     for (PLIST_ENTRY l = CacheLruList.Blink, prev; l != &CacheLruList; l = prev) {
         prev = l->Blink;
@@ -270,12 +271,12 @@ static void InvalidateCacheBlocks(FSCACHE_EXTENSION *ext, ULONG firstBlock, ULON
 }
 
 void InvalidateCacheDevice(FSCACHE_EXTENSION *ext) {
-    InvalidateCacheBlocks(ext, 0, 0xFFFFFFFF);
+    InvalidateCacheBlocks(ext, 0, ~0ull);
 }
 
 void InvalidateCacheRange(FSCACHE_EXTENSION *ext, LONGLONG offset, ULONG length) {
     if (length)
-        InvalidateCacheBlocks(ext, (ULONG)(offset >> PAGE_SHIFT), (ULONG)((offset + length - 1) >> PAGE_SHIFT));
+        InvalidateCacheBlocks(ext, (ULONGLONG)offset >> PAGE_SHIFT, (ULONGLONG)(offset + length - 1) >> PAGE_SHIFT);
 }
 
 // Cached read into a caller's buffer (XDVDFS, UDF). As the reference: a read whose offset and buffer meet the device's alignment goes straight to the device

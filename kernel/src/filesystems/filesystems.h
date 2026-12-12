@@ -10,9 +10,10 @@ struct FSCACHE_EXTENSION {
     ULONG SectorSize;
 };
 
-// The cache size (titles' exports).
+// The cache size, and every idle block emptied (titles' exports).
 XBAPI ULONG NTAPI FscGetCacheSize();
 XBAPI NTSTATUS NTAPI FscSetCacheSize(ULONG NumberOfCachePages);
+XBAPI void NTAPI FscInvalidateIdleBlocks();
 
 struct OXOS_SECTOR_RUN; // oxos_sdk.h
 

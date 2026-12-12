@@ -69,6 +69,12 @@ static ULONG FreeClusters(HANDLE h) {
     return size[2];
 }
 
+// The exFAT disk's free clusters as the driver counts them. What FileFsSizeInformation reports for E: stops at 2 TB (EXFATVolumeSize), so on a larger volume
+// (test_exfat_large's 20 TiB disk) its free count does not move as clusters are allocated and freed.
+static ULONG EXFATFreeClusters() {
+    return filesystems::EXFATDisk ? filesystems::EXFATDisk->Alloc.FreeClusters : 0;
+}
+
 static void EXFATFormatTest(PUCHAR buf);
 static void EXFATCrossFolderTest(PUCHAR buf);
 static void EXFATLengthTest(PUCHAR buf);
@@ -427,7 +433,7 @@ static void EXFATLengthTest(PUCHAR buf) {
     IO_STATUS_BLOCK iosb;
     const ULONG cluster = 16 * 1024, grown = 3 * cluster + 100;
     bool ok = Open(&hv, "\\Device\\Harddisk0\\Partition1\\", GENERIC_READ, FILE_OPEN, FILE_DIRECTORY_FILE) == 0;
-    ULONG before = ok ? FreeClusters(hv) : 0;
+    ULONG before = EXFATFreeClusters();
     ok &= Open(&h, "\\Device\\Harddisk0\\Partition1\\XkStale.stale", GENERIC_READ | GENERIC_WRITE, FILE_OPEN, FILE_NON_DIRECTORY_FILE) == 0;
     if (ok) {
         for (ULONG i = 0; i < grown; i++)
@@ -435,7 +441,7 @@ static void EXFATLengthTest(PUCHAR buf) {
         LARGE_INTEGER at = {};
         ok = NT_SUCCESS(NtWriteFile(h, nullptr, nullptr, nullptr, &iosb, buf, grown, &at)) && iosb.Information == grown;
         // The file now spans 4 clusters: 3 more than before. A driver that follows the stale chain takes only 1.
-        ok &= FreeClusters(hv) + 3 == before;
+        ok &= EXFATFreeClusters() + 3 == before;
         memset(buf + grown, 0, grown);
         ok &= NT_SUCCESS(NtReadFile(h, nullptr, nullptr, nullptr, &iosb, buf + grown, grown, &at)) && iosb.Information == grown && memcmp(buf,
               buf + grown, grown) == 0;
@@ -444,7 +450,7 @@ static void EXFATLengthTest(PUCHAR buf) {
     KiTestEXFATStaleOk = ok;
 
     // Created with a 256 KB allocation size, then 100 bytes written; an allocation-only change asks for 512 KB.
-    before = FreeClusters(hv);
+    before = EXFATFreeClusters();
     OBJECT_STRING s;
     RtlInitAnsiString(&s, "\\Device\\Harddisk0\\Partition1\\XkPre.bin");
     OBJECT_ATTRIBUTES a = {nullptr, &s, OBJ_CASE_INSENSITIVE};
@@ -453,13 +459,13 @@ static void EXFATLengthTest(PUCHAR buf) {
     ok = NT_SUCCESS(NtCreateFile(&h, GENERIC_WRITE | SYNCHRONIZE, &a, &iosb, &allocation, 0, 0, FILE_OVERWRITE_IF,
                                  FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT));
     if (ok) {
-        ok = FreeClusters(hv) == before; // nothing allocated yet
+        ok = EXFATFreeClusters() == before; // nothing allocated yet
         memset(buf, 'p', 100);
         ok &= NT_SUCCESS(NtWriteFile(h, nullptr, nullptr, nullptr, &iosb, buf, 100, nullptr));
         LARGE_INTEGER more;
         more.QuadPart = 512 * 1024;
         ok &= NT_SUCCESS(NtSetInformationFile(h, &iosb, &more, sizeof(more), FileAllocationInformation));
-        ok &= FreeClusters(hv) + 1 == before;
+        ok &= EXFATFreeClusters() + 1 == before;
         NtClose(h);
     }
     KiTestEXFATPreallocOk = ok;
@@ -511,7 +517,7 @@ static void EXFATLargeFileTest(PUCHAR buf) {
     IO_STATUS_BLOCK iosb;
     if (Open(&hv, "\\Device\\Harddisk0\\Partition1\\", GENERIC_READ, FILE_OPEN, FILE_DIRECTORY_FILE) != 0)
         return;
-    ULONG before = FreeClusters(hv);
+    ULONG before = EXFATFreeClusters();
     bool ok = Open(&h, "\\Device\\Harddisk0\\Partition1\\XkLarge.bin", GENERIC_READ | GENERIC_WRITE, FILE_OVERWRITE_IF, FILE_NON_DIRECTORY_FILE) == 0;
     if (ok) {
         PUCHAR check = buf + 0x10000;
@@ -528,12 +534,12 @@ static void EXFATLargeFileTest(PUCHAR buf) {
         ok &= NT_SUCCESS(NtReadFile(h, nullptr, nullptr, nullptr, &iosb, check, pastLength, &at)) && memcmp(buf, check, pastLength) == 0;
         ULONGLONG allocation, size;
         ok &= StandardSizes(h, &allocation, &size) && size == grown && allocation == grown; // the length, as the stock kernel reports a FATX file's
-        ok &= FreeClusters(hv) + (grown + cluster - 1) / cluster == before;
+        ok &= EXFATFreeClusters() + (grown + cluster - 1) / cluster == before;
         LARGE_INTEGER end;
         end.QuadPart = (LONGLONG)shrunk;
         ok &= NT_SUCCESS(NtSetInformationFile(h, &iosb, &end, sizeof(end), FileEndOfFileInformation));
         ok &= StandardSizes(h, &allocation, &size) && size == shrunk;
-        ok &= FreeClusters(hv) + (shrunk + cluster - 1) / cluster == before;
+        ok &= EXFATFreeClusters() + (shrunk + cluster - 1) / cluster == before;
         NtClose(h);
     }
     ok &= Open(&h, "\\Device\\Harddisk0\\Partition1\\XkLarge.bin", GENERIC_WRITE, FILE_OPEN, FILE_NON_DIRECTORY_FILE) == 0;

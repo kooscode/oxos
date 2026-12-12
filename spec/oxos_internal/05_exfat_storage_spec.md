@@ -146,8 +146,8 @@ Every virtual partition shares the one exFAT volume, so each reports its own siz
 
 - **Why the cap on E: and C::** games and the stock dashboard look at these and were only ever tested with a few GB; free space kept in 32-bit variables wraps
   around. At 2 TB, counts in 16 KB blocks or clusters (128 M) still fit in 31 bits; code that counts bytes in 32 bits wraps at 4 GB, which only a cap below 4 GB
-  would avoid. The cap is a setting: the compatibility pass (plan phase 6) runs the stock dashboard and the test games with E: reporting large values, and the
-  cap is lowered if any of them needs it.
+  would avoid. The cap is fixed in the driver (a constant in `EXFATVolumeSize`, `volume_exfat.cpp`), not a setting; it is lowered there if a title or the
+  stock dashboard is found to need a lower one.
 - **Why X/Y/Z stay at retail size:** a title sizes the FATX allocation table it writes from the partition size it is given (§5); a 2 TB cache drive would mean
   about 512 MB of table writes, and titles expect a 750 MB cache.
 - **Why no cap on F::** titles never use it; dashboards and homebrew that do already handle large disks.

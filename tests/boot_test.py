@@ -314,9 +314,10 @@ def lba48_kernel_checks(mon, q):
 
 def lba48_disk_checks(copy, original):
     """After xemu exits: each pattern sits at exactly LBA * 512 in the image, and nothing landed near the start of
-    the disk (a 28-bit command for sector 0x10000000 would wrap to sector 0)."""
+    the disk (a 28-bit command for sector 0x10000000 would wrap to sector 0). Not on an exFAT disk: the self-test leaves it alone (its writes would land in
+    the volume), as idex_checks takes it apart."""
     sectors = copy.size // 512
-    if sectors < 0x20001000:
+    if sectors < 0x20001000 or is_exfat_disk(original):
         return {}
     writes = lba48_writes(sectors)
     placed = True
@@ -1375,7 +1376,7 @@ def fsck_checks(path, volume, what):
     check, and a [SKIP] line, when fsck.exfat or qemu-img is not installed."""
     result = exfat.fsck_exfat(path, volume.lba, os.path.dirname(path))
     if result is None:
-        print("  [SKIP] fsck.exfat (or qemu-img) is not installed")
+        print("  [SKIP] fsck.exfat: not installed (or qemu-img), or the volume is too large for the host to copy it out (16 TiB)")
         return {}
     if result[0]:
         print("  (fsck.exfat: " + "; ".join(result[1].splitlines()[-6:]) + ")")

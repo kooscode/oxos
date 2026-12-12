@@ -516,15 +516,18 @@ test_lba48: $(BUILD)/bios.bin $(TEST_TITLE).xbe $(LBA48_HDD)
 # fill (100 of its 3 000 bytes written). The disk is built again when tests/exfat.py or this file changes.
 EXFAT_STATE := $(ROOT)/xemu_state/oxos_xemu_exfat
 EXFAT_HDD   := $(EXFAT_STATE)/hdd.qcow2
+# The files with built-in defects, made in the folder $(1), and tests/exfat.py's options that add them to E: (test_exfat and test_exfat_large).
+define MAKE_EXFAT_TEST_FILES
+	mkdir -p $(1)
+	printf 'stale FAT tail test' > $(1)/stale.bin
+	mkdir -p $(1)/torn && printf 'torn entry set test' > $(1)/torn/stuck.torn
+	mkdir -p $(1)/torn_kept && printf 'torn entry set test' > $(1)/torn_kept/kept.torn
+	head -c 3000 /dev/zero | tr '\0' u > $(1)/partly.bin
+endef
+EXFAT_TEST_FILES = --add /E/XkStale.stale=$(1)/stale.bin --add /E/XkTorn=$(1)/torn --add /E/XkPartly.partly=$(1)/partly.bin --add /E/XkTornKept=$(1)/torn_kept
 $(EXFAT_HDD): $(HDD_FETCH) $(ROOT)/tests/exfat.py Makefile
-	mkdir -p $(EXFAT_STATE)
-	printf 'stale FAT tail test' > $(EXFAT_STATE)/stale.bin
-	mkdir -p $(EXFAT_STATE)/torn && printf 'torn entry set test' > $(EXFAT_STATE)/torn/stuck.torn
-	mkdir -p $(EXFAT_STATE)/torn_kept && printf 'torn entry set test' > $(EXFAT_STATE)/torn_kept/kept.torn
-	head -c 3000 /dev/zero | tr '\0' u > $(EXFAT_STATE)/partly.bin
-	python3 -I $(ROOT)/tests/exfat.py --from-fatx $(HDD_IMAGE) $@ --size 256G --cluster 16K --part-start 34 \
-	    --add /E/XkStale.stale=$(EXFAT_STATE)/stale.bin --add /E/XkTorn=$(EXFAT_STATE)/torn --add /E/XkPartly.partly=$(EXFAT_STATE)/partly.bin \
-	    --add /E/XkTornKept=$(EXFAT_STATE)/torn_kept
+	$(call MAKE_EXFAT_TEST_FILES,$(EXFAT_STATE))
+	python3 -I $(ROOT)/tests/exfat.py --from-fatx $(HDD_IMAGE) $@ --size 256G --cluster 16K --part-start 34 $(call EXFAT_TEST_FILES,$(EXFAT_STATE))
 # Then a cold boot of the disk the first run left, with the release kernel (no self-tests to format X: again): the title finds X:'s format from the first
 # boot, kept in C:\OXOS\cache\oxos_cache_partitions.cache (spec/oxos_internal/05 §5).
 test_exfat: $(BUILD)/bios.bin $(TEST_TITLE).xbe $(EXFAT_HDD)
@@ -535,6 +538,21 @@ test_exfat: $(BUILD)/bios.bin $(TEST_TITLE).xbe $(EXFAT_HDD)
 	python3 -I $(ROOT)/tests/boot_test.py --bios $(RELEASE_BUILD)/bios.bin --map $(RELEASE_BUILD)/oxoskrnl.map \
 	    --hdd $(EXFAT_STATE)/after_first_boot.qcow2 --title $(TEST_TITLE).xbe --title-map $(TEST_TITLE).map --kept-cache-format; \
 	    status=$$?; rm -f $(EXFAT_STATE)/after_first_boot.qcow2; exit $$status
+
+# Volumes past 16 TiB: test_exfat's first run on a 20 TiB disk (sparse: a few MB on the host) whose root, folders and files tests/exfat.py puts 16 TiB
+# into the volume (--data-past), so every directory and file the dashboard and the self-tests read and write lies past 32 bits of 4 KB blocks, at disk
+# sectors past 32 bits, with FAT entries past 4 GB into the FAT. Until 2026-12-12 the file cache numbered its blocks in 32 bits, and a block past 16 TiB
+# was read from the place 16 TiB lower. The host's fsck.exfat is skipped (a copy of the volume would be larger than a file on ext4); tests/exfat.py's own
+# checker reads the volume afterwards. Kept in xemu_state/oxos_xemu_exfat_large/.
+EXFAT_LARGE_STATE := $(ROOT)/xemu_state/oxos_xemu_exfat_large
+EXFAT_LARGE_HDD   := $(EXFAT_LARGE_STATE)/hdd.qcow2
+$(EXFAT_LARGE_HDD): $(HDD_FETCH) $(ROOT)/tests/exfat.py Makefile
+	$(call MAKE_EXFAT_TEST_FILES,$(EXFAT_LARGE_STATE))
+	python3 -I $(ROOT)/tests/exfat.py --from-fatx $(HDD_IMAGE) $@ --size 20T --cluster 16K --part-start 34 --data-past 16T \
+	    $(call EXFAT_TEST_FILES,$(EXFAT_LARGE_STATE))
+test_exfat_large: $(BUILD)/bios.bin $(TEST_TITLE).xbe $(EXFAT_LARGE_HDD)
+	python3 -I $(ROOT)/tests/boot_test.py --bios $< $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) --map $(BUILD)/oxoskrnl.map \
+	    --hdd $(EXFAT_LARGE_HDD) --title $(TEST_TITLE).xbe --title-map $(TEST_TITLE).map
 
 # With a real MCPX boot ROM (MCPX_ROM=...): the dashboard phase again, reached through the overflow trick.
 test_mcpx: $(HDD_FETCH)
@@ -1149,4 +1167,4 @@ run_stock: $(PLAY_FETCH)
 clean:
 	rm -rf $(OUT)
 
-.PHONY: all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test_crash_dump test_power_cut test_disk_check oxos_disk_check test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_usb test_memory test_conformance conformance_reference test_gdb test_gdb_extension test_gdb_network test_kernel_from_disk test_oxos_loader regression extensions release_zip xodk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher apps xodk_dash oxos_boot_video oxos_boot_manager oxos_loader oxos_intro_video test_boot_video test_iso iso_disc run_iso xodk_app_debug
+.PHONY: all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test_exfat_large test_crash_dump test_power_cut test_disk_check oxos_disk_check test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_usb test_memory test_conformance conformance_reference test_gdb test_gdb_extension test_gdb_network test_kernel_from_disk test_oxos_loader regression extensions release_zip xodk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher apps xodk_dash oxos_boot_video oxos_boot_manager oxos_loader oxos_intro_video test_boot_video test_iso iso_disc run_iso xodk_app_debug
