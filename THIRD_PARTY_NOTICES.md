@@ -119,8 +119,9 @@ it in `XODK_LICENSES\` (each bundled library's own in `third_party\`), next to t
 `LICENSES/`, unchanged).
 
 The OXOS Boot Manager ([`apps/oxos_boot_manager`](apps/oxos_boot_manager)) carries a copy of XODK Dash's own drawing, screen and controller code
-(`canvas.cpp`, `canvas.hpp`, `debug_font.inc`, `pad.cpp`, `pad.hpp`, and the helpers in `screen.cpp`; Copyright 2026 XODK contributors, `canvas.cpp` also
-2025 Ryan Wendland; MIT, XODK's licence above), so it looks and works as XODK Dash does. Each copied file keeps its licence and copyright lines.
+(`canvas.cpp`, `canvas.hpp`, `debug_font.inc`, `pad.cpp`, `pad.hpp`, `widgets.cpp`, `widgets.hpp`, and the helpers in `screen.cpp`; Copyright 2026 XODK
+contributors, `canvas.cpp` also 2025 Ryan Wendland; MIT, XODK's licence above), so it looks and works as XODK Dash does. Each copied file keeps its
+licence and copyright lines. The disk check app ([`apps/oxos_disk_check`](apps/oxos_disk_check)) is built with the same files.
 
 ## Game trainers (`OXOS/trainers/`)
 

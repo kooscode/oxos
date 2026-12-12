@@ -20,6 +20,7 @@
 #include <boot_splash/boot_splash.h>
 #include <hardware/ide/ide.h>
 #include <debugger/gdb_stub.h>
+#include <filesystems/hddfs/hddfs.h>
 #include <filesystems/filesystems.h>
 #include <gamepad/gamepad.h>
 #include <webserver/webserver.h>
@@ -1063,6 +1064,24 @@ static void LaunchAfterSoundRecovery() {
     LaunchTitle(0);
 }
 
+// The disk check's app, C:\OXOS\apps\oxos_disk_check.xbe (spec/oxos_internal/61 §4c): at a cold boot that finds the exFAT disk's dirty flag set by
+// someone else (the disk was in use as the power went), it is loaded in place of the title, as the boot video's player is, and asks whether to check
+// and mend the disk. Its quick reboot goes on with the title this cold boot chooses. Not in safe mode; false also when the app is not on the disk.
+constexpr char DISK_CHECK_APP[] = "\\Device\\Harddisk0\\Partition2\\OXOS\\apps\\oxos_disk_check.xbe";
+
+static bool LoadDiskCheckApp() {
+    const filesystems::EXFAT_DISK *disk = filesystems::EXFATDisk;
+    if (extensions::SafeMode || !disk || filesystems::EXFATDirtyIsOurs || !(disk->BootSector[106] & filesystems::EXFAT_VOLUME_DIRTY))
+        return false;
+    NTSTATUS status = LoadFromFolder(DISK_CHECK_APP, PathFolderLength(DISK_CHECK_APP));
+    XK_SERIAL("disk check: the exFAT disk was in use when the power went; app %#lx\n", status);
+    if (!NT_SUCCESS(status))
+        return false;
+    BootVideoPlace = BOOT_VIDEO_COLD_BOOT;
+    TitleLaunched = 5;
+    return true;
+}
+
 void LaunchAtColdBoot() {
     if (hardware::chipset::BootFlags & 0x20) // the previous boot ended in a fatal error (scratch 2)
         user_interface::ShowFatalError(21);
@@ -1121,8 +1140,12 @@ void LaunchAtColdBoot() {
         return LaunchDashboardWithReason(5, 0);
     if (hardware::chipset::BootFlags & 0x40)
         return WaitForTray();
-    // The boot video's player first, when oxos_settings.ini asks for it (its quick reboot then starts this title, LaunchAfterQuickReboot).
     BootVideoPlace = BOOT_VIDEO_NONE;
+    // The disk check first, when the exFAT disk was in use as the power went (its quick reboot then starts this title, LaunchAfterQuickReboot); such a
+    // power-on has no boot video.
+    if (LoadDiskCheckApp())
+        return;
+    // The boot video's player first, when oxos_settings.ini asks for it (its quick reboot then starts this title too).
     if ((BootVideoSwitches & XK_BOOT_VIDEO_ENABLED) && LoadBootVideoPlayer(BOOT_VIDEO_COLD_BOOT))
         return;
     if (hardware::chipset::BootFlags & 0x08)

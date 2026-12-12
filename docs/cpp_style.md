@@ -124,7 +124,8 @@ the reason is written down with the exception (the last point lists today's).
     OXOS's releases as they are, and a build of what ships does not depend on an outside download (their READMEs).
   - Cromwell is cloned by `kernel/Makefile` at a pinned commit, not through a submodule: the same pin, and a source archive without `.git` still builds
     the BIOS.
-  - The Boot Manager carries a copy of XODK Dash's drawing and controller code, so it looks and works as XODK Dash does (`THIRD_PARTY_NOTICES.md`).
+  - The Boot Manager carries a copy of XODK Dash's drawing and controller code, so it looks and works as XODK Dash does (`THIRD_PARTY_NOTICES.md`); the
+    disk check app is built with that copy too.
 
 ## 4. File layout
 

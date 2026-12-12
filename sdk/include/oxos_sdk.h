@@ -432,19 +432,35 @@ NTSTATUS oxos_file_sectors(HANDLE File, OXOS_SECTOR_RUN *Runs, ULONG MaxRuns, UL
 // ("\\Device\\Harddisk0\\Partition1"); a folder partition of an exFAT disk stands for the whole disk. It returns when the check is done, which takes as
 // long as reading every folder of the volume; no file can be read or written meanwhile. At PASSIVE_LEVEL only.
 // The report: Size is set by the caller; Entries counts up while the check runs, so another thread can show how far it is.
+#define OXOS_DISK_CHECK_FILES 8  // broken files a report names
+#define OXOS_DISK_CHECK_PATH 260 // bytes of a named file's path, its ending 0 included
 typedef struct OXOS_DISK_CHECK_REPORT {
     ULONG Size;             // sizeof(OXOS_DISK_CHECK_REPORT)
     ULONG Entries;          // files and folders looked at
     ULONG LostClusters;     // clusters marked used that no file or folder owns: a repair frees them
     ULONG SecondNames;      // entries that name a file or folder another entry names (a rename or move a power cut interrupted): a repair removes them
     ULONG UnmarkedClusters; // exFAT: clusters a file owns that the volume does not mark as used: a repair marks them
-    ULONG Damage;           // what a repair does not mend (a chain into free space or off the volume, two files in one cluster): it then changes nothing
+    ULONG Damage;           // what a repair does not mend unasked (a chain into free space or off the volume, two files in one cluster): while any is left
+                            // nothing is freed or removed
     ULONG Repaired;         // 1: a repair was asked for and changed the volume
     ULONG WholeDisk;        // 1: the volume is an exFAT disk's, so this check covered every volume of the disk
     ULONG NotClosed;        // 1: an exFAT disk that was in use when the power went (found so at this power-on) and that no check has mended since
+    ULONG BrokenFiles;      // of Damage: files whose chain is broken, which a cut at the break makes whole. The first OXOS_DISK_CHECK_FILES are named
+    ULONG Truncated;        // files cut at their break by this call
+    ULONG TruncateMask;     // in, with OXOS_DISK_CHECK_TRUNCATE: bit n set = cut Files[n], with Files and FileKeys as the call before left them
+    ULONGLONG FileKeys[OXOS_DISK_CHECK_FILES]; // where each named file's entry is: the kernel's own, passed back unchanged with OXOS_DISK_CHECK_TRUNCATE
+    // The named files' paths from the volume's root ("\folder\file"; on an exFAT disk they begin with the partition's folder, "\E\..."). A path too long
+    // for its place keeps its end, after "..".
+    char Files[OXOS_DISK_CHECK_FILES][OXOS_DISK_CHECK_PATH];
 } OXOS_DISK_CHECK_REPORT;
 #define OXOS_DISK_CHECK_REPAIR 1UL     // Options: mend what the check finds, when it finds no Damage
 #define OXOS_DISK_CHECK_STATE_ONLY 2UL // Options: no check: only WholeDisk and NotClosed are filled in
+// Options, with OXOS_DISK_CHECK_REPAIR: the files TruncateMask names are cut at their break. A file keeps what is before the break; what its chain led to
+// after it is lost. Asked of the user file by file (the disk check app does).
+#define OXOS_DISK_CHECK_TRUNCATE 4UL
+// Options: the user has been told what a check left. An exFAT disk found in use when the power went (NotClosed) then counts as checked: the next
+// power-on does not ask for a check again, and a later check finds the damage as it is.
+#define OXOS_DISK_CHECK_ACKNOWLEDGE 8UL
 NTSTATUS oxos_disk_check(const char *Volume, ULONG Options, OXOS_DISK_CHECK_REPORT *Report);
 
 // Exports 439-441: the extensions this launch knows of (spec/oxos_internal/34 §4.5), for titles (by ordinal) and extensions: each section of

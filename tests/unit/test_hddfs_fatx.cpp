@@ -736,6 +736,96 @@ TEST_F(HddfsFatx, DiskCheckDamage) {
     EXPECT_EQ(report.Repaired, 0u);
 }
 
+// The disk put back in the drive as it is in the image, and the files of Report's TruncateMask cut at their break (the report as the last check left it).
+#define TRUNCATE_DISK(Report)                                                                                                                              \
+    do {                                                                                                                                                   \
+        host::InsertFATXDisk(&Disk, 1, PARTITION_START, Volume.Sectors);                                                                                   \
+        ASSERT_EQ(modules::CheckDisk(E.c_str(), OXOS_DISK_CHECK_REPAIR | OXOS_DISK_CHECK_TRUNCATE, &Report), STATUS_SUCCESS);                              \
+        EXPECT_EQ(host::EjectDisk(), 0u);                                                                                                                  \
+    } while (0)
+
+// A file whose chain is broken is named, left as it is unless asked, and cut at the break on request: what is before the break stays the file's.
+TEST_F(HddfsFatx, DiskCheckTruncate) {
+    MakeFolder(E + "\\folder");
+    std::vector<UCHAR> data = MakePatternData(4 * Cluster, 1);
+    MakeFile(E + "\\folder\\a.bin", data);
+    MakeFile(E + "\\b.bin", MakePatternData(3 * Cluster, 2));
+    EXPECT_EQ(host::EjectDisk(), 0u);
+    host::VolumeCheck clean = Volume.Check(Disk);
+    std::vector<uint32_t> a = clean.Files["\\folder\\a.bin"].Clusters, b = clean.Files["\\b.bin"].Clusters;
+    ASSERT_EQ(a.size(), 4u);
+    ASSERT_EQ(b.size(), 3u);
+    // a.bin's third cluster is free in the FAT: its chain breaks after two, and its fourth stays marked with no owner. b.bin's chain ends after one
+    // cluster, where its length needs three.
+    SetFatEntry(a[2], filesystems::HDDFS_CLUSTER_FREE);
+    SetFatEntry(b[0], filesystems::HDDFS_CLUSTER_LAST);
+    OXOS_DISK_CHECK_REPORT report;
+    CHECK_DISK(true, report);
+    EXPECT_EQ(report.Damage, 2u);
+    ASSERT_EQ(report.BrokenFiles, 2u);
+    EXPECT_STREQ(report.Files[0], "\\folder\\a.bin");
+    EXPECT_STREQ(report.Files[1], "\\b.bin");
+    EXPECT_EQ(report.Truncated, 0u);
+    EXPECT_EQ(report.Repaired, 0u) << "nothing is cut unasked, and nothing is freed beside damage";
+    // Only a.bin is cut: b.bin stays as it is and is named again, and with damage left nothing is freed yet.
+    report.TruncateMask = 1;
+    TRUNCATE_DISK(report);
+    EXPECT_EQ(report.Truncated, 1u);
+    EXPECT_EQ(report.Damage, 1u);
+    ASSERT_EQ(report.BrokenFiles, 1u);
+    EXPECT_STREQ(report.Files[0], "\\b.bin");
+    host::VolumeCheck half = Volume.Check(Disk);
+    EXPECT_EQ(half.Files["\\folder\\a.bin"].Clusters, (std::vector<uint32_t>{a[0], a[1]}));
+    EXPECT_EQ(half.Files["\\folder\\a.bin"].Size, 2ull * Cluster);
+    EXPECT_FALSE(half.Leaks.empty()) << "the clusters past a.bin's break wait for a volume without damage";
+    // Then b.bin: the volume is whole, and the clusters past both breaks are free.
+    report.TruncateMask = 1;
+    TRUNCATE_DISK(report);
+    EXPECT_EQ(report.Truncated, 1u);
+    EXPECT_EQ(report.Damage, 0u);
+    EXPECT_EQ(report.BrokenFiles, 0u);
+    EXPECT_EQ(report.Repaired, 1u);
+    host::VolumeCheck after = Volume.Check(Disk);
+    EXPECT_TRUE(after.Damage.empty());
+    EXPECT_TRUE(after.Leaks.empty());
+    EXPECT_TRUE(after.Shared.empty());
+    EXPECT_EQ(after.Files["\\b.bin"].Size, 1ull * Cluster);
+    host::InsertFATXDisk(&Disk, 1, PARTITION_START, Volume.Sectors);
+    ExpectFileHolds(E + "\\folder\\a.bin", std::vector<UCHAR>(data.begin(), data.begin() + 2 * Cluster));
+    EXPECT_EQ(host::EjectDisk(), 0u);
+}
+
+// A file that starts in another file's cluster is cut to an empty file; a mask that names no file with a break cuts nothing.
+TEST_F(HddfsFatx, DiskCheckTruncateShared) {
+    MakeFile(E + "\\a.bin", MakePatternData(3 * Cluster, 1));
+    MakeFile(E + "\\b.bin", MakePatternData(Cluster, 2));
+    EXPECT_EQ(host::EjectDisk(), 0u);
+    host::VolumeCheck clean = Volume.Check(Disk);
+    Disk.Write(clean.Files["\\b.bin"].EntryOffset + offsetof(filesystems::FATX_DIRENT, FirstCluster), &clean.Files["\\a.bin"].FirstCluster, sizeof(ULONG));
+    OXOS_DISK_CHECK_REPORT report;
+    CHECK_DISK(true, report);
+    EXPECT_EQ(report.Damage, 1u);
+    ASSERT_EQ(report.BrokenFiles, 1u);
+    EXPECT_STREQ(report.Files[0], "\\b.bin");
+    // A key that is not the file's: nothing is cut.
+    OXOS_DISK_CHECK_REPORT other = report;
+    other.TruncateMask = 1;
+    other.FileKeys[0] ^= 0x100;
+    TRUNCATE_DISK(other);
+    EXPECT_EQ(other.Truncated, 0u);
+    EXPECT_EQ(other.Damage, 1u);
+    report.TruncateMask = 1;
+    TRUNCATE_DISK(report);
+    EXPECT_EQ(report.Truncated, 1u);
+    EXPECT_EQ(report.Damage, 0u);
+    host::VolumeCheck after = Volume.Check(Disk);
+    EXPECT_TRUE(after.Damage.empty());
+    EXPECT_TRUE(after.Shared.empty());
+    EXPECT_TRUE(after.Leaks.empty()) << "b.bin's own cluster, which nothing names any more, was freed";
+    EXPECT_EQ(after.Files["\\b.bin"].Size, 0u);
+    EXPECT_EQ(after.Files["\\a.bin"].Clusters, clean.Files["\\a.bin"].Clusters);
+}
+
 // The harness's own volume check finds a leak, a free cluster and a short chain.
 TEST_F(HddfsFatx, VolumeCheckFindings) {
     MakeFile(E + "\\a.bin", MakePatternData(3 * Cluster, 1));

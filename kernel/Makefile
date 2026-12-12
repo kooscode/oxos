@@ -206,10 +206,13 @@ endif
 
 # A debug kernel with the gdb stub (DEBUG=1 GDB=1: make test_gdb) is the largest image there is, and its 256 KB bank is nearly full. So that it fits,
 # the code least stepped through in it is built for size there: the disk formatter, the disk check, the extension list's parser, the status table's
-# lookup, the ini parsers, the crypto routines, the splash's renderer and the text formatter (all covered by the host unit tests), and the modules that
-# only read and write settings files through those parsers. The debug kernel without the stub (make run_gdb) builds them unoptimised like everything else.
+# lookup, the ini parsers, the crypto routines, the splash's renderer and the text formatter (all covered by the host unit tests), the modules that
+# only read and write settings files through those parsers, and the two that set the disk's transfer mode and bring the sound back after a quick
+# reboot. The debug kernel without the stub (make run_gdb) builds them unoptimised like everything else. A file added to the list is rebuilt only
+# when it is touched: the objects do not depend on this Makefile.
 SMALL_IN_GDB_DEBUG_SRCS := modules/disk_formatter.cpp modules/format_exfat.cpp modules/disk_check.cpp modules/extension_parser.cpp \
                            modules/status_errors.cpp modules/kernel_settings.cpp modules/boot_info.cpp modules/title_patcher.cpp \
+                           modules/launch_redirect.cpp modules/dashboard_resolver.cpp modules/disk_transfer_mode.cpp modules/sound_recovery.cpp \
                            $(wildcard $(ROOT)/shared/ini_file/*.cpp) $(wildcard src/crypto/*.cpp) $(ROOT)/shared/graphics/vector_renderer.cpp \
                            src/runtime/sprintf.cpp
 ifeq ($(DEBUG)$(GDB),11)
@@ -415,6 +418,7 @@ release_zip: $(XODK_READY) $(XODK_DASH_XBE)
 	cp $(ROOT)/third_party/xbox_trainers/trainers/*.etm $(RELEASE_OXOS)/trainers/
 	cp $(OXOS_BOOT_VIDEO_XBE) $(RELEASE_OXOS)/apps/oxos_boot_video.xbe
 	cp $(OXOS_BOOT_MANAGER_XBE) $(RELEASE_OXOS)/apps/oxos_boot_manager.xbe
+	cp $(OXOS_DISK_CHECK_XBE) $(RELEASE_OXOS)/apps/oxos_disk_check.xbe
 	cp $(OXOS_LOADER_XBE) $(RELEASE_OXOS)/bios/oxos_v$(VERSION).xbe
 	cp $(XODK_DASH_SDK)/xodk_dash.xbe $(XODK_DASH_DIR)/xodk_dash.ini $(RELEASE_OXOS)/apps/
 	cp $(ROOT)/LICENSE $(ROOT)/THIRD_PARTY_NOTICES.md $(RELEASE_DIST)/zip/
@@ -1049,6 +1053,13 @@ OXOS_BOOT_MANAGER_XBE := $(APPS_BUILD)/apps/oxos_boot_manager/xbox/default.xbe
 oxos_boot_manager: $(XODK_READY)
 	$(XODK_ENV) $(MAKE) -C $(OXOS_BOOT_MANAGER_DIR) -j8 $(if $(VERSION),VERSION=$(VERSION))
 
+# The disk check's app (apps/oxos_disk_check, spec/oxos_internal/61): the kernel starts it before the dashboard at a power-on that finds the exFAT disk
+# was in use when the power went; it asks, has the kernel check and mend the disk, and goes on.
+OXOS_DISK_CHECK_DIR := $(ROOT)/apps/oxos_disk_check
+OXOS_DISK_CHECK_XBE := $(APPS_BUILD)/apps/oxos_disk_check/xbox/default.xbe
+oxos_disk_check: $(XODK_READY)
+	$(XODK_ENV) $(MAKE) -C $(OXOS_DISK_CHECK_DIR) -j8
+
 # The OXOS Loader (apps/oxos_loader, spec/oxos_internal/55), OXOS\bios\oxos_vVERSION.xbe in the release zip: OXOS on a console without OXOS in its flash, the release
 # image built in. VERSION (make release) is the release it belongs to.
 OXOS_LOADER_DIR := $(ROOT)/apps/oxos_loader
@@ -1056,7 +1067,7 @@ OXOS_LOADER_XBE := $(APPS_BUILD)/apps/oxos_loader/xbox/default.xbe
 oxos_loader: $(XODK_READY)
 	$(MAKE) BUILD=$(RELEASE_BUILD) SELFTEST=0 $(RELEASE_BUILD)/bios_256k.bin
 	$(XODK_ENV) $(MAKE) -C $(OXOS_LOADER_DIR) -j8 LOADER_IMAGE=$(abspath $(RELEASE_BUILD)/bios_256k.bin) $(if $(VERSION),VERSION=$(VERSION))
-apps: oxos_boot_video oxos_boot_manager oxos_loader xodk_dash
+apps: oxos_boot_video oxos_boot_manager oxos_disk_check oxos_loader xodk_dash
 
 # The OXOS test video (spec/oxos_internal/38 §6), made from OXOS's own boot splash: its picture (splash/oxos_splash.svg, drawn by tools/vsplash) fading in and
 # out over 8 s with a 440 Hz tone, in the boot video format (16:9 at 848x480 with the 640x480 picture in its middle; MPEG-2 video, MP2 sound at 48 kHz). The
@@ -1106,6 +1117,14 @@ test_power_cut: $(XDASH_HDD)
 	python3 -I $(ROOT)/tests/power_cut_test.py --bios $(SERIAL_BUILD)/bios.bin --extension $(TEST_EXTENSIONS_DIR)/power_cut.xos --hdd $(XDASH_HDD) \
 	    $(if $(ROUNDS),--rounds $(ROUNDS)) $(if $(filter 1,$(LENIENT)),,--strict) $(if $(KEEP),--keep $(abspath $(KEEP)))
 
+# The disk check from a power-on (spec/oxos_internal/61, tests/disk_check_test.py): an exFAT disk as a power cut leaves it (its dirty flag set, a cluster
+# marked used that nothing owns) with the disk check's app on it, booted on the serial-log kernel with a virtual controller: the kernel starts the app
+# before the dashboard; A has the disk checked and mended, B leaves it; then the dashboard starts. KEEP=DIR keeps the disks and logs.
+test_disk_check: oxos_disk_check $(XDASH_HDD)
+	$(MAKE) BUILD=$(SERIAL_BUILD) SELFTEST=0 SERIAL=1 $(SERIAL_BUILD)/bios.bin
+	python3 -I $(ROOT)/tests/disk_check_test.py --bios $(SERIAL_BUILD)/bios.bin --app $(OXOS_DISK_CHECK_XBE) --hdd $(XDASH_HDD) \
+	    $(if $(KEEP),--keep $(abspath $(KEEP)))
+
 # The full regression run (tests/README.md, "Regression run"): the host unit tests and every xemu phase above, one after another, with one summary in
 # build/regression/. MCPX_ROM=... is used for test_mcpx only (skipped without it); ONLY=test_exfat,test_iso runs some phases.
 regression:
@@ -1121,4 +1140,4 @@ run_stock: $(PLAY_FETCH)
 clean:
 	rm -rf $(OUT)
 
-.PHONY: all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test_crash_dump test_power_cut test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_usb test_memory test_conformance conformance_reference test_gdb test_gdb_extension test_gdb_network test_kernel_from_disk test_oxos_loader regression extensions release_zip xodk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher apps xodk_dash oxos_boot_video oxos_boot_manager oxos_loader oxos_intro_video test_boot_video test_iso iso_disc run_iso xodk_app_debug
+.PHONY: all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test_crash_dump test_power_cut test_disk_check oxos_disk_check test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_usb test_memory test_conformance conformance_reference test_gdb test_gdb_extension test_gdb_network test_kernel_from_disk test_oxos_loader regression extensions release_zip xodk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher apps xodk_dash oxos_boot_video oxos_boot_manager oxos_loader oxos_intro_video test_boot_video test_iso iso_disc run_iso xodk_app_debug

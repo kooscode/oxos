@@ -60,7 +60,8 @@ make -C kernel regression ONLY=test_extensions,test_memory                # some
   `test_fatx_layouts`, `test_extensions`, `test_format`, `test_upload`, `test_iso`, `test_encoders`, `test_controller`, `test_usb`, `test_boot_video`, `test_gdb`,
   `test_gdb_extension`, `test_gdb_network`, `test_crash_dump`, `test_kernel_from_disk`, `test_oxos_loader` (skipped without `STOCK_BIOS` and
   `STOCK_MCPX_ROM`: a BIOS of your own that starts unsigned XBEs, and its boot ROM), `test_power_cut` (xemu killed in the middle of file operations,
-  the disk checked), `test_conformance` (kernel calls compared with what the stock kernel returned), `test_memory`. About 35 minutes.
+  the disk checked), `test_disk_check` (a disk left by a power cut: the disk check app starts at power-on and mends it), `test_conformance` (kernel
+  calls compared with what the stock kernel returned), `test_memory`. About 35 minutes.
 - **Result:** one line per phase as it finishes (`test_iso: PASS (N checks, S s)`); `build/regression/summary.txt` and each phase's log
   (`build/regression/PHASE.log`). It goes on after a failure and fails if any phase fails or `test_memory` reports fewer than 16 212 pages given to a title
   (`--pages`). Every phase must pass before the commit.

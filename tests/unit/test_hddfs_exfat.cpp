@@ -1004,6 +1004,94 @@ TEST_F(HddfsExfat, DiskCheckDirtyFlag) {
     EXPECT_EQ(Volume.Check(Disk).Leaks, damaged.Leaks) << "nothing was freed";
 }
 
+// The disk put back in the drive as it is in the image, and the files of Report's TruncateMask cut at their break (the report as the last check left it).
+#define TRUNCATE_DISK(Report)                                                                                                                              \
+    do {                                                                                                                                                   \
+        host::InsertEXFATDisk(&Disk, Volume.StartSector, Volume.Sectors);                                                                                  \
+        ASSERT_EQ(modules::CheckDisk(E.c_str(), OXOS_DISK_CHECK_REPAIR | OXOS_DISK_CHECK_TRUNCATE, &Report), STATUS_SUCCESS);                              \
+        EXPECT_EQ(host::EjectDisk(), 0u);                                                                                                                  \
+    } while (0)
+
+// A file whose chain is broken is named and, on request, cut at the break: a chained file whose chain ends early, and a file of consecutive clusters
+// whose length runs on into another file's cluster.
+TEST_F(HddfsExfat, DiskCheckTruncate) {
+    std::vector<UCHAR> data = MakePatternData(4 * Cluster, 1);
+    MakeFile(E + "\\e.bin", MakePatternData(Cluster, 5));
+    MakeFile(E + "\\a.bin", data);
+    MakeContiguousFile("c.bin", MakePatternData(2 * Cluster, 3));
+    // e.bin grows by a cluster, which lies right after c.bin's two: e.bin is met before c.bin, so that cluster is e.bin's.
+    HANDLE file;
+    ASSERT_EQ(CreateFile(E + "\\e.bin", FILE_OPEN, &file), STATUS_SUCCESS);
+    ASSERT_EQ(WriteFile(file, Cluster, MakePatternData(Cluster, 6)), STATUS_SUCCESS);
+    NtClose(file);
+    EXPECT_EQ(host::EjectDisk(), 0u);
+    host::VolumeCheck clean = Volume.Check(Disk);
+    std::vector<uint32_t> a = clean.Files["\\E\\a.bin"].Clusters, c = clean.Files["\\E\\c.bin"].Clusters, e = clean.Files["\\E\\e.bin"].Clusters;
+    ASSERT_EQ(a.size(), 4u);
+    ASSERT_EQ(c.size(), 2u);
+    ASSERT_EQ(e.size(), 2u);
+    ASSERT_EQ(e[1], c[1] + 1) << "e.bin's second cluster follows c.bin";
+    // a.bin's chain ends after two clusters, where its length needs four. c.bin's length is set to three clusters: its third is e.bin's.
+    uint32_t end = 0xFFFFFFFF;
+    Disk.Write(Geometry.FatOffset + 4ull * a[1], &end, sizeof(end));
+    host::InsertEXFATDisk(&Disk, Volume.StartSector, Volume.Sectors);
+    ChangeEntrySet("\\E\\c.bin", [&](uint8_t *set) {
+        uint64_t length = 3ull * Cluster;
+        memcpy(set + STREAM_VALID_LENGTH, &length, sizeof(length));
+        memcpy(set + STREAM_LENGTH, &length, sizeof(length));
+    });
+    EXPECT_EQ(host::EjectDisk(), 0u);
+    filesystems::EXFATDirtyIsOurs = FALSE; // a cold boot
+    OXOS_DISK_CHECK_REPORT report;
+    CHECK_DISK(true, report);
+    EXPECT_EQ(report.Damage, 2u);
+    ASSERT_EQ(report.BrokenFiles, 2u);
+    EXPECT_STREQ(report.Files[0], "\\E\\a.bin");
+    EXPECT_STREQ(report.Files[1], "\\E\\c.bin");
+    EXPECT_EQ(report.Truncated, 0u);
+    EXPECT_TRUE(IsMarkedDirty()) << "damage left: the flag stays";
+    report.TruncateMask = 3;
+    TRUNCATE_DISK(report);
+    EXPECT_EQ(report.Truncated, 2u);
+    EXPECT_EQ(report.Damage, 0u);
+    EXPECT_EQ(report.BrokenFiles, 0u);
+    EXPECT_FALSE(IsMarkedDirty()) << "the volume is whole";
+    host::VolumeCheck after = Volume.Check(Disk);
+    EXPECT_TRUE(after.Damage.empty());
+    EXPECT_TRUE(after.Shared.empty());
+    EXPECT_TRUE(after.Leaks.empty()) << "a.bin's two clusters past the break were freed";
+    EXPECT_EQ(after.Files["\\E\\a.bin"].Size, 2ull * Cluster);
+    EXPECT_EQ(after.Files["\\E\\c.bin"].Size, 2ull * Cluster);
+    EXPECT_EQ(after.Files["\\E\\e.bin"].DataHash, clean.Files["\\E\\e.bin"].DataHash);
+    host::InsertEXFATDisk(&Disk, Volume.StartSector, Volume.Sectors);
+    ExpectFileHolds(E + "\\a.bin", std::vector<UCHAR>(data.begin(), data.begin() + 2 * Cluster));
+    EXPECT_EQ(host::EjectDisk(), 0u);
+}
+
+// After a check that left damage, the disk's flag stays until the caller says the user has been told; the damage is found again by the next check.
+TEST_F(HddfsExfat, DiskCheckAcknowledge) {
+    MakeFile(E + "\\a.bin", MakePatternData(3 * Cluster, 1));
+    EXPECT_EQ(host::EjectDisk(), 0u);
+    host::VolumeCheck clean = Volume.Check(Disk);
+    uint32_t end = 0xFFFFFFFF;
+    Disk.Write(Geometry.FatOffset + 4ull * clean.Files["\\E\\a.bin"].FirstCluster, &end, sizeof(end));
+    filesystems::EXFATDirtyIsOurs = FALSE; // a cold boot
+    OXOS_DISK_CHECK_REPORT report;
+    CHECK_DISK(true, report);
+    EXPECT_EQ(report.Damage, 1u);
+    EXPECT_EQ(report.NotClosed, 1u);
+    EXPECT_TRUE(IsMarkedDirty());
+    host::InsertEXFATDisk(&Disk, Volume.StartSector, Volume.Sectors);
+    report = {sizeof(OXOS_DISK_CHECK_REPORT)};
+    ASSERT_EQ(modules::CheckDisk(E.c_str(), OXOS_DISK_CHECK_STATE_ONLY | OXOS_DISK_CHECK_ACKNOWLEDGE, &report), STATUS_SUCCESS);
+    EXPECT_EQ(report.NotClosed, 0u);
+    EXPECT_EQ(host::EjectDisk(), 0u);
+    EXPECT_FALSE(IsMarkedDirty());
+    CHECK_DISK(false, report);
+    EXPECT_EQ(report.BrokenFiles, 1u);
+    EXPECT_STREQ(report.Files[0], "\\E\\a.bin");
+}
+
 // The harness's own volume check finds a leak.
 TEST_F(HddfsExfat, VolumeCheckLeak) {
     MakeFile(E + "\\a.bin", MakePatternData(2 * Cluster, 1));
