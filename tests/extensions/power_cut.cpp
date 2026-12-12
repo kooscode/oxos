@@ -155,9 +155,15 @@ void LogSteps() {
     oxos_log("start");
 }
 
+// The test's orderly rounds (its settings end_after and end_with): after EndAfter steps the extension ends the boot itself, with a reset (EndWith 1) or a
+// power-off (2), so that the kernel finishes its work on the disk as it does for the reset and the power button. 0: never, the test cuts the power.
+ULONG EndAfter, EndWith;
+
 // Nothing on the disk yet: the title waits for this call, the steps run in the loop.
 BOOLEAN ExtensionStart(void) {
     oxos_set_log_target(OXOS_LOG_SERIAL);
+    EndAfter = oxos_setting_number("end_after", 0);
+    EndWith = oxos_setting_number("end_with", 1);
     FillData();
     LogSteps();
     return TRUE;
@@ -166,6 +172,15 @@ BOOLEAN ExtensionStart(void) {
 // Steps for SLICE_MS, one after the other, each after its line in the log.
 void ExtensionRunLoop(void) {
     ULONG start = KeTickCount;
+    if (EndAfter && Sequence >= EndAfter && !Stopped) {
+        Stopped = true;
+        oxos_log("end %lu", (unsigned long)EndWith);
+        if (EndWith == 2)
+            HalInitiateShutdown();
+        else
+            oxos_console_reset(OXOS_RESET_WARM);
+        return;
+    }
     while (!Stopped && KeTickCount - start < SLICE_MS) {
         oxos_log("%lu %lu", (unsigned long)++Sequence, (unsigned long)NextStep);
         NTSTATUS status = RunStep(STEPS[NextStep]);

@@ -27,6 +27,9 @@ volatile ULONG KiTestEXFATCrossOk;
 // set cannot hold clusters past its length).
 volatile ULONG KiTestEXFATStaleOk, KiTestEXFATPreallocOk;
 
+// exFAT: the end of a file that a PC never wrote reads as zeros, and a rename keeps where its written part ends (EXFATPartlyWrittenTest).
+volatile ULONG KiTestEXFATPartlyOk;
+
 // exFAT: a file grows past 4 GB, shrinks, and takes writes after it is opened again (EXFATLargeFileTest).
 volatile ULONG KiTestEXFATLargeOk;
 // exFAT: names of 255 characters, Latin-1 ones among them, created, listed, opened in another case, renamed and deleted (EXFATLongNameTest).
@@ -69,6 +72,7 @@ static ULONG FreeClusters(HANDLE h) {
 static void EXFATFormatTest(PUCHAR buf);
 static void EXFATCrossFolderTest(PUCHAR buf);
 static void EXFATLengthTest(PUCHAR buf);
+static void EXFATPartlyWrittenTest(PUCHAR buf);
 static void EXFATLargeFileTest(PUCHAR buf);
 static void EXFATLongNameTest(PUCHAR buf);
 static void EXFATTornSetTest(PUCHAR buf);
@@ -269,6 +273,7 @@ static void NTAPI FATXControllerThread(PVOID) {
         EXFATFormatTest(buf);
         EXFATCrossFolderTest(buf);
         EXFATLengthTest(buf);
+        EXFATPartlyWrittenTest(buf);
         EXFATLargeFileTest(buf);
         EXFATLongNameTest(buf);
         EXFATTornSetTest(buf);
@@ -462,6 +467,28 @@ static void EXFATLengthTest(PUCHAR buf) {
         NtClose(hv);
 }
 
+// E:\\XkPartly.partly (tests/exfat.py's "*.partly"): 3 000 bytes of 'u' in its clusters, of which its entry set says only the first 100 were written, as a PC
+// program leaves a file whose size it set and did not fill. The rest reads as zeros, and a rename (to a name that needs another entry: the set moves) keeps
+// where the written part ends: boot_test.py reads the renamed file's entry set and its content back from the disk copy.
+static void EXFATPartlyWrittenTest(PUCHAR buf) {
+    constexpr ULONG LENGTH = 3000, WRITTEN = 100;
+    constexpr char RENAMED[] = "XkPartlyB.partly";
+    HANDLE h;
+    IO_STATUS_BLOCK iosb;
+    bool ok = Open(&h, "\\Device\\Harddisk0\\Partition1\\XkPartly.partly", GENERIC_READ | DELETE, FILE_OPEN, FILE_NON_DIRECTORY_FILE) == 0;
+    if (ok) {
+        LARGE_INTEGER at = {};
+        memset(buf, 0xEE, LENGTH);
+        ok = NT_SUCCESS(NtReadFile(h, nullptr, nullptr, nullptr, &iosb, buf, LENGTH + 1, &at)) && iosb.Information == LENGTH;
+        for (ULONG i = 0; i < LENGTH; i++)
+            ok &= buf[i] == (i < WRITTEN ? 'u' : 0);
+        FILE_RENAME_INFORMATION rename = {FALSE, nullptr, objects::ObjectName(RENAMED)};
+        ok &= NT_SUCCESS(NtSetInformationFile(h, &iosb, &rename, sizeof(rename), FileRenameInformation));
+        NtClose(h);
+    }
+    KiTestEXFATPartlyOk = ok;
+}
+
 // The size and allocation of an open file (FileStandardInformation).
 static bool StandardSizes(HANDLE h, ULONGLONG *Allocation, ULONGLONG *EndOfFile) {
     ULONG standard[6] = {};
@@ -595,5 +622,14 @@ static void EXFATTornSetTest(PUCHAR buf) {
     ok &= NT_SUCCESS(io::DeleteFile("\\Device\\Harddisk0\\Partition1\\XkTorn\\stuck.torn"));
     ok &= NT_SUCCESS(io::DeleteFile("\\Device\\Harddisk0\\Partition1\\XkTorn"));
     ok &= Open(&h, "\\Device\\Harddisk0\\Partition1\\XkTorn", GENERIC_READ, FILE_OPEN, 0) == STATUS_OBJECT_NAME_NOT_FOUND;
+    // E:\\XkTornKept\\kept.torn, a set of the same kind, is only read. Reading it writes the checksum of what the set holds: boot_test.py's volume check and
+    // fsck.exfat, which both name a set with a wrong checksum, must find nothing on the disk copy.
+    if (Open(&h, "\\Device\\Harddisk0\\Partition1\\XkTornKept\\kept.torn", GENERIC_READ, FILE_OPEN, FILE_NON_DIRECTORY_FILE) == 0) {
+        LARGE_INTEGER at = {};
+        ok &= NT_SUCCESS(NtReadFile(h, nullptr, nullptr, nullptr, &iosb, buf, 0x100, &at)) && iosb.Information == LENGTH && memcmp(buf, TEXT, LENGTH) == 0;
+        NtClose(h);
+    } else {
+        ok = false;
+    }
     KiTestEXFATTornOk = ok;
 }

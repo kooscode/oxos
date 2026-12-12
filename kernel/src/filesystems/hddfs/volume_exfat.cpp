@@ -80,9 +80,14 @@ NTSTATUS EXFATMakeChain(HDDFS_VOLUME *v, HDDFS_FCB *f) {
 // A NoFatChain file's clusters are freed in the bitmap alone. In a batch.
 static NTSTATUS EXFATFreeContiguousInBatch(HDDFS_VOLUME *v, HDDFS_FCB *f) {
     for (ULONG i = 0; i < f->EXFATAllocClusters; i++) {
-        NTSTATUS status = EXFATMarkCluster(v, f->FirstCluster + i, false);
+        NTSTATUS status = STATUS_SUCCESS;
+        bool free = EXFATClusterFree(v, f->FirstCluster + i, &status); // free already (another entry named it): not counted again
+        if (NT_SUCCESS(status) && !free)
+            status = EXFATMarkCluster(v, f->FirstCluster + i, false);
         if (!NT_SUCCESS(status))
             return status;
+        if (free)
+            continue;
         v->Alloc->FreeClusters++;
         v->UsedClusters--;
     }
@@ -213,7 +218,7 @@ NTSTATUS EXFATVolumeTransfer(HDDFS_VOLUME *v, PIRP Irp) {
             status = STATUS_ACCESS_DENIED;
         } else {
             ULONG used = 0;
-            status = EXFATWalk(v, &v->RootFcb, true, 0, &used);
+            status = EXFATWalk(v, &v->RootFcb, true, &used);
             if (NT_SUCCESS(status))
                 status = EXFATCountFolder(v);
             if (NT_SUCCESS(status)) {
@@ -332,6 +337,14 @@ static NTSTATUS EXFATMountDisk(HDDFS_VOLUME *v) {
     ULONG fatOffset = *(ULONG *)(b + 80), fatLength = *(ULONG *)(b + 84), heap = *(ULONG *)(b + 88);
     ULONG count = *(ULONG *)(b + 92), root = *(ULONG *)(b + 96), serial = *(ULONG *)(b + 100);
     USHORT flags = *(USHORT *)(b + 106);
+    // The dirty flag (spec/oxos_internal/07 §2.0g): kept with the sector, to be set at the first change. Found set and not by this console: the volume
+    // was in use when the power went, here or in a PC, and only a check of it clears that.
+    x->BootSectorOffset = bias;
+    memcpy(x->BootSector, b, sizeof(x->BootSector));
+    if (!(flags & EXFAT_VOLUME_DIRTY))
+        EXFATDirtyIsOurs = FALSE;
+    else if (!EXFATDirtyIsOurs)
+        XK_SERIAL("exfat: the volume was not shut down in an orderly way; a check on a PC clears that\n");
     UCHAR fats = b[110];
     if (!count || (fats != 1 && fats != 2) || bias + ((ULONGLONG)heap << 9) + ((ULONGLONG)count << clusterShift) > (ULONGLONG)v->PartitionLength)
         return STATUS_UNRECOGNIZED_VOLUME;
@@ -447,6 +460,43 @@ static NTSTATUS EXFATMountDisk(HDDFS_VOLUME *v) {
     x->Mounted = TRUE;
     XK_SERIAL("exfat: mount %#llx bytes, cluster %#lx, %#lx clusters, %#lx free\n", v->PartitionLength, x->BytesPerCluster, count, x->Alloc.FreeClusters);
     return STATUS_SUCCESS;
+}
+
+// --- The volume's dirty flag (spec/oxos_internal/07 §2.0g): VolumeDirty, bit 1 of the boot sector's VolumeFlags, which the boot region's checksum leaves
+// out. Set on the disk before the first change of the volume's metadata and cleared at an orderly power-off or restart, so that after a power cut a PC
+// knows the volume was in use (Windows offers a check, Linux logs a warning). One sector write for each: the flag stays set from the first change to
+// the end.
+
+XK_PERSIST BOOLEAN EXFATDirtyIsOurs;
+
+void EXFATNoteChange(HDDFS_VOLUME *v) {
+    EXFAT_DISK *x = v->EXFATDisk;
+    if (!v->IsEXFAT || (x->BootSector[106] & EXFAT_VOLUME_DIRTY))
+        return;
+    x->BootSector[106] |= EXFAT_VOLUME_DIRTY;
+    EXFATDirtyIsOurs = TRUE;
+    HDDFSDeviceIo(v, IRP_MJ_WRITE, x->BootSectorOffset, x->BootSector, sizeof(x->BootSector)); // a failure is no reason to refuse the change itself
+}
+
+// At an orderly end (power-off, restart, the hand-over to another kernel): the volume's first sector with the dirty flag clear, for the caller to write
+// (512 bytes at Offset of Device), when this console set the flag; null when there is nothing to write. Any IRQL: nothing is waited for here.
+PVOID TakeCleanEXFATBootSector(PDEVICE_OBJECT *Device, LARGE_INTEGER *Offset) {
+    EXFAT_DISK *x = EXFATDisk;
+    if (!x || !x->Mounted || !EXFATDirtyIsOurs)
+        return nullptr;
+    EXFATDirtyIsOurs = FALSE;
+    x->BootSector[106] &= ~EXFAT_VOLUME_DIRTY;
+    *Device = storage::EXFATVolumeDevice;
+    Offset->QuadPart = x->BootSectorOffset;
+    return x->BootSector;
+}
+
+// The same at passive level, the sector written and waited for: before a restart the kernel makes itself, and before another kernel is handed the console.
+void MarkEXFATVolumeClean() {
+    PDEVICE_OBJECT device;
+    LARGE_INTEGER offset;
+    if (PVOID sector = TakeCleanEXFATBootSector(&device, &offset))
+        IoSynchronousFsdRequest(IRP_MJ_WRITE, device, sector, 512, &offset);
 }
 
 NTSTATUS EXFATMountVolume(PDEVICE_OBJECT Target, PCSZ Folder) {

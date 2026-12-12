@@ -58,6 +58,7 @@ static NTSTATUS HDDFSWriteChanged(ULONG Index) {
     auto &h = HDDFSHeld[Index];
     if (!(HDDFSChangedHeld & (1u << Index)) || !h.Volume) // unchanged, or invalidated: a direct transfer rewrites it
         return STATUS_SUCCESS;
+    EXFATNoteChange(h.Volume);
     return HDDFSDeviceIo(h.Volume, IRP_MJ_WRITE, h.Block, h.Buffer, HDDFS_BLOCK_SIZE);
 }
 
@@ -100,6 +101,7 @@ NTSTATUS HDDFSWriteBlockRange(HDDFS_VOLUME *v, LONGLONG BlockOffset, ULONG Start
         return STATUS_SUCCESS;
     }
     ULONG mask = v->SectorSize - 1, first = Start & ~mask, end = (Start + Length + mask) & ~mask;
+    EXFATNoteChange(v);
     return HDDFSDeviceIo(v, IRP_MJ_WRITE, BlockOffset + first, data + first, end - first);
 }
 
@@ -187,12 +189,22 @@ static bool HDDFSIsLast(ULONG e) {
     return e >= 0xFFFFFFF8;
 }
 
+static NTSTATUS HDDFSFreeInBatch(HDDFS_VOLUME *v, ULONG First, ULONG Limit);
+
 // Allocate Count clusters chained together, linked to nothing yet. In a batch.
 static NTSTATUS HDDFSAllocateInBatch(HDDFS_VOLUME *v, ULONG Count, ULONG *First) {
     if (Count > v->Alloc->FreeClusters || (v->IsEXFAT && !EXFATMayAllocate(v, Count)))
         return (NTSTATUS)0xC000007F; // STATUS_DISK_FULL
     ULONG prev = 0, c = v->Alloc->AllocationHint;
-    for (ULONG n = 0; n < Count;) {
+    for (ULONG n = 0, scanned = 0; n < Count; scanned++) {
+        if (scanned > v->NumberOfClusters) {
+            // Every cluster looked at and too few free: the count was wrong (a damaged volume). It is put right, so the scan is not made again, and what
+            // was taken is given back; without the bound this loop never ended, holding the file system's lock.
+            v->Alloc->FreeClusters = 0;
+            if (prev)
+                HDDFSFreeInBatch(v, *First, n);
+            return (NTSTATUS)0xC000007F; // STATUS_DISK_FULL
+        }
         if (!HDDFSIsValidCluster(v, c))
             c = v->FirstClusterNumber;
         ULONG e = 1;
@@ -244,6 +256,12 @@ static NTSTATUS HDDFSFreeInBatch(HDDFS_VOLUME *v, ULONG First, ULONG Limit) {
     for (ULONG guard = 0; HDDFSIsValidCluster(v, c) && guard <= v->NumberOfClusters && guard < Limit; guard++) {
         ULONG next;
         NTSTATUS status = HDDFSGetFatEntry(v, c, &next);
+        if (!NT_SUCCESS(status))
+            return status;
+        // A cluster that is free already (two entries name it, or the chain runs into free space: a damaged volume) ends the chain and is not counted
+        // again: a count above what the volume has promised clusters that did not exist.
+        if (v->IsEXFAT ? EXFATClusterFree(v, c, &status) : next == HDDFS_CLUSTER_FREE)
+            break;
         if (!NT_SUCCESS(status))
             return status;
         status = v->IsEXFAT ? EXFATMarkCluster(v, c, false) : HDDFSSetFatEntry(v, c, HDDFS_CLUSTER_FREE);
@@ -459,6 +477,7 @@ NTSTATUS HDDFSSetFileSize(HDDFS_VOLUME *v, HDDFS_FCB *f, ULONGLONG NewSize) {
         }
         f->HintCluster = 0;
     }
+    f->EXFATUnwritten = 0; // a size the console sets counts as written to its end (spec/oxos_internal/07_exfat_driver.md §2.0h)
     f->FileSize = (ULONG)NewSize;
     f->FileSizeHigh = (ULONG)(NewSize >> 32);
     f->EXFATAllocClusters = need;

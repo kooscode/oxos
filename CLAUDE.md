@@ -55,11 +55,12 @@ make -C kernel regression ONLY=test_extensions,test_memory                # some
   `test_fatal`, `test_udf`), `test_mcpx` (the real boot ROM; skipped without `MCPX_ROM`), `test_exfat` (about 8 minutes alone), `test_lba48`,
   `test_fatx_layouts`, `test_extensions`, `test_format`, `test_upload`, `test_iso`, `test_encoders`, `test_controller`, `test_usb`, `test_boot_video`, `test_gdb`,
   `test_gdb_extension`, `test_gdb_network`, `test_crash_dump`, `test_kernel_from_disk`, `test_oxos_loader` (skipped without `STOCK_BIOS` and
-  `STOCK_MCPX_ROM`: a BIOS of your own that starts unsigned XBEs, and its boot ROM), `test_memory`. About 26 minutes.
+  `STOCK_MCPX_ROM`: a BIOS of your own that starts unsigned XBEs, and its boot ROM), `test_power_cut` (xemu killed in the middle of file operations,
+  the disk checked), `test_conformance` (kernel calls compared with what the stock kernel returned), `test_memory`. About 35 minutes.
 - **Result:** one line per phase as it finishes (`test_iso: PASS (N checks, S s)`); `build/regression/summary.txt` and each phase's log
   (`build/regression/PHASE.log`). It goes on after a failure and fails if any phase fails or `test_memory` reports fewer than 16 212 pages given to a title
   (`--pages`). Every phase must pass before the commit.
-- **Run it in the background** and wait for it to finish; it takes the PC's xemu for 20 minutes. It builds kernels from the working tree as it goes, so do
+- **Run it in the background** and wait for it to finish; it takes the PC's xemu for half an hour. It builds kernels from the working tree as it goes, so do
   not edit sources while it runs (a later phase would test a half-done change): stop it first (and `pkill -x xemu`), then start it again afterwards.
 - `make release` runs only the unit tests and `test_dash`.
 

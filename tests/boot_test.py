@@ -414,11 +414,12 @@ def exfat_format_checks(mon, q):
         "allocations through E: and Y: in turn succeed (the volume check below finds lost bitmap bits)": mon.read("KiTestEXFATCrossOk") == 1,
         "a FAT chain is followed only as far as the file's length (stale tail ignored, 3 new clusters)": mon.read("KiTestEXFATStaleOk") == 1,
         "an allocation size allocates nothing past the length (create and set-allocation)": mon.read("KiTestEXFATPreallocOk") == 1,
+        "the end of a file that a PC never wrote reads as zeros, and the file takes a rename": mon.read("KiTestEXFATPartlyOk") == 1,
         "a file grows past 4 GB, reads back, shrinks and opens again for writing":
             mon.read("KiTestEXFATLargeOk") == 1,
         "exFAT names: 255 characters, Latin-1 too, listed whole, opened in capitals, renamed, deleted; 256 refused (43 on FATX)":
             mon.read("KiTestEXFATLongNameOk") == 1,
-        "a file whose entry set kept a stale checksum (a hang between its writes) is listed, read and deleted, and then its folder":
+        "a file whose entry set kept a stale checksum (a hang between its writes) is listed, read and deleted, and then its folder; another is read":
             mon.read("KiTestEXFATTornOk") == 1,
     }
 
@@ -1479,20 +1480,34 @@ def rotated_log_ok(log_part):
 
 
 def source_defect_checks(source, work):
-    """test_exfat's source disk, as tests/exfat.py built it (kernel/Makefile): fsck.exfat must find its two deliberate defects and nothing else, which also
-    shows that the checker sees such defects: E:\\XkStale.stale's chain running on past its length, and the stale checksum of the entry set in E:\\XkTorn,
-    which it reports as the checksum and then each further entry of the set as unknown. No check when fsck.exfat is not installed."""
+    """test_exfat's source disk, as tests/exfat.py built it (kernel/Makefile): fsck.exfat must find its deliberate defects and nothing else, which also shows
+    that the checker sees such defects: E:\\XkStale.stale's chain running on past its length, and the stale checksums of the entry sets in E:\\XkTorn and
+    E:\\XkTornKept, each of which it reports as the checksum and then each further entry of the set as unknown. No check when fsck.exfat is not installed."""
     result = exfat.fsck_exfat(source, exfat.EXFAT(Qcow2(source)).lba, work)
     if result is None:
         return {}
     errors = exfat.fsck_errors(result[1])
     stale = [message for path, message in errors if path == "/E/XkStale.stale"]
-    torn = [message for path, message in errors if path == "/E/XkTorn"]
-    expected = (len(stale) == 1 and stale[0].startswith("more clusters are allocated") and len(torn) > 1 and torn[0] == "the checksum of a file is wrong"
-                and all(message.startswith("unknown entry type") for message in torn[1:]) and len(stale) + len(torn) == len(errors))
+    expected = len(stale) == 1 and stale[0].startswith("more clusters are allocated")
+    found = len(stale)
+    for folder in ("/E/XkTorn", "/E/XkTornKept"):
+        torn = [message for path, message in errors if path == folder]
+        expected = (expected and len(torn) > 1 and torn[0] == "the checksum of a file is wrong"
+                    and all(message.startswith("unknown entry type") for message in torn[1:]))
+        found += len(torn)
+    expected = expected and found == len(errors)
     if not expected:
         print("  (fsck.exfat on the source disk: " + "; ".join(result[1].splitlines()[-8:]) + ")")
-    return {"the source disk: fsck.exfat -n finds its two deliberate defects (XkStale.stale's chain, XkTorn's checksum) and nothing else": expected}
+    return {"the source disk: fsck.exfat -n finds its deliberate defects (XkStale.stale's chain, the checksums in XkTorn and XkTornKept) and nothing else":
+            expected}
+
+
+def partly_written_ok(v):
+    """E:\\XkPartly.partly, which tests/exfat.py built with 100 of its 3 000 bytes written and the self-test renamed: its entry set must still say so (and not
+    that all of it was written, which would show a PC the old content of the clusters behind)."""
+    entries = [e for e in v.listdir("/E") or [] if e.name == "XkPartlyB.partly"]
+    return (len(entries) == 1 and (entries[0].valid, entries[0].size) == (exfat.PARTLY_WRITTEN, 3000)
+            and v.read_file("/E/XkPartlyB.partly") == b"u" * exfat.PARTLY_WRITTEN + bytes(3000 - exfat.PARTLY_WRITTEN))
 
 
 def disk_checks(hdd_copy, source=None):
@@ -1515,6 +1530,9 @@ def disk_checks(hdd_copy, source=None):
             "E:\\XkStale.stale grown past its stale chain reads back": v.read_file("/E/XkStale.stale")
                 == bytes((i * 7 + i // 251) & 0xFF for i in range(3 * 16384 + 100)),
             "E:\\XkPre.bin (allocation size 256 KB, 100 bytes written) reads back": v.read_file("/E/XkPre.bin") == b"p" * 100,
+            "E:\\XkPartlyB.partly, renamed by the kernel, still has 100 of its 3 000 bytes written": partly_written_ok(v),
+            "E:\\XkTornKept\\kept.torn, read by the kernel, has the checksum of its entry set put right":
+                v.read_file("/E/XkTornKept/kept.torn") == b"torn entry set test" and not any("XkTornKept" in problem for problem in problems),
             "E:\\XkLarge.bin (over 4 GB) has its size and reads back across the 4 GB mark": large_file_ok(v),
             "C:\\OXOS\\log: a log rotated at its size limit into selftest_2.log, selftest_1.log, selftest.log": rotated_log_ok(lambda name: v.read_file(f"/C/OXOS/log/{name}")),
             **fsck_checks(hdd_copy, v, "fsck.exfat -n finds nothing on the volume the run leaves"),

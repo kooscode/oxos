@@ -84,7 +84,8 @@ same free space, so a single F: already offers the whole disk:
 - **File names follow exFAT's rules, not FATX's** (user, 2026-11-14: no FATX limits on exFAT): up to 255 characters, any character from 0x20 up but
   `" * / : < > ? \ |`, case-insensitive, case-preserving, for titles, the dashboard and extensions alike. ANSI names are stored as UTF-16 (Latin-1 mapping); a
   name with characters beyond Latin-1 (written from a PC) cannot be shown through the kernel's 8-bit names and stays hidden (spec 07 §2).
-- **Timestamps:** exFAT keeps 10 ms resolution and a UTC offset; the driver converts to and from the FATX/NT times the kernel APIs return.
+- **Timestamps:** exFAT keeps 10 ms resolution and a UTC offset; the driver converts to and from the FATX/NT times the kernel APIs return, writes its own
+  stamps as UTC, and does not apply the offset of a stamp a PC wrote.
 - **File sizes:** up to the exFAT limit; the APIs already carry 64-bit sizes and offsets.
 
 ### 3.1 The file system's name (2026-11-27)

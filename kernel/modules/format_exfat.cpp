@@ -331,6 +331,7 @@ static NTSTATUS WriteBootRegion(const FORMAT_GEOMETRY *g, ULONG Serial, ULONG Ro
     b[109] = (UCHAR)g->SpcShift;
     b[110] = 1;    // one FAT
     b[111] = 0x80; // drive select
+    b[112] = 0xFF; // the percentage of the clusters in use: not available (the driver does not keep it)
     for (ULONG i = 120; i < 510; i++)
         b[i] = 0xF4; // boot code: hlt
     b[510] = 0x55;

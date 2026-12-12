@@ -25,7 +25,8 @@ Boot sector fields: 0 `EB 76 90`; 3 `EXFAT   `; 11–63 zero; 64 PartitionOffset
 (u64, sectors); 80 FatOffset (u32, sectors); 84 FatLength (u32, sectors); 88 ClusterHeapOffset (u32, sectors); 92 ClusterCount (u32); 96
 FirstClusterOfRootDirectory (u32); 100 VolumeSerialNumber (u32); 104 FileSystemRevision (u16, 0x0100); 106 VolumeFlags (u16: bit 0 active FAT, bit 1 volume
 dirty, bit 2 media failure); 108 BytesPerSectorShift (u8, 9–12); 109 SectorsPerClusterShift (u8; the two shifts add up to at most 25); 110 NumberOfFats (u8, 1
-or 2); 111 DriveSelect (0x80); 112 PercentInUse (u8, 0xFF = unknown); 510 0xAA55.
+or 2); 111 DriveSelect (0x80); 112 PercentInUse (u8, 0xFF = unknown: what OXOS's formatter writes since 2026-12-11, as the driver does not keep the byte; a PC's
+value is left as it is and goes stale); 510 0xAA55.
 
 **Boot checksum:** over every byte of sectors 0–10 except bytes 106, 107 (VolumeFlags) and 112 (PercentInUse): `sum = (sum >> 1 | sum << 31) + byte` (32-bit
 rotate right, then add).
@@ -50,8 +51,11 @@ bit 7 clear is a deleted entry.
 | 0xC0 | stream extension (first secondary) | 1 GeneralSecondaryFlags (bit 0 allocation possible, bit 1 NoFatChain); 3 NameLength; 4 NameHash (u16); 8 ValidDataLength (u64); 20 FirstCluster; 24 DataLength (u64) |
 | 0xC1 | file name (following secondaries) | 1 GeneralSecondaryFlags; 2 up to 15 UTF-16 characters |
 
-- A file's **entry set** is the file entry, the stream extension and ceil(NameLength / 15) name entries, in consecutive slots of its directory. Other benign
-  secondaries may follow and are kept.
+- A file's **entry set** is the file entry, the stream extension and ceil(NameLength / 15) name entries, in consecutive slots of its directory. Other
+  secondaries may follow (a vendor's entries; no desktop system writes any): a set of up to 19 entries in all is read with them, a longer one is not read.
+  They are not kept: the first time the driver writes the set again it writes the file, stream and name entries only, in a new place because the count
+  changed, and clears the old set with its extra entries; clusters that a vendor's entry named stay allocated until a check on a PC frees them, also when
+  the file is deleted. (Until 2026-12-11 this section said that they are kept, which the driver never did.)
 - **SetChecksum:** over all bytes of the set except bytes 2–3 of the file entry: `sum = (sum >> 1 | sum << 15) + byte` (16-bit).
 - **NameHash:** over the up-cased name, each UTF-16 character as its low byte then its high byte, with the same 16-bit formula.
 - **Directories** are files with attribute 0x10; their DataLength is a multiple of the cluster size and equals ValidDataLength. The root directory has no entry
@@ -59,6 +63,10 @@ bit 7 clear is a deleted entry.
 - **Attributes:** 0x01 read-only, 0x02 hidden, 0x04 system, 0x10 directory, 0x20 archive (the FATX values).
 - **Timestamps:** bits 0–4 seconds / 2, 5–10 minute, 11–15 hour, 16–20 day, 21–24 month, 25–31 year − 1980; the 10 ms increment adds 0–199 × 10 ms; a UTC offset
   byte with bit 7 clear means "local time".
+  - **Written** (since 2026-12-11): each of a set's three stamps with the offset byte 0x80 (bytes 22–24: offset valid, 0), since the kernel's clock is UTC
+    and has no time zone; a PC then shows a console's files in its own zone. Before, the bytes were 0 ("local time of the reader"), and a PC showed them
+    shifted by its zone. The 10 ms increments are written 0.
+  - **Read:** the three stamps as they are; an offset a PC wrote is not applied, so a PC's local time reads as UTC on the console.
 
 ### 1.4 Allocation bitmap and up-case table
 - **Bitmap:** bit (c − 2) of the bitmap (byte (c − 2) / 8, bit (c − 2) % 8) is set when cluster c is in use.
@@ -132,12 +140,16 @@ bit 7 clear is a deleted entry.
 - **Writes:** a set's slots are written in one batch (§2.0b, `EXFATWriteSlots`): each block the set touches goes to the disk once, whole, so a set inside one
   block can no longer be half written. Marking a set deleted is batched the same way.
 - **Reads:** a set whose checksum fails is still read when its stream entry and every name entry are in place (`EXFATReadSet`); it is listed, opened and
-  deleted as any other, with the length its stream entry holds (the last one written). Its next change writes the checksum again. A set without them stays
-  unreadable.
+  deleted as any other, with the length its stream entry holds (the last one written). A set without them stays unreadable.
+- **The checksum is put right at once** (since 2026-12-11; before, by the set's next change): reading such a set writes it back with the checksum of what
+  it holds. A PC's check (Windows, `fsck.exfat` with repair) deletes a set whose checksum fails, and with it a file the console shows and reads. What the
+  set holds is sound either way round: a file entry written without its stream entry leaves the old length, whose clusters the file had; a stream entry
+  written without its file entry names clusters that were allocated before it was written (§2.0d).
 - **The emptiness check** counts only sets the listing shows, so the two cannot disagree: a set that cannot be read no longer keeps its folder from being
   deleted (its clusters stay allocated until a PC's check frees them).
 - **Checked by** `test_exfat`: `E:\XkTorn\stuck.torn` (`tests/exfat.py` gives a `*.torn` file the checksum of 99 bytes more, as the 1.6's disk had it) is
-  listed, read, deleted, and then its folder; the checker then finds the volume consistent.
+  listed, read, deleted, and then its folder; `E:\XkTornKept\kept.torn`, a set of the same kind, is only read, and the checker and `fsck.exfat` then
+  find the volume consistent, that set's checksum included.
 
 ### 2.1 Volume handle (cache formatting, storage spec §5)
 - **Cluster size:** a folder partition shows the FATX cluster size of its last format (the header's sectors per cluster, 8 to 128: 4 to 64 KB), 16 KB until it
@@ -164,7 +176,7 @@ bit 7 clear is a deleted entry.
 
 ### 2.0d The order of the writes: what a power cut may leave (2026-12-10)
 A file operation is several writes, and the console can lose power (or be reset) between any two of them. The driver orders them so that every state in
-between is one of two harmless ones: clusters marked used that no file owns (a leak, which a check on a PC reclaims), or one file under two names. It is never
+between is one of two that lose nothing: clusters marked used that no file owns (a leak, which a check on a PC reclaims), or one file under two names. It is never
 an entry that names free clusters (the next file written would take them: two files in the same clusters), nor a file without an entry. FATX and exFAT share
 the code (`filesystems/hddfs/`), so the rules hold for both.
 
@@ -180,8 +192,87 @@ the code (`filesystems/hddfs/`), so the rules hold for both.
 Until 2026-12-10 the shrinking paths freed the clusters first, the rename cleared the old set first, the move wrote the first cluster without the length and
 cleared the old entry before the length, and the FATX folder linked its new cluster before filling it; each left a state the table excludes. Not covered by
 these rules: a rename onto an existing file with replace deletes the target first (for two writes neither file has the target's name; nothing is damaged),
-and a single write request is taken as whole (a torn 4 KB block is not modelled). Tests: §3's host unit tests cut the power after every write of each
-operation and class the volume left (`tests/unit/test_hddfs_exfat.cpp`, `test_hddfs_fatx.cpp`).
+and a single write request is taken as whole (a torn 4 KB block is not modelled). A file left under two names is whole under both, but the two entries
+share its clusters: deleting one of them frees clusters the other still names, so the pair should be checked on a PC (its check keeps one name and empties
+the other); the driver has no repair of its own. Tests: §3's host unit tests cut the power after every write of each operation and class the volume left
+(`tests/unit/test_hddfs_exfat.cpp`, `test_hddfs_fatx.cpp`), and `make test_power_cut` kills xemu at random moments inside the same operations and checks
+the disk with `tests/exfat.py`, `tests/fatx.py` and `fsck.exfat`.
+
+### 2.0e An entry set's clusters are checked before they are used (2026-12-10)
+A set's stream entry names a first cluster and a length, and for a file without a FAT chain the driver computes every cluster from those two numbers alone.
+Read from a damaged directory they can point anywhere, so `EXFATSetAllocation` (`filesystems/hddfs/directory_exfat.cpp`) checks them wherever a set
+becomes an entry or a file control block:
+- a length of 0 owns no cluster, whatever first cluster the set names (a set left by an interrupted move could name one);
+- the first cluster must be inside the cluster heap, the cluster count the length needs must not exceed the heap's, and a run without a FAT chain must
+  end inside the heap.
+
+A set that fails is damage: the file is not listed, cannot be opened, and nothing is freed through it, so a delete, an overwrite or a cache-folder format
+never clears "bitmap bits" beyond the bitmap or writes "FAT entries" beyond the FAT (which were other files' data, the up-case table and the root
+directory before this check). The set itself stays on the disk for a PC's check to deal with; it does not keep its folder from being deleted. A folder
+whose set has a length of 0 and no cluster (allowed by the format) gets its first cluster recorded when it first grows.
+Tests: §3's host unit tests with a first cluster and with a length outside the heap, each deleted and overwritten, compare every byte written with what
+the operation may touch.
+
+
+### 2.0f Counts and walks on a damaged volume (2026-12-11)
+- **A cluster is counted free once.** A free (a chain's, or a consecutive run's) first tests the cluster: one that is free already (two entry sets name
+  it, or a chain runs into free space) ends the chain and is not counted again. A count above what the bitmap holds promised clusters that did not exist.
+- **The allocation scan looks at each cluster once.** With every cluster looked at and too few found, the count is set to 0, what was taken is given back
+  and the request is STATUS_DISK_FULL; the scan used to go round for ever, holding the file system's lock (FATX the same).
+- **A directory ends at 256 MB** (the exFAT specification's limit): a slot past it is past the directory's end (`EXFATMapSlot`), and a directory does not
+  grow past it. This ends the mount's scan of a root whose chain loops without an end mark, and the walk of a directory whose length is damaged.
+
+### 2.0g The volume's dirty flag (2026-12-11)
+VolumeDirty is bit 1 of the boot sector's VolumeFlags (§1.1), which the boot region's checksum leaves out. The exFAT specification asks that it be set
+before the file system's metadata is changed and cleared afterwards: after a power cut a PC then knows the volume was in use (Windows offers to check
+it, Linux logs a warning). Until 2026-12-11 the driver never wrote it, and after a cut nothing said that the volume might hold leaked clusters (§2.0d).
+
+| When | What the driver does |
+|---|---|
+| The volume is mounted | keeps the boot sector (512 bytes) with its flags. Found dirty and not by this console (below): a line in the debug log, nothing else |
+| The first change of the volume's metadata since it was clean (every write of a FAT, bitmap or directory block goes through `EXFATNoteChange`) | sets the flag in the kept sector and writes that sector, before the change itself. One sector write; later changes write nothing more |
+| An orderly end: the kernel's power-off (the power button, `HalInitiateShutdown`), a reset or power cycle the kernel makes, and the hand-over to a kernel from the disk | when no file system request is in progress: clears the flag in the kept sector and writes it, before the disk's cache is flushed |
+| A power cut, a fatal error, a reset that does not go through the kernel's flush | nothing: the flag stays set, which is its purpose |
+
+- **Whose flag it is.** A quick reboot starts the driver again, which then finds the flag set by the title before. `EXFATDirtyIsOurs` (kept across quick
+  reboots) says that this console set it since its cold boot: only then is it cleared at the end. A flag found set at a cold boot was left by a power cut
+  or by a PC: the driver neither clears it nor writes the sector at all, and it stays until a check on a PC clears it.
+- **Between the first change and the end the flag stays set**, also while the console sits idle: a power cut then marks a volume dirty that holds
+  nothing unfinished. Clearing it after some idle time would need a thread or a timer of the driver's own and was left out.
+- **What does not change:** data writes into a file's existing clusters do not set the flag (they change no metadata). FATX has no such flag.
+- **Cost:** the kept sector is 512 bytes of the disk's pool block; one sector write at the first change of a console's run and one at its end.
+- **Tests.** Host (§3): the flag is clear after the mount and after reads, set by the first change, written once, cleared by the orderly end and set again
+  by the next change; a volume found dirty stays dirty and its sector is not written; the flag this console set is still cleared after the driver
+  started again. xemu (`make test_power_cut`): the flag is set on the disk after every power cut, and clear, with the volume consistent and nothing
+  leaked, after a reset and after a power-off that the kernel makes while the test extension is changing files.
+
+### 2.0h The end of a file that was never written (2026-12-11)
+A stream entry has two lengths (§1.3): DataLength, the file's size, and ValidDataLength, how much of it was written. A PC program that sets a file's size and
+fills it later (a download, a copy that was interrupted) leaves ValidDataLength below DataLength: the clusters behind hold whatever was there before, and the
+exFAT specification has every reader return zeros for them. Until 2026-12-11 the driver read only DataLength, returned those clusters' content, and wrote
+ValidDataLength = DataLength with every entry set, so that after a rename on the console a PC showed the old content too.
+
+| When | What the driver does |
+|---|---|
+| An entry set is read | keeps DataLength − ValidDataLength with the file (`EXFATUnwritten`; 0 when ValidDataLength is not below DataLength, and for folders) |
+| A read | what lies past the written part is zeros in the caller's buffer, whatever the transfer brought (`HDDFSTransfer`; scatter reads too) |
+| The entry set is written again with the data unchanged (a rename, a move, new times or attributes) | ValidDataLength = DataLength − the kept count: as it was |
+| The console writes to the file or changes its size | the whole file counts as written from then on: the count is 0, and the next entry set says ValidDataLength = DataLength |
+
+- **What the console adds counts as written at once.** A file the console makes longer (a write past its end, a new end of file) gets ValidDataLength =
+  DataLength in the entry set that goes to the disk before the data (§2.0d), as before. The specification's other way, raising ValidDataLength only once the
+  data is on the disk, needs the entry set written a second time after every write that grows a file; without that second write a power cut would turn
+  everything appended since the set was last written into zeros. As it is, a cut leaves the file with its length and with the data that reached the disk, as
+  on FATX.
+- **No zeros are written to the disk.** A write into a file whose end was never written makes all of it count as written, and what the console did not
+  write then reads as its clusters hold, as the same place in a FATX file does. Writing zeros there would stall a write far into a large file for as long
+  as they take, and an exact account of the written part through every write and size change took twice the resident code (384 bytes against 192), for
+  files that only a PC leaves and that the console then writes into.
+- **Cost:** 8 bytes in each open file's record and 192 bytes of resident code.
+- **Tests.** Host (§3): the unwritten end reads as zeros (through the block cache and straight from the disk) and a read changes nothing on the disk; a
+  rename keeps ValidDataLength, with the set in place and moved; a write and a size change make ValidDataLength = DataLength; a file the console grows
+  has ValidDataLength = DataLength on the disk while its handle is still open. xemu (`make test_exfat`): `E:\XkPartly.partly`, built with 100 of its
+  3 000 bytes written, reads as 100 bytes and zeros in the kernel, is renamed there, and its entry set on the disk afterwards still says 100 of 3 000.
 
 ## 3. Tests
 - `tests/exfat.py` builds GPT disks with an exFAT volume from host folders (the writer) and checks a volume completely (the checker: boot checksums, entry-set

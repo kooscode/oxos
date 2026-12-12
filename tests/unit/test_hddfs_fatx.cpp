@@ -178,6 +178,68 @@ TEST_F(HddfsFatx, AnOpenFileIsNotOverwrittenThroughASecondOpen) {
     ExpectFileHolds(E + "\\a.bin", {});
 }
 
+// --- A dismounted volume, and writes through the volume's own handle
+
+constexpr NTSTATUS VOLUME_DISMOUNTED = (NTSTATUS)0xC000026E, NAME_NOT_FOUND = (NTSTATUS)0xC0000034;
+
+TEST_F(HddfsFatx, AHandleThatOutlivesADismountServesNothingAndWritesNothing) {
+    // A title formats a partition through its volume handle and dismounts it. A file handle opened before that still names the old volume's clusters and
+    // directory entry: every request on it is refused, and closing it writes nothing. (It used to be served from the old layout, and its close rewrote its
+    // entry or deleted the file there, into whatever the format had put in those places.)
+    std::vector<UCHAR> data = MakePatternData(Cluster, 1);
+    MakeFile(E + "\\kept.bin", data);
+    MakeFile(E + "\\doomed.bin", data);
+    HANDLE kept, doomed, volume;
+    IO_STATUS_BLOCK iosb;
+    ASSERT_EQ(CreateFile(E + "\\kept.bin", FILE_OPEN, &kept), STATUS_SUCCESS);
+    ASSERT_EQ(WriteFile(kept, Cluster, data), STATUS_SUCCESS); // grown: its entry is written when it is closed
+    ASSERT_EQ(CreateFile(E + "\\doomed.bin", FILE_OPEN, &doomed), STATUS_SUCCESS);
+    FILE_DISPOSITION_INFORMATION dispose = {TRUE};
+    ASSERT_EQ(NtSetInformationFile(doomed, &iosb, &dispose, sizeof(dispose), FileDispositionInformation), STATUS_SUCCESS); // deleted when it is closed
+
+    ASSERT_EQ(CreateFile(E, FILE_OPEN, &volume), STATUS_SUCCESS);
+    EXPECT_EQ(NtFsControlFile(volume, nullptr, nullptr, nullptr, &iosb, FSCTL_DISMOUNT_VOLUME, nullptr, 0, nullptr, 0), STATUS_SUCCESS);
+    EXPECT_EQ(NtFsControlFile(volume, nullptr, nullptr, nullptr, &iosb, FSCTL_DISMOUNT_VOLUME, nullptr, 0, nullptr, 0), VOLUME_DISMOUNTED) << "twice";
+
+    std::vector<UCHAR> read;
+    EXPECT_EQ(ReadFile(kept, 0, 512, &read), VOLUME_DISMOUNTED);
+    EXPECT_EQ(WriteFile(kept, 0, data), VOLUME_DISMOUNTED);
+    EXPECT_EQ(SetEndOfFile(kept, 0), VOLUME_DISMOUNTED);
+    FILE_NETWORK_OPEN_INFORMATION information;
+    EXPECT_EQ(NtQueryInformationFile(kept, &iosb, &information, sizeof(information), FileNetworkOpenInformation), VOLUME_DISMOUNTED);
+    struct {
+        LARGE_INTEGER Total, Available;
+        ULONG SectorsPerUnit, BytesPerSector;
+    } size;
+    EXPECT_EQ(NtQueryVolumeInformationFile(kept, &iosb, &size, sizeof(size), FileFsSizeInformation), VOLUME_DISMOUNTED);
+    EXPECT_EQ(NtFlushBuffersFile(kept, &iosb), VOLUME_DISMOUNTED);
+
+    host::StartDiskLog();
+    NtClose(kept);
+    NtClose(doomed);
+    NtClose(volume);
+    EXPECT_TRUE(host::StopDiskLog().empty()) << "closing the old handles wrote to the disk";
+    ASSERT_EQ(host::EjectDisk(), 0u);
+    EXPECT_EQ(Volume.Check(Disk).Files.count("\\doomed.bin"), 1u) << "the file marked for deletion is still on the disk";
+    host::InsertFATXDisk(&Disk, 1, PARTITION_START, SMALL_VOLUME);
+    ExpectFileHolds(E + "\\doomed.bin", data); // and the next open mounts the volume again, as the disk holds it
+}
+
+TEST_F(HddfsFatx, AWriteThroughTheVolumeHandleIsSeenAtOnce) {
+    // A format writes new metadata through the volume handle. What the driver had read of those places before must not be served from its block cache
+    // afterwards: here the root directory is emptied on the disk, and the file it listed is gone at the next open.
+    MakeFile(E + "\\a.bin", MakePatternData(Cluster, 1));
+    HANDLE file, volume;
+    ASSERT_EQ(CreateFile(E + "\\a.bin", FILE_OPEN, &file), STATUS_SUCCESS); // the root directory's blocks are in the cache
+    NtClose(file);
+    ASSERT_EQ(CreateFile(E, FILE_OPEN, &volume), STATUS_SUCCESS);
+    std::vector<UCHAR> empty(Cluster, filesystems::FATX_DIRENT_NEVER_USED2);
+    uint64_t rootInVolume = Geometry.ClusterOffset(Geometry.RootCluster) - PARTITION_START * host::DISK_SECTOR_SIZE;
+    ASSERT_EQ(WriteFile(volume, rootInVolume, empty), STATUS_SUCCESS);
+    EXPECT_EQ(CreateFile(E + "\\a.bin", FILE_OPEN, &file), NAME_NOT_FOUND);
+    NtClose(volume);
+}
+
 TEST_F(HddfsFatx, Delete) {
     MakeFile(E + "\\a.bin", MakePatternData(3 * Cluster, 1));
     PowerCutReport report = CutPower({.Deletes = {"\\a.bin"}}, [&] {

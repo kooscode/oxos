@@ -78,8 +78,6 @@ static NTSTATUS HDDFSCommonCreate(HDDFS_VOLUME *v, PIRP Irp, ULONG_PTR *Informat
     OBJECT_STRING rest = *s->Parameters.Create.RemainingName;
     bool openTarget = s->Flags & 4; // SL_OPEN_TARGET_DIRECTORY (rename)
 
-    if (v->Dismounted)
-        return (NTSTATUS)0xC000026E; // STATUS_VOLUME_DISMOUNTED
     if (options & 0x2000)
         return (NTSTATUS)0xC0000002; // FILE_OPEN_BY_FILE_ID: STATUS_NOT_IMPLEMENTED
     if (Irp->Overlay.AllocationSize.HighPart)
@@ -318,10 +316,14 @@ static NTSTATUS NTAPI HDDFSFsdCleanup(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
     if (f) {
         HDDFSAcquireVolume(v);
         IoRemoveShareAccess(fo, &f->ShareAccess);
-        if (--f->CleanupCount == 0 && (f->Flags & FCB_DELETE_PENDING) && !(f->Flags & (FCB_ROOT | FCB_VOLUME)))
+        f->CleanupCount--;
+        if (v->Dismounted) {
+            // Nothing is written for a dismounted volume: the entry this file knows, and its clusters, may be a new volume's by now (HDDFSFsd).
+        } else if (f->CleanupCount == 0 && (f->Flags & FCB_DELETE_PENDING) && !(f->Flags & (FCB_ROOT | FCB_VOLUME))) {
             status = HDDFSDeleteDirent(v, f);
-        else if (f->Flags & FCB_DIRENT_DIRTY)
+        } else if (f->Flags & FCB_DIRENT_DIRTY) {
             status = HDDFSFlushFcb(v, f);
+        }
         HDDFSReleaseVolume(v);
     }
     return HDDFSComplete(Irp, status);
@@ -389,6 +391,12 @@ static NTSTATUS HDDFSTransfer(HDDFS_VOLUME *v, HDDFS_FCB *f, bool write, ULONGLO
         }
         if (!NT_SUCCESS(status))
             return status;
+        // The end of a file that was never written reads as zeros, whatever its clusters hold (spec/oxos_internal/07_exfat_driver.md §2.0h).
+        ULONGLONG written = HDDFSFileSize64(f) - f->EXFATUnwritten;
+        if (!write && offset + run > written) {
+            ULONG keep = offset < written ? (ULONG)(written - offset) : 0;
+            memset(buffer + keep, 0, run - keep);
+        }
         offset += run;
         buffer += run;
         length -= run;
@@ -475,6 +483,11 @@ static NTSTATUS NTAPI HDDFSFsdReadWrite(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
         // EXFATVolumeTransfer).
         if (v->IsEXFAT)
             return EXFATVolumeTransfer(v, Irp);
+        if (write) { // a format's new tables: what the block cache holds of these places is no longer what the disk holds
+            HDDFSAcquireVolume(v);
+            HDDFSInvalidateRange(v, offset.QuadPart, length);
+            HDDFSReleaseVolume(v);
+        }
         IoCopyCurrentIrpStackLocationToNext(Irp);
         return IofCallDriver(v->TargetDevice, Irp);
     }
@@ -509,6 +522,7 @@ static NTSTATUS NTAPI HDDFSFsdReadWrite(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
             status = HDDFSTransferIrp(v, f, Irp, true, (ULONGLONG)offset.QuadPart, buffer, length);
         if (NT_SUCCESS(status)) {
             done = length;
+            f->EXFATUnwritten = 0; // a file the console writes to counts as written to its end (spec/oxos_internal/07_exfat_driver.md §2.0h)
             f->LastWriteTime = HDDFSCurrentTimestamp();
             f->Attributes |= FILE_ATTRIBUTE_ARCHIVE;
             f->Flags |= FCB_DIRENT_DIRTY;
@@ -1106,8 +1120,14 @@ static NTSTATUS NTAPI HDDFSFsd(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
     while (hardware::chipset::IsPoweringOff() && KeGetCurrentIrql() == PASSIVE_LEVEL) {
         core::SleepMilliseconds(1000);
     }
+    // A dismounted volume serves nothing more to the handles still open on it (STATUS_VOLUME_DISMOUNTED, as in spec/stock/04b's read/write checks), and
+    // takes no new open: it may have been formatted through its volume handle since, and the layout those handles know is then another volume's data.
+    // Their cleanup and close still run, and write nothing (HDDFSFsdCleanup).
+    UCHAR major = IoGetCurrentIrpStackLocation(Irp)->MajorFunction;
+    if (HDDFSVolume(DeviceObject)->Dismounted && major != IRP_MJ_CLEANUP && major != IRP_MJ_CLOSE)
+        return HDDFSComplete(Irp, (NTSTATUS)0xC000026E); // STATUS_VOLUME_DISMOUNTED
     InterlockedIncrement(&HDDFSCallsInProgress);
-    NTSTATUS status = HDDFSDispatch[IoGetCurrentIrpStackLocation(Irp)->MajorFunction](DeviceObject, Irp);
+    NTSTATUS status = HDDFSDispatch[major](DeviceObject, Irp);
     InterlockedDecrement(&HDDFSCallsInProgress);
     return status;
 }

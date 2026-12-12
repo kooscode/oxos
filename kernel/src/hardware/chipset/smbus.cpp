@@ -259,6 +259,8 @@ static void FlushDiskBeforeRestart() {
     for (ULONG ms = 0; filesystems::HDDFSCallsInProgress && ms < 1000; ms += 10) {
         core::SleepMilliseconds(10);
     }
+    if (!filesystems::HDDFSCallsInProgress) // no change is half-way: an exFAT volume this console marked dirty is clean again (spec/oxos_internal/07 §2.0g)
+        filesystems::MarkEXFATVolumeClean();
     [[maybe_unused]] NTSTATUS status = IoSynchronousFsdRequest(IRP_MJ_FLUSH_BUFFERS, disk, nullptr, 0, nullptr);
     XK_SERIAL_NO_MARK("restart: disk flushed (%#lx), %ld file-system requests in progress\n", status, filesystems::HDDFSCallsInProgress);
 }
@@ -443,18 +445,40 @@ static NTSTATUS NTAPI PowerOffFlushed(PDEVICE_OBJECT, PIRP Irp, PVOID) {
     return STATUS_MORE_PROCESSING_REQUIRED; // the request is freed
 }
 
+// The disk's cache flushed: the sequence's last request to the disk.
+static void FlushDiskForPowerOff() {
+    PDEVICE_OBJECT disk = hardware::ide::WholeDiskDevice();
+    PIRP irp = disk ? IoAllocateIrp(disk->StackSize) : nullptr;
+    if (!irp)
+        return TellSmcPowerOff();
+    IoGetNextIrpStackLocation(irp)->MajorFunction = IRP_MJ_FLUSH_BUFFERS;
+    IoSetCompletionRoutine(irp, PowerOffFlushed, nullptr, true, true, true);
+    IofCallDriver(disk, irp);
+}
+
+static NTSTATUS NTAPI PowerOffMarkedClean(PDEVICE_OBJECT, PIRP Irp, PVOID) {
+    IoFreeIrp(Irp);
+    FlushDiskForPowerOff();
+    return STATUS_MORE_PROCESSING_REQUIRED; // the request is freed
+}
+
 static void NTAPI PowerOffStep(PKDPC, PVOID, PVOID, PVOID) {
     ULONG waited = KeTickCount - PowerOffStarted;
     if (PowerOffAt == 1 && (!filesystems::HDDFSCallsInProgress || waited >= POWER_OFF_FILE_SYSTEM_MS)) {
         XK_SERIAL_NO_MARK("power: file system idle after %lu ms (%ld in progress)\n", waited, filesystems::HDDFSCallsInProgress);
         PowerOffAt = 2;
-        PDEVICE_OBJECT disk = hardware::ide::WholeDiskDevice();
-        PIRP irp = disk ? IoAllocateIrp(disk->StackSize) : nullptr;
-        if (!irp)
-            return TellSmcPowerOff();
-        IoGetNextIrpStackLocation(irp)->MajorFunction = IRP_MJ_FLUSH_BUFFERS;
-        IoSetCompletionRoutine(irp, PowerOffFlushed, nullptr, true, true, true);
-        IofCallDriver(disk, irp);
+        // With no change half-way, an exFAT volume this console marked dirty is marked clean before the flush (spec/oxos_internal/07 §2.0g): the sector
+        // the driver hands over, written through the disk's request queue.
+        PDEVICE_OBJECT volume;
+        LARGE_INTEGER at;
+        PVOID sector = filesystems::HDDFSCallsInProgress ? nullptr : filesystems::TakeCleanEXFATBootSector(&volume, &at);
+        PIRP irp = sector ? IoBuildAsynchronousFsdRequest(IRP_MJ_WRITE, volume, sector, 512, &at, nullptr) : nullptr;
+        if (irp) {
+            IoSetCompletionRoutine(irp, PowerOffMarkedClean, nullptr, true, true, true);
+            IofCallDriver(volume, irp);
+        } else {
+            FlushDiskForPowerOff();
+        }
     }
     if (PowerOffAt == 2 && waited >= POWER_OFF_FLUSH_BY_MS)
         return TellSmcPowerOff(); // the flush did not come back in time: the SMC would cut the power itself soon

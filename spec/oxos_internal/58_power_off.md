@@ -30,6 +30,7 @@ title's threads and the disk's DPCs keep running while it waits.
 |---|---|---|
 | 1 | the notice "Powering Off - Please Wait" (user, 2026-12-10), asked from the DPC and drawn by the run loop (`toasts::RequestNotice`); none with toasts off or without a run loop; the file system holds every request that arrives from now on (`HDDFSFsd`) | 20 ms, for the drawing |
 | 2 | until no file-system request is in progress (`HDDFSCallsInProgress`): a change to a volume that was half-way (a rename, a file growing) is finished | 2 s after the start |
+| 2a | with no request in progress: an exFAT volume this console marked dirty is marked clean again, one sector written through the disk's request queue (spec 07 §2.0g; since 2026-12-11) | as step 3 |
 | 3 | FLUSH CACHE to the disk through its request queue, behind whatever is queued | 4.2 s after the start |
 | 4 | the SMC is told: 0x0B ← 1, the disk spun down (STANDBY IMMEDIATE, unless a command is in flight), 125 ms, then 0x0D ← 1 (the button) or 0x02 ← 0x80 (`HalInitiateShutdown`) | - |
 
@@ -38,8 +39,8 @@ flush reported done; after the next boot the file held 314 whole clusters, the v
 
 ## 4. A reset and the kernel's power cycle
 `HalReturnToFirmware` (every routine but the quick reboot, and not after a fatal error) and `PowerCycle` first wait for the file system's requests in
-progress, 1 s at most, then flush the disk's cache through its request queue. At passive level only: at a raised IRQL neither can wait, and the restart
-goes on without.
+progress, 1 s at most, then mark an exFAT volume this console marked dirty clean again (spec 07 §2.0g, only when no request is left in progress) and
+flush the disk's cache through its request queue. At passive level only: at a raised IRQL none of it can wait, and the restart goes on without.
 
 ## 5. FLUSH CACHE through the request queue
 `IRP_MJ_FLUSH_BUFFERS` on the disk is queued like a read or a write (`DiskFlush`, then `DiskFlushCache` in its turn), so it never meets a command in

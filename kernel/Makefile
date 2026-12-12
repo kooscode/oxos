@@ -500,15 +500,19 @@ test_lba48: $(BUILD)/bios.bin $(TEST_TITLE).xbe $(LBA48_HDD)
 # and E: copied into /C and /E by tests/exfat.py; kept in xemu_state/oxos_xemu_exfat/. The partition starts at sector 34 with its FAT at disk sector 2048, as
 # Ubuntu's Disks app lays it out (spec/oxos_internal/05 §4); OXOS's own format (partition at 2048) is booted by test_format and test_upload. The FATX suite then
 # runs on E: as a folder of the volume, and tests/exfat.py and the host's fsck.exfat check the whole volume afterwards (checksums, chains, bitmap); on the
-# source disk fsck.exfat must find the two defects built into it (XkStale.stale, XkTorn) and nothing else.
+# source disk fsck.exfat must find the defects built into it (XkStale.stale's chain, the stale checksums in XkTorn and XkTornKept) and nothing else. E:\XkPartly.partly is a file a PC sized and did not
+# fill (100 of its 3 000 bytes written). The disk is built again when tests/exfat.py or this file changes.
 EXFAT_STATE := $(ROOT)/xemu_state/oxos_xemu_exfat
 EXFAT_HDD   := $(EXFAT_STATE)/hdd.qcow2
-$(EXFAT_HDD): $(HDD_FETCH)
+$(EXFAT_HDD): $(HDD_FETCH) $(ROOT)/tests/exfat.py Makefile
 	mkdir -p $(EXFAT_STATE)
 	printf 'stale FAT tail test' > $(EXFAT_STATE)/stale.bin
 	mkdir -p $(EXFAT_STATE)/torn && printf 'torn entry set test' > $(EXFAT_STATE)/torn/stuck.torn
+	mkdir -p $(EXFAT_STATE)/torn_kept && printf 'torn entry set test' > $(EXFAT_STATE)/torn_kept/kept.torn
+	head -c 3000 /dev/zero | tr '\0' u > $(EXFAT_STATE)/partly.bin
 	python3 -I $(ROOT)/tests/exfat.py --from-fatx $(HDD_IMAGE) $@ --size 256G --cluster 16K --part-start 34 \
-	    --add /E/XkStale.stale=$(EXFAT_STATE)/stale.bin --add /E/XkTorn=$(EXFAT_STATE)/torn
+	    --add /E/XkStale.stale=$(EXFAT_STATE)/stale.bin --add /E/XkTorn=$(EXFAT_STATE)/torn --add /E/XkPartly.partly=$(EXFAT_STATE)/partly.bin \
+	    --add /E/XkTornKept=$(EXFAT_STATE)/torn_kept
 # Then a cold boot of the disk the first run left, with the release kernel (no self-tests to format X: again): the title finds X:'s format from the first
 # boot, kept in C:\OXOS\cache\oxos_cache_partitions.cache (spec/oxos_internal/05 §5).
 test_exfat: $(BUILD)/bios.bin $(TEST_TITLE).xbe $(EXFAT_HDD)
@@ -1072,17 +1076,17 @@ test_crash_dump: $(HDD_FETCH)
 	    --crash $(TEST_EXTENSIONS_DIR)/crash_now.xos --kernel-elf $(SERIAL_BUILD)/oxoskrnl.elf \
 	    --symbols $(abspath $(SERIAL_BUILD)) --symbols $(TEST_EXTENSIONS_DIR) --symbols $(SHIPPED_EXTENSIONS_DIR)
 
-# Power cuts (tests/power_cut_test.py; spec/oxos_internal/07_exfat_driver.md §2.0b): the test extension power_cut overwrites, cuts down, renames, moves,
+# Power cuts (tests/power_cut_test.py; spec/oxos_internal/07_exfat_driver.md §2.0d): the test extension power_cut overwrites, cuts down, renames, moves,
 # creates and deletes files on E: in a tight loop on the serial-log kernel; xemu is killed at a random moment, 20 times on an exFAT disk and 20 on the FATX
-# dashboard disk (ROUNDS=N), and each disk the cut leaves is checked: clean, leaked clusters only, or damage. Damage is reported, not failed, unless
-# STRICT=1; KEEP=DIR keeps the damaged disks and their serial logs. Not a phase of the regression.
+# dashboard disk (ROUNDS=N), and each disk the cut leaves is checked: clean, leaked clusters only, the interrupted rename's or move's file under two names,
+# or damage. Damage fails the test (LENIENT=1: it is only reported); KEEP=DIR keeps the damaged disks and their serial logs.
 test_power_cut: $(XDASH_HDD)
 	$(MAKE) BUILD=$(SERIAL_BUILD) SELFTEST=0 SERIAL=1 $(SERIAL_BUILD)/bios.bin
 	$(MAKE) -C $(ROOT)/sdk
 	mkdir -p $(TEST_EXTENSIONS_DIR)
 	$(MAKE) -C $(ROOT)/tests/extensions $(EXTENSION_SYMBOLS) OXOS_OUT=$(TEST_EXTENSIONS_DIR)
 	python3 -I $(ROOT)/tests/power_cut_test.py --bios $(SERIAL_BUILD)/bios.bin --extension $(TEST_EXTENSIONS_DIR)/power_cut.xos --hdd $(XDASH_HDD) \
-	    $(if $(ROUNDS),--rounds $(ROUNDS)) $(if $(filter 1,$(STRICT)),--strict) $(if $(KEEP),--keep $(abspath $(KEEP)))
+	    $(if $(ROUNDS),--rounds $(ROUNDS)) $(if $(filter 1,$(LENIENT)),,--strict) $(if $(KEEP),--keep $(abspath $(KEEP)))
 
 # The full regression run (tests/README.md, "Regression run"): the host unit tests and every xemu phase above, one after another, with one summary in
 # build/regression/. MCPX_ROM=... is used for test_mcpx only (skipped without it); ONLY=test_exfat,test_iso runs some phases.

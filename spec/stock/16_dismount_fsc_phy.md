@@ -11,6 +11,11 @@ PhyInitialize) and `ev_45147092…` (MII read/write, link state, link wait). **S
 - IoDismountVolumeByName opens the device object by name, then dismounts.
 - **Ours:** FATX, XDVDFS and RAW mark the volume dismounted and detach it from the target (MountedOrSelfDevice = NULL, so the next open mounts again), then
   delete the volume device. Its DriverDeleteDevice frees the volume state and drops the target reference when the last file object goes.
+  - A hard disk volume (FATX, and an exFAT disk's folders) that is dismounted serves nothing more to the handles still open on it: every request but
+    their cleanup and close is refused with STATUS_VOLUME_DISMOUNTED (spec 04b's read/write checks have that status), a second dismount through the
+    same handle too, and the cleanup writes nothing: no directory entry, and no deletion of a file marked for it. Until 2026-12-11 such a handle was
+    still served from the old layout and its close wrote by it, into whatever a format through the volume handle had put there since.
+  - A write through a FATX volume's own handle drops what the block cache holds of the range first, so the next read sees a format's new tables.
 
 ## Fsc (file system cache; milestone 13)
 Evidence: `ev_f30ee26f…` (0x8001ceca FscGetCacheSize, 0x8001d09e FscInvalidateIdleBlocks, 0x8001d2b2 FscSetCacheSize), `ev_3cf013b7…` (0x8001cd34 init,

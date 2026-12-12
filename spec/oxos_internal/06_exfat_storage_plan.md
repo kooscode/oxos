@@ -49,7 +49,7 @@ After large-disk support or instead of most of it: an exFAT disk needs 48-bit LB
 - **Performance of directory walks** for usage accounting on large folders: cache the totals in a file in `C:\OXOS\cache\` (next to
   `oxos_cache_partitions.cache`) and update them incrementally.
 - **Power loss:** exFAT has no journal. Keep writes ordered (data, then bitmap, then directory entry) and mark the volume dirty while mounted, as the exFAT spec
-  describes, so a PC's check can repair it.
+  describes, so a PC's check can repair it. (The write order: spec 07 §2.0d; the dirty flag: spec 07 §2.0g, since 2026-12-11.)
 
 ## Decided
 - **GPT and MBR** (spec §2): GPT is the documented layout that our tools create; MBR is read too, so disks formatted with a PC's defaults work as they are.

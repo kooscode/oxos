@@ -36,6 +36,7 @@ HDDFS_FCB *HDDFSCreateFcb(HDDFS_FCB *Parent, const HDDFS_ENTRY *e, ULONG Index) 
     f->EXFATEntries = e->EXFATEntries;
     f->EXFATAllocClusters = e->EXFATAllocClusters;
     f->EXFATDirLength = e->EXFATDirLength;
+    f->EXFATUnwritten = e->EXFATUnwritten;
     InsertTailList(&Parent->ChildList, &f->SiblingLink);
     Parent->ReferenceCount++;
     return f;

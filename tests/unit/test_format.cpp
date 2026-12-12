@@ -225,6 +225,15 @@ TEST(Format, TheGptChecksOut) {
     EXPECT_EQ(memcmp(boot.data() + 3, "EXFAT   ", 8), 0);
 }
 
+TEST(Format, ThePercentageInUseIsMarkedAsNotKept) {
+    // Byte 112 of an exFAT boot sector is the share of the volume's clusters in use. Nothing in OXOS keeps it up to date, so the formatter writes 0xFF ("not
+    // available") into both boot regions, where it wrote 0: a number that was wrong from the first file on.
+    Disk d(0x1000000);
+    ASSERT_EQ(storage::FormatDiskEXFAT(d.Sectors, 7, STAMP, nullptr, &d.Io, d.Scratch.data(), nullptr), STATUS_SUCCESS);
+    EXPECT_EQ(d.Sector(2048)[112], 0xFF);
+    EXPECT_EQ(d.Sector(2048 + 12)[112], 0xFF) << "the backup boot region";
+}
+
 TEST(Format, BlankFormattedAndPartitionsDeleted) {
     Disk d(0x1000000);
     EXPECT_TRUE(storage::IsDiskBlank(d.Sectors, &d.Io, d.Scratch.data())) << "a new disk";

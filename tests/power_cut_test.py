@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Power cuts during file operations (spec/oxos_internal/07_exfat_driver.md §2.0b, spec/stock/04b): boots a serial-log kernel in xemu with the test extension
+"""Power cuts during file operations (spec/oxos_internal/07_exfat_driver.md §2.0d, spec/stock/04b): boots a serial-log kernel in xemu with the test extension
 power_cut (tests/extensions/power_cut.cpp), which overwrites, cuts down, renames, moves, creates and deletes files in E:\\power_cut in a tight loop while the
 dashboard runs, stops xemu at a random moment with SIGKILL (no shutdown: what a power cut is to the console), and checks the disk the cut left. A round is one
 boot of a fresh copy of the disk; the rounds run on an exFAT disk (xemu's dashboard disk copied onto one by tests/exfat.py), then on the FATX dashboard disk.
@@ -7,6 +7,8 @@ boot of a fresh copy of the disk; the rounds run on an exFAT disk (xemu's dashbo
 What a round finds is one of:
   clean      the volume is consistent, and every file is what the steps before the cut made it;
   leak only  clusters are marked used that no file uses, and nothing else: they cost space until a check frees them, which a cut may do;
+  two names  the rename or move the cut interrupted left its file under the old name and the new one, both naming the same clusters, and nothing else:
+             the driver writes the new entry before it clears the old one, so that the file is never without a name (spec/oxos_internal/07 §2.0d);
   damage     anything else: a file or folder gone that existed before the interrupted step, a file that is neither what it was before that step nor what
              the step makes it, an entry whose clusters are free, a cluster two files use, an entry set with a bad checksum, whatever else a checker reports.
 The checkers: tests/exfat.py's EXFAT.check() and the host's fsck.exfat -n on the exFAT volume, tests/fatx.py's FATX.check() on each FATX partition; then the
@@ -16,8 +18,9 @@ The disks are raw images, not qcow2: xemu keeps a qcow2 image's tables in memory
 loses clusters the kernel wrote seconds before the cut while it keeps later writes, which no disk does. In a raw image every write the emulated disk
 completed is in the file.
 
-Damage is reported, not failed: the result line counts the rounds of each kind, and the exit status is 0 unless the test could not run (xemu did not reach
-the extension's loop, a step failed without a cut, a disk was not clean before its first boot). --strict fails on any damage.
+The result line counts the rounds of each kind. Without --strict damage is reported, not failed, and the exit status is 0 unless the test could not run
+(xemu did not reach the extension's loop, a step failed without a cut, a disk was not clean before its first boot); with --strict, which
+make -C kernel test_power_cut passes, any damage fails.
 
 usage: power_cut_test.py --bios SERIAL_BIOS --extension power_cut.xos [--hdd FATX_DISK.qcow2] [--rounds N] [--only exfat|fatx] [--max-delay SECONDS]
        [--seed N] [--strict] [--keep DIR] [--xemu PATH]
@@ -32,6 +35,8 @@ import exfat  # noqa: E402
 from controller_test import XEMU_UNATTENDED_DISPLAY, xemu_env  # noqa: E402
 
 BOOT_LIMIT = 120  # seconds a boot may take to reach the extension's first step (it takes about 5)
+END_LIMIT = 60  # seconds an orderly round may take from the extension's first step to xemu ending by itself (the steps asked for take a few)
+ORDERLY_STEPS = 400  # steps the extension runs in an orderly round before it ends the boot itself
 EXTENSIONS_INI = b"[power_cut]\r\nextension = power_cut.xos\r\nenabled = yes\r\nlogging_enabled = yes\r\n"
 FATX_PARTITIONS = "CEXYZ"
 # The extension's log (power_cut.cpp): a line for each step it has, then a line as it begins a step, the Nth it runs, and one when a step fails.
@@ -72,16 +77,16 @@ def make_fatx_disk(args, work):
     return os.path.join(work, "fatx.raw")
 
 
-def make_exfat_disk(args, work):
+def make_exfat_disk(args, work, settings=b"", name="exfat"):
     """An exFAT disk of the dashboard disk's size and cluster size (16 KB) with its C: and E: and the extension, laid out as OXOS formats one, as a raw
-    image."""
-    image, ini = os.path.join(work, "exfat.qcow2"), os.path.join(work, "oxos_extensions.ini")
+    image. settings: more lines for the extension's section of oxos_extensions.ini."""
+    image, ini = os.path.join(work, name + ".qcow2"), os.path.join(work, "oxos_extensions.ini")
     with open(ini, "wb") as f:
-        f.write(EXTENSIONS_INI)
+        f.write(EXTENSIONS_INI + settings)
     exfat.from_fatx(args.hdd, image, Qcow2(args.hdd).size, 16 << 10,
                     [("/C/OXOS/oxos_extensions.ini", ini), ("/C/OXOS/extensions/power_cut.xos", args.extension)])
-    to_raw(image, os.path.join(work, "exfat.raw"))
-    return os.path.join(work, "exfat.raw")
+    to_raw(image, os.path.join(work, name + ".raw"))
+    return os.path.join(work, name + ".raw")
 
 
 # --- The checkers: each returns findings, ("leak" or "damage", text)
@@ -271,8 +276,10 @@ def file_findings(volume, steps):
 
 # --- A round: one boot, cut short
 
-def run_xemu(args, work, disk, serial, delay):
-    """Boots disk and kills xemu delay seconds after the extension's first step: whether that step came within BOOT_LIMIT."""
+def run_xemu(args, work, disk, serial, delay, orderly=False):
+    """Boots disk and kills xemu delay seconds after the extension's first step: whether that step came within BOOT_LIMIT. orderly: no cut; the
+    extension ends the boot itself (a reset, which ends xemu started with -no-reboot, or a power-off), and the answer is None when xemu has not ended
+    by itself within END_LIMIT."""
     config = os.path.join(work, "xemu.toml")
     with open(config, "w") as f:
         f.write(f"[general]\nshow_welcome = false\nskip_boot_anim = false\n\n{XEMU_UNATTENDED_DISPLAY}[sys]\nmem_limit = '64'\n\n[sys.files]\n"
@@ -281,15 +288,21 @@ def run_xemu(args, work, disk, serial, delay):
     if os.path.exists(serial):
         os.remove(serial)
     with open(os.path.join(work, "xemu.log"), "w") as log:
-        xemu = subprocess.Popen([args.xemu, "-config_path", config, "-device", "lpc47m157", "-serial", f"file:{serial}"], stdout=log,
-                                stderr=subprocess.STDOUT, env=xemu_env())
+        xemu = subprocess.Popen([args.xemu, "-config_path", config, "-device", "lpc47m157", "-serial", f"file:{serial}"] +
+                                (["-no-reboot"] if orderly else []), stdout=log, stderr=subprocess.STDOUT, env=xemu_env())
         started = False
         try:
             deadline = time.monotonic() + BOOT_LIMIT
             while not started and time.monotonic() < deadline and xemu.poll() is None:
                 time.sleep(0.01)
                 started = os.path.exists(serial) and FIRST_STEP in open(serial, "rb").read()
-            if started:
+            if started and orderly:
+                deadline = time.monotonic() + END_LIMIT
+                while xemu.poll() is None and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                if xemu.poll() is None:
+                    started = None
+            elif started:
                 time.sleep(delay)
         finally:
             if xemu.poll() is None:
@@ -298,18 +311,48 @@ def run_xemu(args, work, disk, serial, delay):
     return started
 
 
-def run_round(args, work, base, delay):
+def run_round(args, work, base, delay, orderly=False):
     """One round on a fresh copy of base: the disk the cut left and the steps the log has. A boot that does not reach the extension's loop (xemu froze,
-    tests/README.md) is tried once more."""
+    tests/README.md) is tried once more. orderly: the round ends with the power button instead of a cut."""
     disk, serial = os.path.join(work, "disk.raw"), os.path.join(work, "serial.log")
     for _ in range(2):
         copy_disk(base, disk)
-        if run_xemu(args, work, disk, serial, delay):
+        started = run_xemu(args, work, disk, serial, delay, orderly)
+        if started is None:
+            raise CouldNotRun(f"xemu did not end within {END_LIMIT} s although the extension was to end the boot itself (serial log: {serial})")
+        if started:
             steps, failed = read_log(serial)
             if failed:
                 raise CouldNotRun(f"a step failed without a power cut: step {failed} (serial log: {serial})")
             return disk, steps
     raise CouldNotRun(f"xemu did not reach the extension's first step within {BOOT_LIMIT} s, twice (serial log: {serial}, xemu's: {work}/xemu.log)")
+
+
+def is_marked_dirty(disk):
+    """Whether the exFAT volume on disk has its dirty flag set (VolumeDirty: bit 1 of VolumeFlags, at byte 106 of its first sector)."""
+    image = RawImage(disk)
+    return bool(image.read(exfat.EXFAT(image).lba * 512 + 106, 1)[0] & 2)
+
+
+def two_names(findings, step):
+    """The findings with those re-labelled that only say the interrupted rename or move left its file under both of its names: a cluster used by the
+    two paths of that step, and fsck's word for the same thing. Everything else stays what it was."""
+    if not step or step[1] not in ("rename", "move"):
+        return findings
+    paths = {"/E" + str(part).replace("\\", "/") for part in step[2:4]}
+    relabelled = []
+    for kind, text in findings:
+        shared = re.fullmatch(r"(?:E: )?cluster \d+ used by (\S+) and (\S+)", text)
+        other = re.fullmatch(r"fsck\.exfat: (\S+): cluster is already allocated for the other file\. truncated to 0 bytes", text)
+        same = (shared and {normal(shared.group(1)), normal(shared.group(2))} == paths) or (other and normal(other.group(1)) in paths)
+        relabelled.append(("two names" if kind == "damage" and same else kind, text))
+    return relabelled
+
+
+def normal(path):
+    """A checker's path (/E/folder/name, \\folder\\name or folder\\name on E:) as /E/folder/name."""
+    path = path.replace("\\", "/")
+    return path if path.startswith("/E/") else "/E/" + path.lstrip("/")
 
 
 def run_rounds(args, work, name, base, rng):
@@ -320,7 +363,8 @@ def run_rounds(args, work, name, base, rng):
     first = structure(base, work, before)
     if first:
         raise CouldNotRun(f"the {name} disk is not clean before its first boot: {first[0][1]}")
-    counts, by_step = {"clean": 0, "leak only": 0, "damage": 0}, {}
+    kinds = ("clean", "leak only", "two names", "damage")
+    counts, by_step = dict.fromkeys(kinds, 0), {}
     for number in range(1, args.rounds + 1):
         delay = rng.uniform(0, args.max_delay)
         disk, steps = run_round(args, work, base, delay)
@@ -331,10 +375,15 @@ def run_rounds(args, work, name, base, rng):
             raise
         except Exception as error:  # a folder that cannot be read at all
             findings.append(("damage", f"E:\\power_cut cannot be read: {type(error).__name__}: {error}"))
-        result = "damage" if any(kind == "damage" for kind, _ in findings) else "leak only" if findings else "clean"
+        findings = two_names(findings, steps[-1] if steps else None)
+        if name == "exFAT" and steps and not is_marked_dirty(disk):
+            # The extension had changed the volume and the power went: the flag that tells a PC so must be on the disk (spec/oxos_internal/07 §2.0g).
+            findings.append(("damage", "the volume's dirty flag is clear after a power cut"))
+        found = {kind for kind, _ in findings}
+        result = "damage" if "damage" in found else "two names" if "two names" in found else "leak only" if findings else "clean"
         counts[result] += 1
         step = f"{steps[-1][0]} ({' '.join(str(part) for part in steps[-1][1:] if part is not None)})" if steps else "0 (none had begun)"
-        by_step.setdefault(steps[-1][1] if steps else "no step", {"clean": 0, "leak only": 0, "damage": 0})[result] += 1
+        by_step.setdefault(steps[-1][1] if steps else "no step", dict.fromkeys(kinds, 0))[result] += 1
         print(f"  round {number:2}: cut {delay:.3f} s after the first step began, in step {step}: {result.upper()}", flush=True)
         for kind, text in findings:
             print(f"      {kind}: {text}")
@@ -345,6 +394,20 @@ def run_rounds(args, work, name, base, rng):
             print(f"      kept: {kept}.raw, {kept}.serial.log")
     for kind, results in sorted(by_step.items()):
         print(f"  cut in a {kind}: " + ", ".join(f"{n} {result}" for result, n in results.items() if n))
+    if name == "exFAT":
+        # Two more boots that the extension ends itself after ORDERLY_STEPS steps, with a reset and with a power-off: the kernel finishes what the file
+        # system is doing, marks the volume clean and flushes the disk first (spec/oxos_internal/58, 07 §2.0g). What a cut may leave, these may not.
+        for how, word in ((1, "reset"), (2, "power-off")):
+            orderly = make_exfat_disk(args, work, f"end_after = {ORDERLY_STEPS}\r\nend_with = {how}\r\n".encode(), "exfat_orderly")
+            disk, steps = run_round(args, work, orderly, 0, orderly=True)
+            findings = structure(disk, work, before) + [("damage", text) for text in file_findings(reader(disk), steps)]
+            if is_marked_dirty(disk):
+                findings.append(("damage", f"the volume's dirty flag is still set after an orderly {word}"))
+            for kind, text in findings:
+                print(f"      {kind}: {text}")
+            counts["damage"] += len(findings)
+            print(f"  [{'FAIL' if findings else 'PASS'}] {name}: a {word} the kernel makes after {len(steps)} steps leaves the volume consistent, with "
+                  f"nothing leaked, and not marked dirty", flush=True)
     summary = ", ".join(f"{n} {result}" for result, n in counts.items())
     failed = args.strict and counts["damage"]
     print(f"  [{'FAIL' if failed else 'PASS'}] {name}: {args.rounds} power cuts: {summary}" + (" (--strict: damage fails)" if failed else ""), flush=True)

@@ -40,9 +40,14 @@ constexpr ULONG FILE_SUPERSEDED = 0, FILE_OPENED = 1, FILE_CREATED = 2, FILE_OVE
 
 // EXFATFlags: the file's clusters are consecutive; its FAT entries are not used.
 constexpr UCHAR EXFAT_NOFATCHAIN = 0x01;
+constexpr UCHAR EXFAT_VOLUME_DIRTY = 0x02; // in the low byte of the boot sector's VolumeFlags (its byte 106)
 
 // The longest name: exFAT's (FATX's is FATX_MAX_NAME).
 constexpr ULONG HDDFS_MAX_NAME = 255;
+
+// HDDFS_ENTRY and HDDFS_FCB hold a 64-bit count and keep an alignment of 4 all the same: with 8, every function that has one of them on its stack lines its
+// stack up again, which costs resident code.
+#pragma pack(push, 4)
 
 // A directory entry as the layers exchange it: the fields both formats have, what an exFAT entry set adds, and a name as long as exFAT's (last, so the other
 // fields stay at short offsets).
@@ -59,6 +64,7 @@ struct HDDFS_ENTRY {
     ULONG EXFATAllocClusters; // clusters allocated (DataLength rounded up)
     ULONG EXFATDirLength;     // directories: DataLength
     ULONG FileSizeHigh;       // exFAT files of 4 GB or more: the size's high dword
+    ULONGLONG EXFATUnwritten; // exFAT files: the bytes at the end that were never written (DataLength - ValidDataLength); they read as zeros
     CHAR FileName[HDDFS_MAX_NAME];
 };
 
@@ -85,8 +91,13 @@ struct HDDFS_FCB {
     UCHAR EXFATFlags, EXFATEntries;      // exFAT (HDDFS_ENTRY)
     ULONG EXFATAllocClusters, EXFATDirLength;
     ULONG FileSizeHigh;                  // exFAT: files of 4 GB or more (FATX sizes are 32-bit)
+    // exFAT: the bytes at the file's end that were never written (its DataLength - ValidDataLength): a PC that sets a file's size and fills it later leaves
+    // them. They read as zeros, whatever the clusters hold. 0 for every file the console made or grew (spec/oxos_internal/07_exfat_driver.md §2.0h).
+    ULONGLONG EXFATUnwritten;
     CHAR Name[HDDFS_MAX_NAME];           // last: the other fields stay at short offsets
 };
+
+#pragma pack(pop)
 
 XK_OFFSET(HDDFS_FCB, FirstCluster, 0x1C);
 
@@ -270,8 +281,15 @@ struct EXFAT_DISK {
     HDDFS_ALLOC Alloc;
     USHORT Upcase[256];
     HDDFS_FCB Root; // the volume's root directory (it has no entry set)
+    ULONG BootSectorOffset; // the volume's first sector, in bytes from the volume device's start
+    UCHAR BootSector[512];  // that sector as the disk holds it; byte 106 has the volume's dirty flag (EXFATNoteChange)
 };
 extern EXFAT_DISK *EXFATDisk; // from the first exFAT mount (volume_exfat.cpp)
+// The dirty flag on the disk was set by this console since its cold boot (kept across quick reboots): it is this console's to clear at an orderly end. A
+// flag found set at a cold boot is left for a check of the volume to clear.
+extern BOOLEAN EXFATDirtyIsOurs;
+// Before a change of the volume's metadata is written: the first one since the volume was clean sets its dirty flag on the disk. The lock is held.
+void EXFATNoteChange(HDDFS_VOLUME *v);
 
 // Directory entry types and an entry set as read from the disk.
 constexpr UCHAR EXFAT_ENTRY_END = 0x00, EXFAT_ENTRY_BITMAP = 0x81, EXFAT_ENTRY_UPCASE = 0x82, EXFAT_ENTRY_FILE = 0x85, EXFAT_ENTRY_STREAM = 0xC0,
@@ -306,7 +324,7 @@ bool EXFATIsCacheFolder(HDDFS_VOLUME *v); // X:, Y: or Z:
 #if XK_BOOT_SELFTEST
 void EXFATForgetCachePartitions(); // the boot self-tests: forget X/Y/Z's formats, as a power-off does (volume_exfat.cpp)
 #endif
-NTSTATUS EXFATWalk(HDDFS_VOLUME *v, HDDFS_FCB *dir, bool Delete, ULONG Depth, ULONG *Used);
+NTSTATUS EXFATWalk(HDDFS_VOLUME *v, HDDFS_FCB *dir, bool Delete, ULONG *Used);
 NTSTATUS EXFATCountFolder(HDDFS_VOLUME *v);
 NTSTATUS EXFATZeroCluster(HDDFS_VOLUME *v, ULONG Cluster);
 NTSTATUS EXFATFreeFile(HDDFS_VOLUME *v, HDDFS_FCB *f);

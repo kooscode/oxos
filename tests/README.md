@@ -30,8 +30,8 @@ Each phase boots xemu on a copy of the default hard disk (the xemu-dashboard ima
 | `make test_kernel_from_disk` | Kernel From Disk (spec oxos_internal/54): the release kernel in flash hands the console to another build's image on the disk; its version, the dashboard, the boot record |
 | `make test_oxos_loader` | the OXOS Loader (spec oxos_internal/55) under `STOCK_BIOS`, a BIOS of your own that starts unsigned XBEs (a modified 4627 one), with the boot ROM it needs (`STOCK_MCPX_ROM`): the hand-over to the release image, the loader's loop guard starting XODK Dash, the boot record |
 | `make test_memory` | the memory the kernel gives a title (its free pages and its own), with and without the "limit to 64 MB" flag; `MEMORY=128`, `MEMORY_BIOS=...` |
-| `make test_power_cut` | power cuts during file operations (the test extension power_cut, `power_cut_test.py`): xemu killed at a random moment while files on E: are overwritten, cut down, renamed, moved, created and deleted, 20 times on an exFAT disk and 20 on the FATX disk (`ROUNDS=N`); each round is clean, leaked clusters only, or damage, which is reported and fails only with `STRICT=1` (`KEEP=DIR` keeps the damaged disks); about 5 minutes; not in the regression |
-| `make test_conformance` | the conformance title on the release kernel: each check's kernel calls return what the stock kernel returned (`conformance_title/stock_reference.json`), or the check is listed in `expected_differences.txt`; `ONLY_CHECKS=id,id`; not in the regression |
+| `make test_power_cut` | power cuts during file operations (the test extension power_cut, `power_cut_test.py`): xemu killed at a random moment while files on E: are overwritten, cut down, renamed, moved, created and deleted, 20 times on an exFAT disk and 20 on the FATX disk (`ROUNDS=N`); each round is clean, leaked clusters only, the interrupted rename's or move's file under two names, or damage, which fails the test (`LENIENT=1` only reports it; `KEEP=DIR` keeps the damaged disks). On the exFAT disk every cut must leave the volume's dirty flag set, and two more boots, which the extension ends itself with a reset and with a power-off, must leave the volume consistent, with nothing leaked and the flag clear; about 6 minutes |
+| `make test_conformance` | the conformance title on the release kernel: each check's kernel calls return what the stock kernel returned (`conformance_title/stock_reference.json`), or the check is listed in `expected_differences.txt`; `ONLY_CHECKS=id,id` |
 | `make conformance_reference` | records that reference again: the conformance title on a stock 4627 BIOS that starts unsigned XBEs (`STOCK_BIOS=... STOCK_MCPX_ROM=...`, your own files) |
 | `make image_test` / `run_image_test` | the image test title ([`image_test_title/`](image_test_title/README.md)); not in the regression |
 
@@ -41,7 +41,7 @@ Needs: `test_format`, `test_upload`, `test_controller`, `test_usb` and `test_boo
 too, and print `[SKIP]` without it.
 
 ## Regression run
-`make regression` (in `kernel/`): the host unit tests, then every phase above (about 20 minutes).
+`make regression` (in `kernel/`): the host unit tests, then every phase above (about 35 minutes).
 - Goes on after a failure; one summary (result, checks, time per phase) and each phase's log in `build/regression/`.
 - Fails when any phase fails or `test_memory` reports fewer than 16 212 pages given to a title on 64 MB (stock: 16 216, spec oxos_internal/18 §7).
 - `MCPX_ROM=...` adds `test_mcpx`; `STOCK_BIOS=... STOCK_MCPX_ROM=...` adds `test_oxos_loader`; `ONLY=test_exfat,test_iso` runs some phases.

@@ -6,7 +6,9 @@ and an exFAT volume in it. Files are stored contiguously (NoFatChain) unless the
 chain (to exercise both kinds). A file named "*.stale" (at most one cluster of data) gets a FAT chain that runs two clusters past its length into clusters the
 bitmap marks free, as an old OXOS preallocation looks after a PC's check freed the rest: FAT entries past a file's length mean nothing, and a driver must not
 follow them. A file named "*.torn" gets an entry set whose checksum was computed for 99 bytes more than its stream entry says, as a console that hung
-between writing a set's slots left one (a file entry with the checksum of its next length, the stream entry still with the old one; the 1.6, 2026-12-07). The
+between writing a set's slots left one (a file entry with the checksum of its next length, the stream entry still with the old one; the 1.6, 2026-12-07). A
+file named "*.partly" gets an entry set that says only its first PARTLY_WRITTEN bytes were written (ValidDataLength below DataLength), as a PC program leaves
+a file whose size it set and did not fill: the rest reads as zeros, whatever its clusters hold. The
 retail reserved area (Partition0 bytes 0-0x7FFFF: refurb record, cache database) is kept at sectors 1024-2047, before the partition.
 
 Reader: EXFAT(Qcow2(path)) finds the volume through the GPT (or an MBR), and .check() verifies the boot checksums, the up-case table checksum, every entry set's
@@ -34,6 +36,7 @@ from qcow2 import Qcow2, open_image  # noqa: E402
 SECTOR = 512
 PART_START = 2048          # first partition sector (1 MiB)
 RESERVED_AT = 1024         # where the retail reserved area (0x400 sectors) is kept
+PARTLY_WRITTEN = 100       # the bytes of a "*.partly" file that its entry set says were written
 BASIC_DATA = bytes.fromhex("A2A0D0EBE5B9334487C068B6B72699C7")
 FOLDERS = ("E", "C", "X", "Y", "Z", "F")  # OXOS keeps its files in C:\OXOS (/C/OXOS), which the kernel makes at boot
 
@@ -208,7 +211,8 @@ class Builder:
         s = bytearray(32)
         s[0], s[1], s[3] = 0xC0, 1 | (2 if nofat else 0), n
         struct.pack_into("<H", s, 4, name_hash(name, up))
-        struct.pack_into("<QIIQ", s, 8, length, 0, first, length)
+        valid = min(length, PARTLY_WRITTEN) if name.lower().endswith(".partly") else length
+        struct.pack_into("<QIIQ", s, 8, valid, 0, first, length)
         out = f + s
         for i in range(parts):
             e = bytearray(32)

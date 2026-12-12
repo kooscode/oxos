@@ -6,6 +6,8 @@
 #include <cstring>
 
 #include <filesystems/filesystems.h>
+#include <filesystems/hddfs/hddfs.h>
+#include <objects/objects.h>
 #include <storage/disk_format.h>
 
 using namespace xk; // the kernel's subsystems as storage::, filesystems::, ...
@@ -28,12 +30,10 @@ constexpr VolumeState TODAY_RENAME_TO_MORE_ENTRIES = VolumeState::TWO_NAMES;
 // worst. (Until 2026-12-10: a set with the first cluster and no length, the old set cleared, the length written last.)
 constexpr VolumeState TODAY_MOVE = VolumeState::TWO_NAMES;
 
-// --- Known defect. The test expects today's state, so it passes until the driver changes; whoever corrects the driver sets the constant to the state named
-// in its comment.
-
-// Should be false. An entry set marked contiguous whose first cluster or length is outside the cluster heap is taken as it is: deleting it clears
-// "bitmap bits" beyond the bitmap, overwriting it writes "FAT entries" beyond the FAT, each in some other file's or folder's clusters.
-constexpr bool TODAY_DAMAGED_SET_WRITES_ASTRAY = true;
+// An entry set whose first cluster or length is outside the cluster heap is damage the driver leaves alone (EXFATSetAllocation): the file is not listed,
+// opened, grown or freed through. (Until 2026-12-10 such a set was taken as it is: deleting it cleared "bitmap bits" beyond the bitmap, overwriting it wrote
+// "FAT entries" beyond the FAT, each in some other file's or folder's clusters.)
+constexpr bool TODAY_DAMAGED_SET_WRITES_ASTRAY = false;
 
 // The disk's sectors for the formatter (DISK_FORMAT_IO), on a host::DiskImage.
 NTSTATUS WriteSectors(PVOID context, ULONGLONG lba, const void *data, ULONG count) {
@@ -118,6 +118,30 @@ class HddfsExfat : public testing::Test {
         });
     }
 
+    // A file in E: as a PC leaves one whose size it set and whose end it never wrote: its clusters hold Data, and its entry set says that only the first
+    // Written bytes were written (ValidDataLength below DataLength). The rest is whatever those clusters held before, and reads as zeros.
+    void MakePartlyWrittenFile(const std::string &name, const std::vector<UCHAR> &data, uint64_t written) {
+        MakeFile(E + "\\" + name, data);
+        ChangeEntrySet("\\E\\" + name, [&](uint8_t *set) {
+            memcpy(set + STREAM_VALID_LENGTH, &written, sizeof(written));
+        });
+    }
+
+    // How much of the file at Path (a path of the volume: "\E\a.bin") was written and how long it is, as its entry set on the disk says now
+    // (ValidDataLength, DataLength).
+    std::pair<uint64_t, uint64_t> ReadLengths(const std::string &path) {
+        host::VolumeCheck check = Volume.Check(Disk);
+        std::pair<uint64_t, uint64_t> lengths = {~0ull, ~0ull};
+        auto file = check.Files.find(path);
+        EXPECT_NE(file, check.Files.end()) << path;
+        if (file != check.Files.end()) {
+            std::vector<uint8_t> set = Disk.Bytes(file->second.EntryOffset, 64);
+            memcpy(&lengths.first, &set[STREAM_VALID_LENGTH], sizeof(lengths.first));
+            memcpy(&lengths.second, &set[STREAM_LENGTH], sizeof(lengths.second));
+        }
+        return lengths;
+    }
+
     // Runs Operation on a file in E: and returns what its writes changed outside the places such an operation may write (the FAT entries of the heap's
     // clusters, the allocation bitmap's bits for them, and E:'s own directory clusters): a line for each place, empty when there is none.
     std::string FindStrayChanges(const std::function<void()> &operation) {
@@ -135,6 +159,23 @@ class HddfsExfat : public testing::Test {
         return stray;
     }
 
+    // The volume's first sector as the disk holds it; its byte 106 is the low byte of VolumeFlags, whose bit 1 is VolumeDirty.
+    std::vector<uint8_t> ReadBootSector() {
+        return Disk.Bytes(Volume.StartSector * host::DISK_SECTOR_SIZE, host::DISK_SECTOR_SIZE);
+    }
+
+    bool IsMarkedDirty() {
+        return ReadBootSector()[106] & 2;
+    }
+
+    // An orderly power-off or restart, as the kernel makes it (hardware/chipset/smbus.cpp, not built here): it writes the sector the driver hands it.
+    void EndOrderly() {
+        PDEVICE_OBJECT device;
+        LARGE_INTEGER offset;
+        if (PVOID sector = filesystems::TakeCleanEXFATBootSector(&device, &offset))
+            EXPECT_EQ(IoSynchronousFsdRequest(IRP_MJ_WRITE, device, sector, host::DISK_SECTOR_SIZE, &offset), STATUS_SUCCESS);
+    }
+
     const std::string E = "\\Device\\Harddisk0\\Partition1"; // the volume's folder E as a title names it: "\E" in the checks' paths
     host::DiskImage Disk{DISK_SECTORS};                      // the disk in the drive
     TestVolume Volume;                                       // its exFAT volume
@@ -143,6 +184,32 @@ class HddfsExfat : public testing::Test {
 };
 
 } // namespace
+
+// --- The stack a call uses
+
+// Fills Bytes of the stack below the caller with a pattern and returns the lowest address filled.
+[[gnu::noinline]] volatile UCHAR *PaintStack(size_t bytes) {
+    volatile UCHAR *region = (volatile UCHAR *)__builtin_alloca(bytes);
+    for (size_t i = 0; i < bytes; i++)
+        region[i] = 0xA5;
+    return region;
+}
+
+// How many of the Bytes painted from Lowest up were written since: the deepest the stack went.
+[[gnu::noinline]] size_t CountStackUsed(volatile UCHAR *lowest, size_t bytes) {
+    size_t untouched = 0;
+    while (untouched < bytes && lowest[untouched] == 0xA5)
+        untouched++;
+    return bytes - untouched;
+}
+
+// The stack Operation uses below its caller, in bytes.
+[[gnu::noinline]] size_t MeasureStack(const std::function<void()> &operation) {
+    constexpr size_t PAINTED = 256 * 1024;
+    volatile UCHAR *lowest = PaintStack(PAINTED);
+    operation();
+    return CountStackUsed(lowest, PAINTED);
+}
 
 // --- Operations that a power cut may only turn into a leak
 
@@ -334,6 +401,373 @@ TEST_F(HddfsExfat, MoveToAnotherFolder) {
 // --- Entry sets damaged on the disk: marked contiguous, with a first cluster or a length outside the cluster heap. Whatever the driver does with such a
 // file, its writes must stay in the FAT, the bitmap and the file's own folder.
 
+// The volume's free clusters, as the kernel counts them.
+static ULONG CountedFreeClusters(const std::string &anyFile, ULONG clusterBytes) {
+    HANDLE file;
+    EXPECT_EQ(CreateFile(anyFile, FILE_OPEN, &file), STATUS_SUCCESS);
+    struct {
+        LARGE_INTEGER Total, Available;
+        ULONG SectorsPerUnit, BytesPerSector;
+    } size = {};
+    IO_STATUS_BLOCK iosb;
+    EXPECT_EQ(NtQueryVolumeInformationFile(file, &iosb, &size, sizeof(size), FileFsSizeInformation), STATUS_SUCCESS);
+    NtClose(file);
+    return (ULONG)(size.Available.QuadPart * size.SectorsPerUnit * size.BytesPerSector / clusterBytes); // the units it reports are not always clusters
+}
+
+TEST_F(HddfsExfat, TheFirstOpenOfACacheFolderTakesLittleStackForADeepTree) {
+    // The first open of X: counts what the folder holds, walking its whole tree, in the opening thread, whose stack may be 12 KB. Each folder level of
+    // the tree may cost a quarter of a kilobyte of it at most (it was about a kilobyte: eight levels ran off such a stack), so the 32 levels the walk
+    // allows stay within 8 KB.
+    const std::string X = "\\Device\\Harddisk0\\Partition3";
+    auto firstOpen = [&] {
+        HANDLE folder;
+        ASSERT_EQ(CreateFile(X + "\\d", FILE_OPEN, &folder, FILE_DIRECTORY_FILE), STATUS_SUCCESS);
+        NtClose(folder);
+    };
+    MakeFolder(X + "\\d");
+    MakeFile(X + "\\d\\a.bin", MakePatternData(Cluster, 1));
+    ASSERT_EQ(host::EjectDisk(), 0u);
+    host::InsertEXFATDisk(&Disk, Volume.StartSector, Volume.Sectors);
+    size_t shallow = MeasureStack(firstOpen);
+
+    constexpr int LEVELS = 30;
+    std::string path = X + "\\d";
+    for (int level = 1; level < LEVELS; level++) {
+        path += "\\d";
+        MakeFolder(path);
+    }
+    MakeFile(path + "\\b.bin", MakePatternData(3 * Cluster, 2));
+    ASSERT_EQ(host::EjectDisk(), 0u);
+    host::InsertEXFATDisk(&Disk, Volume.StartSector, Volume.Sectors);
+    size_t deep = MeasureStack(firstOpen);
+
+    EXPECT_GT(shallow, 0u) << "the measurement sees the open's stack";
+    EXPECT_LT(deep, shallow + (LEVELS - 1) * 256) << LEVELS << " folders deep took " << deep << " bytes of stack, one folder " << shallow;
+    ASSERT_EQ(host::EjectDisk(), 0u);
+    host::VolumeCheck check = Volume.Check(Disk);
+    EXPECT_TRUE(check.Leaks.empty() && check.Damage.empty() && check.Shared.empty()) << "the walk left the volume as it was";
+    EXPECT_EQ(check.Files.count("\\X\\d\\a.bin"), 1u);
+    host::InsertEXFATDisk(&Disk, Volume.StartSector, Volume.Sectors);
+}
+
+// A tree in the cache folder X: of the given number of folder levels: each folder holds a file, then its sub-folder, then another file (so the walk has
+// entries to go on with after it comes back up from the sub-folder), and the last one two files.
+static void MakeDeepTree(const std::string &x, int levels, ULONG clusterBytes) {
+    std::string path = x;
+    for (int level = 0; level < levels; level++) {
+        MakeFile(path + "\\a.bin", MakePatternData(clusterBytes, (UCHAR)level));
+        MakeFolder(path + "\\d");
+        MakeFile(path + "\\z.bin", MakePatternData(2 * clusterBytes, (UCHAR)(level + 100)));
+        path += "\\d";
+    }
+    MakeFile(path + "\\a.bin", MakePatternData(clusterBytes, 200));
+    MakeFile(path + "\\z.bin", MakePatternData(3 * clusterBytes, 201));
+}
+
+// The clusters of everything below the folder X in a volume check.
+static size_t CountClustersBelowX(const host::VolumeCheck &check) {
+    size_t clusters = 0;
+    for (const auto &[path, file] : check.Files) {
+        if (path.rfind("\\X\\", 0) == 0)
+            clusters += file.Clusters.size();
+    }
+    return clusters;
+}
+
+TEST_F(HddfsExfat, TheFirstOpenOfACacheFolderCountsADeepTree) {
+    // The first open of X: counts the clusters its tree holds (the folder's 750 MB are measured against them), here 12 folders deep with files before and
+    // after each sub-folder: every file's and sub-folder's clusters once.
+    const std::string X = "\\Device\\Harddisk0\\Partition3";
+    MakeDeepTree(X, 12, Cluster);
+    ASSERT_EQ(host::EjectDisk(), 0u);
+    size_t clusters = CountClustersBelowX(Volume.Check(Disk));
+    ASSERT_EQ(clusters, 12u * (1 + 1 + 2) + 1 + 3) << "the tree as built: a folder's cluster and three clusters of files a level, four in the last folder";
+    host::InsertEXFATDisk(&Disk, Volume.StartSector, Volume.Sectors);
+    HANDLE file;
+    ASSERT_EQ(CreateFile(X + "\\a.bin", FILE_OPEN, &file), STATUS_SUCCESS);
+    PFILE_OBJECT object;
+    ASSERT_EQ(ObReferenceObjectByHandle(file, &IoFileObjectType, (PVOID *)&object), STATUS_SUCCESS);
+    const filesystems::HDDFS_VOLUME *volume = filesystems::HDDFSVolume(object->DeviceObject); // the driver's own record of the folder
+    EXPECT_EQ(volume->UsedClusters - volume->OwnClusters, clusters);
+    ObfDereferenceObject(object);
+    NtClose(file);
+}
+
+TEST_F(HddfsExfat, ATitleFormatOfACacheFolderEmptiesADeepTree) {
+    // A title formats X: by writing a FATX header to the partition: everything in the folder is deleted, here a tree 12 folders deep with files before and
+    // after each sub-folder. Nothing of it is left, and no cluster stays marked used.
+    const std::string X = "\\Device\\Harddisk0\\Partition3";
+    MakeDeepTree(X, 12, Cluster);
+    HANDLE volume;
+    ASSERT_EQ(CreateFile(X, FILE_OPEN, &volume), STATUS_SUCCESS);
+    std::vector<UCHAR> header(4096);
+    const ULONG words[4] = {0x58544146, 0x12345678, 32, 1}; // "FATX", serial, sectors per cluster, the root's cluster
+    memcpy(header.data(), words, sizeof(words));
+    EXPECT_EQ(WriteFile(volume, 0, header), STATUS_SUCCESS);
+    NtClose(volume);
+    ASSERT_EQ(host::EjectDisk(), 0u);
+    host::VolumeCheck check = Volume.Check(Disk);
+    EXPECT_EQ(CountClustersBelowX(check), 0u);
+    EXPECT_EQ(check.Files.count("\\X\\a.bin") + check.Files.count("\\X\\d"), 0u);
+    EXPECT_EQ(check.Files.count("\\X"), 1u) << "the folder itself stays";
+    EXPECT_TRUE(check.Leaks.empty() && check.Damage.empty() && check.Shared.empty()) << "no cluster left marked, none freed twice";
+    host::InsertEXFATDisk(&Disk, Volume.StartSector, Volume.Sectors);
+    MakeFile(X + "\\new.bin", MakePatternData(Cluster, 7)); // and the folder takes files again
+}
+
+// --- The volume's dirty flag (VolumeDirty): set on the disk before the first change of the volume's metadata, cleared at an orderly end
+
+TEST_F(HddfsExfat, TheVolumeIsMarkedDirtyAtItsFirstChangeAndCleanAtAnOrderlyEnd) {
+    std::vector<UCHAR> data = MakePatternData(Cluster, 1);
+    std::vector<uint8_t> before = ReadBootSector();
+    ASSERT_FALSE(IsMarkedDirty()) << "a freshly formatted volume";
+    HANDLE folder;
+    ASSERT_EQ(CreateFile(E + "\\", FILE_OPEN, &folder, FILE_DIRECTORY_FILE), STATUS_SUCCESS); // mounting and reading change nothing
+    NtClose(folder);
+    EXPECT_FALSE(IsMarkedDirty()) << "nothing was changed yet";
+
+    MakeFile(E + "\\a.bin", data);
+    EXPECT_TRUE(IsMarkedDirty()) << "a file was created";
+    std::vector<uint8_t> dirty = ReadBootSector();
+    dirty[106] = before[106];
+    EXPECT_TRUE(dirty == before) << "only the flag changed in the sector";
+
+    host::StartDiskLog();
+    MakeFile(E + "\\b.bin", data);
+    for (const host::DiskWrite &write : host::StopDiskLog())
+        EXPECT_FALSE(write.Sector <= Volume.StartSector && Volume.StartSector < write.Sector + write.Count) << "the flag is written once, not at every change";
+
+    EndOrderly();
+    EXPECT_FALSE(IsMarkedDirty()) << "after an orderly power-off or restart";
+    EXPECT_TRUE(ReadBootSector() == before);
+    MakeFile(E + "\\c.bin", data);
+    EXPECT_TRUE(IsMarkedDirty()) << "and set again by the next change";
+    EndOrderly();
+}
+
+TEST_F(HddfsExfat, AVolumeFoundDirtyIsLeftDirty) {
+    // The flag is set when the console starts: the volume was in use when the power went, here or in a PC. Only a check of the volume may clear that, so
+    // the kernel neither clears it at its own orderly end nor writes the sector at all.
+    ASSERT_EQ(host::EjectDisk(), 0u);
+    std::vector<uint8_t> sector = ReadBootSector();
+    sector[106] |= 2;
+    Disk.Write(Volume.StartSector * host::DISK_SECTOR_SIZE, sector.data(), sector.size());
+    filesystems::EXFATDirtyIsOurs = FALSE; // a cold boot
+    host::InsertEXFATDisk(&Disk, Volume.StartSector, Volume.Sectors);
+    host::StartDiskLog();
+    MakeFile(E + "\\a.bin", MakePatternData(Cluster, 1));
+    EndOrderly();
+    for (const host::DiskWrite &write : host::StopDiskLog())
+        EXPECT_FALSE(write.Sector <= Volume.StartSector && Volume.StartSector < write.Sector + write.Count) << "the boot sector was written";
+    EXPECT_TRUE(IsMarkedDirty());
+}
+
+TEST_F(HddfsExfat, TheFlagThisConsoleSetIsClearedAfterAQuickReboot) {
+    // A quick reboot starts the driver again, which finds the flag set on the disk: set by this console since its cold boot, so still cleared at the end.
+    MakeFile(E + "\\a.bin", MakePatternData(Cluster, 1));
+    ASSERT_TRUE(IsMarkedDirty());
+    ASSERT_EQ(host::EjectDisk(), 0u);
+    host::InsertEXFATDisk(&Disk, Volume.StartSector, Volume.Sectors); // the driver's state is new; what survives a quick reboot is kept
+    MakeFile(E + "\\b.bin", MakePatternData(Cluster, 2));
+    EXPECT_TRUE(IsMarkedDirty());
+    EndOrderly();
+    EXPECT_FALSE(IsMarkedDirty());
+}
+
+TEST_F(HddfsExfat, TimeStampsAreMarkedAsUtc) {
+    // The kernel's clock is UTC and has no time zone. Each of an entry set's three stamps carries a UTC offset byte: 0x80 says "this stamp is UTC" (offset
+    // valid, 0). Left 0, the byte says "local time of whoever reads this", and a PC showed a console's files shifted by its own zone.
+    MakeFile(E + "\\a.bin", MakePatternData(100, 1));
+    MakeFolder(E + "\\folder");
+    ASSERT_EQ(host::EjectDisk(), 0u);
+    host::VolumeCheck check = Volume.Check(Disk);
+    for (const char *path : {"\\E\\a.bin", "\\E\\folder"}) {
+        auto file = check.Files.find(path);
+        ASSERT_NE(file, check.Files.end()) << path;
+        std::vector<uint8_t> set = Disk.Bytes(file->second.EntryOffset, 32);
+        EXPECT_EQ(set[22], 0x80) << path << ": the creation stamp's offset";
+        EXPECT_EQ(set[23], 0x80) << path << ": the last write's";
+        EXPECT_EQ(set[24], 0x80) << path << ": the last access's";
+    }
+    host::InsertEXFATDisk(&Disk, Volume.StartSector, Volume.Sectors);
+}
+
+// --- A file whose end was never written (exFAT's ValidDataLength below its DataLength)
+
+// What an entry set says of a file: how much of it was written, and its length.
+static std::pair<uint64_t, uint64_t> Lengths(uint64_t written, uint64_t length) {
+    return {written, length};
+}
+
+TEST_F(HddfsExfat, TheEndAPcNeverWroteReadsAsZeros) {
+    // A PC program that sets a file's size and fills it later (a download, a copy that was interrupted) leaves clusters it never wrote, holding what was
+    // there before. Every reader gets zeros for them. (Until 2026-12-11 the driver read only the length and returned the clusters' content.)
+    std::vector<UCHAR> data = MakePatternData(3 * Cluster, 1);
+    const ULONG written = Cluster + 100;
+    MakePartlyWrittenFile("a.bin", data, written);
+    std::vector<UCHAR> expected = data;
+    std::fill(expected.begin() + written, expected.end(), 0);
+    ExpectFileHolds(E + "\\a.bin", expected);
+    HANDLE file;
+    std::vector<UCHAR> read;
+    ASSERT_EQ(CreateFile(E + "\\a.bin", FILE_OPEN, &file), STATUS_SUCCESS);
+    EXPECT_EQ(ReadFile(file, written - 10, 30, &read), STATUS_SUCCESS); // across the end of what was written
+    EXPECT_TRUE(read == std::vector<UCHAR>(expected.begin() + written - 10, expected.begin() + written + 20));
+    EXPECT_EQ(ReadFile(file, 2 * Cluster, Cluster, &read), STATUS_SUCCESS); // a whole cluster of it, which the disk transfers straight into the buffer
+    EXPECT_TRUE(read == std::vector<UCHAR>(Cluster, 0));
+    NtClose(file);
+    EXPECT_EQ(ReadLengths("\\E\\a.bin"), Lengths(written, 3 * Cluster)) << "reading changed the entry set";
+}
+
+TEST_F(HddfsExfat, ARenameKeepsWhereTheWrittenPartEnds) {
+    // Every entry set the driver wrote said that the file was written to its end: after a rename on the console the PC, too, showed the old content of
+    // the clusters it had never written.
+    const std::string longName = "a_name_of_forty_characters_in_length.bin"; // three name entries: the set moves
+    const ULONG written = Cluster + 100;
+    MakePartlyWrittenFile("a.bin", MakePatternData(3 * Cluster, 1), written);
+    HANDLE file;
+    ASSERT_EQ(CreateFile(E + "\\a.bin", FILE_OPEN, &file), STATUS_SUCCESS);
+    EXPECT_EQ(RenameFile(file, "b.bin", false), STATUS_SUCCESS);
+    NtClose(file);
+    EXPECT_EQ(ReadLengths("\\E\\b.bin"), Lengths(written, 3 * Cluster));
+    ASSERT_EQ(CreateFile(E + "\\b.bin", FILE_OPEN, &file), STATUS_SUCCESS);
+    EXPECT_EQ(RenameFile(file, longName, false), STATUS_SUCCESS);
+    NtClose(file);
+    EXPECT_EQ(ReadLengths("\\E\\" + longName), Lengths(written, 3 * Cluster));
+}
+
+TEST_F(HddfsExfat, AWriteThroughTheConsoleMakesTheWholeFileCountAsWritten) {
+    // The driver keeps no account of which part of such a file was written once the console writes to it, and it writes no zeros into the part that was
+    // not (a write far into a large file would stall for as long as the zeros take): from the first write on, the whole length counts as written and reads
+    // as its clusters hold, as a FATX file does. The entry set says so to a PC.
+    std::vector<UCHAR> data = MakePatternData(3 * Cluster, 1), more = MakePatternData(300, 2);
+    MakePartlyWrittenFile("a.bin", data, Cluster + 100);
+    HANDLE file;
+    ASSERT_EQ(CreateFile(E + "\\a.bin", FILE_OPEN, &file), STATUS_SUCCESS);
+    EXPECT_EQ(WriteFile(file, 10, more), STATUS_SUCCESS);
+    NtClose(file);
+    EXPECT_EQ(ReadLengths("\\E\\a.bin"), Lengths(3 * Cluster, 3 * Cluster));
+    std::vector<UCHAR> expected = data;
+    std::copy(more.begin(), more.end(), expected.begin() + 10);
+    ExpectFileHolds(E + "\\a.bin", expected);
+}
+
+TEST_F(HddfsExfat, ASizeChangeThroughTheConsoleMakesTheWholeFileCountAsWritten) {
+    std::vector<UCHAR> data = MakePatternData(4 * Cluster, 1);
+    MakePartlyWrittenFile("longer.bin", data, Cluster + 100);
+    MakePartlyWrittenFile("shorter.bin", data, Cluster + 100);
+    HANDLE file;
+    ASSERT_EQ(CreateFile(E + "\\longer.bin", FILE_OPEN, &file), STATUS_SUCCESS);
+    EXPECT_EQ(SetEndOfFile(file, 6 * Cluster), STATUS_SUCCESS);
+    std::vector<UCHAR> read;
+    EXPECT_EQ(ReadFile(file, 0, 4 * Cluster, &read), STATUS_SUCCESS);
+    EXPECT_TRUE(read == data);
+    NtClose(file);
+    EXPECT_EQ(ReadLengths("\\E\\longer.bin"), Lengths(6 * Cluster, 6 * Cluster));
+    ASSERT_EQ(CreateFile(E + "\\shorter.bin", FILE_OPEN, &file), STATUS_SUCCESS);
+    EXPECT_EQ(SetEndOfFile(file, 2 * Cluster), STATUS_SUCCESS);
+    NtClose(file);
+    EXPECT_EQ(ReadLengths("\\E\\shorter.bin"), Lengths(2 * Cluster, 2 * Cluster));
+    ExpectFileHolds(E + "\\shorter.bin", std::vector<UCHAR>(data.begin(), data.begin() + 2 * Cluster));
+}
+
+TEST_F(HddfsExfat, WhatTheConsoleAddsToAFileCountsAsWrittenAtOnce) {
+    // A file that was written to its end stays so when the console makes it longer, with or without data: its entry set, which goes to the disk before
+    // the data, already says so. A power cut then leaves the file with its length and with the data that reached the disk, as on FATX; counted as
+    // written only once the data is there, everything a title appended since the entry set was last written would read as zeros after a cut.
+    MakeFile(E + "\\a.bin", MakePatternData(100, 1));
+    HANDLE file;
+    ASSERT_EQ(CreateFile(E + "\\a.bin", FILE_OPEN, &file), STATUS_SUCCESS);
+    EXPECT_EQ(SetEndOfFile(file, 3 * Cluster), STATUS_SUCCESS);
+    NtClose(file);
+    EXPECT_EQ(ReadLengths("\\E\\a.bin"), Lengths(3 * Cluster, 3 * Cluster));
+    ASSERT_EQ(CreateFile(E + "\\a.bin", FILE_OPEN, &file), STATUS_SUCCESS);
+    host::StartDiskLog();
+    EXPECT_EQ(WriteFile(file, 5 * Cluster, MakePatternData(10, 2)), STATUS_SUCCESS); // past the end
+    size_t writes = host::StopDiskLog().size();
+    EXPECT_GT(writes, 0u);
+    EXPECT_EQ(ReadLengths("\\E\\a.bin"), Lengths(5 * Cluster + 10, 5 * Cluster + 10)) << "with the handle still open";
+    NtClose(file);
+}
+
+TEST_F(HddfsExfat, AStaleChecksumIsPutRightWhenTheSetIsRead) {
+    // An entry set whose checksum is not the sum of its slots (a console that hung between the slots' writes left such sets) is read all the same. A PC's
+    // check deletes it for the checksum, and with it a file the console shows: the first read of the set writes the checksum of what the set holds.
+    std::vector<UCHAR> data = MakePatternData(2 * Cluster, 1);
+    MakeFile(E + "\\a.bin", data);
+    ChangeEntrySet(
+        "\\E\\a.bin",
+        [](uint8_t *set) {
+            set[4] ^= 0x20; // the archive attribute, without the checksum
+        },
+        true);
+    ASSERT_EQ(Volume.Check(Disk).Damage, std::vector<std::string>{"the entry set of \\E\\a.bin has a wrong checksum"});
+    ExpectFileHolds(E + "\\a.bin", data);
+    EXPECT_EQ(Volume.Check(Disk).Damage, std::vector<std::string>{});
+}
+
+TEST_F(HddfsExfat, AHandleThatOutlivesADismountServesNothingAndWritesNothing) {
+    // E: is dismounted with a file open and written to. The old handle is refused from then on and its close writes nothing, so the folder is never
+    // worked on through two records of its length at once; the next open mounts the folder again, as the disk holds it.
+    constexpr NTSTATUS VOLUME_DISMOUNTED = (NTSTATUS)0xC000026E;
+    std::vector<UCHAR> data = MakePatternData(Cluster, 1);
+    MakeFile(E + "\\kept.bin", data);
+    HANDLE kept, volume;
+    IO_STATUS_BLOCK iosb;
+    ASSERT_EQ(CreateFile(E + "\\kept.bin", FILE_OPEN, &kept), STATUS_SUCCESS);
+    ASSERT_EQ(WriteFile(kept, Cluster, data), STATUS_SUCCESS); // grown: its entry set is written when it is closed
+    ASSERT_EQ(CreateFile(E, FILE_OPEN, &volume), STATUS_SUCCESS);
+    EXPECT_EQ(NtFsControlFile(volume, nullptr, nullptr, nullptr, &iosb, FSCTL_DISMOUNT_VOLUME, nullptr, 0, nullptr, 0), STATUS_SUCCESS);
+    NtClose(volume);
+
+    std::vector<UCHAR> read;
+    EXPECT_EQ(ReadFile(kept, 0, 512, &read), VOLUME_DISMOUNTED);
+    EXPECT_EQ(WriteFile(kept, 0, data), VOLUME_DISMOUNTED);
+    MakeFile(E + "\\new.bin", data); // the folder, mounted again, takes a file
+    host::StartDiskLog();
+    NtClose(kept);
+    EXPECT_TRUE(host::StopDiskLog().empty()) << "closing the old handle wrote to the disk";
+    ExpectFileHolds(E + "\\new.bin", data);
+    std::vector<UCHAR> both = data;
+    both.insert(both.end(), data.begin(), data.end());
+    ExpectFileHolds(E + "\\kept.bin", both); // as the disk holds it: the growth's entry set and data were written before the dismount
+}
+
+TEST_F(HddfsExfat, AClusterTwoFilesShareIsCountedFreeOnce) {
+    // A damaged volume: two entry sets name the same cluster. Deleting both freed it twice in the count, which then promised a cluster the bitmap did not
+    // have, and the next allocation looked for it for ever, holding the file system's lock.
+    MakeFile(E + "\\keep.bin", MakePatternData(Cluster, 1));
+    ULONG before = CountedFreeClusters(E + "\\keep.bin", Cluster);
+    MakeFile(E + "\\a.bin", MakePatternData(Cluster, 2));
+    MakeFile(E + "\\b.bin", MakePatternData(Cluster, 3));
+    uint32_t shared = Volume.Check(Disk).Files["\\E\\a.bin"].FirstCluster;
+    ChangeEntrySet("\\E\\b.bin", [&](uint8_t *set) {
+        SetAllocation(set, shared, Cluster, true);
+    });
+    EXPECT_EQ(DeleteFile(E + "\\a.bin"), STATUS_SUCCESS);
+    EXPECT_EQ(DeleteFile(E + "\\b.bin"), STATUS_SUCCESS);
+    EXPECT_EQ(CountedFreeClusters(E + "\\keep.bin", Cluster), before - 1) << "the shared cluster is free once; b's own cluster stays marked used (lost, never promised)";
+}
+
+TEST_F(HddfsExfat, ARootDirectoryWhoseChainLoopsStillMounts) {
+    // A damaged volume: the root's FAT entry names the root's own cluster, and no slot of that cluster says "end of directory". The mount's scan of the
+    // root went round for ever (the test did not return); it ends at the 256 MB a directory may be.
+    EXPECT_EQ(host::EjectDisk(), 0u) << "a file was left open";
+    uint64_t rootAt = Geometry.ClusterOffset(Geometry.RootCluster);
+    std::vector<uint8_t> root = Disk.Bytes(rootAt, Cluster);
+    for (size_t slot = 0; slot < root.size(); slot += 32) {
+        if (root[slot] == 0x00)
+            root[slot] = 0x05; // an unused entry (a deleted file's), not the end mark
+    }
+    Disk.Write(rootAt, root.data(), root.size());
+    uint32_t self = Geometry.RootCluster;
+    Disk.Write(Geometry.FatOffset + 4ull * Geometry.RootCluster, (const uint8_t *)&self, sizeof(self));
+    host::InsertEXFATDisk(&Disk, Volume.StartSector, Volume.Sectors);
+    HANDLE file;
+    EXPECT_EQ(CreateFile(E + "\\not_there.bin", FILE_OPEN, &file), STATUS_OBJECT_NAME_NOT_FOUND);
+}
+
 TEST_F(HddfsExfat, DeleteWithAFirstClusterOutsideTheHeap) {
     MakeFile(E + "\\bad.bin", MakePatternData(Cluster, 1));
     // The cluster whose "bitmap bit" is bit 0 of the root directory's first byte.
@@ -345,7 +779,7 @@ TEST_F(HddfsExfat, DeleteWithAFirstClusterOutsideTheHeap) {
     std::string stray = FindStrayChanges([&] {
         DeleteFile(E + "\\bad.bin");
     });
-    // Today: bit 0 of the root directory's first byte is cleared (its volume label entry, type 0x83, becomes 0x82).
+    // Until 2026-12-10: bit 0 of the root directory's first byte is cleared (its volume label entry, type 0x83, becomes 0x82).
     EXPECT_EQ(!stray.empty(), TODAY_DAMAGED_SET_WRITES_ASTRAY) << stray;
     EXPECT_TRUE(host::ListRefusedDiskRequests().empty()) << "a request reached outside the volume";
 }
@@ -365,7 +799,7 @@ TEST_F(HddfsExfat, OverwriteWithAFirstClusterOutsideTheHeap) {
         if (NT_SUCCESS(CreateFile(E + "\\bad.bin", FILE_OVERWRITE_IF, &file)))
             NtClose(file);
     });
-    // Today: an end-of-chain mark is written over the first four bytes of victim.bin.
+    // Until 2026-12-10: an end-of-chain mark is written over the first four bytes of victim.bin.
     EXPECT_EQ(!stray.empty(), TODAY_DAMAGED_SET_WRITES_ASTRAY) << stray;
     EXPECT_TRUE(host::ListRefusedDiskRequests().empty()) << "a request reached outside the volume";
 }
@@ -383,7 +817,7 @@ TEST_F(HddfsExfat, DeleteWithALengthOutsideTheHeap) {
     std::string stray = FindStrayChanges([&] {
         DeleteFile(E + "\\bad.bin");
     });
-    // Today: the first 100 bytes of the up-case table (the cluster after the bitmap's) are zeroed, and the bitmap has other.bin's clusters free.
+    // Until 2026-12-10: the first 100 bytes of the up-case table (the cluster after the bitmap's) are zeroed, and the bitmap has other.bin's clusters free.
     EXPECT_EQ(!stray.empty(), TODAY_DAMAGED_SET_WRITES_ASTRAY) << stray;
     EXPECT_TRUE(host::ListRefusedDiskRequests().empty()) << "a request reached outside the volume";
 }
@@ -402,7 +836,7 @@ TEST_F(HddfsExfat, OverwriteWithALengthOutsideTheHeap) {
         if (NT_SUCCESS(CreateFile(E + "\\bad.bin", FILE_OVERWRITE_IF, &file)))
             NtClose(file);
     });
-    // Today: chain values are written over the allocation bitmap (the cluster after the FAT) and the first 100 bytes of the up-case table after it.
+    // Until 2026-12-10: chain values are written over the allocation bitmap (the cluster after the FAT) and the first 100 bytes of the up-case table after it.
     EXPECT_EQ(!stray.empty(), TODAY_DAMAGED_SET_WRITES_ASTRAY) << stray;
     EXPECT_TRUE(host::ListRefusedDiskRequests().empty()) << "a request reached outside the volume";
 }

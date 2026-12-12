@@ -15,6 +15,7 @@
 #include <memory/memory.h>
 #include <runtime/runtime.h>
 #include <diagnostics/diagnostics.h>
+#include <filesystems/filesystems.h>
 #include <graphics/graphics.h>
 #include <extensions/extension_state.h>
 #include <kernel_modules/kernel_modules.h>
@@ -184,6 +185,9 @@ UCHAR *StageImage(UCHAR *Image, ULONG Got) {
     UCHAR cr25;
     record.DisplayMode = hardware::video::GetDisplayState(&cr25);
     record.DisplayCr25 = cr25;
+    // An exFAT volume this kernel marked dirty (its boot records and cache files are changes) is marked clean again: the disk kernel starts as from a
+    // cold boot and would take the flag for a power cut's (spec/oxos_internal/07 §2.0g).
+    filesystems::MarkEXFATVolumeClean();
     XK_SERIAL("kernel from disk: handing over (screen %#lx)\n", screen);
     diagnostics::BootMarksDone(); // this boot ends here: the disk kernel must not report it as stopped in start-up
     KfRaiseIrql(HIGH_LEVEL);
