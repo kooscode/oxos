@@ -558,6 +558,46 @@ TEST_F(Vm, ProtectAndPartialRelease) {
     EXPECT_EQ(memory::AvailablePages, available0);
 }
 
+// A guard page (spec/stock/30 §11.3, spec/stock/27 §4; the stock kernel's answers: the conformance title's mm.virtual.protections_reported): committed
+// and not present, reported with PAGE_GUARD, until the first touch's page fault takes the guard off and makes it an ordinary page.
+TEST_F(Vm, AGuardPageIsReportedAsOneUntilItsFirstTouch) {
+    ULONG available0 = memory::AvailablePages;
+    ULONG base = 0x00A00000;
+    ASSERT_EQ(Allocate(&base, 0x2000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE | PAGE_GUARD), STATUS_SUCCESS);
+    MEMORY_BASIC_INFORMATION mbi;
+    NtQueryVirtualMemory((PVOID)base, &mbi);
+    EXPECT_EQ(mbi.State, MEM_COMMIT);
+    EXPECT_EQ(mbi.Protect, PAGE_READWRITE | PAGE_GUARD);
+    EXPECT_EQ(MmQueryAddressProtect((PVOID)base), PAGE_READWRITE | PAGE_GUARD);
+    EXPECT_FALSE(Pte(base) & PTE_PRESENT) << "a touch faults";
+    // The page fault's call: the guard comes off once, and the page is there with its protection.
+    EXPECT_TRUE(memory::TakeGuardPage(base + 0x123));
+    EXPECT_TRUE(Pte(base) & PTE_PRESENT);
+    EXPECT_TRUE(Pte(base) & PTE_WRITE);
+    EXPECT_EQ(MmQueryAddressProtect((PVOID)base), PAGE_READWRITE);
+    EXPECT_FALSE(memory::TakeGuardPage(base)) << "only the first touch";
+    ((volatile uint8_t *)base)[5] = 0x5A;
+    EXPECT_EQ(MmQueryAddressProtect((PVOID)(base + 0x1000)), PAGE_READWRITE | PAGE_GUARD) << "the next page keeps its guard";
+    // NtProtectVirtualMemory reports the guard in the old protection, sets one and takes one off.
+    PVOID second = (PVOID)(base + 0x1000);
+    SIZE_T size = 0x1000;
+    ULONG old = 0;
+    ASSERT_EQ(NtProtectVirtualMemory(&second, &size, PAGE_READONLY | PAGE_GUARD, &old), STATUS_SUCCESS);
+    EXPECT_EQ(old, PAGE_READWRITE | PAGE_GUARD);
+    EXPECT_EQ(MmQueryAddressProtect(second), PAGE_READONLY | PAGE_GUARD);
+    ASSERT_EQ(NtProtectVirtualMemory(&second, &size, PAGE_READWRITE, &old), STATUS_SUCCESS);
+    EXPECT_EQ(old, PAGE_READONLY | PAGE_GUARD);
+    EXPECT_FALSE(memory::TakeGuardPage((ULONG)second)) << "an ordinary page again";
+    // Not guard pages: a page committed with no access, an address nothing reserved, the kernel's addresses.
+    ASSERT_EQ(NtProtectVirtualMemory(&second, &size, PAGE_NOACCESS, &old), STATUS_SUCCESS);
+    EXPECT_FALSE(memory::TakeGuardPage((ULONG)second));
+    EXPECT_EQ(MmQueryAddressProtect(second), PAGE_NOACCESS);
+    EXPECT_FALSE(memory::TakeGuardPage(0x00B00000));
+    EXPECT_FALSE(memory::TakeGuardPage(0x80010000));
+    EXPECT_EQ(Free(base, 0, MEM_RELEASE), STATUS_SUCCESS);
+    EXPECT_EQ(memory::AvailablePages, available0);
+}
+
 TEST_F(Vm, AnywhereAllocationsAreGranularityAligned) {
     ULONG a = 0, b = 0;
     ASSERT_EQ(Allocate(&a, 0x1000, MEM_RESERVE, PAGE_READWRITE), STATUS_SUCCESS);

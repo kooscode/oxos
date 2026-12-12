@@ -571,6 +571,10 @@ test_dash: $(HDD_FETCH)
 	# ... with an EvoX whose file ends in the middle of a section (an interrupted upload) listed first: refused, the Xbox dashboard starts.
 	python3 -I $(ROOT)/tests/boot_test.py --bios $(RELEASE_BUILD)/bios.bin $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) \
 	    --map $(RELEASE_BUILD)/oxoskrnl.map --hdd $(HDD_IMAGE) --no-disc --dash --evox --evox-cut --dash-order 'C:\evoxdash.xbe,C:\xboxdash.xbe'
+	# ... and with [compatibility] allow_broken_xbe = yes: the cut file is loaded and started.
+	python3 -I $(ROOT)/tests/boot_test.py --bios $(RELEASE_BUILD)/bios.bin $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) \
+	    --map $(RELEASE_BUILD)/oxoskrnl.map --hdd $(HDD_IMAGE) --no-disc --dash --evox --evox-cut --allow-broken \
+	    --dash-order 'C:\evoxdash.xbe,C:\xboxdash.xbe'
 	# ... with C:\xboxdash.xbe moved to C:\Dashboard\default.xbe and listed after a missing EvoX: started from there.
 	python3 -I $(ROOT)/tests/boot_test.py --bios $(RELEASE_BUILD)/bios.bin $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) \
 	    --map $(RELEASE_BUILD)/oxoskrnl.map --hdd $(HDD_IMAGE) --no-disc --dash --xbl --dash-order 'C:\evoxdash.xbe,C:\Dashboard\default.xbe'

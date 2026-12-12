@@ -54,7 +54,8 @@ void InitializeVirtualMemory() {
     RtlInitializeCriticalSection(&AddressSpaceLock);
 }
 
-// Protection for user pages. One base protection; GUARD is accepted but not enforced.
+// Protection for user pages: one base protection, and the cache bits. PAGE_GUARD makes the page not present with the guard mark, until its first touch
+// (TakeGuardPage); with PAGE_NOACCESS it changes nothing, where the stock kernel refuses the pair.
 static bool VmProtectToPte(ULONG protect, ULONG *bits) {
     ULONG cache = protect & (PAGE_NOCACHE | PAGE_WRITECOMBINE);
     ULONG base = protect & ~(PAGE_NOCACHE | PAGE_WRITECOMBINE | PAGE_GUARD);
@@ -76,19 +77,27 @@ static bool VmProtectToPte(ULONG protect, ULONG *bits) {
         b |= PTE_PCD;
     else if (cache == PAGE_WRITECOMBINE)
         b |= PTE_PWT;
+    if (protect & PAGE_GUARD)
+        b ^= PTE_PRESENT | PTE_GUARD;
     *bits = b;
     return true;
 }
 
-static ULONG PteToVmProtect(ULONG pte) {
-    if (pte & PTE_COMMITTED_NOACCESS)
-        return PAGE_NOACCESS;
-    ULONG p = (pte & PTE_WRITE) ? PAGE_READWRITE : PAGE_READONLY;
-    if (pte & PTE_PCD)
-        p |= PAGE_NOCACHE;
-    else if (pte & PTE_PWT)
-        p |= PAGE_WRITECOMBINE;
-    return p;
+bool TakeGuardPage(ULONG Address) {
+    if (Address - MM_LOWEST_USER_ADDRESS > MM_HIGHEST_USER_ADDRESS - MM_LOWEST_USER_ADDRESS)
+        return false;
+    Lock();
+    bool taken = false;
+    if (*PdeAddress(Address) & PTE_PRESENT) {
+        ULONG *pte = PteAddress(Address);
+        taken = (*pte & (PTE_PRESENT | PTE_GUARD)) == PTE_GUARD;
+        if (taken) {
+            *pte ^= PTE_PRESENT | PTE_GUARD;
+            InvalidatePage(Address);
+        }
+    }
+    Unlock();
+    return taken;
 }
 
 // --- VADs: the title's reservations
@@ -165,7 +174,7 @@ static bool EnsureUserPageTable(ULONG va) {
 
 // A software bit in a title page's entry while the commit that added the page is still running (the address-space lock is held): what a commit that runs out
 // of memory part way gives back. No entry carries it once the call has returned.
-constexpr ULONG PTE_ADDED_BY_THIS_COMMIT = 0x200;
+constexpr ULONG PTE_ADDED_BY_THIS_COMMIT = 0x400; // bit 10, free in a title's PTE: bit 9 there is the guard mark (PTE_GUARD)
 
 // Gives the page table of va's 4 MB back when none of its pages is committed.
 static void FreePageTableIfUnused(ULONG va) {
@@ -456,7 +465,7 @@ XBAPI NTSTATUS NTAPI NtQueryVirtualMemory(PVOID BaseAddress, PMEMORY_BASIC_INFOR
         ULONG end = va;
         while ((end >> PAGE_SHIFT) < vad->EndVpn) {
             ULONG next = QueryPte(end + PAGE_SIZE);
-            if ((next != 0) != (first != 0) || (first && PteToVmProtect(next) != PteToVmProtect(first)))
+            if ((next != 0) != (first != 0) || (first && PteToProtect(next) != PteToProtect(first)))
                 break;
             end += PAGE_SIZE;
         }
@@ -465,7 +474,7 @@ XBAPI NTSTATUS NTAPI NtQueryVirtualMemory(PVOID BaseAddress, PMEMORY_BASIC_INFOR
         Info->AllocationProtect = vad->AllocationProtect;
         Info->RegionSize = end + PAGE_SIZE - va;
         Info->State = first ? MEM_COMMIT : MEM_RESERVE;
-        Info->Protect = first ? PteToVmProtect(first) : 0;
+        Info->Protect = first ? PteToProtect(first) : 0;
         Info->Type = MEM_PRIVATE;
     }
     Unlock();
@@ -492,7 +501,7 @@ XBAPI NTSTATUS NTAPI NtProtectVirtualMemory(PVOID *BaseAddress, PSIZE_T RegionSi
         }
     }
     if (NT_SUCCESS(status)) {
-        *OldProtect = PteToVmProtect(QueryPte(start));
+        *OldProtect = PteToProtect(QueryPte(start));
         KIRQL old = KeRaiseIrqlToDpcLevel();
         bool typeChange = (QueryPte(start) ^ pteBits) & (PTE_PCD | PTE_PWT);
         if (typeChange || (NewProtect & (PAGE_NOCACHE | PAGE_WRITECOMBINE)))

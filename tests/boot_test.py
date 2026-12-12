@@ -225,7 +225,7 @@ def run_checks(mon, hdd=None, title_map=None):
         },
         "M5a": rtl_checks(mon),
         "M5b": {f"SEH {n}": mon.read(f"KiTestSeh{n}Ok") == 1 for n in ["Divide", "PageFault", "Raise", "Unwind", "Nested",
-                "Capture"]} | {"SEH suite finished": mon.read("KiTestSehDone") == 1},
+                "Capture", "Guard"]} | {"SEH suite finished": mon.read("KiTestSehDone") == 1},
         "M5c": {f"Xc {n}": mon.read(f"KiTestXc{n}Ok") == 1 for n in ["Des", "ModExp", "Rsa", "Pkcs1",
                "Vector"]} | {"Xc suite finished": mon.read("KiTestXcDone") == 1},
         "M5d-1": misc_checks(mon),
@@ -1043,7 +1043,7 @@ def cut_in_a_section(xbe):
     return xbe[:raw_at + raw_size // 2]
 
 
-def dash_checks(mon, evox=False, xbl=False, order="", evox_cut=False):
+def dash_checks(mon, evox=False, xbl=False, order="", evox_cut=False, allow_broken=False):
     for _ in range(60):
         if mon.read("titles::TitleLaunched"):
             break
@@ -1071,11 +1071,15 @@ def dash_checks(mon, evox=False, xbl=False, order="", evox_cut=False):
     raw = b"".join(struct.pack("<I", int(w, 16)) for w in re.findall(r"0x([0-9a-f]{8})", mon.hmp(f"x/16wx {ptr:#x}").split(":", 1)[1]))
     dash = raw.split(b"\0")[0].decode("latin-1")
     # Which dashboard should start (spec/oxos_internal/19): the first of --dash-order that is on the disk, else C:\xboxdash.xbe.
-    listed_evox = evox and "evoxdash" in order.lower() and not evox_cut  # a cut file is refused: the next one listed starts
+    # A cut file is refused and the next one listed starts, unless [compatibility] allow_broken_xbe = yes: then it is loaded as it is.
+    listed_evox = evox and "evoxdash" in order.lower() and (not evox_cut or allow_broken)
     listed_xbl = xbl and "dashboard\\default.xbe" in order.lower()
     want = "\\Device\\Harddisk0\\Partition2\\" + ("evoxdash.xbe" if listed_evox else "Dashboard\\default.xbe" if listed_xbl else "xboxdash.xbe")
     case = (f"[dashboard] {order}" if order else "no [dashboard]") + (", EvoX on the disk" if evox else "") + (", XBL loader on the disk" if xbl else "")
     case += ", cut short in a section" if evox_cut else ""
+    if evox_cut and allow_broken:  # only that the loader took it: what a title with half a section missing then does is its own business
+        return {"M4b-2": {f"allow_broken_xbe = yes: the cut file is loaded and started: {dash} ({case})":
+                          mon.read("titles::TitleLaunched") == 2 and mon.read("titles::LastLoadStatus") == 0 and dash == want}}
     # The boot screen's diagnostics (kernel/src/boot_splash), read once: the splash has ended.
     bs = {name: mon.read(f"boot_splash::{name}") for name in ("SplashFullMs", "SplashFrames", "SplashSource", "SplashStatus")}
     return {"M4b-2": {
@@ -1690,6 +1694,8 @@ def main():
                     help="--dash: write C:\\OXOS\\oxos_settings.ini with these dashboards as [dashboard] dashboard_1, dashboard_2, ... on the disk copy")
     ap.add_argument("--evox", action="store_true",
                     help="--dash: put C:\\evoxdash.xbe on the disk copy and check that " "the kernel starts it instead of C:\\xboxdash.xbe")
+    ap.add_argument("--allow-broken", action="store_true",
+                    help="--evox-cut with --dash-order: [compatibility] allow_broken_xbe = yes in the settings file: the cut file is loaded and started")
     ap.add_argument("--evox-cut", action="store_true",
                     help="--dash --evox: C:\\evoxdash.xbe ends in the middle of a section's data (an upload that was interrupted): the kernel must refuse "
                          "it and start the next dashboard listed")
@@ -1754,7 +1760,8 @@ def main():
             w = FATXWriter(q, "C")
             lines = "".join(f"dashboard_{i} = {p}\r\n" for i, p in enumerate(a.dash_order.split(","), 1))
             w.makedirs("OXOS")
-            write_settings(w, "; boot_test.py --dash-order\r\n[dashboard]\r\n" + lines)
+            compatibility = "[compatibility]\r\nallow_broken_xbe = yes\r\n" if a.allow_broken else ""
+            write_settings(w, "; boot_test.py --dash-order\r\n[dashboard]\r\n" + lines + compatibility)
             q.save(hdd_copy + ".new")
             os.replace(hdd_copy + ".new", hdd_copy)
         if a.kfd or a.loader:  # the image (and the loader, XODK Dash) on C:, and [kernel_from_disk] naming the image
@@ -1824,7 +1831,7 @@ def main():
                                                                                                                                   bool(a.loader_boot_manager),
                                                                                                                                   a.dash_order or "")}
         elif a.dash:
-            results = dash_checks(mon, a.evox, a.xbl, a.dash_order or "", a.evox_cut)
+            results = dash_checks(mon, a.evox, a.xbl, a.dash_order or "", a.evox_cut, a.allow_broken)
         elif a.kept_cache_format:
             results = {"exFAT cache partitions": kept_cache_format_checks(mon, a.title_map)}
         elif a.relaunch:

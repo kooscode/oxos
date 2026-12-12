@@ -189,6 +189,16 @@ TEST(SettingsIni, ToastsHaveTheColoursTheFileSays) {
     EXPECT_EQ(ReadLook("[compatibility]\ntext_color = 1,2,3\n").TextColor, 0x112233u) << "another section's key";
 }
 
+TEST(SettingsIni, ABrokenXbeIsAllowedOnlyWhenTurnedOn) {
+    EXPECT_FALSE(oxos::ini_file::ReadAllowBrokenXbe("", 0));
+    const std::string on = "[compatibility]\nlaunch_dvd_at_boot = no\nallow_broken_xbe = Yes\n";
+    EXPECT_TRUE(oxos::ini_file::ReadAllowBrokenXbe(on.data(), (uint32_t)on.size()));
+    const std::string off = "[compatibility]\nallow_broken_xbe = no\n";
+    EXPECT_FALSE(oxos::ini_file::ReadAllowBrokenXbe(off.data(), (uint32_t)off.size()));
+    const std::string other = "[dashboard]\nallow_broken_xbe = yes\n";
+    EXPECT_FALSE(oxos::ini_file::ReadAllowBrokenXbe(other.data(), (uint32_t)other.size()));
+}
+
 TEST(SettingsIni, TheDiscStartsAtPowerOnOnlyWhenTurnedOn) {
     EXPECT_FALSE(oxos::ini_file::ReadLaunchDvdAtBoot("", 0));
     const std::string on = "[compatibility]\nshow_exfat_as_fatx = no\nlaunch_dvd_at_boot = YES\n";

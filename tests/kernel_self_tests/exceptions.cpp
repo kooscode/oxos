@@ -3,9 +3,11 @@
 // declared with them, so the test checks those layouts independently of core/core.h.
 #include <kernel_self_tests.h>
 #include <core/core.h>
+#include <memory/memory.h>
 #include <runtime/runtime.h>
 
-using namespace xk; // the kernel's subsystems as storage::, core::, ...
+using namespace xk;         // the kernel's subsystems as storage::, core::, ...
+using namespace xk::memory; // the page protections and allocation types, for the guard page test
 
 struct XK_RECORD {
     ULONG ExceptionCode, ExceptionFlags;
@@ -22,7 +24,8 @@ XBAPI void NTAPI RtlRaiseException(XK_RECORD *);
 XBAPI void NTAPI RtlUnwind(PVOID, PVOID, XK_RECORD *, PVOID);
 XBAPI void NTAPI RtlCaptureContext(XK_CONTEXT *);
 
-volatile ULONG KiTestSehDivideOk, KiTestSehPageFaultOk, KiTestSehRaiseOk, KiTestSehUnwindOk, KiTestSehNestedOk, KiTestSehCaptureOk, KiTestSehDone;
+volatile ULONG KiTestSehDivideOk, KiTestSehPageFaultOk, KiTestSehRaiseOk, KiTestSehUnwindOk, KiTestSehNestedOk, KiTestSehCaptureOk, KiTestSehGuardOk,
+    KiTestSehDone;
 
 struct REGISTRATION {
     REGISTRATION *Next;
@@ -50,6 +53,8 @@ static ULONG __cdecl ContinueRaiseHandler(XK_RECORD *r, PVOID, XK_CONTEXT *, PVO
     if (r->ExceptionFlags & 6)
         return 1;
     LastCode = r->ExceptionCode;
+    LastParam0 = r->Info[0];
+    LastParam1 = r->Info[1];
     return r->ExceptionFlags & 1 ? 1 : 0; // continuable ones continue
 }
 
@@ -98,6 +103,30 @@ static void NTAPI SehControllerThread(PVOID) {
                      : "ecx");
     KiTestSehPageFaultOk = result == 77 && LastCode == 0xC0000005 && LastParam0 == 0 && LastParam1 == 0;
     Head() = reg.Next;
+
+    // 2a. A guard page (spec/stock/30 §11.3): the first write raises STATUS_GUARD_PAGE_VIOLATION with the write flag and the address, the handler lets
+    // the write run again, and it then lands on an ordinary page; the second write raises nothing.
+    {
+        REGISTRATION guard = {Head(), (PVOID)ContinueRaiseHandler};
+        Head() = &guard;
+        PVOID page = nullptr;
+        SIZE_T size = PAGE_SIZE;
+        bool ok = NtAllocateVirtualMemory(&page, 0, &size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE | PAGE_GUARD) == 0;
+        if (ok) {
+            auto bytes = (volatile UCHAR *)page;
+            LastCode = 0;
+            bytes[0x10] = 0x5A;
+            ok = LastCode == 0x80000001 && LastParam0 == 1 && LastParam1 == (ULONG)page + 0x10 && bytes[0x10] == 0x5A &&
+                 MmQueryAddressProtect(page) == PAGE_READWRITE;
+            LastCode = 0;
+            bytes[0x11] = 0xA5;
+            ok = ok && LastCode == 0 && bytes[0x11] == 0xA5;
+            size = 0;
+            NtFreeVirtualMemory(&page, &size, MEM_RELEASE);
+        }
+        KiTestSehGuardOk = ok;
+        Head() = guard.Next;
+    }
 
     // 3. A continuable RtlRaiseException returns to its caller.
     REGISTRATION reg2 = {Head(), (PVOID)ContinueRaiseHandler};

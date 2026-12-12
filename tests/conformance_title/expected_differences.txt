@@ -8,6 +8,7 @@ io.completion.queue: a wait on a completion port's handle while a packet is queu
 io.delete_file: NtDeleteFile on a folder (full or empty) returns success and deletes nothing on stock; OXOS returns DIRECTORY_NOT_EMPTY for the full folder and deletes the empty one
 io.device_paths: a path that starts with two separators is OBJECT_PATH_NOT_FOUND on stock, OBJECT_NAME_INVALID on OXOS
 io.directory.enumeration: told of a buffer of 8 or 0 bytes stock returns success and a 73-byte entry, OXOS BUFFER_TOO_SMALL; with room for one character of the name Information is 0x40 on stock, 0x41 on OXOS
+io.directory.patterns: the templates `a*c`, `*a*` and `*x` are INVALID_PARAMETER on stock; on OXOS such a `*` takes any run of bytes and the names that fit are listed
 io.flush: NtFlushBuffersFile on a disc file's handle is INVALID_DEVICE_REQUEST on stock, success on OXOS
 io.names.forms: the name `a+b,c;d=e` is OBJECT_NAME_INVALID on stock, accepted on OXOS
 io.names.one_byte: of the 254 one-byte names stock accepts 170 (88 of the bytes 0x80-0xFF, and 0x7F), OXOS more: every byte from 0x7F up (the 40 that 4627 refuses too; the later stock kernels take them), and `+ , ; =`, which stock refuses
@@ -25,7 +26,6 @@ mm.map_io_space: MmMapIoSpace of 0xFF800000 returns that address on both; MmIsAd
 mm.virtual.allocate_statuses: type bit 0x400000 is INVALID_PARAMETER, and PAGE_WRITECOPY, PAGE_EXECUTE_WRITECOPY and PAGE_NOACCESS | PAGE_GUARD are INVALID_PAGE_PROTECTION on stock, all accepted on OXOS
 mm.virtual.placement: after a region is released stock places the next regions above the ones still reserved, OXOS in the gap it left
 mm.virtual.protect: over pages of two protections NtProtectVirtualMemory returns as the old one that of the page that changes (2) on stock, the first page's (4) on OXOS; a size of 0 is INVALID_PARAMETER on stock, success on OXOS
-mm.virtual.protections_reported: PAGE_GUARD is reported by NtQueryVirtualMemory and MmQueryAddressProtect on stock (0x104, 0x102), not on OXOS (4, 2)
 ob.named.create: an empty name is OBJECT_NAME_INVALID on stock and makes an object without a name on OXOS; a name ending in a separator is accepted on stock, OBJECT_NAME_INVALID on OXOS
 ob.symbolic_link.query: NtQuerySymbolicLinkObject writes no zero after the target on stock, one on OXOS; into room for 3 characters stock writes them and sets Length 3 before BUFFER_TOO_SMALL, OXOS writes nothing; a second wait on a directory's handle times out on stock, succeeds on OXOS
 ob.timer.set_query_cancel: NtQueryTimer's remaining time of a timer that is not running is not zero on stock (negative when new or expired, positive after a cancel), zero on OXOS; NtSetTimerEx with ResumeTimer returns TIMER_RESUME_IGNORED on stock, success on OXOS

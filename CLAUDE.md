@@ -127,7 +127,8 @@ OXOS's own files are in `C:\OXOS\` (exFAT disk: `/C/OXOS/`), shipped from `kerne
 - `oxos_settings.ini`: `[dashboard]` (`dashboard_1..8`, spec 19), `[launch_redirect]` (`name = SOURCE >> TARGET`, spec 33, `docs/launch_redirect.md`),
   `[boot_video]` (spec 38), `[toasts]` (spec 36) and `[compatibility]` (`show_exfat_as_fatx`, spec 05 §3.1; `reported_kernel_version`, spec 56;
   `master_udma`, the hard disk's UDMA mode, set in the Boot Manager's UDMA tab after its test, spec 57; `launch_dvd_at_boot`, off: a disc in the tray starts
-  at power-on only with yes, spec 36 §2), the last three read at a cold boot only;
+  at power-on only with yes, spec 36 §2; `allow_broken_xbe`, off: an XBE whose file is cut short is refused, yes starts it with what is there,
+  spec stock/05 §7), the last four read at a cold boot only;
   `[kernel_from_disk]` (spec 54) and `[live_update]` (`live_update_repo`, the Boot Manager's release source, spec 54 §13).
   Read by the kernel modules with the parsers in `shared/ini_file/` (host unit tests in `tests/unit/`).
 - `oxos_title_patches.ini` (per-game fixes, spec 25 §3); `oxos_extensions.ini` and `extensions\oxos_NAME.ini` (spec 34 §3).

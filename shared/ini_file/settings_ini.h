@@ -108,6 +108,10 @@ bool ReadShowExfatAsFatx(const char *Text, uint32_t Length);
 // starts only then (user, 2026-12-10).
 bool ReadLaunchDvdAtBoot(const char *Text, uint32_t Length);
 
+// [compatibility]'s allow_broken_xbe (spec/stock/05 §7): false unless the file says "allow_broken_xbe = yes": a title file that ends before the data its
+// headers name (an upload that was interrupted) is started only then, with zeros where its data is missing (user, 2026-12-11).
+bool ReadAllowBrokenXbe(const char *Text, uint32_t Length);
+
 // [compatibility]'s reported_kernel_version (spec/oxos_internal/56): four numbers from 0 to 65535 separated by dots ("1.0.9000.0", quotes allowed) in
 // *Version (written only with READ). A key given twice, the last one counts.
 KERNEL_VERSION_SETTING ReadReportedKernelVersion(const char *Text, uint32_t Length, KERNEL_VERSION_NUMBERS *Version);

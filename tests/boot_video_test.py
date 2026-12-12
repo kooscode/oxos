@@ -19,8 +19,9 @@ SCREENSHOT = os.path.join(ROOT, "tools", "xemu_screenshot.py")
 PLAYER_ON_DISK = r"C:\OXOS\apps\oxos_boot_video.xbe"
 SETTINGS_ON_DISK = r"C:\OXOS\oxos_settings.ini"
 VIDEO_ON_DISK = r"C:\OXOS\boot_videos\intro.mpg"
-DASHBOARD_LOADED = r"load \Device\Harddisk0\Partition2\xboxdash.xbe: 0x0"
-PLAYER_LOADED = "boot video: player 0x0"
+# A status of 0 is printed as 0 (the kernel's %#x of 0, as C and the stock kernel print it), a failure as 0xc....
+DASHBOARD_LOADED = r"load \Device\Harddisk0\Partition2\xboxdash.xbe: 0"
+PLAYER_LOADED = "boot video: player 0"
 
 failures = 0
 

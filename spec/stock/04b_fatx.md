@@ -97,6 +97,9 @@ Evidence: batch_decompile `ev_484d7415…` (FatxMountVolume, RAW mount), `ev_059
     - none, an empty one, or the single `*`: every entry is listed, the matcher is not called. The handle keeps its template: later queries ignore theirs.
     - stored with `a`-`z` as `A`-`Z`, every other byte unchanged (0x80-0xFF too; no table). A `*` must be the last byte or be followed by `.`, else
       STATUS_INVALID_PARAMETER (`a*c`, `*a*`, `*x`, `**`). No other character is refused: `<`, `>`, `"` are ordinary bytes.
+    - **OXOS refuses no template** (from 2026-12-11; for a day before it refused those four as the stock kernel does): a `*` that is neither last nor
+      followed by `.` takes any run of bytes, as short as lets the rest of the template fit, so `*a*` lists the names with an `a` in them and `*x` the
+      names that end in `x`. Everything else is matched as below.
     - matching, left to right: a last `*` takes whatever is left; `*.` takes the name up to and including its first `.`, or all of it when it has none;
       `?` takes exactly one byte, a `.` too, never the end; any other byte must equal the name's (its `a`-`z` read as `A`-`Z`). The whole name must be
       taken. An empty name never matches.

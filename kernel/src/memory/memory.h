@@ -151,6 +151,9 @@ constexpr ULONG PAGE_NOACCESS = 0x01, PAGE_WRITECOPY = 0x08, PAGE_EXECUTE = 0x10
 constexpr ULONG MM_LOWEST_USER_ADDRESS = 0x00010000, MM_HIGHEST_USER_ADDRESS = 0x7FFDFFFF;
 constexpr ULONG ALLOCATION_GRANULARITY = 0x10000;
 constexpr ULONG PTE_COMMITTED_NOACCESS = 0x800; // software bit: committed page with PAGE_NOACCESS
+// In a PTE that is not present: a guard page, as the stock kernel marks one (spec/stock/27 §4). The same bit as PTE_END_OF_ALLOCATION, which only
+// present PTEs carry.
+constexpr ULONG PTE_GUARD = 0x200;
 
 typedef struct _MEMORY_BASIC_INFORMATION {
     PVOID BaseAddress;
@@ -185,6 +188,13 @@ namespace xk::memory {
 // Used outside the memory manager (memory/memory.cpp, memory/virtual.cpp, memory/pool.cpp).
 PVOID AllocateMappedPages(ULONG pages, ULONG pteBits, bool guardPage, ULONG usage);
 NTSTATUS CommitImageMemory(PVOID *BaseAddress, PSIZE_T RegionSize);
+// The protection a PTE stands for (memory.cpp): its base protection and cache bits, PAGE_NOACCESS when it is not present, and with PAGE_GUARD when it
+// is not present and carries the guard mark.
+ULONG PteToProtect(ULONG pte);
+// A page fault at Address (virtual.cpp, spec/stock/30 §11.3): when the page is a title's guard page, the guard comes off and the page is there from now
+// on; true then, and the caller raises STATUS_GUARD_PAGE_VIOLATION instead of an access violation. Takes the address-space lock: interrupts on, below
+// DISPATCH_LEVEL.
+bool TakeGuardPage(ULONG Address);
 extern volatile ULONG PoolPages, PoolLargePages, PoolBlocks; // pool statistics (memory/pool.cpp)
 extern volatile ULONG PteListDamaged; // diagnostics: the system PTE free list failed its checks
 extern volatile ULONG PteDoubleFrees; // diagnostics: releases that overlapped free system PTEs (refused)

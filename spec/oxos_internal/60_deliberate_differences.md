@@ -30,6 +30,7 @@ User, 2026-12-11: OXOS is its own kernel, not a copy of the stock one.
 | The region and media checks are made only by a build with `RETAIL_MEDIA_POLICY=1`, which no release is | titles of any region start from any medium | spec/stock/05 §4 |
 | An EEPROM whose security section authenticates with none of the keys the image knows does not stop the boot: the disk key stays zero, the region "all regions" | the image carries no EEPROM key, only the key states it tries in turn; stopping would lock out a console it cannot authenticate | spec/stock/01 §5, spec/stock/05 §8 |
 | `XboxKrnlVersion` is a build number of OXOS's own (9000 in a development build), or what the `reported_kernel_version` setting says | not a number another BIOS reports; tools that patch a kernel by its build number must not take OXOS for one they know | spec 56 |
+| With `[compatibility]` `allow_broken_xbe = yes` an XBE whose file is cut short is started, with zeros where its data is missing; off as shipped, where it is refused as on the stock kernel | the user's setting: a console owner may want a damaged file to run | spec/stock/05 §7 |
 | OXOS's own exports sit at ordinals 367 to 445 | the retail kernels' table ends at 366; a title built for a debug kernel, which has exports at 374-378, would get OXOS's: a known limitation | spec 34 §9.1 |
 
 ## 4. Boot and hardware
@@ -71,6 +72,7 @@ User, 2026-12-11: OXOS is its own kernel, not a copy of the stock one.
 | FATX and exFAT: one lock for every volume, held across a transfer; a transfer the stock kernel would leave pending is finished before the call returns | simpler, and recorded as OXOS's own | spec/stock/04b |
 | Query classes basic, standard, extended attributes, name and all are answered for a file | OXOS's own code uses them, and nothing is refused that can be served | the conformance list, `io.query_information.classes` |
 | File times outside 2000 to 2127 are stored as the first or the last time an entry holds; names with `+ , ; =` and every byte from 0x7F up are legal | nothing is refused that can be served | spec/stock/04b §1, §2 |
+| A search template with a `*` in its middle (`*abc*`) lists the names that fit | nothing is refused that can be served | spec/stock/04b §2 |
 | UDF: deleted and parent entries are not listed | hidden on purpose | spec/stock/04d §2 |
 | Packet commands to the DVD drive are polled; sector reads go by DMA | bulk data goes by DMA already | spec/stock/04c §1 |
 | A disc in the tray starts at power-on only when the setting asks for it | a setting, off as shipped | spec 36 §2 |
@@ -83,6 +85,7 @@ User, 2026-12-11: OXOS is its own kernel, not a copy of the stock one.
 | On a release kernel the debugger is not there between two titles | an extension lives for one title; a `GDB=1` kernel debugs the rest | spec 51 §3.3, §7 |
 | Files go through the console's FTP server, not through the debugger | a stopped console cannot serve files | spec 52 §7 |
 | The debug services have no access control | off as shipped; a password is an open point | spec 52 §12 |
+| Without a debugger the kernel's breakpoint exports (`DbgBreakPoint`, `DbgBreakPointWithStatus`), `RtlAssert` and `RtlRip` return, and the title goes on | the user's choice, 2026-12-11: a title keeps running | spec 51 §6.5 |
 | Where the development kit's debug kernel differs from a retail kernel, OXOS follows the retail one: the debug kernel's exports 7 and 11 are not exported, and an XBE with a second import directory is refused | titles are built for retail kernels | spec/stock/05 §4 |
 
 ## 9. The second-stage loader
@@ -92,9 +95,8 @@ User, 2026-12-11: OXOS is its own kernel, not a copy of the stock one.
 | One pad-calibration table for the 1.0 to 1.5 consoles | one method per image | spec 15 |
 
 ## 10. Not decided
-Two differences the conformance list records are neither by design nor closed: each would cost titles their last spare page, and no title is known to
-need either.
+One difference the conformance list records is neither by design nor closed: no title is known to need it, and it costs about 200 bytes that stay in
+memory.
 | Difference | Conformance list |
 |---|---|
-| A guard page is accepted and not enforced, and not reported by the protection queries | `mm.virtual.protections_reported` |
 | A region released is reused by the next reservation that fits, where the stock kernel places the next ones above the last | `mm.virtual.placement` |

@@ -125,7 +125,11 @@ does nothing). RO → 0x61, RW → 0x63; NOCACHE → |0x10 (PCD); WRITECOMBINE �
   committed.
 - `MmGlobalData` (ordinal 102): a table of pointers into Mm internals for debug tools.
 - VM protections: NOACCESS (committed but not present), READONLY/EXECUTE/EXECUTE_READ → RO, READWRITE/WRITECOPY/EXECUTE_READWRITE/EXECUTE_WRITECOPY → RW, plus
-  NOCACHE/WRITECOMBINE. GUARD is accepted but not enforced (no guard-page exception yet).
+  NOCACHE/WRITECOMBINE. GUARD: the page is committed not present, with bit 9 of its PTE as the guard mark; its first
+    touch takes the mark off, makes the page present and raises STATUS_GUARD_PAGE_VIOLATION (0x80000001) with the write flag and the address
+    (spec/stock/30 §11.3), and until then the protection queries report the base protection with PAGE_GUARD (spec/stock/27 §4; observed on the 4627
+    kernel with OXOS's conformance title, `mm.virtual.protections_reported`: 0x104 and 0x102). OXOS does the same from 2026-12-11 (before, it
+    accepted the flag and made an ordinary page). With PAGE_NOACCESS the stock kernel refuses the pair (0xC0000045); OXOS makes a no-access page.
 
 ## 7. Memory budget at the title's entry point (milestone 13)
 Evidence: `ev_e3d73cd7…` (0x800557f4, physical init), `ev_c2735117…` (MmAllocateContiguousMemoryEx, MmQueryStatistics, MmFreeContiguousMemory), `ev_18eb456e…`

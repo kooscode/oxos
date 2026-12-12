@@ -70,8 +70,12 @@ XK_PERSIST ULONG ConsoleGameRegion = 0x7FFFFFFF; // all regions until the EEPROM
 volatile NTSTATUS LastLoadStatus;
 volatile ULONG LastMissingOrdinal;
 
+// [compatibility] allow_broken_xbe = yes (read at a cold boot; user, 2026-12-11): a title file that is cut short is started all the same.
+XK_PERSIST static volatile bool AllowBrokenXbe;
+
 // Reads length bytes at offset. A caller that does not take the count needs them all: fewer is STATUS_FILE_CORRUPT_ERROR, as the stock loader answers a short
-// read of a section (spec/stock/05 §7). A file cut short (an upload that was interrupted) is then refused, where its missing data used to load as zeros.
+// read of a section (spec/stock/05 §7). A file cut short (an upload that was interrupted) is then refused, unless the setting allows it: its missing
+// data then loads as zeros.
 static NTSTATUS ReadWholeFile(HANDLE h, PVOID buffer, ULONG length, ULONG offset, ULONG *got = nullptr) {
     IO_STATUS_BLOCK iosb;
     LARGE_INTEGER o;
@@ -79,7 +83,7 @@ static NTSTATUS ReadWholeFile(HANDLE h, PVOID buffer, ULONG length, ULONG offset
     NTSTATUS status = NtReadFile(h, nullptr, nullptr, nullptr, &iosb, buffer, length, &o);
     if (got)
         *got = NT_SUCCESS(status) ? iosb.Information : 0;
-    else if (NT_SUCCESS(status) && iosb.Information != length)
+    else if (NT_SUCCESS(status) && iosb.Information != length && !AllowBrokenXbe)
         status = STATUS_FILE_CORRUPT_ERROR;
     return status;
 }
@@ -1005,6 +1009,7 @@ static void ReadColdBootSwitches() {
     toasts::VideoModeToastOff = (switches & XK_VIDEO_MODE_TOAST_OFF) != 0;
     filesystems::ExfatShownAsFatx = (switches & XK_EXFAT_AS_FATX) != 0;
     LaunchDvdAtBoot = (switches & XK_LAUNCH_DVD_AT_BOOT) != 0;
+    AllowBrokenXbe = (switches & XK_ALLOW_BROKEN_XBE) != 0;
 }
 
 // Cold boot with launch_dvd_at_boot = yes, unless the eject button opened the tray at power-on (boot flag 0x40; spec/stock/04 §3 step 5): waits for a

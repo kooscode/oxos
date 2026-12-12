@@ -4,11 +4,13 @@
 #include <arch/arch.h>
 #include <runtime/runtime.h>
 #include <debugger/debug_port.h>
+#include <memory/memory.h>
 
 namespace xk::core {
 
 constexpr ULONG EXCEPTION_NONCONTINUABLE = 1, EXCEPTION_UNWINDING = 2, EXCEPTION_EXIT_UNWIND = 4, EXCEPTION_NESTED_CALL = 0x10;
 constexpr ULONG STATUS_BREAKPOINT_ = 0x80000003, STATUS_SINGLE_STEP_ = 0x80000004, STATUS_DATATYPE_MISALIGNMENT_ = 0x80000002,
+                STATUS_GUARD_PAGE_VIOLATION_ = 0x80000001,
                 STATUS_ACCESS_VIOLATION_ = 0xC0000005, STATUS_ILLEGAL_INSTRUCTION_ = 0xC000001D, STATUS_NONCONTINUABLE_EXCEPTION_ = 0xC0000025,
                 STATUS_INVALID_DISPOSITION_ = 0xC0000026, STATUS_UNWIND_ = 0xC0000027, STATUS_ARRAY_BOUNDS_EXCEEDED_ = 0xC000008C,
                 STATUS_FLOAT_DENORMAL_OPERAND_ = 0xC000008D, STATUS_FLOAT_DIVIDE_BY_ZERO_ = 0xC000008E, STATUS_FLOAT_INEXACT_RESULT_ = 0xC000008F,
@@ -228,6 +230,10 @@ extern "C" void KiDispatchTrap(KTRAP_FRAME_XK *Frame) {
         KiUnhandled(&record, vector, Frame->ErrorCode);
     if (Frame->EFlags & 0x200)
         sti(); // handlers run with interrupts as the faulting code had them
+    // The first touch of a title's guard page (spec/stock/30 §11.3): the guard comes off and the exception says so; a handler that continues lets the
+    // touch run again, on a page that is there now. Not with interrupts off or at DISPATCH_LEVEL, where the address-space lock cannot be taken.
+    if (vector == 14 && (Frame->EFlags & 0x200) && KeGetCurrentIrql() < DISPATCH_LEVEL && memory::TakeGuardPage(record.ExceptionInformation[1]))
+        record.ExceptionCode = STATUS_GUARD_PAGE_VIOLATION_;
 
     CONTEXT context;
     context.ContextFlags = 0x10007;

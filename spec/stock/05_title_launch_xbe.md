@@ -116,7 +116,9 @@ Evidence: batch_decompile `ev_38839e94…` (thunk resolver 0x8002ecee, section l
   SizeOfRawData, SectionName, SectionReferenceCount, pointers to the head/tail shared-page USHORT counters, SHA-1 digest[20].
 - **Section load:**
   - commit VA..VA+VirtualSize and bump the head and tail page counters
-  - read the raw data and zero-fill the rest; a commit failure returns its status with the counters untouched; a short read is 0xC0000102
+  - read the raw data and zero-fill the rest; a commit failure returns its status with the counters untouched; a short read is 0xC0000102.
+    **Ours:** the same, so a file cut short (an upload that was interrupted) is not started, unless `[compatibility]` `allow_broken_xbe = yes` (user,
+    2026-12-11; read at a cold boot, off as shipped): then a short read is taken and the missing data stays zero
   - digest = SHA1(u32 SizeOfRawData ‖ data); a mismatch → 0xC0000190
   - a failed read or digest: the section is unloaded (below). At the image load the status goes back to the loader and the launch fails with it. At
     run time (`XeLoadSection`) it never returns: the dashboard (title ID 0xFFFE0000) restarts through `HalReturnToFirmware(4)`, any other title halts

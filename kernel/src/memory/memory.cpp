@@ -279,14 +279,16 @@ XBAPI void NTAPI MmUnmapIoSpace(PVOID BaseAddress, ULONG NumberOfBytes) {
 
 // --- Protection
 
-static ULONG PteToProtect(ULONG pte) {
-    if (!(pte & PTE_PRESENT))
-        return 0x01; // PAGE_NOACCESS
+ULONG PteToProtect(ULONG pte) {
+    if (!(pte & (PTE_PRESENT | PTE_GUARD)))
+        return PAGE_NOACCESS;
     ULONG protect = (pte & PTE_WRITE) ? PAGE_READWRITE : PAGE_READONLY;
     if (pte & PTE_PCD)
         protect |= PAGE_NOCACHE;
     else if (pte & PTE_PWT)
         protect |= PAGE_WRITECOMBINE;
+    if (!(pte & PTE_PRESENT))
+        protect |= PAGE_GUARD; // not present, with the mark: a guard page (spec/stock/27 §4)
     return protect;
 }
 

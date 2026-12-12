@@ -344,5 +344,5 @@ All 364 exports of the 4627 retail kernel are implemented.
   outside the years a directory entry holds (2000 to 2127) stores the first or the last time it holds, and the directory attribute asked for a file is
   left out, where the stock kernel answers `STATUS_INVALID_PARAMETER` to both; an allocation size set below a file's length cuts the file to that size,
   where the stock kernel leaves whole clusters (spec stock/04b §2).
-  A flush of a disc file succeeds, an empty object name makes an object without a name, and a thread may wait on its own handle among others; the
-  stock kernel refuses all three. The differences that tests found are listed, one line each, in `tests/conformance_title/expected_differences.txt`.
+  A flush of a disc file succeeds, an empty object name makes an object without a name, a thread may wait on its own handle among others, and a
+  search template with a `*` in its middle (`*abc*`) lists the names that fit; the stock kernel refuses all four. The differences that tests found are listed, one line each, in `tests/conformance_title/expected_differences.txt`.
