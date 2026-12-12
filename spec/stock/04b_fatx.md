@@ -58,7 +58,9 @@ Evidence: batch_decompile `ev_484d7415…` (FatxMountVolume, RAW mount), `ev_059
     the generic mapping); on a read-only file, write access (0xFEE0FE46: write data, append, write EA and the bits above) → ACCESS_DENIED only when the file
     already exists (a new file may be created read-only with write access: UnleashX extracts its read-only skin files to X: this way), and DELETE_ON_CLOSE →
     CANNOT_DELETE whether new or not
-  - share access is checked per file; SUPERSEDE / OVERWRITE(_IF) truncate → FILE_OVERWRITTEN (or FILE_SUPERSEDED)
+  - share access is checked per file; SUPERSEDE / OVERWRITE(_IF) truncate → FILE_OVERWRITTEN. Observed on the 4627 kernel with OXOS's conformance title
+    (2026-12-10, -11): Information is 3 for a supersede of an existing file too; and all three on a file that is open through another handle are
+    STATUS_SHARING_VIOLATION whatever sharing both handles allow, the file keeping its length
   - DELETE_ON_CLOSE marks a file delete-pending
 - **Read / write:**
   - a read at or past EOF → END_OF_FILE; reads stop at EOF

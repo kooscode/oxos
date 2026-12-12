@@ -10,7 +10,7 @@ setting tables at 0x80010918 / 0x80010930. **Status: implemented (milestones 4b-
 - A transaction writes the address, command (and data for writes), clears the status, then control **0x1A** (byte) / **0x1B** (word). This starts the cycle with
   the interrupt enabled.
 - **Completion** (IRQ 11 → DPC), by status:
-  - 0x02/0x04 (collision/protocol): retry after 2 ms, up to 20 attempts
+  - 0x02/0x04 (collision/protocol): retry after 2 ms, up to 20 retries (21 attempts)
   - 0x10: success; the data comes from +6
   - 0x20: STATUS_IO_TIMEOUT
   - anything else: STATUS_IO_DEVICE_ERROR
@@ -113,9 +113,24 @@ register 0x11 (deferred if the SMBus is busy) and handles the bits one at a time
 - **0x04 tray closed / new media**: cached tray state = unknown (−1), count++, the CD-ROM driver forgets the title-disc state (0x8002643e), the pinned disc
   title ID is cleared; if flag 8 is clear and a title runs → reset with 0x0D ← 8; else 0x0D ← 4 and, if flag 8 is clear, flags |= 8 and 0x19 ← 1.
 - **0x40**: count++, cached tray state = 0. **0x02**: count++, cached tray state = −1.
+- **When the bits come** (a debug kit, 2026-12-10, the eject button pressed and the tray pushed shut with a title running): 0x20 at the press; 0x04
+  about 1.3 s later, when the tray has opened (not when it closes: the name above is the reference's handling, "the disc is going"); 0x40 as the tray
+  starts to close; 0x02 when the drive has looked at what is in it, 9 to 20 s later, register 0x03 then reading 0x6x for a disc or 0x4x for none (and
+  0x4x too for a disc the drive could not make out). At power-on with a disc in the tray one 0x02 comes once the drive has settled.
 
-**Shutdown sequence** (0x80014867): 0x0B ← 1; port 0x80D3 ← 5; for power-off (0x0D ← 1 or 0x02 ← 0x80): IDE FLUSH CACHE + STANDBY IMMEDIATE, wait 125 ms; then
-the final register write, retried until it succeeds; halt. `HalInitiateShutdown` = this sequence with 0x02 ← 0x80 (deferred to the DPC if the SMBus is busy);
+**"The OS is ready" (0x1A ← 1) decides whether the SMC waits at all** (a debug kit and a 1.4 console, 2026-12-10; a kernel answering the power button
+in different ways; not measured on a 1.6):
+| At the cold boot | Answer to the power button | The SMC cut the power after |
+|---|---|---|
+| nothing | none, or 0x0D ← 2 | about 0.2 s |
+| 0x1A ← 1 | none | about 1 s |
+| 0x1A ← 1 | 0x0D ← 2, then nothing | about 5.4 s |
+| 0x1A ← 1 | 0x0D ← 2, then 0x0D ← 1 | at once |
+
+**Shutdown sequence** (0x80014867): 0x0B ← 1; port 0x80D3 ← 5; then it waits, keeping the SMBus, until the count of must-complete requests (spec 11 §3,
+0x80036834) is 0, resumed from `IofCompleteRequest`; for power-off (0x0D ← 1 or 0x02 ← 0x80): IDE FLUSH CACHE + STANDBY IMMEDIATE, wait 125 ms; then
+the final register write, retried until it succeeds; halt. Once a reset or shutdown is pending the hard disk's start routine completes new requests
+with STATUS_REQUEST_ABORTED. **Ours:** spec/oxos_internal/58. `HalInitiateShutdown` = this sequence with 0x02 ← 0x80 (deferred to the DPC if the SMBus is busy);
 `HalIsResetOrShutdownPending` = a sequence has started.
 
 **Cold-boot SMC init → boot flags** (0x80054f2d; the flags at 0x8003B138 live next to the sticky keys):

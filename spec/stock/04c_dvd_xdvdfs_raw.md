@@ -24,15 +24,28 @@ dispatch (0x80025d9a) and the DEVICE_CONTROL code list (objdump at 0x80026289). 
 - **Sense handling (reference 0x8002530b; REQUEST SENSE after a failed command, at most 4 retries per request, retry counter 0x8003ad3d, limit 0x8003ad3e):**
   - NO SENSE: retried (ILI set → STATUS_INVALID_BLOCK_LENGTH 0xC0000173).
   - RECOVERED ERROR: success (ILI → 0xC0000173).
-  - NOT READY: ASC 0x04 (becoming ready) → STATUS_DEVICE_NOT_READY, **retried after 100 ms** (a timer DPC restarts the request); ASC 0x30 →
+  - NOT READY: ASC 0x04 (becoming ready) → STATUS_DEVICE_NOT_READY, **retried after 800 ms** (8 × 100 ms; a timer DPC restarts the request); ASC 0x30 →
     STATUS_UNRECOGNIZED_MEDIA; ASC 0x3A → STATUS_NO_MEDIA_IN_DEVICE, not retried.
   - MEDIUM ERROR: ASC 0x30 → UNRECOGNIZED_MEDIA; otherwise STATUS_DEVICE_DATA_ERROR (0xC000009C).
   - ILLEGAL REQUEST: ASC 0x21 → STATUS_NONEXISTENT_SECTOR; 0x30 → UNRECOGNIZED_MEDIA; 0x6F/0x80 → STATUS_TOO_MANY_SECRETS (copy protection); otherwise
     INVALID_DEVICE_REQUEST.
   - **UNIT ATTENTION (the disc changed): retried at once**; STATUS_IO_DEVICE_ERROR once the retries are used up. Callers never see it while a retry is left.
+    **Except ASC 0x2E** ("insufficient time": the drive could not read in time at its speed): the read is slowed down (below).
   - Other keys: STATUS_IO_DEVICE_ERROR.
-- Ours: UNIT ATTENTION and NOT READY/0x04 retried as above (polled packet commands stall 100 ms; DMA reads use a timer DPC); the other keys map as before
-  without the finer ASC distinctions.
+- **Drive speed on reads** (5838 0x800254e7, 0x8002544d, 0x80025518; 4627 the same at 0x80025266, 0x800251cc, 0x800252aa):
+  - A speed level 0–2 (vendor MODE SELECT(10) `55 00 20 00 00 00 00 00 14 00 00 00`, 20 bytes out: header `00 12 00 00 00 00 00 00`, page
+    `20 0A <level> 00` and zeros); 2 at boot, never sent at start-up.
+  - **Slow down**: on a read failing with UNIT ATTENTION/0x2E, RECOVERED ERROR/0x80, or MEDIUM ERROR/0x80 after a first failure, with the level above 0:
+    level − 1, the select sent, the window starts at the failing LBA, then the read is retried after 300 ms (a retry counted). At level 0 the read fails
+    with STATUS_IO_DEVICE_ERROR at once.
+  - **Speed up**: before each read chunk while the level is below 2: the chunk's sectors come off a budget (the window's size: 0x1000 sectors at level
+    0, 0x2000 at level 1); a chunk outside [window start, start + window) or with the budget used up raises the level by one (the select sent) and
+    starts a new window at its LBA.
+  - IOCTL 0x24084 sets the highest level (0–2) and sends the select (not implemented by OXOS).
+  - Seen on a console (a debug kit's drive, 2026-11-08 and 2026-12-10): a sector answered 06/2E at levels 2, 1 and 0, each select accepted.
+- Ours: UNIT ATTENTION and NOT READY/0x04 retried as above (polled packet commands stall 800 ms; DMA reads use a timer DPC); the drive speed on DMA
+  reads as above (slow down, speed up); NOT READY maps as above (0x04, 0x30, 0x3A, otherwise STATUS_IO_DEVICE_ERROR); the other keys map without the
+  finer ASC distinctions.
 - **Disc change in xemu:** after a disc is loaded, xemu's drive answers the first command with NOT READY/0x3A ("removed") and the next with UNIT ATTENTION; only
   then do commands work. The reference's XDVDFS mount sends the authentication MODE SENSE first and ignores its result, so that command takes the "removed"
   answer and the geometry request's UNIT ATTENTION is retried. Ours sends the MODE SENSE to the drive too, even when it emulates the security page (the drive's

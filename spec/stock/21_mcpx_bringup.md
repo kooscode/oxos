@@ -207,8 +207,8 @@ Requirements for OXOS (kernel/boot/bl.cpp BlPadCalibrate and any later re-calibr
   bit 3 (busy) is set; bit 1 (collision) starts again, bit 5 or bit 2 fails, bit 4 gives the word at 0xC006. Waiting for a done bit instead of for busy to clear
   hangs on the 1.6 console.
 - OXOS (kernel/boot/bl.cpp BlPadCalibrateFromEeprom) makes the same NV2A writes as the 5838 routine 0x400A5F run in an emulator with a random EEPROM, over 2000
-  cases (tools/padcal_check.py 5838). On the 1.6 console it reads all 25 words and calibrates (POST 0x32); the console's RAM is still not reliable, see
-  spec/oxos_internal/28.
+  cases (tools/padcal_check.py 5838). On the 1.6 console it reads all 25 words and calibrates (POST 0x32): the same nine values on each of 900 cold boots,
+  none failed (2026-12-10, spec/oxos_internal/15 §7).
 - **Write window (5838):** the same structure as §3.6a. The interpolated nibbles are computed first, then `wbinvd` (5838 2BL 0x400E57), then the nine values are
   built into the {offset, value} array (0x400E59-0x400F46), then the store loop 0x400F61-0x400F82 runs twice: an outer counter 0..1, the store done only when it
   is 1 (a dry pass first). Requirement for OXOS: as §3.6a.
@@ -223,13 +223,18 @@ Requirements for OXOS (kernel/boot/bl.cpp BlPadCalibrate and any later re-calibr
 ### 3.7a What OXOS implements (kernel/boot/bl.cpp)
 One method per image, as the retail images have it:
 - **1.0-1.5 images:** the 5713 2BL's table method (§3.3-3.6, the later variant): the retail 4817-5713 table (§3.9), the four-group measurement, the signed
-  division and the clamp, all nine registers written, the write window of §3.6a. The row set follows the board strap bits 19:18 as the retail X-codes map
-  them (§3.3 step 4: 00 → set 2, one bit → set 3, both → set 1), read directly: OXOS's X-codes (Cromwell's) do not write the field F.
+  division and the clamp, all nine registers written, the write window of §3.6a. The row set is read from strap bits 19:18 as the 2BL finds them (neither →
+  set 2, both → set 1, one → set 3), not from the field F. OXOS's 1.0-1.5 X-codes (Cromwell's) write the strap register with the retail mask and OR
+  values (§3.3 step 4), so F is there and bits 19:18 read 00 or 11 by then: a board with one strap bit gets set 1 where the retail 2BL takes set 3, the
+  same bytes (§3.9). Cromwell's program has no test of port 0x80D0: a board with both bits always gets 0x860C0000 (corrected 2026-12-11: this said that
+  Cromwell's X-codes do not write F).
 - **On a 1.6** (a universal image there, spec oxos/28 §5, or a 1.6-only MCPXREVD5 image): the 5838 2BL's EEPROM method (§3.7), with the 5838 breakpoints as
   the image's table.
 - Verified (2026-11-20): OXOS's 2BL makes the same NV2A writes as the 5713 routine 0x400A5F (random readings and straps with F as the X-codes leave it) and as
   the 5838 routine 0x400A5F (random readings and EEPROM), each over 2000 cases, run in a CPU emulator (tools/padcal_check.py 5713 / 5838).
 - Not done: the 0xCC fill of 0x80090000 before the calibration.
+- Added, with no retail counterpart: a wait of about 1 ms after the last pad store, before the first memory access (spec/oxos_internal/15 §6), and, before
+  the calibration, the memory interface registers and the GPU clock written again when the X-codes' values did not hold (spec/oxos_internal/15 §8).
 
 ### 3.8 Measured on the no-DVD 1.4 console (NV2A 0x02A000A3, MCPX 1.1), OXOS 2BL with the 4627 algorithm (2026-10)
 A = 0x5E-0x63, B = 0x5D-0x61 over six boots, strap 0x861D4401 (board bits 19:18 = 11, F = 3: set 1 under every rule of §3.3, the same bytes in every
@@ -312,6 +317,12 @@ interpolated between. Rows: bytes 0x00-0x0F give o0-o15 (A), 0x10-0x12 give c10,
   **Inferred:** they are consumed by the MCPX hardware at reset.
 - Differences: 0x6C bit 2 (clear only in Complex 4627); 0x78 upper half (0 in Complex 4627, non-zero elsewhere) and lower half (0x60 / 0x70 / 0x90). What they
   control is not determined (§7).
+- **Words 0x1C-0x2B** are the other header words that differ between the console families: Cromwell carries 0xC8FC7C8A, 0x44290213, 0x90004998, 0x00000000
+  for 1.0-1.5 and 0xC8B4588A, 0x00100000, 0x00050AA7, 0xF0000000 for the 1.6 (boot_rom/2bBootStartup.S; the 1.6 words are 5838's, spec 24).
+  - **Observed** (a Modxo's log of the LPC bus): flash 0x00-0x2B and 0x70-0x77 are read at power-on, before the processor's first fetch (2026-11-10); a
+    1.4 and a 1.6 both read the words 0x1C-0x2B at power-on (2026-12-10).
+  - **Observed on a 1.6** (2026-12-10): with the 1.0-1.5 words in its flash it boots and calibrates its memory pads as with its own, 300 cold boots each
+    (spec/oxos_internal/15 §7). What the words set is not determined.
 
 ## 6. Configuration cycle width (question 7)
 - The 2BLs use dword cycles at 0xCFC everywhere except: the dev1 0x80 byte write (step 1) and the dev1 0x08 byte read (step 12), both at 0xCFC itself (register
@@ -325,7 +336,7 @@ interpolated between. Rows: bytes 0x00-0x0F give o0-o15 (A), 0x10-0x12 give c10,
 - Who sets dev1 0x8C bit 27 and dev1 0x80 bits 11, 12, 26 on a booted console (the kernel is the likely candidate; not searched).
 - Whether dev1 0x8C ← 0x40000000 must follow the SMC challenge (the retail order) or only precede the IDE/NIC accesses.
 - Meaning of dev1 0xC8 = 0x8F00 on MCPX ≥ D1, and of 0x54 / host 0x64 bits 31 and 27 (AGP-related per Cromwell's routine name; inferred).
-- Meaning of header 0x6C, 0x70, 0x74, 0x78 fields and of their differences.
+- Meaning of header 0x6C, 0x70, 0x74, 0x78 fields and of their differences, and of the words 0x1C-0x2B (§4).
 - Meaning of PCI 0:0:3 0x6C bit 24 (halt path).
 - Whether the EEPROM bytes 0xC0-0xF5 used by 5838 exist on pre-1.6 consoles.
 - The 1.6 X-code program, its EEPROM parameters and memory test: spec 24.

@@ -138,6 +138,9 @@ Event (alertable per file) and take FinalStatus; release the file lock.
   target open 0x80017D42).
 - `NtQueryVolumeInformationFile`, `NtQueryDirectoryFile(h, event, apc, ctx, iosb, buf, len, class, mask, restart)`, `NtFlushBuffersFile(h, iosb)` follow the
   same pattern (majors 7, 8, 6).
+  - `NtFlushBuffersFile` asks no write access of the handle (observed on the 4627 kernel with OXOS's conformance title, 2026-12-10): through a
+    handle opened for reading, a folder's and the volume's it succeeds and writes the status block; a disc file's is
+    STATUS_INVALID_DEVICE_REQUEST.
 - `IoQueryFileInformation` / `IoQueryVolumeInformation(fileObject, class, len, buf, &returned)`: kernel callers with a file object.
 
 ## 6. Completion ports

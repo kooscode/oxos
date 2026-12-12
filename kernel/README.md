@@ -324,3 +324,10 @@ All 364 exports of the 4627 retail kernel are implemented.
 - No DVD drive: the console boots with an empty drive instead of fatal error 10–12 (spec oxos/08).
 - The LZX compressor makes somewhat bigger streams than stock.
 - Video: OXOS's own NV2A timings; no vertical-blank wait before a mode change; Macrovision off (spec oxos/02).
+- A disc in the tray starts at power-on only with `[compatibility]` `launch_dvd_at_boot = yes`; the dashboard starts otherwise (spec oxos/36 §2).
+- A disc or disc image is not kept to the first title launched from it (spec oxos/16 §3).
+- Power-off: the file system's requests in progress are waited for instead of the stock kernel's must-complete count, and `IoMarkIrpMustComplete`
+  does nothing (spec oxos/58).
+- A setting is not saved to the EEPROM after a failed SMBus read: the stock kernel then rewrites the user section from zeros (spec stock/12 §3).
+- `XeLoadSection`: a failed read returns its status to the title, where the stock kernel halts or restarts the dashboard (spec stock/05 §7).
+- FATX names: every byte from 0x7F up is legal, and `+ , ; =` too (spec stock/04b §1).

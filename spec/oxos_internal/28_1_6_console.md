@@ -29,7 +29,8 @@ The 1.6 boots OXOS to the dashboard from OXOS's own code, 3 of 3 cold boots (POS
   1.0-1.5. Writing the 1.6 interface values from the 2BL on top of it made it worse (the 2BL hung): they belong with the rest of the X-code set-up.
 
 ## 3. Open
-- 2026-11-29: the stops right after the pad calibration (POST 0x32) ended with a settle time after the pad stores (spec 15 §6).
+- 2026-11-29: the stops right after the pad calibration (POST 0x32) ended with a settle time after the pad stores (spec 15 §6). 2026-12-10: 300 cold boots
+  without it did not stop either; why the 2BL of 2026-11-29 needed it is open (spec 15 §6, §8).
 - §4 rows not done yet: G7/B5 (real lane masks to the SMC instead of the fixed values), H3 (the 1.6 power-on value of 0x10B0), K1 (kernel flag 0x10 on a 1.6),
   B3 (128 MB MTRR), the cold/warm boot loop of spec 27 §3 on the 1.6.
 - The check list's masks for PCI 0:1:0 0x04 (reads 0x000F, written 3) and 1:0:0 0x14 (reads 0xF0000008, bit 3 is the prefetchable flag) report two settings as
@@ -120,7 +121,7 @@ but is not tied to the 1.6's memory set-up in any reference. EvoX M8+ reads the 
 ### 5.2 The bank
 | Offset | What |
 |---|---|
-| 0x0000-0x007F | the header: the 1.0-1.5 values (0x1C-0x28, 0x78 0x12D10070, 0x7C 0xC90), which the 1.6 boots with too (§5.5) |
+| 0x0000-0x007F | the header: the 1.0-1.5 values (the four words 0x1C-0x2B, 0x78 0x12D10070, 0x7C 0xC90), which the 1.6 boots with too (§5.5, §5.6) |
 | 0x0080 | Cromwell's first 15 X-codes (power management, AGP bridge, the GPU's registers), the revision test; a 1.0-1.5 console goes on at Cromwell's 16th X-code, so each of its writes is made once |
 | 0x012B (`XK_RESET_XCODES`) | Cromwell's program, with its write checks (spec 27), up to 0xC23; where our reset code starts |
 | 0x0C90 | the 1.0-1.5 pad calibration table (header 0x7C) |
@@ -156,3 +157,17 @@ kit is not known; the consoles with a boot ROM showed nothing of it.
 - Consoles, flashed (Modxo): the 1.6 (EEPROM pad method, Halo 2's title screen at 720p), the 1.4 (table method, Halo 2) and the debug kit, each with 3 or
   more cold boots; the flashed standard image hands over to the serial image on the disk (spec 54), and the earlier flashed images (1.6 v0.6.7, 1.4 v0.6.8)
   hand over to a universal disk image.
+
+### 5.6 The 1.6 with the 1.0-1.5 header words (2026-12-10)
+The header's words 0x1C-0x2B are read by the console's hardware at power-on, before any code can choose, and the two console families' images hold
+different ones (spec 15 §7 has the values). One image means a 1.6 gets the 1.0-1.5 words. Measured on the 1.6, the image as shipped against the same image
+with the 1.6's own four words:
+
+| Header words 0x1C-0x2B | Cold boots | Failed | Pad calibration |
+|---|---|---|---|
+| as shipped (the 1.0-1.5 words) | 300, and 150 without the pad settle time | 0 | A 104-105, B 69-70, and the same nine values every boot |
+| the 1.6's own | 300, and 150 without the pad settle time | 0 | the same as above |
+
+- The 1.6 does read them: the Modxo saw each image's own four words read at power-on.
+- No difference was found in the boots or in the memory pads; the method, the values and the limits of the measurement are in spec 15 §7.
+- **Decision (user, 2026-12-11):** one image for every console stays, with the header as it is. A 1.6 variant of the header is not built.

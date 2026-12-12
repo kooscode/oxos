@@ -45,7 +45,7 @@ OBJECT_TYPE / OBJECT_ATTRIBUTES layouts follow nxdk. **Status: implemented (mile
   - always drops the creator's reference at the end (a failed insert destroys the new object)
 - `NtClose`: remove the handle, HandleCount−−, call Close(obj, previousCount) at PASSIVE. If it was the last handle of a named, non-permanent object, unlink it
   from the directory. Then dereference.
-- `ObMakeTemporaryObject` clears permanent and unlinks if there are no handles. `NtDuplicateObject(src, &dst, opts)`: option 1 closes the source.
+- `ObMakeTemporaryObject` clears permanent and unlinks if there are no handles. `NtDuplicateObject(src, &dst, opts)`: option 1 closes the source; the handle it returns then has the source's own value (observed on the 4627 kernel with OXOS's conformance title, 2026-12-10).
 - Symbolic links: {LinkTargetObject (referenced at creation), LinkTarget string}. `NtQuerySymbolicLinkObject` returns the string (STATUS_BUFFER_TOO_SMALL if it
   doesn't fit).
 - `NtQueryDirectoryObject` returns OBJECT_DIRECTORY_INFORMATION {Name, Type}, one entry per call; the context is a running index; STATUS_NO_MORE_ENTRIES at the
@@ -59,7 +59,7 @@ OBJECT_TYPE / OBJECT_ATTRIBUTES layouts follow nxdk. **Status: implemented (mile
 - Timer: KTIMER + DPC + APC. NtSetTimerEx with an APC routine queues `routine(context, low, high)` (system time) to the thread that set the timer, in the given
   mode.
 - Waits: `NtWaitForSingleObject(h, alertable, timeout)` = Ex(h, **UserMode**, …); WaitReason UserRequest; the wait target comes from DefaultObject.
-  `NtWaitForMultipleObjectsEx` accepts up to 64 handles. `NtSignalAndWaitForSingleObjectEx` signals with Wait=TRUE so the signal and the wait are atomic.
+  `NtWaitForMultipleObjectsEx` accepts up to 64 handles; a wait for all with the same handle twice is STATUS_INVALID_PARAMETER_MIX (a wait for any takes it), and the calling thread's pseudo handle (-2) in the list is STATUS_INVALID_HANDLE (both observed the same way). `NtSignalAndWaitForSingleObjectEx` signals with Wait=TRUE so the signal and the wait are atomic.
 
 ## 5. Ps threads
 - `PsCreateSystemThreadEx` (spec 07) with ETHREAD 0x140 + extension. **UniqueThread = a handle to the thread** (the thread ID). References are held by

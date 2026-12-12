@@ -513,8 +513,8 @@ static void BlPadMeasure(ULONG &A, ULONG &B) {
 }
 
 // Consoles 1.0-1.5: the table method (5713). The retail X-codes turn the board strap bits 19:18 into a field in bits 26:25 that the 2BL reads (spec/stock/21
-// §3.3): 00 gives set 2, both bits set 1, one of them set 3 (a copy of set 1 in every retail table). OXOS's X-codes do not write that field, so the set is
-// chosen from bits 19:18 directly, with the same outcome.
+// §3.3): 00 gives set 2, both bits set 1, one of them set 3 (a copy of set 1 in every retail table). OXOS reads bits 19:18 as its X-codes (Cromwell's, which
+// write that field too) leave them: 00 or 11, so set 2 or set 1, the same bytes as the retail choice on every board (spec/oxos_internal/15 §1).
 [[gnu::noinline]] static void BlPadCalibrate() {
     ((volatile BL_PAD_RESULT *)0x2300)->Magic = PAD_NONE;
     UCHAR tableCopy[PAD_TABLE_BYTES];
