@@ -4,6 +4,7 @@
 #include <storage/storage.h>
 #include <runtime/runtime.h>
 #include <io/io.h>
+#include <hardware/chipset/chipset.h>
 
 namespace xk::filesystems {
 
@@ -580,7 +581,18 @@ DRIVER_OBJECT XdvdfsDriverObject = {
      XdvdfsFsdQueryVolume, XdvdfsFsdDirectoryControl, io::DismountOnlyFsControl, XdvdfsFsdPassDown, IoInvalidDeviceRequest, IoInvalidDeviceRequest,
      XdvdfsFsdSuccess}};
 
+static NTSTATUS MountXdvdfs(PDEVICE_OBJECT TargetDevice);
+
+// The mount, with the front LED flashing green fast while it runs (the disc's authentication and first reads, which take seconds on a disc that spins up
+// or reads badly; user, 2026-12-10), back to solid green when it ends, whatever its result.
 NTSTATUS XdvdfsMountVolume(PDEVICE_OBJECT TargetDevice) {
+    hardware::chipset::SetBootLed(hardware::chipset::LED_GREEN_FLASHING);
+    NTSTATUS status = MountXdvdfs(TargetDevice);
+    hardware::chipset::SetBootLed(hardware::chipset::LED_GREEN);
+    return status;
+}
+
+static NTSTATUS MountXdvdfs(PDEVICE_OBJECT TargetDevice) {
     DISK_GEOMETRY g;
     // Authenticate an Xbox game disc first (the result only matters to the XBE loader's media check).
     IoSynchronousDeviceIoControlRequest(0x24080, TargetDevice, nullptr, 0, nullptr, 0, nullptr, FALSE);

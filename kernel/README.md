@@ -255,7 +255,7 @@ Specs: `stock/NN` and `oxos/NN` in `../spec/stock/` and `../spec/oxos_internal/`
 | 6 | Real-hardware readiness: ATA unlock, SMC events, scatter/gather I/O | stock/04, 06, 12 | ✅ xemu |
 | 8 | UDF (DVD-video) | stock/04d | ✅ xemu |
 | – | Boot splash | oxos/00 | ✅ xemu, console |
-| 9 | Retail discs: DVD authentication, region policy | stock/04 | ✅ xemu |
+| 9 | Retail discs: region policy (DVD authentication does not work on a real drive yet) | stock/04 | ✅ xemu |
 | 10 | Volume dismount; the kernel call tracer | oxos/01 | ✅ xemu |
 | 11 | XDVDFS tail reads, one file cache, release builds | stock/04c | ✅ xemu |
 | 12 | Fully open BIOS image: own reset code and 2BL | stock/01 | ✅ xemu, real MCPX ROM |

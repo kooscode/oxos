@@ -76,6 +76,7 @@ again.
 | `mkxiso.py` | the XDVDFS test disc, or any folder as a disc |
 | `mkcci.py` | a CCI image from an ISO |
 | `mkudf.py` | the UDF test disc |
+| `make_test_disk.py` | the tests' default disk (`build/test_disk/`, made by `make`): xemu-dashboard's disk with `C:\OXOS\oxos_settings.ini` saying `launch_dvd_at_boot = yes`, so test titles start from xemu's drive at power-on |
 | `fatx.py` | reads and checks FATX disks (`--check IMG`: chains into free clusters, clusters used twice, leaked clusters), writes test disks: `python3 tests/fatx.py SRC.qcow2 --add "E:\Folder=host/folder" --out NEW.qcow2` |
 | `exfat.py` | builds and checks exFAT disks: `--from-fatx SRC DST`, `--check IMG`, `--ls IMG /path`, `--add /F/dir=HOST`; `fsck_exfat()` runs the host's `fsck.exfat -n` on the volume inside a disk image |
 | `qcow2.py` | reads xemu disk images (never writes the source), and raw ones; `--grow SRC DST 2T` |

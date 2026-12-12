@@ -59,6 +59,12 @@ void WriteSerial(const char *Text, ULONG Length) {
 
 } // namespace xk::hardware::chipset
 
+// The DVD drive (kernel/src/hardware/ide/dvd_drive.cpp is not built for the host): none, and no disc change, for the I/O manager's mount step.
+namespace xk::hardware::ide {
+PDEVICE_OBJECT DvdDeviceObject;
+volatile bool DvdMediaChanged;
+} // namespace xk::hardware::ide
+
 // diagnostics/: the start-up marks and last words (CMOS records) are not under test here; the debug log goes to the harness's log.
 // The debug port's image list (debugger/debug_port.cpp): no kernel modules mapped and no extension loaded in host tests.
 namespace xk::kernel_modules {

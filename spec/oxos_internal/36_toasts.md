@@ -32,7 +32,19 @@ open". Extensions push toasts through a kernel export (§5); a toast can carry a
 ## 2. Who shows one
 - **The kernel**, for its own events, each a decision of its own when it is built: a frozen sound codec (spec 46 §3, 2026-11-23: "Audio Codec Frozen -
   Restarting" drawn at once before the power cycle, `toasts::ShowNotice`, and "Audio Codec Frozen" / "Power off and on to restore sound" queued when the
-  guard stops a second cycle, `toasts::QueueKernelToast`); the video mode (§2.1); proposed, not built: an extension unloaded or a slow run loop (spec 34
+  guard stops a second cycle, `toasts::QueueKernelToast`); the video mode (§2.1); the disc (user, 2026-12-10): "Loading Disc" at a cold boot with a
+  disc spinning up ([compatibility] launch_dvd_at_boot = yes; off by default and in safe mode, so the dashboard starts),
+  as a line in a toast's frame on the boot splash above its hint, and when that launch starts no title, its outcome (user, 2026-12-10):
+  "DVD Movie Disc" for a DVD-video (mounted as UDF, no default.xbe), "Disc Load Failed" for anything else (STATUS_UNRECOGNIZED_MEDIA, the drive's
+  "incompatible medium", given at power-on for a DVD movie as for a title disc whose security area it cannot read; an audio or data disc; an image that
+  cannot load), none for an empty tray or after "Disc Read Error";
+  "Disc Read Error" when a read fails after its retries, once per mount of the disc (each launch, each dashboard's
+  open of it) and once per title run otherwise (both shown over the dashboard when the disc's title could not start); the front LED flashes green fast
+  (0x05) while a disc's mount runs (its authentication and first reads), solid again when it ends, and from the tray's closing (SMC event 0x40)
+  until the SMC reports the state it ended in (0x02, when the drive has looked at the disc: up to about 20 s on a console). Nothing when the tray
+  closes over a running title:
+  what the disc is, is the dashboard's to find out when it opens it
+  (user, 2026-12-10); proposed, not built: an extension unloaded or a slow run loop (spec 34
   §4.3), a log file that could not be written (spec 35).
 - **Extensions**, through the export (§5), from `ExtensionStart` (the toast waits until the title has set its video mode, §3.4), from `ExtensionRunLoop`,
   from a hook or a title event.

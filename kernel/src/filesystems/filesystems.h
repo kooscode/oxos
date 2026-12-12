@@ -43,6 +43,7 @@ void InitFileSystems();
 void HDDFSInitialize();
 NTSTATUS RawMountVolume(PDEVICE_OBJECT TargetDevice);
 NTSTATUS UdfMountVolume(PDEVICE_OBJECT TargetDevice);
+extern DRIVER_OBJECT UdfDriverObject; // a volume it drives is a DVD-video's (the launch's "DVD Movie Disc", spec/oxos_internal/36 §2)
 NTSTATUS XdvdfsMountVolume(PDEVICE_OBJECT TargetDevice);
 
 // The title's D: folder on the hard disk (filesystems/hddfs/dispatch.cpp, spec/oxos_internal/25 §2): remembered before the title starts, so that D: reports a

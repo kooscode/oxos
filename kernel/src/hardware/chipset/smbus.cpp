@@ -1,5 +1,6 @@
 // SMBus host controller (MCPX, I/O 0xC000), SMC services, firmware return (spec/stock/12).
 #include <hardware/chipset/chipset.h>
+#include <hardware/ide/ide.h>
 #include <kernel_handover/bus_masters.h>
 #include <hardware/video/video.h>
 #include <arch/arch.h>
@@ -14,6 +15,7 @@ namespace xk::hardware::chipset {
 constexpr UCHAR SMC_ADDRESS = 0x20, SMC_RESET = 0x02, SMC_TRAY_STATE = 0x03, SMC_SCRATCH = 0x1B;
 
 static volatile ULONG CurrentTrayState = 0xFFFFFFFF, TrayStateChanges; // updated by SMC events
+static bool TrayClosing; // the tray is closing: the LED flashes until the SMC reports its state (user, 2026-12-10)
 static volatile UCHAR ShutdownPending;                                 // a shutdown or reset is under way
 static ULONG SmcScratch;                                               // the scratch register as last written
 volatile LONG ConsoleStopping;                                         // an extension's launch or reset is under way: the first one wins
@@ -415,11 +417,11 @@ void HandleSmcEvents(ULONG reason) {
         }
         WriteSmc(SMC_TRAY_EJECT, 0);
     }
-    if (reason & 0x04) { // tray closed (new media)
+    if (reason & 0x04) { // tray closed (new media; on a console, 2026-12-10, it came when the tray had opened after an eject)
+        hardware::ide::DvdMediaChanged = true; // the disc mounted until now may be gone: the next open mounts what is there
         CurrentTrayState = 0xFFFFFFFF;
         TrayStateChanges = TrayStateChanges + 1;
         titles::TitleDiscAuthenticated = 0;
-        titles::DiscTitleId = 0;
         if (!(BootFlags & 8) && SmcEventsArmed)
             SmcShutdown(SMC_OS_RESPONSE, 8);
         WriteSmc(SMC_OS_RESPONSE, 4);
@@ -429,13 +431,20 @@ void HandleSmcEvents(ULONG reason) {
             WriteSmc(SMC_RESET_ON_EJECT, 1);
         }
     }
-    if (reason & 0x40) { // tray opening
+    if (reason & 0x40) { // tray opening (on a console, 2026-12-10, it came as the tray was being closed)
         TrayStateChanges = TrayStateChanges + 1;
         CurrentTrayState = 0;
+        // The front LED flashes green fast until the drive has looked at what is in the tray (spec/oxos_internal/36 §2).
+        TrayClosing = true;
+        SetBootLed(LED_GREEN_FLASHING);
     }
     if (reason & 0x02) { // tray state changed: read it from the SMC again
         TrayStateChanges = TrayStateChanges + 1;
         CurrentTrayState = 0xFFFFFFFF;
+        if (TrayClosing) { // the drive has looked at the disc, or found none: solid green again
+            TrayClosing = false;
+            SetBootLed(LED_GREEN);
+        }
     }
 }
 

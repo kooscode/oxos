@@ -43,14 +43,15 @@ Fatal errors 5/7/8/9 go through the reporter at 0x80055933 (spec 05 §6).
 Issued by the XDVDFS mount before mounting (result ignored). Synchronous in the CD-ROM dispatch, through SCSI pass-through (0x4D014):
 1. MODE SENSE(10) page 0x3E (28 bytes): byte 11 must be 1 (else STATUS_UNRECOGNIZED_MEDIA).
 2. READ DVD STRUCTURE `AD 00 FF 02 FD FF FE 00 06 64 00 C0` → the 0x664-byte security sector; its first data byte must equal mode-page byte 13.
-3. SHA-1 of 0x4CB bytes at +4 must equal the digest at +0x4CF; the reference then verifies an RSA signature at +0x4E3 with Microsoft's public key (**ours does
-   not**: no Microsoft key data in the open kernel).
+3. SHA-1 of the dword 0x4CB followed by the 0x4CB bytes at +4 must equal the digest at +0x4CF; the reference then verifies an RSA signature at +0x4E3
+   with Microsoft's public key (**ours does not**: no Microsoft key data in the open kernel).
 4. RC4 key = first 7 bytes of SHA-1(+0x4A3, 0x2C); decrypt 0xFD bytes at +0x306: the challenge table (version byte +0x304 = 1, count +0x305 in 1..23, 11-byte
    entries: type 1 = valid, id, 4-byte challenge, ..., 4-byte response at +7).
 5. From a random entry (performance counter % count), each valid entry: MODE SELECT(10) page 0x3E with {flags: last, 1, !first, sector[4], 1, id, challenge},
    MODE SENSE back; byte 12 non-zero and the response must match. The last valid entry is sent again with "last" set.
-6. Success: title-disc flag = 1 (XBE media type 2), pinned title ID = dword at +0x4AB. On quick reboot the flag is re-checked with MODE SENSE (up to 5 tries); a
-   tray event clears it.
+6. Success: title-disc flag = 1 (XBE media type 2), the dword at +0x4AB kept for the loader's disc check (spec 05 step 10); to titles it is their
+   certificate timestamp (cert +4, the titles' own check below). On quick reboot the flag is re-checked with MODE SENSE (up
+   to 5 tries); a tray event clears it.
 xemu 0.8.136 rejects page 0x3E (sense 5/24), so authentication fails there; see spec 05 §4 for the media policy. **Titles' own check** (XDK startup code in
 later titles, e.g. Brute Force; enabled by certificate +0x1D8 bit 0 when the certificate is larger than 0x1D8): MODE SENSE page 0x3E (5 tries) must have bytes
 10, 11 and 12 set; then the security sector is read (5 tries) and must carry the certificate's **timestamp** (cert +4) at +0x4AB, at +0x4CF the SHA-1 of the
@@ -61,8 +62,8 @@ title. Ours (src/hardware/ide/dvd_drive.cpp):
 - the first page-0x3E / security-sector request probes the drive with MODE SENSE page 0x3E. A drive that rejects it (ILLEGAL REQUEST: emulators) gets these
   commands emulated: MODE SENSE returns an authenticated page (bytes 10–13 = 1), MODE SELECT of the page is accepted, and the security sector is built for the
   running XBE (timestamp, digest, no challenge table). The kernel's own authentication fails at once on such a drive (as before).
-Open: the kernel's own check above hashes the 0x4CB bytes without the length dword the titles' check includes; one of the two is likely wrong (verify against
-the reference), and +0x4AB is the certificate timestamp to titles, while the kernel pins it as the title ID. Titles send the same pass-through themselves (their
+Observed on a console (2026-12-10, an original disc in a debug kit's drive): the digest at +0x4CF is the SHA-1 of the dword 0x4CB followed by the 0x4CB
+bytes at +4, for the kernel's check as for the titles' (the bytes alone do not match). Titles send the same pass-through themselves (their
 own disc check, in the statically linked system library). The reference copies all **12 CDB bytes** and ignores `CdbLength`, which callers commonly leave 0;
 copying only `CdbLength` bytes turns every such command into TEST UNIT READY.
 

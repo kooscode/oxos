@@ -158,7 +158,7 @@ Start a game that has a trainer, from any dashboard, launcher or disc: the train
 - **In-game buttons** are shown in the menu (Halo 2's Cloaked: BACK).
 - **Several trainers for a game:** LEFT and RIGHT; those for another game version are marked.
 - **Title updates** are recognized and get the trainer for the updated version.
-- **Works everywhere:** every dashboard, disc images, original discs, xemu (also **Load Disc**); XBMC4Gamers' own trainers keep working.
+- **Works everywhere:** every dashboard, disc images, xemu (also **Load Disc**); XBMC4Gamers' own trainers keep working.
 - [Details](spec/oxos_internal/37_universal_trainers.md).
 
 ## Screenshots
@@ -214,6 +214,7 @@ Both from [XODK](https://github.com/kooscode/xodk)'s VS Code extension, which li
 
 ## Not yet
 - Retail 1.0 – 1.3 consoles are untested (the Conexant encoder is tested on a 1.0 debug kit).
+- Titles do not start from original discs in the console's DVD drive; disc images on the hard disk do.
 
 ## Credits and license
 OXOS is GPL-2.0 ([`LICENSE`](LICENSE)). It uses [XboxDev/cromwell](https://github.com/XboxDev/cromwell) (GPL-2.0), rmenhal's in-game reset and virtual DVD

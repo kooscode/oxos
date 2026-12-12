@@ -3,6 +3,7 @@
 #include <core/core.h>
 #include <runtime/runtime.h>
 #include <diagnostics/diagnostics.h>
+#include <hardware/ide/ide.h>
 
 namespace xk::io {
 
@@ -51,6 +52,13 @@ static PIRP AllocateIrpMustSucceed(CCHAR StackSize) {
 // --- Mounting
 
 static NTSTATUS MountDevice(PDEVICE_OBJECT dev, bool allowRaw) {
+    // The tray has opened since the disc was mounted (the SMC's tray event): that volume is the old disc's, dismounted so this open mounts the disc in the
+    // drive now. Without it a disc put in while the dashboard ran was read through the last disc's file system (a console, 2026-12-10).
+    if (dev == hardware::ide::DvdDeviceObject && hardware::ide::DvdMediaChanged) {
+        hardware::ide::DvdMediaChanged = false;
+        if (dev->MountedOrSelfDevice)
+            IoDismountVolume(dev);
+    }
     KeWaitForSingleObject(&dev->DeviceLock, Executive, KernelMode, FALSE, nullptr);
     NTSTATUS status = STATUS_SUCCESS;
     if (!dev->MountedOrSelfDevice) {

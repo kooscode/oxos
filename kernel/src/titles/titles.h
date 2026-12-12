@@ -20,7 +20,6 @@ struct XBE_SECTION_HEADER {
 static_assert(sizeof(XBE_SECTION_HEADER) == 0x38);
 
 extern ULONG ConsoleGameRegion;      // the console's game region (from the EEPROM; all regions until it is read)
-extern ULONG DiscTitleId;            // the title pinned to the current game disc (0 = none)
 extern UCHAR TitleDiscAuthenticated; // the disc in the drive passed the DVD authentication
 
 // Whether a launch through the launch page leaves the disc, so that a mounted disc image is unmounted first (spec/oxos_internal/16 §5): the image asked for

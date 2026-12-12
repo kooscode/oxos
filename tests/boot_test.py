@@ -469,6 +469,21 @@ def write_title_patches(hdd_copy, title, title_map):
 REDIRECT = False  # set when the disk copy carries the launch redirect file (--redirect)
 
 
+
+# What tests/make_test_disk.py puts on the tests' disk, kept in each settings file a test writes over it: the test titles start from xemu's drive.
+TEST_DISK_SETTINGS = "[compatibility]\r\nlaunch_dvd_at_boot = yes\r\n"
+
+
+def write_settings(w, text):
+    """C:\\OXOS\\oxos_settings.ini on the disk W writes replaced with TEXT and TEST_DISK_SETTINGS."""
+    w.makedirs("OXOS")
+    try:
+        w.delete_entry("OXOS\\oxos_settings.ini")
+    except FileNotFoundError:
+        pass
+    w.write_file("OXOS\\oxos_settings.ini", (text + TEST_DISK_SETTINGS).encode())
+
+
 def write_launch_redirect(hdd_copy):
     """C:\\OXOS\\oxos_settings.ini's [launch_redirect] (spec/oxos_internal/33 §6), on a FATX test disk: the relaunch goes to the
     disc's redirected\\ folder; the third launch's missing image goes to a target that does not exist either, so the
@@ -479,8 +494,7 @@ def write_launch_redirect(hdd_copy):
     text = ("; boot_test.py --redirect\r\n[dashboard]\r\ndashboard_1 = C:\\xboxdash.xbe\r\n[launch_redirect]\r\n"
             "relaunch_test = D:\\media\\second.xbe >> D:\\redirected\\second.xbe\r\n"
             "missing_target = e:/XkNoSuchDir/missing.xbe>>D:\\nowhere\\missing.xbe\r\n")
-    w.makedirs("OXOS")
-    w.write_file("OXOS\\oxos_settings.ini", text.encode())
+    write_settings(w, text)
     q.save(hdd_copy + ".new")
     os.replace(hdd_copy + ".new", hdd_copy)
     REDIRECT = True
@@ -1684,7 +1698,7 @@ def main():
             w = FATXWriter(q, "C")
             lines = "".join(f"dashboard_{i} = {p}\r\n" for i, p in enumerate(a.dash_order.split(","), 1))
             w.makedirs("OXOS")
-            w.write_file("OXOS\\oxos_settings.ini", ("; boot_test.py --dash-order\r\n[dashboard]\r\n" + lines).encode())
+            write_settings(w, "; boot_test.py --dash-order\r\n[dashboard]\r\n" + lines)
             q.save(hdd_copy + ".new")
             os.replace(hdd_copy + ".new", hdd_copy)
         if a.kfd or a.loader:  # the image (and the loader, XODK Dash) on C:, and [kernel_from_disk] naming the image
@@ -1704,7 +1718,7 @@ def main():
                         + f"\r\nkernel_from_disk_file = {HANDOVER_IMAGE}\r\n")
             if a.dash_order:
                 settings += "[dashboard]\r\n" + "".join(f"dashboard_{i} = {p}\r\n" for i, p in enumerate(a.dash_order.split(","), 1))
-            w.write_file("OXOS\\oxos_settings.ini", settings.encode())
+            write_settings(w, settings)
             q.save(hdd_copy + ".new")
             os.replace(hdd_copy + ".new", hdd_copy)
     open(cfg, "w").write(

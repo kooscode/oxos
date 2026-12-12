@@ -142,6 +142,11 @@ bool ReadShowVideoMode(const char *Text, uint32_t Length) {
 constexpr char COMPATIBILITY_SECTION[] = "compatibility";
 constexpr char KEY_SHOW_EXFAT_AS_FATX[] = "show_exfat_as_fatx";
 constexpr char KEY_REPORTED_KERNEL_VERSION[] = "reported_kernel_version";
+constexpr char KEY_LAUNCH_DVD_AT_BOOT[] = "launch_dvd_at_boot";
+
+bool ReadLaunchDvdAtBoot(const char *Text, uint32_t Length) {
+    return ReadSwitch(Text, Length, COMPATIBILITY_SECTION, KEY_LAUNCH_DVD_AT_BOOT, false);
+}
 
 bool ReadShowExfatAsFatx(const char *Text, uint32_t Length) {
     return ReadSwitch(Text, Length, COMPATIBILITY_SECTION, KEY_SHOW_EXFAT_AS_FATX, false);

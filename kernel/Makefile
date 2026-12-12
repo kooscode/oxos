@@ -37,9 +37,11 @@ XDASH_VERSION := v20260516-0955
 XDASH_URL     := https://github.com/xemu-project/xemu-dashboard/releases/download/$(XDASH_VERSION)
 XDASH_DIR     := $(abspath $(ROOT)/third_party/xemu_dashboard)
 XDASH_HDD     := $(XDASH_DIR)/xemu_dashboard.qcow2
-HDD_IMAGE ?= $(XDASH_HDD)
-# The fetch, as a prerequisite of the targets that boot from the default disk (nothing when HDD_IMAGE is another).
-HDD_FETCH  = $(filter $(XDASH_HDD),$(HDD_IMAGE))
+# The tests' copy of it with launch_dvd_at_boot = yes (tests/make_test_disk.py): the test titles start from xemu's drive at power-on.
+TEST_HDD  := $(abspath $(ROOT)/build/test_disk/xemu_dashboard_dvd.qcow2)
+HDD_IMAGE ?= $(TEST_HDD)
+# The fetch and the test copy, as prerequisites of the targets that boot from the default disk (nothing when HDD_IMAGE is another).
+HDD_FETCH  = $(filter $(TEST_HDD),$(HDD_IMAGE))
 # Boot splash: an SVG, drawn and animated at boot (tools/svg_splash.py, spec/oxos_internal/00_boot_splash.md).
 SPLASH    ?= splash/oxos_splash.svg
 SELFTEST  ?= 1
@@ -168,7 +170,7 @@ BOOT_OBJS := $(BOOT_OBJS),host_controller.obj,devices.obj,gamepad.obj,file_manag
 # Kernel From Disk copies the hand-over trampoline (shared/kernel_handover/handover_trampoline.S, boot-only data) into its staging memory.
 BOOT_OBJS := $(BOOT_OBJS),kernel_from_disk.obj
 # ... and the boot-only functions kept code calls during a cold boot, before the pages are freed, or that a kept file defines for the boot-only code.
-BOOT_ENTRIES := boot_splash::StartSplash,boot_splash::WaitForSplash,webserver::Start,webserver::Stop
+BOOT_ENTRIES := boot_splash::StartSplash,boot_splash::WaitForSplash,boot_splash::ShowSplashLine,webserver::Start,webserver::Stop
 BOOT_ENTRIES := $(BOOT_ENTRIES),user_interface::NoDashboardError
 BOOT_ENTRIES := $(BOOT_ENTRIES),gamepad::WaitForXButton
 # The disk checks of a cold boot (storage/disk_format.cpp), called by storage/disk_layout.cpp's boot-only code.
@@ -462,7 +464,10 @@ $(XDASH_HDD):
 	    3c4d8c95fdcd47f61e106f1e597d8c9db37a57193d0239346edcbc9f4f2334f6 $(XDASH_DIR)/LICENSE
 	python3 -I $(ROOT)/tools/fetch.py $(XDASH_URL)/xbox_hdd.qcow2 \
 	    00d7df7a2bc235f8801764f00b7f40e194d1e392f7a9619d6b2396c89770f6dd $@
-hdd_image: $(XDASH_HDD)
+$(TEST_HDD): $(XDASH_HDD) ../tests/make_test_disk.py
+	python3 -I ../tests/make_test_disk.py $(XDASH_HDD) $@
+
+hdd_image: $(XDASH_HDD) $(TEST_HDD)
 
 test: $(BUILD)/bios.bin $(TEST_TITLE).xbe $(HDD_FETCH)
 	python3 -I $(ROOT)/tests/boot_test.py --bios $< $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) --map $(BUILD)/oxoskrnl.map --hdd $(HDD_IMAGE) \

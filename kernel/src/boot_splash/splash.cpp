@@ -14,6 +14,7 @@
 
 #include <gamepad/gamepad.h>
 #include <graphics/graphics.h>
+#include <toasts/toast_layout.h>
 #include <titles/titles.h>
 #include <graphics/vector_renderer.h>
 
@@ -54,6 +55,28 @@ constexpr ULONG HINT_Y = SPLASH_H - LABEL_MARGIN - 7 * LABEL_SCALE;
 static void DrawSplashLabel(ULONG *img) {
     // X and B drawn as buttons (DrawText: two spaces on each side); the two spaces at the end balance the two at the start.
     graphics::DrawCentredText(img, HINT_Y, "  X  = File Manager      B  = Safe Mode  ", LABEL_SCALE, LABEL_COLOR);
+}
+
+// The line above the hint (ShowSplashLine), drawn as a toast is (the frame, the padding, the colours: toasts/toast_layout.h): in the picture, so the fade
+// and the saved display keep it. Asked for before the splash thread has its picture, the thread draws it there; after, in the picture and on the screen.
+static const char *volatile SplashLine; // the line asked for, or null
+static volatile bool PictureReady;      // the splash thread has drawn its picture (the scene or the emblem, and the hint)
+static void DrawLineBox(ULONG *img, const char *Text) {
+    ULONG width = (strlen(Text) * toasts::TOAST_CHAR_WIDTH + 2 * toasts::TOAST_PADDING_X + toasts::TOAST_WIDTH_STEP - 1) / toasts::TOAST_WIDTH_STEP *
+                  toasts::TOAST_WIDTH_STEP;
+    ULONG height = toasts::TOAST_PADDING_TOP + toasts::TOAST_LINE_HEIGHT + toasts::TOAST_PADDING_BOTTOM, x = (SPLASH_W - width) / 2, y = HINT_Y - height - 8;
+    graphics::FillRectangle(img, x, y, width, height, toasts::TOAST_COLOR_FRAME);
+    graphics::FillRectangle(img, x + toasts::TOAST_FRAME, y + toasts::TOAST_FRAME, width - 2 * toasts::TOAST_FRAME, height - 2 * toasts::TOAST_FRAME,
+                            toasts::TOAST_COLOR_BACKGROUND);
+    graphics::DrawText(img, SPLASH_W, x + (width - strlen(Text) * toasts::TOAST_CHAR_WIDTH) / 2, y + toasts::TOAST_PADDING_TOP, Text, toasts::TOAST_SCALE,
+                       toasts::TOAST_COLOR_TEXT);
+}
+void ShowSplashLine(const char *Text) {
+    SplashLine = Text;
+    if (!SplashScreen || !PictureReady)
+        return;
+    DrawLineBox(SplashImage, Text);
+    DrawLineBox(SplashScreen, Text);
 }
 
 static LONG Abs(LONG v) {
@@ -139,6 +162,9 @@ static void NTAPI SplashThread(PVOID) {
         SplashSource = 1;
     }
     DrawSplashLabel(SplashImage);
+    PictureReady = true;
+    if (SplashLine)
+        DrawLineBox(SplashImage, SplashLine);
     // After a hand-over the picture is on screen already (spec/oxos_internal/54 §7, 55 §4): no fade. The hold is short only when the flashed kernel checked
     // X and B (Kernel From Disk); after the OXOS Loader nothing did, so they can be held for the whole of it.
     bool buttonsChecked = (titles::KernelFromDiskFlags & titles::KERNEL_FROM_DISK_BUTTONS_CHECKED) != 0;

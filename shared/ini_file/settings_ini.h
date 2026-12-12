@@ -89,6 +89,10 @@ bool ReadShowVideoMode(const char *Text, uint32_t Length);
 // [compatibility]'s show_exfat_as_fatx (spec/oxos_internal/05 §3.1): false unless the file says "show_exfat_as_fatx = yes" (any case; the last one counts).
 bool ReadShowExfatAsFatx(const char *Text, uint32_t Length);
 
+// [compatibility]'s launch_dvd_at_boot (spec/oxos_internal/36 §2): false unless the file says "launch_dvd_at_boot = yes": a disc in the tray at power-on
+// starts only then (user, 2026-12-10).
+bool ReadLaunchDvdAtBoot(const char *Text, uint32_t Length);
+
 // [compatibility]'s reported_kernel_version (spec/oxos_internal/56): four numbers from 0 to 65535 separated by dots ("1.0.9000.0", quotes allowed) in
 // *Version (written only with READ). A key given twice, the last one counts.
 KERNEL_VERSION_SETTING ReadReportedKernelVersion(const char *Text, uint32_t Length, KERNEL_VERSION_NUMBERS *Version);

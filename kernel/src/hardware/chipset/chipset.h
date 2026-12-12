@@ -83,6 +83,7 @@ BOOLEAN ArmSmcEvents(BOOLEAN Dashboard);
 void HandleSmcEvents(ULONG reason);
 extern volatile ULONG BootFlags;
 void SetBootLed(UCHAR Pattern); // the front LED's boot status (spec/oxos_internal/03 §6)
+constexpr UCHAR LED_GREEN = 0x0F, LED_GREEN_FLASHING = 0x05; // SMC LED sequences: green all four quarters; green on, off, on, off (fast)
 } // namespace xk::hardware::chipset
 
 // Exported data: the console's hardware (init.cpp) and the EEPROM key the 2BL hands over

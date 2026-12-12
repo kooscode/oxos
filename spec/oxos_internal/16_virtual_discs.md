@@ -43,8 +43,8 @@ image (`storage::ServeVirtualDvd`). So:
 - D:, `\??\CdRom0:`, the loader's `\Device\CdRom0\default.xbe` and every title's own drive requests reach the image with no renamed objects. The drive's volume
   is dismounted at mount and unmount, so the next open mounts XDVDFS on the image (or on the drive again).
 - With two DVD images, the newer one is the disc. Unmounting it brings back the other one, else the drive.
-- The loader treats a mounted image as an authenticated Xbox game disc (XBE media type 2). Mounting and unmounting clear the disc's pinned title
-  (spec/stock/05).
+- The loader treats a mounted image as an authenticated Xbox game disc (XBE media type 2). Neither an image nor a disc is pinned to the first title
+  launched from it: the stock check (spec/stock/05 step 10) only refuses titles, and OXOS starts any XBE (user, 2026-12-10).
 
 ### 3.1 Replies to drive requests
 | Request | Reply |

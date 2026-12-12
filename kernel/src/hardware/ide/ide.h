@@ -132,6 +132,10 @@ PCSZ FolderOfPartition(PDEVICE_OBJECT Device); // "E", "C", ... for a folder par
 
 // The DVD drive (dvd_drive.cpp, spec/stock/04 §3), with the virtual disc driver's needs (storage/virtual_disc.cpp).
 void InitDvdDrive();
+// The tray has opened since the disc was mounted (set by the SMC's tray event): the next open of the disc mounts it afresh (io/file.cpp MountDevice).
+extern volatile bool DvdMediaChanged;
+// "Disc Read Error" was shown since the disc was last mounted (the launch then shows no second notice, spec/oxos_internal/36 §2).
+bool DiscReadErrorShownSinceMount();
 extern PDEVICE_OBJECT DvdDeviceObject;
 extern volatile ULONG DvdAbsentReason; // 0: a DVD drive; else why none was found (spec/oxos_internal/08 §1): CdRom0 then acts as an empty tray
 void EmulatedDvdSecurityReply(const UCHAR *cdb, PUCHAR data, ULONG length, NTSTATUS *status, ULONG *got);

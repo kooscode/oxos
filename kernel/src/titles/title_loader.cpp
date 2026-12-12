@@ -18,6 +18,7 @@
 #include <memory/memory.h>
 #include <crypto/crypto.h>
 #include <boot_splash/boot_splash.h>
+#include <hardware/ide/ide.h>
 #include <filesystems/filesystems.h>
 #include <gamepad/gamepad.h>
 #include <webserver/webserver.h>
@@ -50,7 +51,6 @@ static ULONG XbeField(ULONG offset) {
 #ifndef XK_RETAIL_MEDIA_POLICY
 #define XK_RETAIL_MEDIA_POLICY 0
 #endif
-XK_PERSIST ULONG DiscTitleId;            // the title pinned to the current game disc (0 = none)
 XK_PERSIST UCHAR TitleDiscAuthenticated; // set by the DVD authentication (src/hardware/ide/dvd_drive.cpp)
 
 // --- Exported state
@@ -375,8 +375,8 @@ static NTSTATUS LoadImageFile(PCSZ Path, BOOLEAN Dashboard) {
             status = STATUS_INVALID_IMAGE_FORMAT;
     }
     // Media/region policy: XK_RETAIL_MEDIA_POLICY=1 enforces both like a retail kernel; the default behaves like a modded BIOS (which patches the stock kernel
-    // to allow any media and region), so discs that cannot be authenticated (backups, XISOs in emulators) still start. Authenticated discs are pinned either
-    // way.
+    // to allow any media and region), so discs that cannot be authenticated (backups, XISOs in emulators) still start. A disc is not pinned to its first title
+    // either (spec/oxos_internal/16 §3).
     ULONG region = NT_SUCCESS(status) ? *(ULONG *)(cert + 0xA0) : 0;
     if (NT_SUCCESS(status) && !(region & ConsoleGameRegion) && XK_RETAIL_MEDIA_POLICY)
         status = STATUS_REGION_MISMATCH;
@@ -385,13 +385,6 @@ static NTSTATUS LoadImageFile(PCSZ Path, BOOLEAN Dashboard) {
         status = MediaFlags(h, &media);
         if (NT_SUCCESS(status) && !(*(ULONG *)(cert + 0x9C) & media) && XK_RETAIL_MEDIA_POLICY)
             status = STATUS_MEDIA_MISMATCH;
-        if (NT_SUCCESS(status) && media == 2) { // an authenticated game disc runs one title until it is changed
-            ULONG titleId = *(ULONG *)(cert + 8);
-            if (!DiscTitleId)
-                DiscTitleId = titleId;
-            else if (DiscTitleId != titleId)
-                status = STATUS_MEDIA_MISMATCH;
-        }
     }
     auto sec = (XBE_SECTION_HEADER *)sections;
     if (NT_SUCCESS(status))
@@ -644,6 +637,9 @@ constexpr char BOOT_VIDEO_PLAYER[] = "\\Device\\Harddisk0\\Partition2\\OXOS\\app
 
 // [boot_video]'s switches (XK_BOOT_VIDEO_*), read at the cold boot by the kernel settings module; 0 in safe mode. They survive quick reboots.
 XK_PERSIST volatile ULONG BootVideoSwitches;
+// [compatibility] launch_dvd_at_boot = yes: a launch that names no title tries the disc before the dashboard (spec/oxos_internal/36 §2). Off by default, in
+// safe mode and without the kernel modules (user, 2026-12-10). Kept across quick reboots.
+XK_PERSIST volatile bool LaunchDvdAtBoot;
 
 // What the player runs in place of; it survives the player's quick reboot.
 enum BOOT_VIDEO_PLACE : ULONG {
@@ -715,6 +711,10 @@ static void LaunchTitle(ULONG Reason) {
             TitleLaunched = 1;
             return;
         }
+        if (!LaunchDvdAtBoot) {
+            TitleLaunched = 2;
+            return Reason ? LaunchDashboardWithReason(3, Reason) : LaunchDashboard();
+        }
         ULONG tray, before, after;
         HalReadSMCTrayState(&tray, &before);
         status = LoadFromFolder("\\Device\\CdRom0\\default.xbe", 0, !LaunchDataPage); // an extension may start its menu in the disc's place
@@ -723,6 +723,14 @@ static void LaunchTitle(ULONG Reason) {
             return;
         }
         TitleLaunched = 2;
+        // The outcome of "Loading Disc" when no title starts (user, 2026-12-10; spec/oxos_internal/36 §2): none for an empty tray or after the drive's own
+        // "Disc Read Error"; "DVD Movie Disc" for a DVD-video (it mounted as UDF and has no default.xbe); "Disc Load Failed" for anything else (the drive's
+        // "incompatible medium", an audio or data disc, an image that cannot load).
+        auto disc = hardware::ide::DvdDeviceObject ? hardware::ide::DvdDeviceObject->MountedOrSelfDevice : nullptr;
+        if (status == STATUS_OBJECT_NAME_NOT_FOUND && disc && disc->DriverObject == &filesystems::UdfDriverObject)
+            toasts::QueueKernelToast("DVD Movie Disc", 0);
+        else if (status != (NTSTATUS)0xC0000013 && !hardware::ide::DiscReadErrorShownSinceMount())
+            toasts::QueueKernelToast("Disc Load Failed", 0);
         if (Reason)
             return LaunchDashboardWithReason(3, Reason);
         HalReadSMCTrayState(&tray, &after);
@@ -973,6 +981,34 @@ static void ReadColdBootSwitches() {
     toasts::ToastsOff = (switches & XK_TOASTS_OFF) != 0;
     toasts::VideoModeToastOff = (switches & XK_VIDEO_MODE_TOAST_OFF) != 0;
     filesystems::ExfatShownAsFatx = (switches & XK_EXFAT_AS_FATX) != 0;
+    LaunchDvdAtBoot = (switches & XK_LAUNCH_DVD_AT_BOOT) != 0;
+}
+
+// Cold boot with launch_dvd_at_boot = yes, unless the eject button opened the tray at power-on (boot flag 0x40; spec/stock/04 §3 step 5): waits for a
+// disc in the tray to spin up before the launch opens it. The drive's check request (TEST UNIT READY, through its request queue: the disk shares the
+// channel) every 200 ms while it answers NOT READY, at most 5 more after other errors (UNIT ATTENTION: the disc changed), any other answer ends it (a disc
+// ready, unreadable, or none); 30 s at most, where the reference waits as long as the drive says NOT READY. "Loading Disc" on the splash meanwhile
+// (spec/oxos_internal/36 §2). Without it the launch's first open of a spinning disc failed and the dashboard started instead (a console, 2026-11-08).
+[[gnu::noinline]] static void WaitForDiscAtColdBoot() {
+    if (!hardware::ide::DvdDeviceObject || (hardware::chipset::BootFlags & 0x40))
+        return;
+    ULONG start = KeTickCount, errors = 0;
+    bool lineShown = false; // "Loading Disc" is on the splash
+    NTSTATUS status;
+    for (;;) {
+        status = IoSynchronousDeviceIoControlRequest(IOCTL_CDROM_CHECK_VERIFY, hardware::ide::DvdDeviceObject, nullptr, 0, nullptr, 0, nullptr,
+                                                     FALSE);
+        if (status == STATUS_DEVICE_NOT_READY ? KeTickCount - start >= 30000 : status != STATUS_IO_DEVICE_ERROR || ++errors > 5)
+            break;
+        if (status == STATUS_DEVICE_NOT_READY && !lineShown) {
+            boot_splash::ShowSplashLine("Loading Disc");
+            lineShown = true;
+        }
+        LARGE_INTEGER pause;
+        pause.QuadPart = -10000LL * 200;
+        KeDelayExecutionThread(KernelMode, FALSE, &pause);
+    }
+    XK_SERIAL("launch: the disc settled after %lu ms: %#lx\n", KeTickCount - start, status);
 }
 
 // LaunchTitle(Reason), after the boot video when [boot_video] turns it on (user, 2026-11-17: "if enabled, play the boot video always"): the player's
@@ -1025,6 +1061,8 @@ void LaunchAtColdBoot() {
     // The settings, none in safe mode: the cold boot's switches, the kernel version titles read (spec/oxos_internal/56) and the hard disk's UDMA mode (only
     // the kernel that runs titles, spec/oxos_internal/57 §4).
     ReadColdBootSwitches();
+    if (LaunchDvdAtBoot)
+        WaitForDiscAtColdBoot();
     if (!extensions::SafeMode && kernel_modules::Modules) {
         kernel_modules::Modules->ApplyReportedKernelVersion();
         kernel_modules::Modules->SetDiskTransferMode();
@@ -1104,7 +1142,7 @@ static void NTAPI TitleThread(PVOID, PVOID) {
     kernel_modules::UnloadKernelModules();
     filesystems::HDDFSRememberTitleFolder();
     PrepareToEnterTitle();
-    hardware::chipset::SetBootLed(0x0F); // solid green: the title (dashboard or game) is starting
+    hardware::chipset::SetBootLed(hardware::chipset::LED_GREEN); // solid green: the title (dashboard or game) is starting
     diagnostics::BootMarksDone();
 #if XK_DEBUG_SERIAL
     memory::CountUnmovablePagesForTitle(AvGetSavedDataAddress());

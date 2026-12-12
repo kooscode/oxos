@@ -29,6 +29,7 @@ constexpr ULONG XK_BOOT_VIDEO_ALWAYS = 2;  // boot_video_always = yes (only with
 constexpr ULONG XK_TOASTS_OFF = 4;         // [toasts] enabled = no
 constexpr ULONG XK_VIDEO_MODE_TOAST_OFF = 8; // [toasts] show_video_mode = no
 constexpr ULONG XK_EXFAT_AS_FATX = 16;       // [compatibility] show_exfat_as_fatx = yes (spec/oxos_internal/05 §3.1)
+constexpr ULONG XK_LAUNCH_DVD_AT_BOOT = 32;  // [compatibility] launch_dvd_at_boot = yes (spec/oxos_internal/36 §2)
 
 struct KERNEL_FROM_DISK_SETTINGS; // shared/ini_file/settings_ini.h
 struct DISK_FORMAT_FILE;          // storage/disk_format.h

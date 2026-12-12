@@ -317,7 +317,6 @@ void Unmount(ULONG n) {
         if (hardware::ide::DvdDeviceObject)
             IoDismountVolume(hardware::ide::DvdDeviceObject); // the next open mounts the drive (or the other image)
         titles::TitleDiscAuthenticated = 0;
-        titles::DiscTitleId = 0;
     }
     if (s->Device && s->Device->MountedOrSelfDevice != s->Device)
         IoDismountVolume(s->Device);
@@ -465,7 +464,6 @@ NTSTATUS Attach(ULONG n) {
     if (IsDvdType(s->Type)) {
         VirtualDvdSlot = (LONG)n;
         titles::TitleDiscAuthenticated = 0;
-        titles::DiscTitleId = 0;
         if (hardware::ide::DvdDeviceObject)
             IoDismountVolume(hardware::ide::DvdDeviceObject); // the next open mounts the image
     }

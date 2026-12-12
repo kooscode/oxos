@@ -2,6 +2,8 @@
 #include <storage/storage.h>
 #include <user_interface/user_interface.h>
 #include <diagnostics/diagnostics.h>
+#include <hardware/chipset/chipset.h>
+#include <toasts/toasts.h>
 #include <arch/arch.h>
 #include <runtime/runtime.h>
 #include <io/io.h>
@@ -14,18 +16,23 @@
 namespace xk::hardware::ide {
 
 PDEVICE_OBJECT DvdDeviceObject;
+volatile bool DvdMediaChanged; // ide.h
 static LONGLONG DvdLength;      // media size in bytes (READ CAPACITY), 0 = unknown
 volatile UCHAR DvdLastSense[3]; // key, ASC, ASCQ of the last failed command
+static bool DiscReadErrorShown; // "Disc Read Error" was queued since the disc was last mounted (DvdReadFailed)
 
 constexpr ULONG IOCTL_CDROM_READ_TOC = 0x24000, IOCTL_CDROM_GET_DRIVE_GEOMETRY = 0x2404C, IOCTL_SCSI_PASS_THROUGH_DIRECT = 0x4D014,
                 IOCTL_DVD_READ_STRUCTURE = 0x335140;
-constexpr NTSTATUS STATUS_NO_MEDIA_IN_DEVICE = (NTSTATUS)0xC0000013;
+constexpr NTSTATUS STATUS_NO_MEDIA_IN_DEVICE = (NTSTATUS)0xC0000013, STATUS_UNRECOGNIZED_MEDIA_ = (NTSTATUS)0xC0000014;
 
 // --- Polled ATAPI packet command (PIO data phase). Called with the channel owned (StartIo) or at init.
 
 // Sense mapping and retries (spec/stock/04c §1, as the reference's): UNIT ATTENTION (the disc changed) and NOT READY with ASC 04 (becoming ready) are retried,
 // the latter after 100 ms; a status is reported only once the retries are used.
 enum IDEX_RETRY { NoRetry, RetryNow, RetryLater };
+// The wait before a command is retried on a drive that is becoming ready: a disc spinning up takes seconds, and four retries 100 ms apart gave up before it
+// had (a console with an original disc, 2026-11-08).
+constexpr ULONG DVD_NOT_READY_MS = 800;
 
 static IDEX_RETRY DvdSenseRetry() {
     UCHAR key = DvdLastSense[0] & 0x0F, asc = DvdLastSense[1];
@@ -38,8 +45,12 @@ static IDEX_RETRY DvdSenseRetry() {
 
 static NTSTATUS DvdMapSense() {
     UCHAR key = DvdLastSense[0] & 0x0F, asc = DvdLastSense[1];
-    if (key == 2)
-        return asc == 0x3A ? STATUS_NO_MEDIA_IN_DEVICE : STATUS_DEVICE_NOT_READY;
+    if (key == 2) { // NOT READY: becoming ready, a disc the drive cannot read, no disc, or an error
+        return asc == 0x04   ? STATUS_DEVICE_NOT_READY
+               : asc == 0x30 ? STATUS_UNRECOGNIZED_MEDIA_
+               : asc == 0x3A ? STATUS_NO_MEDIA_IN_DEVICE
+                             : STATUS_IO_DEVICE_ERROR;
+    }
     if (key == 5)
         return STATUS_INVALID_DEVICE_REQUEST;
     return STATUS_IO_DEVICE_ERROR; // UNIT ATTENTION too, once its retries are used up
@@ -139,7 +150,7 @@ static NTSTATUS AtapiPio(const UCHAR *cdb, PUCHAR data, ULONG length, bool toDev
         if (retry == NoRetry || retries == IdexChannelObject.MaximumIoRetries)
             return DvdMapSense();
         if (retry == RetryLater)
-            KeStallExecutionProcessor(100000);
+            KeStallExecutionProcessor(DVD_NOT_READY_MS * 1000);
     }
 }
 
@@ -421,9 +432,7 @@ static void DvdControl(PIRP Irp) {
 // sector (READ DVD STRUCTURE 0xFF02FDFF, layer 0xFE) provide a challenge table; replaying it proves a pressed Xbox disc. Success marks the media as "title
 // disc" (XBE media type 2) and pins the disc's title.
 
-constexpr NTSTATUS STATUS_TOO_MANY_SECRETS = (NTSTATUS)0xC0000156, STATUS_UNRECOGNIZED_MEDIA_ = (NTSTATUS)0xC0000014;
-volatile ULONG DvdAuthStage, DvdAuthStatus; // diagnostics: how far the last authentication got
-volatile UCHAR DvdAuthPage[28];             // diagnostics: the drive's security page it read
+constexpr NTSTATUS STATUS_TOO_MANY_SECRETS = (NTSTATUS)0xC0000156;
 
 static NTSTATUS DvdPassThrough(const UCHAR *cdb, PVOID data, ULONG length, bool dataIn) {
     SCSI_PASS_THROUGH_DIRECT_ p = {};
@@ -471,35 +480,37 @@ static NTSTATUS DvdChallenge(const UCHAR *sector, const UCHAR *entry, bool first
 }
 
 static NTSTATUS DvdAuthenticate() {
-    DvdAuthStage = 1;
+    DiscReadErrorShown = false; // a mount: its read errors are news again
     if (titles::TitleDiscAuthenticated)
         return STATUS_SUCCESS;
     UCHAR page[28];
     NTSTATUS status = DvdSecurityPage(page);
     if (DvdSecurityMode == 2) // a drive without Xbox security (emulator): no disc to authenticate
         status = STATUS_UNRECOGNIZED_MEDIA_;
-    for (int i = 0; i < 28; i++)
-        DvdAuthPage[i] = page[i];
-    DvdAuthStatus = status;
-    if (!NT_SUCCESS(status))
+    if (!NT_SUCCESS(status)) {
+        XK_SERIAL("dvd: authenticate: security page %#lx (mode %lu), sense %02x/%02x/%02x\n", status, (ULONG)DvdSecurityMode, DvdLastSense[0], DvdLastSense[1],
+                  DvdLastSense[2]);
         return status;
-    DvdAuthStage = 2;
+    }
     auto sector = (PUCHAR)ExAllocatePoolWithTag(SECURITY_SECTOR_SIZE + 0x28, 'ScdI');
     if (!sector)
         return STATUS_INSUFFICIENT_RESOURCES;
     static const UCHAR read[12] = {0xAD, 0, 0xFF, 0x02, 0xFD, 0xFF, 0xFE, 0, 0x06, 0x64, 0, 0xC0};
     memset(sector, 0, SECURITY_SECTOR_SIZE);
     status = DvdPassThrough(read, sector, SECURITY_SECTOR_SIZE, true);
-    DvdAuthStatus = status;
     if (NT_SUCCESS(status)) {
-        DvdAuthStage = 3;
         status = STATUS_TOO_MANY_SECRETS;
         UCHAR sha[116], digest[20], rc4[258];
+        // The digest at +0x4CF: SHA-1 of the length dword 0x4CB, then the 0x4CB bytes at +4, as DvdBuildSecuritySector makes it (an original disc on a
+        // console, 2026-11-08: the hash of the bytes alone did not match). It must match; the reference also checks an RSA signature over it with
+        // Microsoft's public key, which this open kernel does not carry (spec/stock/04 §3a).
+        const ULONG length = 0x4CB;
         XcSHAInit(sha);
-        XcSHAUpdate(sha, sector + 4, 0x4CB);
+        XcSHAUpdate(sha, (PUCHAR)&length, sizeof(length));
+        XcSHAUpdate(sha, sector + 4, length);
         XcSHAFinal(sha, digest);
-        // The digest must match; the reference also checks an RSA signature over it with Microsoft's public key, which this open kernel does not carry
-        // (spec/stock/04 §3a).
+        XK_SERIAL("dvd: authenticate: page[13] %02x, sector[4] %02x, digest %s\n", page[13], sector[4],
+                  memcmp(digest, sector + 0x4CF, 20) == 0 ? "matches" : "differs");
         if (page[13] == sector[4] && memcmp(digest, sector + 0x4CF, 20) == 0) {
             XcSHAInit(sha);
             XcSHAUpdate(sha, sector + 0x4A3, 0x2C);
@@ -507,7 +518,6 @@ static NTSTATUS DvdAuthenticate() {
             XcRC4Key(rc4, 7, digest);
             XcRC4Crypt(rc4, 0xFD, sector + 0x306);
             ULONG count = sector[0x305];
-            DvdAuthStage = 4 | sector[0x304] << 8 | count << 16;
             if (sector[0x304] == 1 && count && count < 0x18) {
                 ULONG start = KeQueryPerformanceCounter().LowPart % count, i = start, lastValid = 0xFFFFFFFF;
                 bool first = true;
@@ -527,17 +537,68 @@ static NTSTATUS DvdAuthenticate() {
                     status = DvdChallenge(sector, sector + 0x306 + lastValid * 11, false, true);
                 else if (NT_SUCCESS(status))
                     status = STATUS_TOO_MANY_SECRETS;
-                DvdAuthStatus = status;
                 if (NT_SUCCESS(status)) {
-                    DvdAuthStage = 5;
                     titles::TitleDiscAuthenticated = 1;
-                    titles::DiscTitleId = *(ULONG *)(sector + 0x4AB);
                 }
             }
         }
     }
+    XK_SERIAL("dvd: authenticate: status %#lx, sense %02x/%02x/%02x\n", status, DvdLastSense[0], DvdLastSense[1], DvdLastSense[2]);
     ExFreePool(sector);
     return status;
+}
+
+// --- The drive's speed on reads (spec/stock/04c §1): one level slower after a read the drive could not finish in time at its speed, one level faster again
+// once a window of sectors has been read at the slower level, or for a read outside that window. Levels 0-2, set with the drive's page-0x20 MODE SELECT;
+// the drive starts at 2.
+constexpr ULONG DVD_FASTEST = 2;
+static const ULONG DvdSpeedWindow[DVD_FASTEST] = {0x1000, 0x2000}; // sectors read at levels 0 and 1 before the next level up
+static ULONG DvdSlowerBy;                                          // levels below the fastest now
+static ULONG DvdSpeedStart;                                        // the first sector of the window read at this level
+static ULONG DvdSpeedBudget;                                       // sectors left to read at this level before the next level up
+
+static void DvdSetSpeed(ULONG Level, ULONG Lba) {
+    DvdSlowerBy = DVD_FASTEST - Level;
+    DvdSpeedStart = Lba;
+    DvdSpeedBudget = Level < DVD_FASTEST ? DvdSpeedWindow[Level] : 0;
+    static const UCHAR cdb[12] = {0x55, 0, 0x20, 0, 0, 0, 0, 0, 0x14, 0, 0, 0};
+    UCHAR data[20] = {0, 0x12, 0, 0, 0, 0, 0, 0, 0x20, 0x0A, (UCHAR)Level};
+    ULONG got;
+    [[maybe_unused]] NTSTATUS status = AtapiPio(cdb, data, sizeof(data), true, &got);
+    XK_SERIAL("dvd: speed %lu from sector %#lx: %#lx\n", Level, Lba, status);
+}
+
+// Before a read of Blocks sectors at Lba: one level faster once the window's sectors are read, or for a read outside the window.
+static void DvdSpeedUp(ULONG Lba, ULONG Blocks) {
+    if (!DvdSlowerBy)
+        return;
+    bool inWindow = Lba >= DvdSpeedStart && Lba - DvdSpeedStart < DvdSpeedWindow[DVD_FASTEST - DvdSlowerBy];
+    if (inWindow && DvdSpeedBudget > Blocks) {
+        DvdSpeedBudget -= Blocks;
+        return;
+    }
+    DvdSetSpeed(DVD_FASTEST - DvdSlowerBy + 1, Lba);
+}
+
+// A failed read the drive could not finish in time at its speed (UNIT ATTENTION with ASC 0x2E, RECOVERED ERROR with ASC 0x80, or MEDIUM ERROR with ASC 0x80
+// after a first failure): slowed down and retried.
+static bool DvdReadTooFast(ULONG Retries) {
+    UCHAR key = DvdLastSense[0] & 0x0F, asc = DvdLastSense[1];
+    return (key == 6 && asc == 0x2E) || (key == 1 && asc == 0x80) || (key == 3 && asc == 0x80 && Retries);
+}
+
+// A read of the disc that failed after its retries: "Disc Read Error" once per mount of the disc (each launch, each dashboard's open of it: DvdAuthenticate
+// clears the flag) and once per title run otherwise, shown over the title or the dashboard that starts in the disc's place (spec/oxos_internal/36 §2).
+static void DvdReadFailed(PIRP Irp) {
+    if (!DiscReadErrorShown) {
+        DiscReadErrorShown = true;
+        toasts::QueueKernelToast("Disc Read Error", 0);
+    }
+    DvdFinish(Irp, STATUS_IO_DEVICE_ERROR, 0);
+}
+
+bool DiscReadErrorShownSinceMount() {
+    return DiscReadErrorShown;
 }
 
 // READ(10) of up to 128 KB through the bus master.
@@ -545,6 +606,7 @@ static void DvdStartTransfer(PIRP Irp) {
     PIO_STACK_LOCATION s = IoGetCurrentIrpStackLocation(Irp);
     ULONG chunk = s->Parameters.Read.Length < 0x20000 ? s->Parameters.Read.Length : 0x20000;
     ULONG lba = s->Parameters.Read.ByteOffset.LowPart, blocks = chunk >> 11;
+    DvdSpeedUp(lba, blocks);
     UCHAR cdb[12] = {0x28, 0, (UCHAR)(lba >> 24), (UCHAR)(lba >> 16), (UCHAR)(lba >> 8), (UCHAR)lba, 0, (UCHAR)(blocks >> 8), (UCHAR)blocks};
     PIDE_CHANNEL_OBJECT ch = &IdexChannelObject;
     KIRQL old = KfRaiseIrql(ch->InterruptIrql);
@@ -578,17 +640,35 @@ static void NTAPI DvdFinishIo() {
         AtapiRequestSense();
         NTSTATUS status = DvdMapSense();
         IDEX_RETRY retry = DvdSenseRetry();
+        XK_SERIAL("dvd: read at sector %#lx (%lu bytes left) failed: status %02x, bus master %02x, sense %02x/%02x/%02x, try %lu\n",
+                  s->Parameters.Read.ByteOffset.LowPart, s->Parameters.Read.Length, ata, bm, DvdLastSense[0], DvdLastSense[1], DvdLastSense[2], ch->IoRetries);
+        if (DvdReadTooFast(ch->IoRetries)) {
+            // One level slower, then the same chunk again 300 ms later; at the slowest level the read fails.
+            if (DvdSlowerBy == DVD_FASTEST || ch->IoRetries++ >= ch->MaximumIoRetries) {
+                DvdReadFailed(irp);
+                return;
+            }
+            DvdSetSpeed(DVD_FASTEST - DvdSlowerBy - 1, s->Parameters.Read.ByteOffset.LowPart);
+            LARGE_INTEGER due;
+            due.QuadPart = -10000LL * 300;
+            KeSetTimer(&DvdRetryTimer, due, &DvdRetryDpc);
+            return;
+        }
         if ((status == STATUS_IO_DEVICE_ERROR || retry != NoRetry) && ch->IoRetries++ < ch->MaximumIoRetries) {
             if (retry == RetryLater) {
                 LARGE_INTEGER due;
-                due.QuadPart = -10000LL * 100;
+                due.QuadPart = -10000LL * DVD_NOT_READY_MS;
                 KeSetTimer(&DvdRetryTimer, due, &DvdRetryDpc);
             } else {
                 DvdStartTransfer(irp);
             }
             return;
         }
-        DvdFinish(irp, status, 0);
+        if (status == STATUS_IO_DEVICE_ERROR) {
+            DvdReadFailed(irp);
+        } else {
+            DvdFinish(irp, status, 0);
+        }
         return;
     }
     ULONG chunk = s->Parameters.Read.Length < 0x20000 ? s->Parameters.Read.Length : 0x20000;

@@ -147,6 +147,16 @@ TEST(SettingsIni, ToastsAreOnUnlessTurnedOff) {
     EXPECT_TRUE(oxos::ini_file::ReadToastsEnabled("", 0));
 }
 
+TEST(SettingsIni, TheDiscStartsAtPowerOnOnlyWhenTurnedOn) {
+    EXPECT_FALSE(oxos::ini_file::ReadLaunchDvdAtBoot("", 0));
+    const std::string on = "[compatibility]\nshow_exfat_as_fatx = no\nlaunch_dvd_at_boot = YES\n";
+    EXPECT_TRUE(oxos::ini_file::ReadLaunchDvdAtBoot(on.data(), (uint32_t)on.size()));
+    const std::string off = "[compatibility]\nlaunch_dvd_at_boot = no\n";
+    EXPECT_FALSE(oxos::ini_file::ReadLaunchDvdAtBoot(off.data(), (uint32_t)off.size()));
+    const std::string other = "[dashboard]\nlaunch_dvd_at_boot = yes\n";
+    EXPECT_FALSE(oxos::ini_file::ReadLaunchDvdAtBoot(other.data(), (uint32_t)other.size()));
+}
+
 TEST(SettingsIni, ExfatIsShownAsItselfUnlessTurnedOn) {
     EXPECT_FALSE(oxos::ini_file::ReadShowExfatAsFatx("", 0));
     const std::string on = "[toasts]\nenabled = no\n[compatibility]\nshow_exfat_as_fatx = Yes\n";
