@@ -2,7 +2,8 @@
 // for the power-cut test (make test_power_cut, tests/power_cut_test.py), which stops xemu at a random moment and checks the volume the cut leaves. In
 // E:\power_cut one file goes round: replaced by a longer and a shorter one (FILE_OVERWRITE_IF, FILE_SUPERSEDE), cut down through its end-of-file
 // information, renamed to a name that needs more exFAT name entries, moved to a second folder and back under its short name; another file is created and
-// deleted, and a third is written once and never touched again.
+// deleted, then created again and renamed over a save file in its folder with replace, as a title saves, and a new file in the first folder is moved over
+// the save file with replace; and one more is written once and never touched again.
 //
 // The log, on the serial port only (a log file would be more writes on the disk under test), tells the test what the disk must hold and which step the cut
 // interrupted: first the steps, "step INDEX KIND PATH [LENGTH or NEW PATH]" (the paths as E: has them), then "start", then a line "N INDEX" as each step
@@ -20,6 +21,8 @@ constexpr char SHORT_NAME[] = "\\Device\\Harddisk0\\Partition1\\power_cut\\a\\sh
 constexpr char LONG_NAME[] = "\\Device\\Harddisk0\\Partition1\\power_cut\\a\\a_name_of_forty_characters_for_power_cut";  // 40: three name entries
 constexpr char MOVED_NAME[] = "\\Device\\Harddisk0\\Partition1\\power_cut\\b\\a_name_of_forty_characters_for_power_cut"; // the same name in the other folder
 constexpr char CREATED[] = "\\Device\\Harddisk0\\Partition1\\power_cut\\b\\created";
+constexpr char SAVE[] = "\\Device\\Harddisk0\\Partition1\\power_cut\\b\\save";         // replaced twice a round
+constexpr char NEW_SAVE[] = "\\Device\\Harddisk0\\Partition1\\power_cut\\a\\new_save"; // moved over the save file
 constexpr ULONG DRIVE_LENGTH = sizeof("\\Device\\Harddisk0\\Partition1") - 1; // what the log leaves off each path
 
 // File lengths in bytes: with the test disks' 16 KB clusters 10, 1, 5 and 2 clusters, and 3 and 2 for the other two files. LONGER, SUPERSEDED and
@@ -29,16 +32,16 @@ constexpr ULONG LONGER = 153600, SHORTER = 5000, SUPERSEDED = 71680, CUT_DOWN = 
 
 // What a step does to its file: WRITE and SUPERSEDE create it or replace the one there (FILE_OVERWRITE_IF, FILE_SUPERSEDE) and write Length bytes; CREATE is
 // the SDK's whole-file write of a new file, which asks for its space first; TRUNCATE sets its end-of-file information to Length; RENAME gives it NewPath's
-// name in its own folder, MOVE the whole NewPath.
-enum class KIND { MAKE_FOLDER, WRITE, SUPERSEDE, CREATE, TRUNCATE, RENAME, MOVE, REMOVE };
-constexpr const char *KIND_NAMES[] = {"mkdir", "write", "supersede", "create", "truncate", "rename", "move", "delete"}; // in the log, by KIND
+// name in its own folder, MOVE the whole NewPath, REPLACE the whole NewPath and replaces the file there.
+enum class KIND { MAKE_FOLDER, WRITE, SUPERSEDE, CREATE, TRUNCATE, RENAME, MOVE, REPLACE, REMOVE };
+constexpr const char *KIND_NAMES[] = {"mkdir", "write", "supersede", "create", "truncate", "rename", "move", "replace", "delete"}; // in the log, by KIND
 
 // A step: what it does, and to which file.
 struct STEP {
     KIND Kind;
     const char *Path;
     ULONG Length;        // WRITE, SUPERSEDE, CREATE, TRUNCATE
-    const char *NewPath; // RENAME, MOVE
+    const char *NewPath; // RENAME, MOVE, REPLACE
 };
 
 // The steps: the first SETUP_STEPS once, the others round and round. The round's first write finds the 2 clusters the last round left (the first time, no
@@ -48,6 +51,7 @@ constexpr STEP STEPS[] = {
     {KIND::MAKE_FOLDER, FOLDER_A, 0, nullptr},
     {KIND::MAKE_FOLDER, FOLDER_B, 0, nullptr},
     {KIND::CREATE, UNTOUCHED, UNTOUCHED_LENGTH, nullptr},
+    {KIND::CREATE, SAVE, CREATED_LENGTH, nullptr},
     {KIND::WRITE, SHORT_NAME, LONGER, nullptr},
     {KIND::WRITE, SHORT_NAME, SHORTER, nullptr},
     {KIND::SUPERSEDE, SHORT_NAME, SUPERSEDED, nullptr},
@@ -57,8 +61,12 @@ constexpr STEP STEPS[] = {
     {KIND::MOVE, MOVED_NAME, 0, SHORT_NAME},
     {KIND::CREATE, CREATED, CREATED_LENGTH, nullptr},
     {KIND::REMOVE, CREATED, 0, nullptr},
+    {KIND::CREATE, CREATED, CREATED_LENGTH, nullptr},
+    {KIND::REPLACE, CREATED, 0, SAVE},
+    {KIND::CREATE, NEW_SAVE, CREATED_LENGTH, nullptr},
+    {KIND::REPLACE, NEW_SAVE, 0, SAVE},
 };
-constexpr ULONG SETUP_STEPS = 4, STEP_COUNT = sizeof(STEPS) / sizeof(STEPS[0]); // the folders and the untouched file; all of STEPS
+constexpr ULONG SETUP_STEPS = 5, STEP_COUNT = sizeof(STEPS) / sizeof(STEPS[0]); // the folders, the untouched file and the save file; all of STEPS
 
 constexpr ULONG SLICE_MS = 100; // how long one RunLoop call goes on working: the kernel logs a call that takes over 500 ms
 
@@ -116,6 +124,27 @@ NTSTATUS TruncateFile(const char *Path, ULONG Length) {
     return status;
 }
 
+// The rename information a title passes to NtSetInformationFile (FileRenameInformation).
+struct RENAME_INFORMATION {
+    BOOLEAN ReplaceIfExists; // a file already under the new name is replaced
+    HANDLE RootDirectory;    // none: FileName is a whole path
+    OBJECT_STRING FileName;  // the new name
+};
+
+// Gives the file the whole NewPath and replaces the file there, as a title saving over its old file does (the SDK's rename never replaces).
+NTSTATUS ReplaceFile(const char *Path, const char *NewPath) {
+    HANDLE file;
+    NTSTATUS status = oxos_file_open(Path, DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_NON_DIRECTORY_FILE, &file);
+    if (NT_SUCCESS(status)) {
+        USHORT length = (USHORT)strlen(NewPath);
+        RENAME_INFORMATION rename = {TRUE, nullptr, {length, (USHORT)(length + 1), (PCHAR)NewPath}};
+        IO_STATUS_BLOCK iosb;
+        status = NtSetInformationFile(file, &iosb, &rename, sizeof(rename), FileRenameInformation);
+        NtClose(file);
+    }
+    return status;
+}
+
 // One step's file operation, and its status.
 NTSTATUS RunStep(const STEP &Step) {
     switch (Step.Kind) {
@@ -133,6 +162,8 @@ NTSTATUS RunStep(const STEP &Step) {
         return oxos_file_rename(Step.Path, strrchr(Step.NewPath, '\\') + 1);
     case KIND::MOVE:
         return oxos_file_rename(Step.Path, Step.NewPath);
+    case KIND::REPLACE:
+        return ReplaceFile(Step.Path, Step.NewPath);
     default: // KIND::REMOVE
         return oxos_file_delete(Step.Path);
     }

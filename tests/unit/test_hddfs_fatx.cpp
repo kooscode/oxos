@@ -24,6 +24,10 @@ constexpr VolumeState TODAY_TRUNCATE = VolumeState::LEAK_ONLY;
 // A move writes an empty entry into the new folder, then the file's own entry over it, then deletes the old entry: a cut leaves the file under both names
 // at worst. (Until 2026-12-10: an entry with the first cluster and no size, the old entry deleted, the size written last.)
 constexpr VolumeState TODAY_MOVE = VolumeState::TWO_NAMES;
+// A rename onto an existing file with replace writes the file's entry over the replaced one's, then deletes its old entry, then frees the replaced file's
+// chain: a cut leaves the file under both names at worst, and the name it takes always names a file. (Until 2026-12-12 the replaced file went first: for
+// two writes no file had that name.)
+constexpr VolumeState TODAY_REPLACE = VolumeState::TWO_NAMES;
 
 // A folder that needs another cluster fills it with end markers before its chain reaches it. (Until 2026-12-10 it was linked first, and the folder ended in
 // whatever the cluster held before.)
@@ -517,15 +521,41 @@ TEST_F(HddfsFatx, RenameWithReplace) {
     std::vector<UCHAR> data = MakePatternData(3 * Cluster, 1);
     MakeFile(E + "\\a.bin", data);
     MakeFile(E + "\\b.bin", MakePatternData(2 * Cluster, 2));
-    PowerCutReport report = CutPower({.Deletes = {"\\b.bin"}, .Renames = {{"\\a.bin", "\\b.bin"}}}, [&] {
+    PowerCutReport report = CutPower({.Renames = {{"\\a.bin", "\\b.bin"}}}, [&] {
         HANDLE file;
         ASSERT_EQ(CreateFile(E + "\\a.bin", FILE_OPEN, &file), STATUS_SUCCESS);
         EXPECT_EQ(RenameFile(file, "b.bin", true), STATUS_SUCCESS);
         NtClose(file);
     });
-    // The replaced file's directory entry goes first, then its chain, then the rename: a leak in between, and for two writes neither file is named b.bin.
-    EXPECT_EQ(report.WorstState(), VolumeState::LEAK_ONLY) << report.Describe();
+    EXPECT_EQ(report.WorstState(), TODAY_REPLACE) << report.Describe();
     ExpectFileHolds(E + "\\b.bin", data);
+}
+
+// Move onto an existing file in another folder, with replace.
+TEST_F(HddfsFatx, MoveWithReplace) {
+    std::vector<UCHAR> data = MakePatternData(3 * Cluster, 1);
+    MakeFile(E + "\\a.bin", data);
+    MakeFolder(E + "\\folder");
+    MakeFile(E + "\\folder\\b.bin", MakePatternData(2 * Cluster, 2));
+    PowerCutReport report = CutPower({.Renames = {{"\\a.bin", "\\folder\\b.bin"}}}, [&] {
+        HANDLE file;
+        ASSERT_EQ(CreateFile(E + "\\a.bin", FILE_OPEN, &file), STATUS_SUCCESS);
+        EXPECT_EQ(RenameFile(file, E + "\\folder\\b.bin", true), STATUS_SUCCESS);
+        NtClose(file);
+    });
+    EXPECT_EQ(report.WorstState(), TODAY_REPLACE) << report.Describe();
+    ExpectFileHolds(E + "\\folder\\b.bin", data);
+}
+
+// Rename to an empty name: refused, the file as it was.
+TEST_F(HddfsFatx, RenameEmptyName) {
+    std::vector<UCHAR> data = MakePatternData(Cluster, 1);
+    MakeFile(E + "\\a.bin", data);
+    HANDLE file;
+    ASSERT_EQ(CreateFile(E + "\\a.bin", FILE_OPEN, &file), STATUS_SUCCESS);
+    EXPECT_EQ(RenameFile(file, "", false), STATUS_INVALID_PARAMETER);
+    NtClose(file);
+    ExpectFileHolds(E + "\\a.bin", data);
 }
 
 // A file's life with 32-bit FAT entries.
@@ -868,6 +898,6 @@ TEST_F(HddfsFatx, VolumeCheckTwoNames) {
     ASSERT_EQ(shared.Shared.size(), 1u);
     EXPECT_TRUE(shared.Shared[0].SameFile) << "the same first cluster and size";
     // As a rename of a.bin to b.bin that writes the new entry first would leave it: one file under both names.
-    host::Verdict verdict = host::JudgeVolume(clean, shared, {.Deletes = {"\\b.bin"}, .Renames = {{"\\a.bin", "\\b.bin"}}});
+    host::Verdict verdict = host::JudgeVolume(clean, shared, {.Renames = {{"\\a.bin", "\\b.bin"}}});
     EXPECT_EQ(verdict.State, VolumeState::TWO_NAMES);
 }

@@ -74,8 +74,9 @@ VolumeCheck CheckFATXVolume(const DiskImage &Image, uint64_t StartSector, uint64
 
 // What an operation does to the files that were on the volume before it, by path: everything it does not name must stay as it was.
 struct OperationEffect {
-    std::set<std::string> Deletes;              // may be gone afterwards (a file deleted, a rename's replaced target)
-    std::map<std::string, std::string> Renames; // old path to new path: there under one of them, with the data it had
+    std::set<std::string> Deletes;              // may be gone afterwards (a file deleted)
+    std::map<std::string, std::string> Renames; // old path to new path: there under one of them, with the data it had; a file that was at the new
+                                                // path (a rename with replace) stays there, with its own data or the renamed file's
     std::set<std::string> Changes;              // stays, but its size and data may differ (written, truncated, overwritten)
 };
 

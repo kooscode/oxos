@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Power cuts during file operations (spec/oxos_internal/07_exfat_driver.md §2.0d, spec/stock/04b): boots a serial-log kernel in xemu with the test extension
-power_cut (tests/extensions/power_cut.cpp), which overwrites, cuts down, renames, moves, creates and deletes files in E:\\power_cut in a tight loop while the
-dashboard runs, stops xemu at a random moment with SIGKILL (no shutdown: what a power cut is to the console), and checks the disk the cut left. A round is one
-boot of a fresh copy of the disk; the rounds run on an exFAT disk (xemu's dashboard disk copied onto one by tests/exfat.py), then on the FATX dashboard disk.
+power_cut (tests/extensions/power_cut.cpp), which overwrites, cuts down, renames, moves, replaces, creates and deletes files in E:\\power_cut in a tight loop
+while the dashboard runs, stops xemu at a random moment with SIGKILL (no shutdown: what a power cut is to the console), and checks the disk the cut left. A
+round is one boot of a fresh copy of the disk; the rounds run on an exFAT disk (xemu's dashboard disk copied onto one by tests/exfat.py), then on the FATX
+dashboard disk.
 
 What a round finds is one of:
   clean      the volume is consistent, and every file is what the steps before the cut made it;
   leak only  clusters are marked used that no file uses, and nothing else: they cost space until a check frees them, which a cut may do;
-  two names  the rename or move the cut interrupted left its file under the old name and the new one, both naming the same clusters, and nothing else:
-             the driver writes the new entry before it clears the old one, so that the file is never without a name (spec/oxos_internal/07 §2.0d);
+  two names  the rename, move or replace the cut interrupted left its file under the old name and the new one, both naming the same clusters, and
+             nothing else: the driver writes the new entry before it clears the old one, so that the file is never without a name, and a replaced name
+             never names nothing (spec/oxos_internal/07 §2.0d);
   damage     anything else: a file or folder gone that existed before the interrupted step, a file that is neither what it was before that step nor what
              the step makes it, an entry whose clusters are free, a cluster two files use, an entry set with a bad checksum, whatever else a checker reports.
 The checkers: tests/exfat.py's EXFAT.check() and the host's fsck.exfat -n on the exFAT volume, tests/fatx.py's FATX.check() on each FATX partition; then the
@@ -207,7 +209,7 @@ def apply_step(files, folders, step):
         files[path] = (number, more)
     elif kind == "truncate":
         files[path] = (files[path][0], more)
-    elif kind in ("rename", "move"):
+    elif kind in ("rename", "move", "replace"):
         files[more] = files.pop(path)
     elif kind == "delete":
         del files[path]
@@ -262,8 +264,13 @@ def file_findings(volume, steps):
             damage.append(f"lost: {path} ({len(old)} bytes) is gone, cut while step {number} cut it down to {more}")
         elif now not in (old, old[:more]):
             damage.append(f"{path}: {describe(now, old)} (nor is it its first {more}), cut while step {number} cut it down")
-    elif kind in ("rename", "move"):
+    elif kind in ("rename", "move", "replace"):
         new = volume.read(more)
+        replaced = file_data(*files[more]) if more in files else None
+        if replaced is not None and new is None:
+            damage.append(f"lost: {more} ({len(replaced)} bytes) is gone, cut while step {number} replaced it")
+        elif replaced is not None and new not in (replaced, old):
+            damage.append(f"{more}: {describe(new, replaced)}, and it is not the file step {number} renamed over it either")
         if now is None and new is None:
             damage.append(f"lost: neither {path} nor {more} exists ({len(old)} bytes), cut during the {kind} of step {number}")
         elif old not in (now, new):
@@ -337,7 +344,7 @@ def is_marked_dirty(disk):
 def two_names(findings, step):
     """The findings with those re-labelled that only say the interrupted rename or move left its file under both of its names: a cluster used by the
     two paths of that step, and fsck's word for the same thing. Everything else stays what it was."""
-    if not step or step[1] not in ("rename", "move"):
+    if not step or step[1] not in ("rename", "move", "replace"):
         return findings
     paths = {"/E" + str(part).replace("\\", "/") for part in step[2:4]}
     relabelled = []

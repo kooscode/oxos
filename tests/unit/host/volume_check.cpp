@@ -598,6 +598,16 @@ bool IsSameFile(const CheckedFile &a, const CheckedFile &b) {
     return a.Directory == b.Directory && (a.Directory || (a.Size == b.Size && a.DataHash == b.DataHash));
 }
 
+// Path is where a rename with replace puts a file, and Now is that file as it was before the operation.
+bool IsReplacedBy(const VolumeCheck &before, const std::map<std::string, std::string> &renames, const std::string &path, const CheckedFile &now) {
+    for (const auto &[from, to] : renames) {
+        auto renamed = before.Files.find(from);
+        if (to == path && renamed != before.Files.end() && IsSameFile(now, renamed->second))
+            return true;
+    }
+    return false;
+}
+
 } // namespace
 
 Verdict JudgeVolume(const VolumeCheck &Before, const VolumeCheck &Now, const OperationEffect &Effect) {
@@ -636,6 +646,8 @@ Verdict JudgeVolume(const VolumeCheck &Before, const VolumeCheck &Now, const Ope
         if (deleted || IsCovered(Effect.Changes, path))
             continue;
         if ((here != Now.Files.end() && IsSameFile(here->second, was)) || (there != Now.Files.end() && IsSameFile(there->second, was)))
+            continue;
+        if (here != Now.Files.end() && IsReplacedBy(Before, Effect.Renames, path, here->second))
             continue;
         const auto &now = here != Now.Files.end() ? *here : *there;
         if (now.second.Directory != was.Directory) {

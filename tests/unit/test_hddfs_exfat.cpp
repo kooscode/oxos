@@ -33,6 +33,10 @@ constexpr VolumeState TODAY_RENAME_TO_MORE_ENTRIES = VolumeState::TWO_NAMES;
 // A move writes an empty entry set into the new folder, then the file's own set over it, then clears the old set: a cut leaves the file under both names at
 // worst. (Until 2026-12-10: a set with the first cluster and no length, the old set cleared, the length written last.)
 constexpr VolumeState TODAY_MOVE = VolumeState::TWO_NAMES;
+// A rename onto an existing file with replace writes the file's set over the replaced one's, then clears its old set, then frees the replaced file's
+// clusters: a cut leaves the file under both names at worst, and the name it takes always names a file. (Until 2026-12-12 the replaced file went first:
+// for two writes no file had that name.)
+constexpr VolumeState TODAY_REPLACE = VolumeState::TWO_NAMES;
 
 // An entry set whose first cluster or length is outside the cluster heap is damage the driver leaves alone (EXFATSetAllocation): the file is not listed,
 // opened, grown or freed through. (Until 2026-12-10 such a set was taken as it is: deleting it cleared "bitmap bits" beyond the bitmap, overwriting it wrote
@@ -342,15 +346,41 @@ TEST_F(HddfsExfat, RenameWithReplace) {
     std::vector<UCHAR> data = MakePatternData(3 * Cluster, 1);
     MakeFile(E + "\\a.bin", data);
     MakeFile(E + "\\b.bin", MakePatternData(2 * Cluster, 2));
-    PowerCutReport report = CutPower({.Deletes = {"\\E\\b.bin"}, .Renames = {{"\\E\\a.bin", "\\E\\b.bin"}}}, [&] {
+    PowerCutReport report = CutPower({.Renames = {{"\\E\\a.bin", "\\E\\b.bin"}}}, [&] {
         HANDLE file;
         ASSERT_EQ(CreateFile(E + "\\a.bin", FILE_OPEN, &file), STATUS_SUCCESS);
         EXPECT_EQ(RenameFile(file, "b.bin", true), STATUS_SUCCESS);
         NtClose(file);
     });
-    // The replaced file's entry set goes first, then its clusters, then the rename: a leak in between, and for two writes neither file is named b.bin.
-    EXPECT_EQ(report.WorstState(), VolumeState::LEAK_ONLY) << report.Describe();
+    EXPECT_EQ(report.WorstState(), TODAY_REPLACE) << report.Describe();
     ExpectFileHolds(E + "\\b.bin", data);
+}
+
+// Move onto an existing file in another folder, with replace.
+TEST_F(HddfsExfat, MoveWithReplace) {
+    std::vector<UCHAR> data = MakePatternData(3 * Cluster, 1);
+    MakeFile(E + "\\a.bin", data);
+    MakeFolder(E + "\\folder");
+    MakeFile(E + "\\folder\\b.bin", MakePatternData(2 * Cluster, 2));
+    PowerCutReport report = CutPower({.Renames = {{"\\E\\a.bin", "\\E\\folder\\b.bin"}}}, [&] {
+        HANDLE file;
+        ASSERT_EQ(CreateFile(E + "\\a.bin", FILE_OPEN, &file), STATUS_SUCCESS);
+        EXPECT_EQ(RenameFile(file, E + "\\folder\\b.bin", true), STATUS_SUCCESS);
+        NtClose(file);
+    });
+    EXPECT_EQ(report.WorstState(), TODAY_REPLACE) << report.Describe();
+    ExpectFileHolds(E + "\\folder\\b.bin", data);
+}
+
+// Rename to an empty name: refused, the file as it was.
+TEST_F(HddfsExfat, RenameEmptyName) {
+    std::vector<UCHAR> data = MakePatternData(Cluster, 1);
+    MakeFile(E + "\\a.bin", data);
+    HANDLE file;
+    ASSERT_EQ(CreateFile(E + "\\a.bin", FILE_OPEN, &file), STATUS_SUCCESS);
+    EXPECT_EQ(RenameFile(file, "", false), STATUS_INVALID_PARAMETER);
+    NtClose(file);
+    ExpectFileHolds(E + "\\a.bin", data);
 }
 
 // --- Operations that a power cut turns into damage today

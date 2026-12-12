@@ -188,13 +188,14 @@ the code (`filesystems/hddfs/`), so the rules hold for both.
 | Shrinking, truncating, an overwriting open (`HDDFSSetFileSize`) | the entry with the new size (and no first cluster when nothing is kept), then the chain's new end mark, then the clusters freed | a leak |
 | A rename whose name needs another number of exFAT name entries (`EXFATFlushFcb`) | the new entry set in a free place, then the old set cleared; a folder with no room keeps the old set | two names |
 | A move to another folder (`HDDFSRename`) | an empty entry under the new name, the file's own entry over it, then the old entry cleared | an empty file beside the old one, then two names |
+| A rename or move onto an existing file, with replace (`HDDFSRename`) | the file's own entry over the replaced file's, then the old entry cleared, then the replaced file's clusters freed | two names, then a leak |
 | A FATX folder that needs another cluster (`FATXMapDirent`) | the cluster allocated, filled with end markers, then linked into the folder's chain | a leak |
 | Emptying a cache folder (`EXFATWalk` with Delete) | each entry set cleared, then its clusters freed | a leak |
 
 Until 2026-12-10 the shrinking paths freed the clusters first, the rename cleared the old set first, the move wrote the first cluster without the length and
-cleared the old entry before the length, and the FATX folder linked its new cluster before filling it; each left a state the table excludes. Not covered by
-these rules: a rename onto an existing file with replace deletes the target first (for two writes neither file has the target's name; nothing is damaged),
-and a single write request is taken as whole (a torn 4 KB block is not modelled). A file left under two names is whole under both, but the two entries
+cleared the old entry before the length, and the FATX folder linked its new cluster before filling it; until 2026-12-12 a rename with replace deleted the
+replaced file first (for two writes no file had its name, so a title that saves to a new file and renames it over the old save found no save after a cut
+there); each left a state the table excludes. Not covered by these rules: a single write request is taken as whole (a torn 4 KB block is not modelled). A file left under two names is whole under both, but the two entries
 share its clusters: deleting one of them frees clusters the other still names, so the pair should be checked on a PC (its check keeps one name and empties
 the other); the driver has no repair of its own. Tests: §3's host unit tests cut the power after every write of each operation and class the volume left
 (`tests/unit/test_hddfs_exfat.cpp`, `test_hddfs_fatx.cpp`), and `make test_power_cut` kills xemu at random moments inside the same operations and checks
@@ -318,5 +319,6 @@ byte offset is 64 bits (a second FAT on a large volume may start past 4 GB). The
   3 new clusters, not reuse the stale ones), and creates `E:\XkPre.bin` with a 256 KB allocation size (nothing may be allocated past its 100 bytes). The checker
   then finds any cluster used but free, or marked but unowned.
 - Host unit tests (`tests/unit/test_hddfs_exfat.cpp`, `tests/unit/README.md`): the driver on a disk in memory that the kernel's formatter made. Create,
-  write, append, delete, overwrite, truncate, rename, move and replace, each with the power cut after every one of its writes and the volume checked (and
-  given to `fsck.exfat`); contiguous files as a PC writes them; entry sets with a first cluster or a length outside the cluster heap.
+  write, append, delete, overwrite, truncate, rename, move, replace and a move that replaces, each with the power cut after every one of its writes and the
+  volume checked (and given to `fsck.exfat`; a replaced name must name the file it had or the renamed one); a rename to an empty name, refused with
+  STATUS_INVALID_PARAMETER as on the stock kernel; contiguous files as a PC writes them; entry sets with a first cluster or a length outside the cluster heap.

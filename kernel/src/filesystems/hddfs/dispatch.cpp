@@ -693,6 +693,8 @@ static NTSTATUS HDDFSRename(HDDFS_VOLUME *v, HDDFS_FCB *f, PFILE_OBJECT target, 
     BOOLEAN replace = in[0];
     auto name = (POBJECT_STRING)(in + 8);
     OBJECT_STRING rest = *name, element;
+    if (!rest.Length)
+        return STATUS_INVALID_PARAMETER; // an empty new name, as on the stock kernel (spec stock/34 §5.7 (g))
     // The I/O manager resolved the target directory when one is given (RootDirectory or an absolute name).
     HDDFS_FCB *dir = target ? HDDFSFcbOf(target) : f->Parent;
     while (rest.Length) // final element of the new name
@@ -705,57 +707,53 @@ static NTSTATUS HDDFSRename(HDDFS_VOLUME *v, HDDFS_FCB *f, PFILE_OBJECT target, 
     }
     if (f->Flags & FCB_DIRECTORY && !IsListEmpty(&f->ChildList))
         return STATUS_ACCESS_DENIED; // open children
-    HDDFS_ENTRY existing;
-    ULONG index = ~0u; // set by HDDFSLookup only when the name exists
+    HDDFS_ENTRY existing; // the file the rename replaces, or the empty entry a move makes
+    ULONG index = ~0u;    // set by HDDFSLookup only when the name exists
     NTSTATUS status = HDDFSLookup(v, dir, &element, &existing, &index);
-    bool same = NT_SUCCESS(status) && dir == f->Parent && index == f->DirentIndex;
-    if (NT_SUCCESS(status) && !same) {
-        if (!replace || (existing.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
-            HDDFSFindOpenFcb(dir, element.Buffer, element.Length))
-            return STATUS_OBJECT_NAME_COLLISION;
-        HDDFS_FCB tmp = {};
-        tmp.Parent = dir;
-        tmp.DirentIndex = index;
-        tmp.FirstCluster = existing.FirstCluster;
-        tmp.EXFATFlags = existing.EXFATFlags;
-        tmp.EXFATEntries = existing.EXFATEntries;
-        tmp.EXFATAllocClusters = existing.EXFATAllocClusters;
-        status = HDDFSDeleteDirent(v, &tmp);
-        if (!NT_SUCCESS(status))
-            return status;
-    } else if (status != STATUS_OBJECT_NAME_NOT_FOUND && !NT_SUCCESS(status)) {
+    bool exists = NT_SUCCESS(status); // the new name is taken: by another file, or by this one in another case
+    if (!exists && status != STATUS_OBJECT_NAME_NOT_FOUND)
         return status;
-    }
-    if (same || dir == f->Parent) {
+    if (dir == f->Parent && (!exists || index == f->DirentIndex)) { // a new name in its folder, or the same in another case: the entry rewritten in place
         f->NameLength = (UCHAR)element.Length;
         memcpy(f->Name, element.Buffer, element.Length);
         return HDDFSFlushFcb(v, f);
     }
-    // Move: an empty entry under the new name, then the file's own entry written over it, then the old entry cleared (the clusters move with the entry). A
-    // power cut in between leaves the file where it was, with an empty one beside the new name at most, or under both names: never without its clusters.
-    status = HDDFSCreateDirent(v, dir, &element, f->Attributes, 0, &index);
-    HDDFS_ENTRY placed;
-    if (NT_SUCCESS(status))
-        status = HDDFSReadEntry(v, dir, index, &placed);
-    if (!NT_SUCCESS(status))
-        return status;
-    HDDFS_FCB old = {}, *oldParent = f->Parent; // the entry the file leaves
+    // The entry the file leaves, given the clusters of the file it replaces: one delete clears the first and then frees the second.
+    HDDFS_FCB old = {}, *oldParent = f->Parent;
     old.Parent = oldParent;
     old.DirentIndex = f->DirentIndex;
+    if (exists) {
+        if (!replace || (existing.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) || HDDFSFindOpenFcb(dir, element.Buffer, element.Length))
+            return STATUS_OBJECT_NAME_COLLISION;
+        old.FirstCluster = existing.FirstCluster;
+        old.EXFATFlags = existing.EXFATFlags;
+        old.EXFATAllocClusters = existing.EXFATAllocClusters;
+    } else {
+        status = HDDFSCreateDirent(v, dir, &element, f->Attributes, 0, &index);
+        if (NT_SUCCESS(status))
+            status = HDDFSReadEntry(v, dir, index, &existing);
+        if (!NT_SUCCESS(status))
+            return status;
+    }
+    // The file's own entry is written over the replaced file's (or over an empty one made under the new name), then its old entry is cleared, then the
+    // replaced file's clusters are freed. A power cut in between leaves the file under both names at worst, or the replaced file's clusters marked used with
+    // nothing naming them: the new name always names a file, and the file never loses its entry (spec oxos_internal/07 §2.0d).
     UCHAR oldEntries = f->EXFATEntries, oldNameLength = f->NameLength;
     CHAR oldName[sizeof(f->Name)];
     memcpy(oldName, f->Name, oldNameLength);
     f->Parent = dir;
     f->DirentIndex = index;
-    f->EXFATEntries = placed.EXFATEntries;
+    f->EXFATEntries = existing.EXFATEntries;
     f->NameLength = (UCHAR)element.Length;
     memcpy(f->Name, element.Buffer, element.Length);
     status = HDDFSFlushFcb(v, f);
-    if (!NT_SUCCESS(status)) { // the file stays where it was; the empty entry is cleared again
-        HDDFS_FCB empty = {};
-        empty.Parent = dir;
-        empty.DirentIndex = index;
-        HDDFSRemoveDirent(v, &empty);
+    if (!NT_SUCCESS(status)) { // the file stays where it was; an empty entry made for it is cleared again
+        if (!exists) {
+            HDDFS_FCB empty = {};
+            empty.Parent = dir;
+            empty.DirentIndex = index;
+            HDDFSRemoveDirent(v, &empty);
+        }
         f->Parent = oldParent;
         f->DirentIndex = old.DirentIndex;
         f->EXFATEntries = oldEntries;
@@ -763,11 +761,13 @@ static NTSTATUS HDDFSRename(HDDFS_VOLUME *v, HDDFS_FCB *f, PFILE_OBJECT target, 
         memcpy(f->Name, oldName, oldNameLength);
         return status;
     }
-    status = HDDFSRemoveDirent(v, &old);
-    RemoveEntryList(&f->SiblingLink);
-    InsertTailList(&dir->ChildList, &f->SiblingLink);
-    dir->ReferenceCount++;
-    HDDFSDereferenceFcb(oldParent);
+    status = HDDFSDeleteDirent(v, &old);
+    if (dir != oldParent) {
+        RemoveEntryList(&f->SiblingLink);
+        InsertTailList(&dir->ChildList, &f->SiblingLink);
+        dir->ReferenceCount++;
+        HDDFSDereferenceFcb(oldParent);
+    }
     return status;
 }
 
