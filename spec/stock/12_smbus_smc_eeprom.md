@@ -45,10 +45,22 @@ setting tables at 0x80010918 / 0x80010930. **Status: implemented (milestones 4b-
   - 0x100 + n → factory descriptor n; n < 0x100 → user descriptor n. Descriptors are {type, index, size, offset}; the full tables are in
     `src/hardware/chipset/eeprom.cpp`.
   - unknown index → OBJECT_NAME_NOT_FOUND; short buffer → BUFFER_TOO_SMALL; bad section checksum → STATUS_DEVICE_DATA_ERROR
-- **ExSaveNonVolatileSetting:**
-  - 0xFFFF writes all 256 bytes; user settings rewrite the user section with a new checksum
-  - a corrupt section is rebuilt from zeros
-  - a longer value → INVALID_PARAMETER
+- **ExSaveNonVolatileSetting** (0x80013750; under the EEPROM critical section 0x80035900, in its critical region; the Type argument is not read):
+  - index 0xFFFF: the length must be exactly 0x100 (else STATUS_INVALID_PARAMETER, before the lock); the caller's 256 bytes are the new image
+  - index 0x100 and above (other than 0xFFFF), or an unknown one: STATUS_OBJECT_NAME_NOT_FOUND: only user settings and the whole image can be saved
+  - a value longer than the setting → STATUS_INVALID_PARAMETER; a shorter one is accepted (the rest of the field is zeros)
+  - a user setting: the user section (0x60, 0x60 bytes) is read with its checksum checked; the field is zeroed and filled; the section's first dword
+    becomes the complement of its checksum
+  - when the read worked, only the 16-bit words that changed are written, in rising order; the first write that fails ends it, marks the shadow not
+    valid and is the status returned
+  - **when the read did not work** (the SMBus failed; the chip read 0xFF throughout, 0xC0000184; or the section's checksum was wrong, 0xC000009C) the
+    write is still made, whole: a user section of zeros with the one setting and a fresh checksum (every other user setting is lost), or the caller's
+    whole image; only the write's status is returned. **Ours:** the same for a blank chip, a wrong checksum and the whole image; a user setting is
+    not written when the SMBus read failed (the read's status goes back), so one failed read does not cost the other settings
+  - no retry at this level: each SMBus transaction is retried by the HAL (20 retries, 2 ms apart)
+- **ExQueryNonVolatileSetting** on a chip that cannot be read returns the SMBus status (0xC0000185 or 0xC00000B5), 0xC0000184 for a chip that reads 0xFF
+  throughout, or 0xC000009C for a wrong section checksum, the caller's buffers untouched; a whole-image query is not checksum-checked; index 0x104
+  never reads the EEPROM. The shadow (0x8003AEE8, valid flag 0x8003AEE0) is filled by 128 word reads.
 - **Security section:** {HMAC-SHA1[20], confounder[8], HD key[16], game region[4]}. RC4 key = HMAC-SHA1(XboxEEPROMKey, digest); plaintext authenticated by
   HMAC-SHA1(XboxEEPROMKey, plaintext) == digest. This gives XboxHDKey and the console game region used by the XBE loader.
 

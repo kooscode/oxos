@@ -18,7 +18,6 @@ struct UDF_EXTENT {
 };
 
 struct UDF_FCB {
-    LIST_ENTRY Link;
     ULONG IcbBlock;   // the File Entry (partition-relative)
     ULONG Size;
     ULONG EntryOffset; // FileIndex: the FID's offset in its parent directory
@@ -44,7 +43,6 @@ struct UDF_VOLUME {
     ULONG RootIcb;
     LONGLONG MediaLength;
     KEVENT Lock;
-    LIST_ENTRY Fcbs;
     PUCHAR Block; // one block of scratch
     FSCACHE_EXTENSION CacheExtension; // the volume's key in the file system cache
 };
@@ -286,18 +284,11 @@ static NTSTATUS UdfComplete(PIRP Irp, NTSTATUS Status, ULONG_PTR Information = 0
     return Status;
 }
 
-static UDF_FCB *UdfNewFcb(UDF_VOLUME *v) {
+static UDF_FCB *UdfNewFcb() {
     auto f = (UDF_FCB *)ExAllocatePoolWithTag(sizeof(UDF_FCB), 'fcdU');
-    if (f) {
+    if (f)
         memset(f, 0, sizeof(*f));
-        InsertTailList(&v->Fcbs, &f->Link);
-    }
     return f;
-}
-
-static void UdfFreeFcb(UDF_FCB *f) {
-    RemoveEntryList(&f->Link);
-    ExFreePool(f);
 }
 
 static NTSTATUS UdfCreate(UDF_VOLUME *v, PIRP Irp, ULONG_PTR *info) {
@@ -313,7 +304,7 @@ static NTSTATUS UdfCreate(UDF_VOLUME *v, PIRP Irp, ULONG_PTR *info) {
         return STATUS_MEDIA_WRITE_PROTECTED;
     SHARE_ACCESS share;
     IoSetShareAccess(access, s->Parameters.Create.ShareAccess, fo, &share);
-    UDF_FCB *f = UdfNewFcb(v);
+    UDF_FCB *f = UdfNewFcb();
     if (!f)
         return STATUS_INSUFFICIENT_RESOURCES;
     NTSTATUS status = STATUS_SUCCESS;
@@ -325,13 +316,12 @@ static NTSTATUS UdfCreate(UDF_VOLUME *v, PIRP Irp, ULONG_PTR *info) {
     }
     if (related) {
         if (!related->Directory) {
-            UdfFreeFcb(f);
+            ExFreePool(f);
             return STATUS_INVALID_PARAMETER;
         }
         *f = *related;
-        InsertTailList(&v->Fcbs, &f->Link);
     } else if (rest.Buffer[0] != '\\') {
-        UdfFreeFcb(f);
+        ExFreePool(f);
         return STATUS_OBJECT_NAME_INVALID;
     } else {
         f->IcbBlock = v->RootIcb;
@@ -388,7 +378,7 @@ static NTSTATUS UdfCreate(UDF_VOLUME *v, PIRP Irp, ULONG_PTR *info) {
             status = STATUS_INSUFFICIENT_RESOURCES;
     }
     if (!NT_SUCCESS(status)) {
-        UdfFreeFcb(f);
+        ExFreePool(f);
         return status;
     }
     memset(ccb, 0, sizeof(*ccb));
@@ -412,7 +402,7 @@ static NTSTATUS NTAPI UdfFsdClose(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
     PFILE_OBJECT fo = IoGetCurrentIrpStackLocation(Irp)->FileObject;
     KeWaitForSingleObject(&v->Lock, Executive, KernelMode, FALSE, nullptr);
     if (auto f = (UDF_FCB *)fo->FsContext)
-        UdfFreeFcb(f);
+        ExFreePool(f);
     if (fo->FsContext2)
         ExFreePool(fo->FsContext2);
     fo->FsContext = fo->FsContext2 = nullptr;
@@ -513,19 +503,6 @@ static NTSTATUS NTAPI UdfFsdSetInformation(PDEVICE_OBJECT, PIRP Irp) {
     return UdfComplete(Irp, STATUS_MEDIA_WRITE_PROTECTED);
 }
 
-static bool UdfMatch(const CHAR *m, ULONG ml, const CHAR *n, ULONG nl) {
-    if (!ml)
-        return !nl;
-    if (*m == '*') {
-        for (ULONG k = 0; k <= nl; k++) {
-            if (UdfMatch(m + 1, ml - 1, n + k, nl - k))
-                return true;
-        }
-        return false;
-    }
-    return nl && (*m == '?' || toupper(*m) == toupper(*n)) && UdfMatch(m + 1, ml - 1, n + 1, nl - 1);
-}
-
 static NTSTATUS NTAPI UdfFsdDirectoryControl(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
     UDF_VOLUME *v = UdfVolume(DeviceObject);
     PIO_STACK_LOCATION s = IoGetCurrentIrpStackLocation(Irp);
@@ -538,15 +515,16 @@ static NTSTATUS NTAPI UdfFsdDirectoryControl(PDEVICE_OBJECT DeviceObject, PIRP I
         return UdfComplete(Irp, STATUS_INVALID_INFO_CLASS);
     bool first = !ccb->HaveMask;
     POBJECT_STRING mask = s->Parameters.QueryDirectory.FileName;
+    if (first) { // the handle's template, kept from its first query (spec/stock/04b §2)
+        ULONG length;
+        NTSTATUS taken = TakeNamePattern(mask, ccb->Mask, sizeof(ccb->Mask), &length);
+        if (!NT_SUCCESS(taken))
+            return UdfComplete(Irp, taken);
+        ccb->MaskLength = (UCHAR)length;
+        ccb->HaveMask = TRUE;
+    }
     if (first || (s->Flags & SL_RESTART_SCAN)) {
         ccb->NextOffset = 0;
-        ccb->HaveMask = TRUE;
-        ccb->MaskLength = 1;
-        ccb->Mask[0] = '*';
-        if (mask && mask->Length && mask->Length <= sizeof(ccb->Mask)) {
-            ccb->MaskLength = (UCHAR)mask->Length;
-            memcpy(ccb->Mask, mask->Buffer, mask->Length);
-        }
         first = true;
     }
     ULONG len = s->Parameters.QueryDirectory.Length;
@@ -566,7 +544,7 @@ static NTSTATUS NTAPI UdfFsdDirectoryControl(PDEVICE_OBJECT DeviceObject, PIRP I
                 status = st;
                 break;
             }
-            if (!UdfMatch(ccb->Mask, ccb->MaskLength, e.Name, e.NameLength)) {
+            if (ccb->MaskLength && !MatchNamePattern(ccb->Mask, ccb->MaskLength, e.Name, e.NameLength)) {
                 ccb->NextOffset = next;
                 continue;
             }
@@ -860,7 +838,6 @@ NTSTATUS UdfMountVolume(PDEVICE_OBJECT TargetDevice) {
     v->CacheExtension.SectorSize = UDF_BLOCK;
     v->Block = b;
     KeInitializeEvent(&v->Lock, SynchronizationEvent, TRUE);
-    InitializeListHead(&v->Fcbs);
     ObfReferenceObject(TargetDevice);
     dev->Flags &= ~DO_DEVICE_INITIALIZING;
     TargetDevice->MountedOrSelfDevice = dev;

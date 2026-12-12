@@ -114,6 +114,38 @@ void RunStress(unsigned loads, const char *what) {
 }
 } // namespace
 
+// A thread suspended while it is inside a virtual-memory call must not keep the address-space lock: the suspension waits until the call is over (the lock is
+// held inside a critical region, which holds a suspension off). Without that the suspender's own virtual-memory call below never returns: a deadlock, which the
+// harness reports.
+TEST(Stress, AThreadSuspendedInAVirtualMemoryCallHoldsNoLock) {
+    Stop = false;
+    std::atomic<unsigned long> calls{0};
+    PKTHREAD worker = Spawn([&] {
+        while (!Stop) {
+            PVOID base = nullptr;
+            SIZE_T size = 0x10000;
+            if (NT_SUCCESS(NtAllocateVirtualMemory(&base, 0, &size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE))) {
+                size = 0;
+                NtFreeVirtualMemory(&base, &size, MEM_RELEASE);
+            }
+            calls++;
+        }
+    }, 8);
+    host::SetAsyncInterrupts(50);
+    for (int round = 0; round < 400; round++) {
+        host::IdleTicksThisTest = 0;
+        SleepMs(1);
+        KeSuspendThread(worker);
+        MEMORY_BASIC_INFORMATION info;
+        NtQueryVirtualMemory((PVOID)0x10000, &info); // takes the lock the worker may be inside
+        KeResumeThread(worker);
+    }
+    Stop = true;
+    Join(worker);
+    host::SetAsyncInterrupts(0);
+    EXPECT_GT(calls.load(), 0u);
+}
+
 TEST(Stress, PoolUnderAsyncInterrupts) {
     RunStress(1, "pool");
 }

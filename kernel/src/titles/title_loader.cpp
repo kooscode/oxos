@@ -160,6 +160,8 @@ static void ApplyPatches(const XBE_SECTION_HEADER *s) {
 
 // --- Sections (refcounted; neighbouring sections share their head/tail pages)
 
+static void UnloadXbeSection(XBE_SECTION_HEADER *s);
+
 static NTSTATUS LoadXbeSection(HANDLE file, XBE_SECTION_HEADER *s) {
     PVOID base = (PVOID)s->VirtualAddress;
     SIZE_T size = s->VirtualSize;
@@ -180,9 +182,8 @@ static NTSTATUS LoadXbeSection(HANDLE file, XBE_SECTION_HEADER *s) {
         ApplyPatches(s);
         XK_MARK("mark: load: section checked");
     }
-    if (!NT_SUCCESS(status)) {
-        (*s->HeadSharedPageReferenceCount)--;
-        (*s->TailSharedPageReferenceCount)--;
+    if (!NT_SUCCESS(status)) { // a failed read: the counters back and the range decommitted, as an unload (spec/stock/05 §7); its pages used to stay
+        UnloadXbeSection(s);
         return status;
     }
     s->SectionReferenceCount = 1;
@@ -202,26 +203,37 @@ static void UnloadXbeSection(XBE_SECTION_HEADER *s) {
     }
 }
 
+// XeLoadSection and XeUnloadSection run whole under one lock, in a critical region, for every section of the title (spec/stock/05 §7): two threads
+// loading or unloading do not meet in a count, the commit, the read or the shared-page counters (a second load used to start while the first was
+// reading). The image loader does not take it: the title has no thread yet. Made at each launch (PrepareToEnterTitle).
+static RTL_CRITICAL_SECTION SectionLock;
+
 XBAPI NTSTATUS NTAPI XeLoadSection(XBE_SECTION_HEADER *Section) {
+    NTSTATUS status = STATUS_SUCCESS;
+    RtlEnterCriticalSectionAndRegion(&SectionLock);
     if (Section->SectionReferenceCount) {
         Section->SectionReferenceCount++;
-        return STATUS_SUCCESS;
+    } else {
+        HANDLE h;
+        status = OpenImage(&h);
+        if (NT_SUCCESS(status)) {
+            status = LoadXbeSection(h, Section);
+            NtClose(h);
+        }
     }
-    HANDLE h;
-    NTSTATUS status = OpenImage(&h);
-    if (NT_SUCCESS(status)) {
-        status = LoadXbeSection(h, Section);
-        NtClose(h);
-    }
+    RtlLeaveCriticalSectionAndRegion(&SectionLock);
     return status;
 }
 
 XBAPI NTSTATUS NTAPI XeUnloadSection(XBE_SECTION_HEADER *Section) {
+    NTSTATUS status = STATUS_SUCCESS;
+    RtlEnterCriticalSectionAndRegion(&SectionLock);
     if (!Section->SectionReferenceCount)
-        return STATUS_INVALID_PARAMETER;
-    if (--Section->SectionReferenceCount == 0)
+        status = STATUS_INVALID_PARAMETER;
+    else if (--Section->SectionReferenceCount == 0)
         UnloadXbeSection(Section);
-    return STATUS_SUCCESS;
+    RtlLeaveCriticalSectionAndRegion(&SectionLock);
+    return status;
 }
 
 #ifndef XK_TRACE_IMPORTS
@@ -810,6 +822,7 @@ static void PrepareToEnterTitle() {
     storage::ForgetVirtualDiscMounters(); // images mounted until now are not this title's
     hardware::video::MoveSavedDisplay();
     MoveLaunchDataPageLow();
+    RtlInitializeCriticalSection(&SectionLock);
 }
 
 // --- Launches asked for by extensions (spec/oxos_internal/34 §7.3), for in-game shortcuts (spec/oxos_internal/48)

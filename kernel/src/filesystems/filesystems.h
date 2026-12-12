@@ -46,6 +46,12 @@ NTSTATUS UdfMountVolume(PDEVICE_OBJECT TargetDevice);
 extern DRIVER_OBJECT UdfDriverObject; // a volume it drives is a DVD-video's (the launch's "DVD Movie Disc", spec/oxos_internal/36 §2)
 NTSTATUS XdvdfsMountVolume(PDEVICE_OBJECT TargetDevice);
 
+// The directory search template (name_pattern.cpp, spec/stock/04b §2): prepared once per handle (false: refused, STATUS_INVALID_PARAMETER), then matched
+// against each name. A template that is missing, empty or the single '*' lists everything and is not prepared.
+bool PrepareNamePattern(CHAR *Pattern, ULONG Length);
+NTSTATUS TakeNamePattern(const OBJECT_STRING *Template, CHAR *Stored, ULONG StoredSize, ULONG *Length);
+bool MatchNamePattern(const CHAR *Pattern, ULONG PatternLength, const CHAR *Name, ULONG NameLength);
+
 // The title's D: folder on the hard disk (filesystems/hddfs/dispatch.cpp, spec/oxos_internal/25 §2): remembered before the title starts, so that D: reports a
 // DVD's 2048-byte sectors.
 void HDDFSRememberTitleFolder();

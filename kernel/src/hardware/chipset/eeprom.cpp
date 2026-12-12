@@ -17,7 +17,7 @@ constexpr ULONG REG_BINARY = 3, REG_DWORD = 4;
 constexpr NTSTATUS STATUS_OBJECT_NAME_NOT_FOUND_ = (NTSTATUS)0xC0000034;
 constexpr NTSTATUS STATUS_BUFFER_TOO_SMALL_ = (NTSTATUS)0xC0000023;
 constexpr NTSTATUS STATUS_INVALID_PARAMETER_ = (NTSTATUS)0xC000000D;
-constexpr NTSTATUS STATUS_DEVICE_DATA_ERROR_ = (NTSTATUS)0xC000009C;
+constexpr NTSTATUS STATUS_DEVICE_DATA_ERROR_ = (NTSTATUS)0xC000009C, STATUS_BLANK_EEPROM_ = (NTSTATUS)0xC0000184; // the second: the chip reads all 0xFF
 
 XK_PERSIST volatile ULONG EepromSecurityValid; // 1 when the security section decrypted and authenticated
 
@@ -44,11 +44,14 @@ static void LockEeprom() {
         KeInitializeEvent(&EepromLock, SynchronizationEvent, TRUE);
         EepromLockReady = true;
     }
+    // Held inside a critical region: a thread suspended in the middle of a save would leave the checksum written and the settings not.
+    KeEnterCriticalRegion();
     KeWaitForSingleObject(&EepromLock, Executive, KernelMode, FALSE, nullptr);
 }
 
 static void UnlockEeprom() {
     KeSetEvent(&EepromLock, 0, FALSE);
+    KeLeaveCriticalRegion();
 }
 
 static NTSTATUS LoadEeprom() {
@@ -61,6 +64,13 @@ static NTSTATUS LoadEeprom() {
             return status;
         EepromImage[i] = (UCHAR)v;
     }
+    // A chip that reads 0xFF throughout is blank (a new chip, a write that failed): not an EEPROM's contents, though its sections sum as valid ones do.
+    // The readers then take their defaults (spec/stock/12 §3), and a whole image or a setting can still be saved to it (ExSaveNonVolatileSetting).
+    ULONG blank = 0;
+    while (blank < 256 && EepromImage[blank] == 0xFF)
+        blank++;
+    if (blank == 256)
+        return STATUS_BLANK_EEPROM_;
     EepromValid = true;
     return STATUS_SUCCESS;
 }
@@ -169,9 +179,13 @@ XBAPI NTSTATUS NTAPI ExSaveNonVolatileSetting(ULONG ValueIndex, ULONG Type, PVOI
     LockEeprom();
     NTSTATUS status;
     if (ValueIndex == 0xFFFF) {
-        status = ValueLength == 0x100 ? LoadEeprom() : STATUS_INVALID_PARAMETER_;
-        if (NT_SUCCESS(status))
+        // The whole image is written whether or not the chip could be read first (all of it then, else the words that differ): this is how a blank or
+        // damaged EEPROM is restored (spec/stock/12 §3).
+        status = STATUS_INVALID_PARAMETER_;
+        if (ValueLength == 0x100) {
+            LoadEeprom();
             status = WriteEeprom(0, 0x100, (const UCHAR *)Value);
+        }
         UnlockEeprom();
         return status;
     }
@@ -186,11 +200,13 @@ XBAPI NTSTATUS NTAPI ExSaveNonVolatileSetting(ULONG ValueIndex, ULONG Type, PVOI
         return STATUS_INVALID_PARAMETER_;
     }
     UCHAR section[0x60];
+    // A blank chip has no settings to lose: the section starts from zeros, as a corrupt one does. A chip that could not be read is left alone (the
+    // status goes back): the stock kernel writes the section from zeros then too, which loses every other setting after one failed read.
     status = LoadEeprom();
-    if (NT_SUCCESS(status)) {
+    if (NT_SUCCESS(status) || status == STATUS_BLANK_EEPROM_) {
         memcpy(section, EepromImage + secOffset, secSize);
-        if (EepromChecksum(section, secSize) != 0xFFFFFFFF)
-            memset(section, 0, secSize); // a corrupt user section starts over
+        if (!NT_SUCCESS(status) || EepromChecksum(section, secSize) != 0xFFFFFFFF)
+            memset(section, 0, secSize); // a blank chip or a corrupt user section starts over
         memset(section + s->Offset, 0, s->Size);
         memcpy(section + s->Offset, Value, ValueLength);
         *(ULONG *)section = 0;

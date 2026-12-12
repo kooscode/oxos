@@ -16,7 +16,6 @@ constexpr NTSTATUS STATUS_MEDIA_WRITE_PROTECTED = (NTSTATUS)0xC00000A2;
 // Titles' XGetFilePhysicalSortKey reads the start sector at FsContext + 0 on a "GDFX" volume (spec/oxos_internal/25).
 struct XDVDFS_FCB {
     ULONG StartSector; // file data, or the directory table
-    LIST_ENTRY Link;
     LONG ReferenceCount;
     ULONG Size;
     UCHAR Attributes;
@@ -41,7 +40,6 @@ struct XDVDFS_VOLUME {
     LARGE_INTEGER Time;
     LONGLONG MediaLength;
     KEVENT Lock;
-    LIST_ENTRY Fcbs;
     PUCHAR Bounce; // one sector
     FSCACHE_EXTENSION CacheExtension; // the volume's key in the file system cache
 };
@@ -192,7 +190,6 @@ static XDVDFS_FCB *XdvdfsNewFcb(XDVDFS_VOLUME *v, const XDVDFS_ENTRY *e, ULONG w
     memcpy(f->Name, e->Name, e->NameLength);
     f->EntryOffset = where;
     f->Directory = (e->Attributes & 0x10) != 0;
-    InsertTailList(&v->Fcbs, &f->Link);
     return f;
 }
 
@@ -277,7 +274,6 @@ static NTSTATUS XdvdfsCreate(XDVDFS_VOLUME *v, PIRP Irp, ULONG_PTR *info) {
         return STATUS_INSUFFICIENT_RESOURCES;
     auto ccb = (XDVDFS_CCB *)ExAllocatePoolWithTag(sizeof(XDVDFS_CCB), 'cdvX');
     if (!ccb) {
-        RemoveEntryList(&f->Link);
         ExFreePool(f);
         return STATUS_INSUFFICIENT_RESOURCES;
     }
@@ -303,10 +299,8 @@ static NTSTATUS NTAPI XdvdfsFsdClose(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
     XDVDFS_VOLUME *v = XdvdfsVolume(DeviceObject);
     PFILE_OBJECT fo = IoGetCurrentIrpStackLocation(Irp)->FileObject;
     KeWaitForSingleObject(&v->Lock, Executive, KernelMode, FALSE, nullptr);
-    if (auto f = (XDVDFS_FCB *)fo->FsContext) {
-        RemoveEntryList(&f->Link);
-        ExFreePool(f);
-    }
+    if (fo->FsContext)
+        ExFreePool(fo->FsContext);
     if (fo->FsContext2)
         ExFreePool(fo->FsContext2);
     fo->FsContext = fo->FsContext2 = nullptr;
@@ -351,9 +345,22 @@ static NTSTATUS NTAPI XdvdfsFsdRead(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
     bool pend = (fo->Flags & FO_NO_INTERMEDIATE_BUFFERING) && !(fo->Flags & FO_SYNCHRONOUS_IO);
     KeWaitForSingleObject(&v->Lock, Executive, KernelMode, FALSE, nullptr);
     // Cached reads go through the file system cache (CachedRead decides what is copied from cache buffers).
-    NTSTATUS status = (fo->Flags & FO_NO_INTERMEDIATE_BUFFERING)
-                          ? XdvdfsReadDirect(v, disc, Irp->UserBuffer, length)
-                          : CachedRead(&v->CacheExtension, fo->Flags, disc, length, Irp->UserBuffer, toEnd);
+    auto read = [&](ULONG done, PVOID buffer, ULONG bytes) {
+        if (fo->Flags & FO_NO_INTERMEDIATE_BUFFERING)
+            return XdvdfsReadDirect(v, disc + done, buffer, bytes);
+        return CachedRead(&v->CacheExtension, fo->Flags, disc + done, bytes, buffer, toEnd && done + bytes == length);
+    };
+    NTSTATUS status = STATUS_SUCCESS;
+    if (!Irp->SegmentArray) {
+        status = read(0, Irp->UserBuffer, length);
+    } else {
+        // A scatter read (NtReadFileScatter) has no buffer: one page of the transfer goes to each element of its segment array (spec/stock/11 §5).
+        for (ULONG done = 0, i = 0; done < length && NT_SUCCESS(status); i++) {
+            ULONG run = length - done < PAGE_SIZE ? length - done : PAGE_SIZE;
+            status = read(done, Irp->SegmentArray[i].Buffer, run);
+            done += run;
+        }
+    }
     KeSetEvent(&v->Lock, 0, FALSE);
     if (!NT_SUCCESS(status)) {
         XK_SERIAL("xdvdfs: read %#lx at %#lx (file sector %#lx, %s): %#lx\n", length, offset.LowPart, f->StartSector,
@@ -424,19 +431,6 @@ static NTSTATUS NTAPI XdvdfsFsdSetInformation(PDEVICE_OBJECT, PIRP Irp) {
     return XdvdfsComplete(Irp, STATUS_MEDIA_WRITE_PROTECTED);
 }
 
-static bool XdvdfsMatch(const CHAR *m, ULONG ml, const CHAR *n, ULONG nl) {
-    if (!ml)
-        return !nl;
-    if (*m == '*') {
-        for (ULONG k = 0; k <= nl; k++) {
-            if (XdvdfsMatch(m + 1, ml - 1, n + k, nl - k))
-                return true;
-        }
-        return false;
-    }
-    return nl && (*m == '?' || toupper(*m) == toupper(*n)) && XdvdfsMatch(m + 1, ml - 1, n + 1, nl - 1);
-}
-
 static NTSTATUS NTAPI XdvdfsFsdDirectoryControl(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
     XDVDFS_VOLUME *v = XdvdfsVolume(DeviceObject);
     PIO_STACK_LOCATION s = IoGetCurrentIrpStackLocation(Irp);
@@ -449,15 +443,16 @@ static NTSTATUS NTAPI XdvdfsFsdDirectoryControl(PDEVICE_OBJECT DeviceObject, PIR
         return XdvdfsComplete(Irp, STATUS_INVALID_INFO_CLASS);
     bool first = !ccb->HaveMask;
     POBJECT_STRING mask = s->Parameters.QueryDirectory.FileName;
+    if (first) { // the handle's template, kept from its first query (spec/stock/04b §2)
+        ULONG length;
+        NTSTATUS taken = TakeNamePattern(mask, ccb->Mask, sizeof(ccb->Mask), &length);
+        if (!NT_SUCCESS(taken))
+            return XdvdfsComplete(Irp, taken);
+        ccb->MaskLength = (UCHAR)length;
+        ccb->HaveMask = TRUE;
+    }
     if (first || (s->Flags & SL_RESTART_SCAN)) {
         ccb->NextIndex = 0;
-        ccb->HaveMask = TRUE;
-        ccb->MaskLength = 1;
-        ccb->Mask[0] = '*';
-        if (mask && mask->Length && mask->Length <= sizeof(ccb->Mask)) {
-            ccb->MaskLength = (UCHAR)mask->Length;
-            memcpy(ccb->Mask, mask->Buffer, mask->Length);
-        }
         first = true;
     }
     ULONG len = s->Parameters.QueryDirectory.Length;
@@ -475,7 +470,7 @@ static NTSTATUS NTAPI XdvdfsFsdDirectoryControl(PDEVICE_OBJECT DeviceObject, PIR
             break;
         }
         ccb->NextIndex++;
-        if (!XdvdfsMatch(ccb->Mask, ccb->MaskLength, e.Name, e.NameLength))
+        if (ccb->MaskLength && !MatchNamePattern(ccb->Mask, ccb->MaskLength, e.Name, e.NameLength))
             continue;
         if (len < 0x40) {
             status = STATUS_BUFFER_TOO_SMALL_IO;
@@ -632,7 +627,6 @@ static NTSTATUS MountXdvdfs(PDEVICE_OBJECT TargetDevice) {
     v->CacheExtension.SectorSize = XDVDFS_SECTOR;
     v->Bounce = sector;
     KeInitializeEvent(&v->Lock, SynchronizationEvent, TRUE);
-    InitializeListHead(&v->Fcbs);
     ObfReferenceObject(TargetDevice);
     dev->Flags &= ~DO_DEVICE_INITIALIZING;
     TargetDevice->MountedOrSelfDevice = dev;

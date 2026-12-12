@@ -27,7 +27,7 @@ ECMA-167 / OSTA UDF.
 
 ## 2. Our implementation (milestone 8, `src/filesystems/udf.cpp`)
 - Read-only, like XDVDFS: create/open (no write access, no creation), read (cached and non-cached), query information, directory enumeration
-  (FileDirectoryInformation, wildcards, on-disc order), volume queries ("UDF").
+  (FileDirectoryInformation, the search template of spec 04b §2, on-disc order), volume queries ("UDF").
 - File Entries (tag 261): short_ad, long_ad (single partition) and embedded data; unrecorded extents read as zeros; at most 32 extents and 4 GB per file;
   extended allocation descriptor lists are rejected.
 - FIDs (tag 257): deleted and parent entries are not listed; OSTA CS0 names: 8-bit as is, 16-bit characters above 0xFF become '_'. Names compare

@@ -363,7 +363,9 @@ void HDDFSVolumeSize(HDDFS_VOLUME *v, ULONG *Total, ULONG *Free, ULONG *SectorsP
 
 // --- Names and timestamps
 
-// FATX: 1-42 characters from 0x20 to 0x7E. exFAT: 1-255 characters, any from 0x20 up (the names are Latin-1). Neither: " * / : < > ? \ |, "." or "..".
+// FATX: 1-42 characters. exFAT: 1-255 characters (the names are Latin-1). Both: any byte from 0x20 up (the stock kernels take the bytes from 0x7F up in a
+// FATX name too, 4627 all but 40 of them; OXOS takes them all), but not " * / : < > ? \ |, "." or "..". The stock kernels also refuse + , ; = on FATX; OXOS
+// takes them, so a name made on a PC stays reachable.
 bool HDDFSIsValidName(const HDDFS_VOLUME *v, const OBJECT_STRING *Name) {
     if (Name->Length < 1 || Name->Length > (v->IsEXFAT ? HDDFS_MAX_NAME : FATX_MAX_NAME))
         return false;
@@ -371,7 +373,7 @@ bool HDDFSIsValidName(const HDDFS_VOLUME *v, const OBJECT_STRING *Name) {
         return false;
     for (ULONG i = 0; i < Name->Length; i++) {
         UCHAR c = (UCHAR)Name->Buffer[i];
-        if (c < 0x20 || (c > 0x7E && !v->IsEXFAT))
+        if (c < 0x20)
             return false;
         for (const char *bad = "\"*/:<>?\\|"; *bad; bad++) {
             if (c == (UCHAR)*bad)
@@ -383,23 +385,6 @@ bool HDDFSIsValidName(const HDDFS_VOLUME *v, const OBJECT_STRING *Name) {
 
 bool HDDFSNameEqual(const CHAR *a, ULONG alen, const CHAR *b, ULONG blen) {
     return alen == blen && strncasecmp(a, b, alen) == 0;
-}
-
-bool HDDFSWildcardMatch(const CHAR *mask, ULONG mlen, const CHAR *name, ULONG nlen) {
-    if (!mlen)
-        return nlen == 0;
-    if (*mask == '*') {
-        for (ULONG skip = 0; skip <= nlen; skip++) {
-            if (HDDFSWildcardMatch(mask + 1, mlen - 1, name + skip, nlen - skip))
-                return true;
-        }
-        return false;
-    }
-    if (!nlen)
-        return false;
-    if (*mask != '?' && toupper(*mask) != toupper(*name))
-        return false;
-    return HDDFSWildcardMatch(mask + 1, mlen - 1, name + 1, nlen - 1);
 }
 
 // FAT-style stamp: date (high word: day, month, year-2000) and time (low word: seconds/2, minute, hour).

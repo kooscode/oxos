@@ -39,12 +39,14 @@ static void AdjustPageTableUse(ULONG va, LONG delta) {
     PageTableEntry(va) += (ULONG)delta << 17;
 }
 
+// The address-space lock is held inside a critical region: a thread is not suspended while it holds it (OXOS suspends title threads itself, for screenshots,
+// the debugger and launches), which would block every other thread's virtual-memory call for ever.
 static void Lock() {
-    RtlEnterCriticalSection(&AddressSpaceLock);
+    RtlEnterCriticalSectionAndRegion(&AddressSpaceLock);
 }
 
 static void Unlock() {
-    RtlLeaveCriticalSection(&AddressSpaceLock);
+    RtlLeaveCriticalSectionAndRegion(&AddressSpaceLock);
 }
 
 void InitializeVirtualMemory() {
@@ -347,13 +349,20 @@ XBAPI NTSTATUS NTAPI NtFreeVirtualMemory(PVOID *BaseAddress, PSIZE_T RegionSize,
     } else if (size && (end >> PAGE_SHIFT) > vad->EndVpn) {
         status = STATUS_UNABLE_TO_FREE_VM;
     } else {
-        if (size == 0) {
-            if (FreeType == MEM_RELEASE && (base >> PAGE_SHIFT) != vad->StartVpn) {
+        if (size == 0 && FreeType == MEM_RELEASE) { // the whole region, from its base only
+            if ((base >> PAGE_SHIFT) != vad->StartVpn) {
                 Unlock();
                 return STATUS_FREE_VM_NOT_AT_BASE;
             }
             start = vad->StartVpn << PAGE_SHIFT;
             end = (vad->EndVpn << PAGE_SHIFT) | (PAGE_SIZE - 1);
+        } else if (end < start) {
+            // MEM_DECOMMIT of size 0 from a page's start touches no page: nothing is decommitted and the size comes back 0, as a stock kernel answered
+            // (from inside a page it is that page, the range above). It used to decommit the whole region.
+            *BaseAddress = (PVOID)start;
+            *RegionSize = 0;
+            Unlock();
+            return STATUS_SUCCESS;
         }
         KIRQL old = KeRaiseIrqlToDpcLevel();
         DecommitRange(start, end & ~(PAGE_SIZE - 1));

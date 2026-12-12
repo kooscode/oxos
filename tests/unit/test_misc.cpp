@@ -49,8 +49,29 @@ namespace {
 std::atomic<int> TimerApcs;
 PVOID TimerApcContext;
 void NTAPI OnTimerApc(PVOID context, ULONG, LONG) {
-    TimerApcs++;
+    if (++TimerApcs > 100) { // an APC linked into its queue twice is delivered for ever
+        fprintf(stderr, "the timer's APC routine is called without end\n");
+        abort();
+    }
     TimerApcContext = context;
+}
+
+// An alertable wait of the current thread, in which its queued user-mode APCs run: STATUS_USER_APC when one did.
+NTSTATUS AlertableSleepMs(LONGLONG ms) {
+    LARGE_INTEGER t = RelativeMs(ms);
+    return KeDelayExecutionThread(UserMode, TRUE, &t);
+}
+
+// A timer whose user-mode APC is queued to the current thread and not yet delivered: set to 5 ms, then 10 ms of a wait that is not alertable.
+HANDLE TimerWithPendingApc(LONG period = 0) {
+    HANDLE t = nullptr;
+    EXPECT_EQ(NtCreateTimer(&t, nullptr, NotificationTimer), STATUS_SUCCESS);
+    LARGE_INTEGER due = RelativeMs(5);
+    TimerApcs = 0;
+    EXPECT_EQ(NtSetTimerEx(t, &due, OnTimerApc, UserMode, (PVOID)0x1234, FALSE, period, nullptr), STATUS_SUCCESS);
+    SleepMs(10);
+    EXPECT_EQ(TimerApcs, 0) << "a user-mode APC waits for an alertable wait";
+    return t;
 }
 } // namespace
 
@@ -65,6 +86,74 @@ TEST(Query, TimerApcRunsInTheSettingThread) {
     EXPECT_EQ(TimerApcContext, (PVOID)0x1234);
     EXPECT_NE(NtSetTimerEx(t, &due, nullptr, KernelMode, nullptr, FALSE, -1, nullptr), STATUS_SUCCESS) << "negative period";
     NtClose(t);
+}
+
+// A timer's APC belongs to the thread that set the timer until the timer is cancelled, set again, delivered (one-shot) or that thread ends; while it does,
+// the timer object stays, whatever happens to its handle.
+TEST(Query, TimerApcIsNotDeliveredAfterTheTimerIsCancelled) {
+    HANDLE t = TimerWithPendingApc();
+    EXPECT_EQ(NtCancelTimer(t, nullptr), STATUS_SUCCESS);
+    EXPECT_NE(AlertableSleepMs(5), STATUS_USER_APC);
+    EXPECT_EQ(TimerApcs, 0);
+    NtClose(t);
+}
+
+TEST(Query, TimerClosedWithItsApcPendingStaysUntilTheApcIsDelivered) {
+    NtClose(TimerWithPendingApc()); // the handle table and the pool as they stay
+    AlertableSleepMs(1);
+    ULONG blocks = memory::PoolBlocks;
+    HANDLE t = TimerWithPendingApc();
+    ULONG withTimer = memory::PoolBlocks;
+    EXPECT_GT(withTimer, blocks);
+    NtClose(t);
+    EXPECT_EQ(memory::PoolBlocks, withTimer) << "the association keeps the timer object";
+    EXPECT_EQ(AlertableSleepMs(5), STATUS_USER_APC);
+    EXPECT_EQ(TimerApcs, 1);
+    EXPECT_EQ(memory::PoolBlocks, blocks) << "a one-shot timer's association ends with the delivery";
+}
+
+TEST(Query, TimerSetAgainWithItsApcPendingDeliversOnce) {
+    HANDLE t = TimerWithPendingApc();
+    LARGE_INTEGER due = RelativeMs(5);
+    EXPECT_EQ(NtSetTimerEx(t, &due, OnTimerApc, UserMode, (PVOID)0x5678, FALSE, 0, nullptr), STATUS_SUCCESS);
+    SleepMs(10); // expired again
+    EXPECT_EQ(AlertableSleepMs(5), STATUS_USER_APC);
+    EXPECT_EQ(TimerApcs, 1);
+    EXPECT_EQ(TimerApcContext, (PVOID)0x5678);
+    EXPECT_NE(AlertableSleepMs(5), STATUS_USER_APC) << "nothing is left in the queue";
+    NtClose(t);
+}
+
+TEST(Query, PeriodicTimerApcKeepsComingUntilCancelled) {
+    HANDLE t = TimerWithPendingApc(5);
+    EXPECT_EQ(AlertableSleepMs(20), STATUS_USER_APC);
+    EXPECT_EQ(TimerApcs, 1);
+    SleepMs(10);
+    EXPECT_EQ(AlertableSleepMs(20), STATUS_USER_APC);
+    EXPECT_EQ(TimerApcs, 2);
+    NtCancelTimer(t, nullptr);
+    EXPECT_NE(AlertableSleepMs(10), STATUS_USER_APC);
+    EXPECT_EQ(TimerApcs, 2);
+    NtClose(t);
+}
+
+TEST(Query, AThreadThatEndsTakesItsTimerApcsAlong) {
+    HANDLE t = nullptr;
+    ASSERT_EQ(NtCreateTimer(&t, nullptr, NotificationTimer), STATUS_SUCCESS);
+    TimerApcs = 0;
+    Join(Spawn([&] {
+        LARGE_INTEGER due = RelativeMs(5);
+        NtSetTimerEx(t, &due, OnTimerApc, UserMode, nullptr, FALSE, 5, nullptr);
+    }));
+    PVOID timer;
+    ASSERT_EQ(ObReferenceObjectByHandle(t, &ExTimerObjectType, &timer), STATUS_SUCCESS);
+    EXPECT_FALSE(((PKTIMER)timer)->Header.Inserted) << "cancelled with the thread that set it";
+    ObfDereferenceObject(timer);
+    SleepMs(20); // its periods pass: nothing may be queued to the thread that is gone
+    EXPECT_EQ(TimerApcs, 0);
+    ULONG blocks = memory::PoolBlocks;
+    NtClose(t);
+    EXPECT_LT(memory::PoolBlocks, blocks) << "the handle was the last reference";
 }
 
 // --- Path links through an object with a parse procedure (as \Device\Harddisk0 parses "PartitionN\...").

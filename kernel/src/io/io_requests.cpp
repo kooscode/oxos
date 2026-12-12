@@ -197,10 +197,53 @@ XBAPI void FASTCALL IofCompleteRequest(PIRP Irp, CCHAR PriorityBoost) {
     if ((Irp->Flags & IRP_DEFER_IO_COMPLETION) && !Irp->PendingReturned)
         return;
 
-    PKTHREAD thread = Irp->Tail.Overlay.Thread;
     PFILE_OBJECT fo = Irp->Tail.Overlay.OriginalFileObject;
-    KeInitializeApc(&Irp->Tail.Apc, thread, CompleteRequest, nullptr, nullptr, KernelMode, nullptr);
-    KeInsertQueueApc(&Irp->Tail.Apc, fo, nullptr, PriorityBoost);
+    // A request whose thread is ending (Cancel, WaitForThreadRequests) is looked at at DISPATCH_LEVEL, so the thread cannot give it up between the test
+    // and the queuing. One it gave up on has no thread and is dropped: its references go and it is freed, with no status block, event or APC
+    // (spec/stock/11 §3).
+    KIRQL old = Irp->Cancel ? KeRaiseIrqlToDpcLevel() : KeGetCurrentIrql();
+    PKTHREAD thread = Irp->Tail.Overlay.Thread;
+    if (thread) {
+        KeInitializeApc(&Irp->Tail.Apc, thread, CompleteRequest, nullptr, nullptr, KernelMode, nullptr);
+        KeInsertQueueApc(&Irp->Tail.Apc, fo, nullptr, PriorityBoost);
+    }
+    if (Irp->Cancel)
+        KfLowerIrql(old);
+    if (!thread) {
+        if (Irp->UserEvent && fo && !(Irp->Flags & IRP_SYNCHRONOUS_API))
+            ObfDereferenceObject(Irp->UserEvent);
+        if (fo && !(Irp->Flags & IRP_CREATE_OPERATION))
+            ObfDereferenceObject(fo);
+        IoFreeIrp(Irp);
+    }
+}
+
+// The ending thread's outstanding requests (PsTerminateSystemThread; spec/stock/07 "Termination", spec/stock/11 §3). Each gets Cancel = 1 (no driver
+// reads it), then the thread waits 100 ms at a time until its completion APCs have emptied the list. After 3001 waits (about 5 minutes) each further
+// one gives up on the request at the head of the list, unless its drivers have finished with it: it leaves the list with no thread, and IofCompleteRequest
+// drops it when it completes.
+void WaitForThreadRequests() {
+    auto thread = (PETHREAD)KeGetCurrentThread();
+    KIRQL passive = KeRaiseIrqlToDpcLevel();
+    for (PLIST_ENTRY e = thread->IrpList.Flink; e != &thread->IrpList; e = e->Flink)
+        CONTAINING_RECORD(e, IRP, ThreadListEntry)->Cancel = TRUE;
+    for (ULONG waits = 0; !IsListEmpty(&thread->IrpList); waits++) { // looked at at a raised level: the completion APCs stay out meanwhile
+        KfLowerIrql(passive);
+        LARGE_INTEGER interval;
+        interval.QuadPart = -10000LL * 100;
+        KeDelayExecutionThread(KernelMode, FALSE, &interval);
+        if (waits > 3000) {
+            KIRQL level = KeRaiseIrqlToDpcLevel();
+            PIRP head = CONTAINING_RECORD(thread->IrpList.Flink, IRP, ThreadListEntry);
+            if (!IsListEmpty(&thread->IrpList) && head->CurrentLocation <= head->StackCount) { // still with a driver
+                head->Tail.Overlay.Thread = nullptr;
+                DequeueThreadIrp(head);
+            }
+            KfLowerIrql(level);
+        }
+        KfRaiseIrql(APC_LEVEL);
+    }
+    KfLowerIrql(passive);
 }
 
 // --- Request builders

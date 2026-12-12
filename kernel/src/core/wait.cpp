@@ -422,16 +422,28 @@ static void FinishSignal(KIRQL old, BOOLEAN Wait) {
     }
 }
 
-XBAPI LONG NTAPI KeReleaseSemaphore(PKSEMAPHORE Semaphore, LONG Increment, LONG Adjustment, BOOLEAN Wait) {
+// The release behind KeReleaseSemaphore and the Nt services. False: the count would pass the limit, and nothing changed. The limit is tested with the
+// dispatcher locked, so no other release comes between the test and the change.
+bool ReleaseSemaphore(PKSEMAPHORE Semaphore, LONG Increment, LONG Adjustment, BOOLEAN Wait, LONG *Previous) {
     KIRQL old = KeRaiseIrqlToDpcLevel();
     LONG previous = Semaphore->Header.SignalState;
     LONG next = previous + Adjustment;
-    if (next > Semaphore->Limit || next < previous)
-        KeBugCheckEx(0x1E, STATUS_SEMAPHORE_LIMIT_EXCEEDED, (ULONG)Semaphore, 0, 0);
+    if (next > Semaphore->Limit || next < previous) {
+        KiUnlockDispatcherDatabase(old);
+        return false;
+    }
     Semaphore->Header.SignalState = next;
     if (previous == 0 && !IsListEmpty(&Semaphore->Header.WaitListHead))
         WaitTest(&Semaphore->Header, Increment);
     FinishSignal(old, Wait);
+    *Previous = previous;
+    return true;
+}
+
+XBAPI LONG NTAPI KeReleaseSemaphore(PKSEMAPHORE Semaphore, LONG Increment, LONG Adjustment, BOOLEAN Wait) {
+    LONG previous;
+    if (!ReleaseSemaphore(Semaphore, Increment, Adjustment, Wait, &previous))
+        KeBugCheckEx(0x1E, STATUS_SEMAPHORE_LIMIT_EXCEEDED, (ULONG)Semaphore, 0, 0);
     return previous;
 }
 
@@ -455,7 +467,8 @@ XBAPI void NTAPI KeInitializeMutant(PKMUTANT Mutant, BOOLEAN InitialOwner) {
     }
 }
 
-XBAPI LONG NTAPI KeReleaseMutant(PKMUTANT Mutant, LONG Increment, BOOLEAN Abandoned, BOOLEAN Wait) {
+// The release behind KeReleaseMutant and the Nt services. False: the current thread does not own the mutant, and nothing changed.
+bool ReleaseMutant(PKMUTANT Mutant, LONG Increment, BOOLEAN Abandoned, BOOLEAN Wait, LONG *Previous) {
     PKTHREAD t = Prcb.CurrentThread;
     KIRQL old = KeRaiseIrqlToDpcLevel();
     LONG previous = Mutant->Header.SignalState;
@@ -463,8 +476,10 @@ XBAPI LONG NTAPI KeReleaseMutant(PKMUTANT Mutant, LONG Increment, BOOLEAN Abando
         Mutant->Header.SignalState = 1;
         Mutant->Abandoned = TRUE;
     } else {
-        if (Mutant->OwnerThread != t)
-            KeBugCheckEx(0x1E, STATUS_MUTANT_NOT_OWNED, (ULONG)Mutant, 0, 0);
+        if (Mutant->OwnerThread != t) {
+            KiUnlockDispatcherDatabase(old);
+            return false;
+        }
         Mutant->Header.SignalState++;
     }
     if (Mutant->Header.SignalState == 1) {
@@ -475,6 +490,14 @@ XBAPI LONG NTAPI KeReleaseMutant(PKMUTANT Mutant, LONG Increment, BOOLEAN Abando
             WaitTest(&Mutant->Header, Increment);
     }
     FinishSignal(old, Wait);
+    *Previous = previous;
+    return true;
+}
+
+XBAPI LONG NTAPI KeReleaseMutant(PKMUTANT Mutant, LONG Increment, BOOLEAN Abandoned, BOOLEAN Wait) {
+    LONG previous;
+    if (!ReleaseMutant(Mutant, Increment, Abandoned, Wait, &previous))
+        KeBugCheckEx(0x1E, STATUS_MUTANT_NOT_OWNED, (ULONG)Mutant, 0, 0);
     return previous;
 }
 

@@ -114,11 +114,15 @@ list. StackBase = top, StackLimit = top − size. **Context init**:
 
 ## Termination (`PsTerminateSystemThread(status)`)
 1. HasTerminated = 1; lower to PASSIVE.
-2. Call the notify routines (thr, UniqueThread, FALSE). Priority < 16 → raise it to 16.
-3. Cancel the thread's IRPs; misc rundown. ExitStatus = status; ExitTime = now.
-4. NtClose(UniqueThread); UniqueThread = 0.
-5. Disable APCs; run the mutant/APC rundown, flushing kernel APCs.
-6. Owned mutants remaining → `KeBugCheckEx(0x20, …)`; else KeTerminateThread (signal the thread object, never return).
+2. Call the notify routines (thr, UniqueThread, FALSE), only when the thread has a handle and a routine is registered. Priority < 16 → raise it to 16.
+3. Wait for the thread's outstanding I/O requests (spec 11 §3: each gets Cancel = 1, then 100 ms waits until its request list is empty).
+4. Timer rundown (0x80013E8F: the timers the thread set with an APC routine, listed at ETHREAD + 0x124, are cancelled and their APCs removed), then
+   mutant rundown (0x800193A7: each owned mutant is abandoned: OwnerThread ← NULL, SignalState ← 1, Abandoned ← 1, its waiters tested).
+5. ExitStatus = status; ExitTime = now. NtClose(UniqueThread); UniqueThread = 0.
+6. Inside a critical region: APC queuing is disabled and a suspended thread is resumed; leaving the region delivers the kernel APCs still pending.
+7. The user-mode APC queue is flushed (each APC's rundown routine is called, or the APC is freed), then the kernel-mode queue: an APC left there →
+   `KeBugCheckEx(0x20, …)`.
+8. KeTerminateThread (signal the thread object, never return).
 
 **KeTerminateThread** (0x800192cb), at DISPATCH_LEVEL:
 1. If the thread is associated with a queue (KTHREAD.Queue): unlink QueueListEntry and **KiActivateWaiterQueue** the queue (its concurrency slot is released and

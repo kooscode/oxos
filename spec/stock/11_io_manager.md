@@ -59,7 +59,10 @@ IoBuildDeviceIoControlRequest and IoCreateDevice. Structure layouts follow nxdk 
   - CLOSE_OPERATION or PAGING_IO: copy IoStatus to *UserIosb, set UserEvent (boost), free the IRP if PAGING_IO; done.
   - UNLOCK_USER_BUFFER: unlock UserBuffer / LockedBufferLength.
   - DEFER_IO_COMPLETION and not PendingReturned: return — the caller finishes the IRP (see §5).
-  - Otherwise queue the IRP's Tail.Apc to Tail.Thread (kernel APC IopCompleteRequest, SystemArgument1 = OriginalFileObject, boost).
+  - Otherwise queue the IRP's Tail.Apc to Tail.Thread (kernel APC IopCompleteRequest, SystemArgument1 = OriginalFileObject, boost). With Cancel set
+    this is done at DISPATCH_LEVEL, and a request with Tail.Thread NULL (its thread gave up on it) is dropped instead: the caller's event reference is
+    released (when there is an event and a file object and the request is not SYNCHRONOUS_API), the file object's too (unless CREATE), and the IRP is
+    freed; no status block, event or APC.
 - **IopCompleteRequest** (runs in the issuing thread, APC_LEVEL):
   - error status (severity 3) and not PendingReturned: nothing is reported — the service returned the status synchronously. Drop the file-object reference (not
     for CREATE) and the caller's event reference (unless SYNCHRONOUS_API); unlink from the thread's IRP list; free.
@@ -75,8 +78,16 @@ IoBuildDeviceIoControlRequest and IoCreateDevice. Structure layouts follow nxdk 
   internal, event, iosb)` likewise (major 0xA / 0xB, UserBuffer = out).
 - `IoSynchronousFsdRequest(major, dev, buf, len, offset*)` and `IoSynchronousDeviceIoControlRequest(code, dev, in, inLen, out, outLen, returned*, internal)`
   build, call, wait on a local event if pending, and return the status (and Information).
-- `IoQueueThreadIrp(irp)` links into the current thread's IRP list; `IoMarkIrpMustComplete` is accepted (no-op — there is no cancellation of thread IRPs on the
-  Xbox).
+- `IoQueueThreadIrp(irp)` (0x80016070) links at the head of the current thread's IRP list, at APC_LEVEL.
+- `IoMarkIrpMustComplete(irp)` (0x8001601A) sets bit 0x02 in the current stack location's Control byte and adds 1 to a system-wide count (0x80036834);
+  `IofCompleteRequest` takes 1 off for each marked location it unwinds. The SMC's reset and power-off sequence holds its disk flush and its last SMC write
+  back until the count is 0 (spec 12). The only caller in the kernel is the hard disk's start routine. **Ours:** accepted and does nothing; OXOS's
+  power-off waits for its own file system's requests instead (spec/oxos_internal/58).
+- **An ending thread's requests** (0x8001598C, from `PsTerminateSystemThread`, spec 07): every request on its list gets Cancel = 1. No driver in the
+  kernel reads the byte and there is no cancel routine: a request completes when its driver completes it. The thread then waits, 100 ms at a time
+  (`KeDelayExecutionThread`, kernel mode, not alertable, PASSIVE_LEVEL), until the list is empty; its completion APCs run during the waits. No limit;
+  from the 3002nd wait on (about 5 minutes) each wait also gives up on the request at the head of the list (0x80018015), unless its drivers have
+  finished with it: Tail.Thread ← NULL and it is unlinked.
 
 ## 4. Opening files
 - `IoCreateFile(h*, access, attrs, iosb, allocSize*, fileAttributes, share, disposition, createOptions, options)`: with option 0x200 (check parameters) validate

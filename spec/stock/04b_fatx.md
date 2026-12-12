@@ -19,8 +19,10 @@ Evidence: batch_decompile `ev_484d7415…` (FatxMountVolume, RAW mount), `ev_059
 - **Directories** are cluster chains of entries, at most 4096 per directory. A new directory gets one cluster filled with 0xFF.
 - **Timestamps:** high word = date (day, month << 5, (year − 2000) << 9), low word = time (seconds / 2, minute << 5, hour << 11).
 - **Names:**
-  - 1–42 characters from 0x20–0x7E
-  - none of `"*/:<>?\|`; "." and ".." are invalid
+  - 1–42 bytes; "." and ".." are invalid; an illegal name is STATUS_OBJECT_NAME_INVALID on open, create and rename (test 0x8002A8F0)
+  - refused in 0x00–0x7F: the control characters and `" * + , / : ; < = > ? \ |`; 0x7F is taken
+  - 0x80–0xFF: a set that differs by build (the test reads the memory in front of its table for them: 88 are taken in 4627, 82 in 5838); OXOS takes
+    them all, and `+ , ; =` too (`HDDFSIsValidName`)
   - case-insensitive compare, case preserved
   - whole path ≤ 250 characters
 
@@ -71,6 +73,15 @@ Evidence: batch_decompile `ev_484d7415…` (FatxMountVolume, RAW mount), `ev_059
   - FileDirectoryInformation and FileNamesInformation, ANSI names
   - mask with `*` and `?` (default `*`), RestartScan
   - first empty result → NO_SUCH_FILE; afterwards → NO_MORE_FILES
+  - **The search template** (the name a title passes with its first query of a handle; one context routine 0x80030D33, one validator 0x80030CE4 and one
+    matcher 0x80030DBA serve FATX, the game disc's file system and UDF; checked on a console, tests/conformance_title `io.directory.patterns`):
+    - none, an empty one, or the single `*`: every entry is listed, the matcher is not called. The handle keeps its template: later queries ignore theirs.
+    - stored with `a`-`z` as `A`-`Z`, every other byte unchanged (0x80-0xFF too; no table). A `*` must be the last byte or be followed by `.`, else
+      STATUS_INVALID_PARAMETER (`a*c`, `*a*`, `*x`, `**`). No other character is refused: `<`, `>`, `"` are ordinary bytes.
+    - matching, left to right: a last `*` takes whatever is left; `*.` takes the name up to and including its first `.`, or all of it when it has none;
+      `?` takes exactly one byte, a `.` too, never the end; any other byte must equal the name's (its `a`-`z` read as `A`-`Z`). The whole name must be
+      taken. An empty name never matches.
+    - so `*.*` and `*.*.*` list every name, `*.` the names without a dot, `*.txt` not `a.b.txt`, `beta.` not `beta`.
 - **Volume information:** Volume (serial number), Size / FullSize (clusters, sectors per cluster, bytes per sector), Device, Attribute ("FATX", 42-character
   components).
 - **Delete:** at the last cleanup of a delete-pending file, the entry is marked 0xE5 and the chain is freed.

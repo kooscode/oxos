@@ -6,6 +6,7 @@
 #include <arch/arch.h>
 #include <core/scheduler.h>
 #include <hardware/chipset/chipset.h>
+#include <memory/memory.h>
 
 namespace xk::core {
 
@@ -69,6 +70,22 @@ XBAPI BOOLEAN NTAPI KeInsertQueueApc(PKAPC Apc, PVOID SystemArgument1, PVOID Sys
     }
     KiUnlockDispatcherDatabase(old);
     return inserted;
+}
+
+// At DISPATCH_LEVEL: takes a queued APC off its thread's list; false when it was not queued (never queued, delivered, or being delivered).
+bool RemoveQueueApc(PKAPC Apc) {
+    if (!Apc->Inserted)
+        return false;
+    RemoveEntryList(&Apc->ApcListEntry);
+    Apc->Inserted = FALSE;
+    KAPC_STATE &state = Apc->Thread->ApcState;
+    if (IsListEmpty(&state.ApcListHead[(UCHAR)Apc->ApcMode])) {
+        if (Apc->ApcMode == KernelMode)
+            state.KernelApcPending = FALSE;
+        else
+            state.UserApcPending = FALSE;
+    }
+    return true;
 }
 
 static PKAPC DequeueApc(PLIST_ENTRY head) {
@@ -195,18 +212,61 @@ static void Resume(PKTHREAD Thread) {
     }
 }
 
-XBAPI ULONG NTAPI KeSuspendThread(PKTHREAD Thread) {
+// The current thread is ending (PsTerminateSystemThread, at PASSIVE_LEVEL): what it owns and what is queued to it is given up, so that nothing refers to
+// the thread object once it is freed.
+// - Its mutants are handed on as abandoned: the next owner's wait returns STATUS_ABANDONED.
+// - It takes no more APCs and cannot stay suspended; the kernel-mode APCs queued before run as the IRQL drops.
+// - The user-mode APCs it never ran are run down: their rundown routine is called, or the block freed when they have none (NtQueueApcThread's).
+// - A kernel-mode APC still queued after that (the thread ends with its kernel APCs disabled) is bug check 0x20, KERNEL_APC_PENDING_DURING_EXIT.
+void RundownThread() {
+    PKTHREAD t = Prcb.CurrentThread;
+    KIRQL old = KeRaiseIrqlToDpcLevel();
+    while (!IsListEmpty(&t->MutantListHead))
+        KeReleaseMutant(CONTAINING_RECORD(t->MutantListHead.Flink, KMUTANT, MutantListEntry), 1, TRUE, FALSE);
+    t->ApcState.ApcQueueable = FALSE;
+    if (t->SuspendCount) {
+        t->SuspendCount = 0;
+        t->SuspendSemaphore.Header.SignalState++;
+    }
+    KfLowerIrql(old);
+    old = KeRaiseIrqlToDpcLevel();
+    PLIST_ENTRY user = &t->ApcState.ApcListHead[UserMode];
+    while (!IsListEmpty(user)) {
+        PKAPC apc = DequeueApc(user);
+        KfLowerIrql(old);
+        if (apc->RundownRoutine)
+            CallTitleRoutine(apc->RundownRoutine, apc);
+        else
+            ExFreePool(apc);
+        old = KeRaiseIrqlToDpcLevel();
+    }
+    t->ApcState.UserApcPending = FALSE;
+    PLIST_ENTRY kernel = &t->ApcState.ApcListHead[KernelMode];
+    if (!IsListEmpty(kernel))
+        KeBugCheckEx(0x20, (ULONG_PTR)CONTAINING_RECORD(kernel->Flink, KAPC, ApcListEntry), (ULONG_PTR)t->KernelApcDisable, old, 0);
+    KfLowerIrql(old);
+}
+
+// The suspension behind KeSuspendThread and NtSuspendThread. False: the thread is suspended MAXIMUM_SUSPEND_COUNT times already, and nothing changed.
+bool SuspendOnce(PKTHREAD Thread, ULONG *Previous) {
     KIRQL old = KeRaiseIrqlToDpcLevel();
     CHAR previous = Thread->SuspendCount;
-    if (previous == MAXIMUM_SUSPEND_COUNT)
-        KeBugCheckEx(0x1E, 0xC000004A /*STATUS_SUSPEND_COUNT_EXCEEDED*/, (ULONG)Thread, 0, 0);
-    if (Thread->ApcState.ApcQueueable) {
+    bool counted = previous != MAXIMUM_SUSPEND_COUNT;
+    if (counted && Thread->ApcState.ApcQueueable) {
         Thread->SuspendCount++;
         if (previous == 0 && !InsertQueueApc(&Thread->SuspendApc, 0))
             Thread->SuspendSemaphore.Header.SignalState--;
     }
     KiUnlockDispatcherDatabase(old);
-    return (ULONG)previous;
+    *Previous = (ULONG)previous;
+    return counted;
+}
+
+XBAPI ULONG NTAPI KeSuspendThread(PKTHREAD Thread) {
+    ULONG previous;
+    if (!SuspendOnce(Thread, &previous))
+        KeBugCheckEx(0x1E, 0xC000004A /*STATUS_SUSPEND_COUNT_EXCEEDED*/, (ULONG)Thread, 0, 0);
+    return previous;
 }
 
 XBAPI ULONG NTAPI KeResumeThread(PKTHREAD Thread) {

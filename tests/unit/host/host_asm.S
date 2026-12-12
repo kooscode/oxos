@@ -50,6 +50,7 @@ KiSwapContext:
     .globl KiThreadStartup
 KiThreadStartup:
     xorl %ebp, %ebp
+    call KiThreadStarting                        // as the kernel's (arch/context_switch.S)
     xorl %ecx, %ecx
     call KfLowerIrql                             // PASSIVE_LEVEL
     popl %eax

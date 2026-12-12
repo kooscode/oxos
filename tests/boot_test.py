@@ -434,6 +434,7 @@ def dvd_checks(mon):
             and read_string(mon, "KiTestDvdDirNames", 64) == names,
         "XDVDFS: write-protected media, lookup errors": mon.read("KiTestDvdErrorsOk") == 1,
         "XDVDFS: physical sort key (GDFX name, start sector at FsContext)": mon.read("KiTestDvdSortKeyOk") == 1,
+        "XDVDFS: a scatter read fills its pages with the file's data": mon.read("KiTestDvdScatterOk") == 1,
         "RAW: Partition0 volume reads, sector alignment, no names": mon.read("KiTestDvdRawOk") == 1,
         "DVD suite finished": mon.read("KiTestDvdDone") == 1,
     }
@@ -1382,6 +1383,7 @@ def udf_checks(mon):
         "UDF: root enumeration in on-disc order": mon.read("KiTestUdfDirOk") == 1
             and read_string(mon, "KiTestUdfDirNames", 64) == names,
         "UDF: read-only media and lookup errors": mon.read("KiTestUdfErrorsOk") == 1,
+        "UDF: a file opened relative to its folder's handle, four times over": mon.read("KiTestUdfRelativeOk") == 1,
     }}
 
 

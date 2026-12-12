@@ -219,8 +219,9 @@ XBAPI PVOID NTAPI MmAllocateSystemMemory(ULONG NumberOfBytes, ULONG Protect) {
     return AllocateMappedPages(BytesToPages(NumberOfBytes), pteBits, false, MmSystemMemoryUsage);
 }
 
+// NumberOfBytes 0: the whole allocation, up to its end mark.
 XBAPI ULONG NTAPI MmFreeSystemMemory(PVOID BaseAddress, ULONG NumberOfBytes) {
-    ULONG pages = BytesToPages(NumberOfBytes);
+    ULONG pages = BytesToPages(NumberOfBytes ? NumberOfBytes : MmQueryAllocationSize(BaseAddress));
     FreeMappedPages((ULONG)BaseAddress, pages);
     ReleaseSystemPtes(BaseAddress, pages);
     return pages;

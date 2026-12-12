@@ -843,17 +843,18 @@ static NTSTATUS NTAPI HDDFSFsdDirectoryControl(PDEVICE_OBJECT DeviceObject, PIRP
     HDDFSAcquireVolume(v);
     bool first = !ccb->HaveMask;
     POBJECT_STRING mask = s->Parameters.QueryDirectory.FileName;
+    if (first) { // the handle's template, kept from its first query (spec/stock/04b §2)
+        ULONG length;
+        NTSTATUS taken = TakeNamePattern(mask, ccb->Mask, sizeof(ccb->Mask), &length);
+        if (!NT_SUCCESS(taken)) {
+            HDDFSReleaseVolume(v);
+            return HDDFSComplete(Irp, taken);
+        }
+        ccb->MaskLength = (decltype(ccb->MaskLength))length;
+        ccb->HaveMask = TRUE;
+    }
     if (first || (s->Flags & SL_RESTART_SCAN)) {
         ccb->NextIndex = 0;
-        if ((mask && mask->Length) || first) {
-            ccb->HaveMask = TRUE;
-            ccb->MaskLength = 1;
-            ccb->Mask[0] = '*';
-            if (mask && mask->Length && mask->Length <= HDDFS_MAX_NAME + 2) {
-                ccb->MaskLength = mask->Length;
-                memcpy(ccb->Mask, mask->Buffer, mask->Length);
-            }
-        }
         first = true;
     }
     auto out = (PUCHAR)Irp->UserBuffer;
@@ -869,7 +870,7 @@ static NTSTATUS NTAPI HDDFSFsdDirectoryControl(PDEVICE_OBJECT DeviceObject, PIRP
             status = st;
             break;
         }
-        if (!HDDFSWildcardMatch(ccb->Mask, ccb->MaskLength, e->FileName, e->FileNameLength)) {
+        if (ccb->MaskLength && !MatchNamePattern(ccb->Mask, ccb->MaskLength, e->FileName, e->FileNameLength)) {
             ccb->NextIndex++;
             continue;
         }

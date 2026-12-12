@@ -424,6 +424,54 @@ TEST(Mutant, AbandonedMutantReportsItToTheNextOwner) {
     KeReleaseMutant(&m, 0, FALSE, FALSE);
 }
 
+// A thread that ends hands the mutants it owns on as abandoned: the next owner's wait returns STATUS_ABANDONED. They are not kept by a thread that is gone,
+// with every waiter blocked for ever and the mutant still linked into the freed thread's list.
+TEST(Mutant, AThreadThatEndsAbandonsTheMutantsItOwns) {
+    KMUTANT once, twice;
+    KeInitializeMutant(&once, FALSE);
+    KeInitializeMutant(&twice, FALSE);
+    PKTHREAD t = Spawn([&] {
+        KeWaitForSingleObject(&once, Executive, KernelMode, FALSE, nullptr);
+        KeWaitForSingleObject(&twice, Executive, KernelMode, FALSE, nullptr);
+        KeWaitForSingleObject(&twice, Executive, KernelMode, FALSE, nullptr); // owned twice over
+    });
+    Join(t);
+    EXPECT_EQ(once.OwnerThread, nullptr);
+    EXPECT_EQ(twice.OwnerThread, nullptr);
+    LARGE_INTEGER zero;
+    zero.QuadPart = 0;
+    EXPECT_EQ(KeWaitForSingleObject(&once, Executive, KernelMode, FALSE, &zero), STATUS_ABANDONED);
+    EXPECT_EQ(KeWaitForSingleObject(&twice, Executive, KernelMode, FALSE, &zero), STATUS_ABANDONED);
+    KeReleaseMutant(&once, 0, FALSE, FALSE);
+    KeReleaseMutant(&twice, 0, FALSE, FALSE);
+}
+
+TEST(Mutant, AWaiterGetsTheMutantOfAThreadThatEnds) {
+    KMUTANT m;
+    KeInitializeMutant(&m, FALSE);
+    KEVENT owned, release;
+    KeInitializeEvent(&owned, NotificationEvent, FALSE);
+    KeInitializeEvent(&release, NotificationEvent, FALSE);
+    PKTHREAD owner = Spawn([&] {
+        KeWaitForSingleObject(&m, Executive, KernelMode, FALSE, nullptr);
+        KeSetEvent(&owned, 0, FALSE);
+        KeWaitForSingleObject(&release, Executive, KernelMode, FALSE, nullptr);
+    });
+    KeWaitForSingleObject(&owned, Executive, KernelMode, FALSE, nullptr);
+    std::atomic<NTSTATUS> got{-1};
+    PKTHREAD waiter = Spawn([&] {
+        LARGE_INTEGER limit = RelativeMs(200);
+        got = KeWaitForSingleObject(&m, Executive, KernelMode, FALSE, &limit);
+        if (got == STATUS_ABANDONED)
+            KeReleaseMutant(&m, 0, FALSE, FALSE);
+    });
+    SleepMs(2);
+    KeSetEvent(&release, 0, FALSE); // the owner ends without releasing
+    Join(owner);
+    Join(waiter);
+    EXPECT_EQ(got, STATUS_ABANDONED);
+}
+
 TEST(Thread, WaitingOnAThreadWaitsForItsEnd) {
     std::atomic<int> state{0};
     PKTHREAD t = Spawn([&] {
@@ -521,6 +569,36 @@ TEST(Apc, AlertableUserWaitRunsUserApcs) {
     Join(t);
     EXPECT_EQ(result, STATUS_USER_APC);
     EXPECT_EQ(ApcLog, (std::vector<std::string>{"kernel:u@0", "normal:u@0"}));
+}
+
+namespace {
+std::atomic<int> ApcRundowns;
+void NTAPI CountApcRundown(PKAPC) {
+    ApcRundowns++;
+}
+} // namespace
+
+// Once a thread has ended it takes no APC, and the user-mode APCs it never got to are run down (their rundown routine called) instead of staying linked
+// into the thread object.
+TEST(Apc, AThreadThatEndedTakesNoApcAndRunsDownItsUserApcs) {
+    KEVENT go;
+    KeInitializeEvent(&go, NotificationEvent, FALSE);
+    PKTHREAD t = Spawn([&] { KeWaitForSingleObject(&go, Executive, KernelMode, FALSE, nullptr); }); // not alertable: user APCs stay queued
+    SleepMs(1);
+    ApcRundowns = 0;
+    ApcLog.clear();
+    KAPC queued;
+    KeInitializeApc(&queued, t, ApcKernel, CountApcRundown, ApcNormal, UserMode, (PVOID) "u");
+    EXPECT_TRUE(KeInsertQueueApc(&queued, nullptr, nullptr, 0));
+    KeSetEvent(&go, 0, FALSE);
+    KeWaitForSingleObject(t, Executive, KernelMode, FALSE, nullptr);
+    EXPECT_EQ(ApcRundowns, 1);
+    EXPECT_FALSE(queued.Inserted);
+    EXPECT_TRUE(ApcLog.empty()) << "a run-down APC's routines are not called";
+    KAPC late;
+    KeInitializeApc(&late, t, ApcKernel, nullptr, ApcNormal, UserMode, (PVOID) "late");
+    EXPECT_FALSE(KeInsertQueueApc(&late, nullptr, nullptr, 0));
+    Join(t);
 }
 
 TEST(Apc, AlertEndsAnAlertableWait) {

@@ -386,6 +386,44 @@ TEST(ExObjects, SignalAndWaitAndYield) {
     NtClose(b);
 }
 
+// A signal that cannot be made is a status for the caller, never a halt, and then nothing is waited for.
+TEST(ExObjects, SignalAndWaitWithASignalThatFailsReturnsItsStatus) {
+    constexpr NTSTATUS LIMIT_EXCEEDED = (NTSTATUS)0xC0000047, NOT_OWNED = (NTSTATUS)0xC0000046;
+    HANDLE full, taken, e;
+    ASSERT_EQ(NtCreateSemaphore(&full, nullptr, 2, 2), STATUS_SUCCESS); // at its maximum
+    ASSERT_EQ(NtCreateMutant(&taken, nullptr, FALSE), STATUS_SUCCESS);
+    ASSERT_EQ(NtCreateEvent(&e, nullptr, SynchronizationEvent, TRUE), STATUS_SUCCESS); // signalled: a wait would take it
+    EXPECT_EQ(NtSignalAndWaitForSingleObjectEx(full, e, KernelMode, FALSE, nullptr), LIMIT_EXCEEDED);
+    SEMAPHORE_BASIC_INFORMATION si;
+    NtQuerySemaphore(full, &si);
+    EXPECT_EQ(si.CurrentCount, 2);
+    LONG previous = -1;
+    EXPECT_EQ(NtReleaseSemaphore(full, 1, &previous), LIMIT_EXCEEDED);
+    // A mutant another thread owns.
+    PVOID mutant;
+    ASSERT_EQ(ObReferenceObjectByHandle(taken, &ExMutantObjectType, &mutant), STATUS_SUCCESS);
+    KEVENT owned, release;
+    KeInitializeEvent(&owned, NotificationEvent, FALSE);
+    KeInitializeEvent(&release, NotificationEvent, FALSE);
+    PKTHREAD owner = Spawn([&] {
+        KeWaitForSingleObject(mutant, Executive, KernelMode, FALSE, nullptr);
+        KeSetEvent(&owned, 0, FALSE);
+        KeWaitForSingleObject(&release, Executive, KernelMode, FALSE, nullptr);
+        KeReleaseMutant((PKMUTANT)mutant, 0, FALSE, FALSE);
+    });
+    KeWaitForSingleObject(&owned, Executive, KernelMode, FALSE, nullptr);
+    EXPECT_EQ(NtSignalAndWaitForSingleObjectEx(taken, e, KernelMode, FALSE, nullptr), NOT_OWNED);
+    EXPECT_EQ(NtReleaseMutant(taken, &previous), NOT_OWNED);
+    EVENT_BASIC_INFORMATION ei;
+    NtQueryEvent(e, &ei);
+    EXPECT_EQ(ei.EventState, 1) << "no wait happened";
+    KeSetEvent(&release, 0, FALSE);
+    Join(owner);
+    ObfDereferenceObject(mutant);
+    for (HANDLE h : {full, taken, e})
+        NtClose(h);
+}
+
 TEST(ExObjects, YieldGivesTheCpuEvenToALowerPriorityThread) {
     // A thread spinning on NtYieldExecution (SwitchToThread) while a lower-priority thread does the work must let it run (a zero-length delay would not: it
     // only yields to equal or higher priorities).

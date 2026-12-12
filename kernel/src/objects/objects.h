@@ -116,6 +116,8 @@ inline OBJECT_STRING ObjectName(const char *Text) {
     return {length, (USHORT)(length + 1), (PCHAR)Text};
 }
 POBJECT_DIRECTORY CreateDirectory(const char *Path); // a permanent object directory (\Device, \Device\Virtual0), or null; object_manager.cpp
+// A thread ends: the timers whose APC routine belongs to it are cancelled, their APCs taken off its queue (handle_objects.cpp).
+void RundownThreadTimers(PKTHREAD Thread);
 // Waitable dispatcher header for an object (applies the type's DefaultObject rule).
 PVOID GetWaitableObject(PVOID Object);
 

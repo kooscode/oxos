@@ -233,6 +233,39 @@ TEST_F(Mm, SystemMemoryIsMappedInTheSystemPteRange) {
     EXPECT_EQ(MmAllocateSystemMemory(4096, PAGE_EXECUTE_READWRITE), nullptr) << "unsupported protection";
 }
 
+// A size of 0 frees the whole allocation, up to its end mark. It must never reach the system PTE list as a run of no pages: that overwrote the first page's
+// live PTE with a list link, and every later reservation above it failed.
+TEST_F(Mm, SystemMemoryFreedWithSizeZeroIsFreedWhole) {
+    auto p = (uint8_t *)MmAllocateSystemMemory(3 * 4096, PAGE_READWRITE);
+    auto above = (uint8_t *)MmAllocateSystemMemory(4096, PAGE_READWRITE); // a live neighbour above
+    ASSERT_NE(p, nullptr);
+    ASSERT_NE(above, nullptr);
+    above[0] = 0x5A;
+    ULONG damaged = memory::PteListDamaged, doubleFrees = memory::PteDoubleFrees;
+    EXPECT_EQ(MmFreeSystemMemory(p, 0), 3u);
+    EXPECT_FALSE(MmIsAddressValid(p));
+    EXPECT_FALSE(MmIsAddressValid(p + 2 * 4096));
+    EXPECT_TRUE(MmIsAddressValid(above));
+    EXPECT_EQ(above[0], 0x5A);
+    // The list is whole: a request too large for the freed run finds room past the neighbour, and the freed run is handed out again.
+    auto large = (uint8_t *)MmAllocateSystemMemory(8 * 4096, PAGE_READWRITE);
+    EXPECT_NE(large, nullptr);
+    auto again = (uint8_t *)MmAllocateSystemMemory(3 * 4096, PAGE_READWRITE);
+    EXPECT_EQ(again, p);
+    EXPECT_EQ(memory::PteListDamaged, damaged);
+    EXPECT_EQ(memory::PteDoubleFrees, doubleFrees);
+    MmFreeSystemMemory(again, 0);
+    MmFreeSystemMemory(large, 8 * 4096);
+    MmFreeSystemMemory(above, 4096);
+    EXPECT_EQ(memory::AvailablePages, available0);
+    // Releasing no PTEs changes nothing.
+    auto one = (uint8_t *)MmAllocateSystemMemory(4096, PAGE_READWRITE);
+    ULONG pte = Pte((ULONG)one);
+    memory::ReleaseSystemPtes(one, 0);
+    EXPECT_EQ(Pte((ULONG)one), pte);
+    MmFreeSystemMemory(one, 4096);
+}
+
 TEST_F(Mm, FreedSystemPtesAreReusedAndDoubleFreesRefused) {
     auto a = MmAllocateSystemMemory(4096, PAGE_READWRITE);
     MmFreeSystemMemory(a, 4096);
@@ -355,6 +388,35 @@ NTSTATUS Free(ULONG base, ULONG size, ULONG type) {
     return NtFreeVirtualMemory(&b, &s, type);
 }
 } // namespace
+
+// As a stock kernel answered (tests/conformance_title, mm.virtual.decommit_zero_size): a size of 0 is no "whole region" for MEM_DECOMMIT, only the pages
+// that [base, base + 0) touches: none from a page's start, that one page from inside it.
+TEST_F(Vm, DecommitWithSizeZeroTakesOnlyThePageItsAddressIsInside) {
+    ULONG base = 0x00480000;
+    ASSERT_EQ(Allocate(&base, 0x4000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE), STATUS_SUCCESS);
+    auto state = [](ULONG address) {
+        MEMORY_BASIC_INFORMATION mbi = {};
+        EXPECT_EQ(NtQueryVirtualMemory((PVOID)address, &mbi), STATUS_SUCCESS);
+        return mbi.State;
+    };
+    PVOID b = (PVOID)base;
+    SIZE_T size = 0;
+    EXPECT_EQ(NtFreeVirtualMemory(&b, &size, MEM_DECOMMIT), STATUS_SUCCESS);
+    EXPECT_EQ(size, 0u);
+    EXPECT_EQ(b, (PVOID)base);
+    EXPECT_EQ(state(base), (ULONG)MEM_COMMIT) << "from the region's base: nothing decommitted";
+    EXPECT_EQ(state(base + 0x2000), (ULONG)MEM_COMMIT);
+
+    b = (PVOID)(base + 0x1234);
+    size = 0;
+    EXPECT_EQ(NtFreeVirtualMemory(&b, &size, MEM_DECOMMIT), STATUS_SUCCESS);
+    EXPECT_EQ(size, 0x1000u);
+    EXPECT_EQ(b, (PVOID)(base + 0x1000));
+    EXPECT_EQ(state(base), (ULONG)MEM_COMMIT);
+    EXPECT_EQ(state(base + 0x1000), (ULONG)MEM_RESERVE) << "from inside a page: that page";
+    EXPECT_EQ(state(base + 0x2000), (ULONG)MEM_COMMIT);
+    EXPECT_EQ(Free(base, 0, MEM_RELEASE), STATUS_SUCCESS);
+}
 
 TEST_F(Vm, ReserveCommitUseDecommitRelease) {
     ULONG base = 0x00400000;

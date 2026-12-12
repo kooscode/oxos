@@ -544,6 +544,8 @@ PVOID ReserveSystemPtes(ULONG count) {
 }
 
 void ReleaseSystemPtes(PVOID va, ULONG count) {
+    if (!count) // a run of no PTEs would be linked into the list over a live PTE
+        return;
     KIRQL old = KeRaiseIrqlToDpcLevel();
     ULONG *first = PteAddress((ULONG)va);
     for (ULONG i = 0; i < count; i++)

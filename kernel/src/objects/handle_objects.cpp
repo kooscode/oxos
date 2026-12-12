@@ -2,6 +2,7 @@
 #include <objects/objects.h>
 #include <runtime/runtime.h>
 #include <core/core.h>
+#include <core/scheduler.h>
 
 namespace xk::objects {
 
@@ -9,12 +10,19 @@ constexpr NTSTATUS STATUS_INVALID_PARAMETER = (NTSTATUS)0xC000000D, STATUS_MUTAN
                    STATUS_SEMAPHORE_LIMIT_EXCEEDED = (NTSTATUS)0xC0000047;
 constexpr LONG EVENT_INCREMENT = 1, MUTANT_INCREMENT = 1, SEMAPHORE_INCREMENT = 1;
 
+// A timer object. Set with an APC routine (NtSetTimerEx) it is associated with the thread that set it (TimerApc.Thread) until it is cancelled, set again,
+// delivered (a timer without a period) or that thread ends. The association holds a reference to the object, and so does its APC while it is queued, so
+// closing the handle frees nothing a queue still points at.
 struct ETIMER {
     KTIMER KeTimer;
     KAPC TimerApc;
     KDPC TimerDpc;
+    ETIMER *NextAssociated; // the next timer of AssociatedTimers, while ApcAssociated
     BOOLEAN ApcAssociated;
 };
+
+// The timers that are associated with a thread, linked through NextAssociated; changed at DISPATCH_LEVEL.
+static ETIMER *AssociatedTimers;
 
 static void NTAPI DeleteMutant(PVOID Object) {
     auto m = (PKMUTANT)Object;
@@ -114,9 +122,9 @@ XBAPI NTSTATUS NTAPI NtCreateMutant(PHANDLE MutantHandle, POBJECT_ATTRIBUTES Obj
 XBAPI NTSTATUS NTAPI NtReleaseMutant(HANDLE MutantHandle, PLONG PreviousCount) {
     return WithReferencedObject(MutantHandle, &ExMutantObjectType, [&](PVOID o) {
                                 auto m = (PKMUTANT)o;
-        if (m->OwnerThread != KeGetCurrentThread())
+        LONG prev;
+        if (!core::ReleaseMutant(m, MUTANT_INCREMENT, FALSE, FALSE, &prev))
             return STATUS_MUTANT_NOT_OWNED;
-        LONG prev = KeReleaseMutant(m, MUTANT_INCREMENT, FALSE, FALSE);
         if (PreviousCount)
             *PreviousCount = prev;
         return STATUS_SUCCESS;
@@ -150,10 +158,9 @@ XBAPI NTSTATUS NTAPI NtReleaseSemaphore(HANDLE SemaphoreHandle, LONG ReleaseCoun
         return STATUS_INVALID_PARAMETER;
     return WithReferencedObject(SemaphoreHandle, &ExSemaphoreObjectType, [&](PVOID o) {
                                 auto s = (PKSEMAPHORE)o;
-        LONG cur = s->Header.SignalState;
-        if (cur + ReleaseCount > s->Limit || cur + ReleaseCount < cur)
+        LONG prev;
+        if (!core::ReleaseSemaphore(s, SEMAPHORE_INCREMENT, ReleaseCount, FALSE, &prev))
             return STATUS_SEMAPHORE_LIMIT_EXCEEDED;
-        LONG prev = KeReleaseSemaphore(s, SEMAPHORE_INCREMENT, ReleaseCount, FALSE);
         if (PreviousCount)
             *PreviousCount = prev;
         return STATUS_SUCCESS;
@@ -171,14 +178,60 @@ XBAPI NTSTATUS NTAPI NtQuerySemaphore(HANDLE SemaphoreHandle, SEMAPHORE_BASIC_IN
 
 // --- Timers (optional APC to the thread that set the timer)
 
-static void NTAPI TimerApcKernelRoutine(PKAPC, PKNORMAL_ROUTINE *, PVOID *, PVOID *, PVOID *) {
-    // Nothing at kernel level: the timer's APC routine runs as the APC's normal routine.
+// At DISPATCH_LEVEL: ends the timer's association with its thread: the timer and its DPC cancelled, its APC taken off the thread's queue. Returns the
+// references that go with it (the association's, and the queued APC's), which the caller drops once the IRQL is lowered; 0 when there was no association.
+static ULONG EndTimerAssociation(ETIMER *Timer) {
+    if (!Timer->ApcAssociated)
+        return 0;
+    KeCancelTimer(&Timer->KeTimer);
+    KeRemoveQueueDpc(&Timer->TimerDpc);
+    ETIMER **link = &AssociatedTimers;
+    while (*link != Timer)
+        link = &(*link)->NextAssociated;
+    *link = Timer->NextAssociated;
+    Timer->ApcAssociated = FALSE;
+    return core::RemoveQueueApc(&Timer->TimerApc) ? 2 : 1;
+}
+
+static void DropTimerReferences(ETIMER *Timer, ULONG Count) {
+    while (Count--)
+        ObfDereferenceObject(Timer);
+}
+
+// The APC's kernel routine, in the thread the APC was queued to, before the timer's own routine (the APC's normal routine). The queued APC's reference is
+// dropped here. An association that ended, or was made anew by another thread, since the APC left the queue: the routine is not called. A timer without a
+// period: this delivery ends the association.
+static void NTAPI TimerApcKernelRoutine(PKAPC Apc, PKNORMAL_ROUTINE *NormalRoutine, PVOID *, PVOID *, PVOID *) {
+    auto t = CONTAINING_RECORD(Apc, ETIMER, TimerApc);
+    ULONG references = 1;
+    KIRQL old = KeRaiseIrqlToDpcLevel();
+    if (!t->ApcAssociated || t->TimerApc.Thread != KeGetCurrentThread())
+        *NormalRoutine = nullptr;
+    else if (!t->KeTimer.Period)
+        references += EndTimerAssociation(t);
+    KfLowerIrql(old);
+    DropTimerReferences(t, references);
 }
 
 static void NTAPI TimerDpcRoutine(PKDPC, PVOID Context, PVOID SystemArgument1, PVOID SystemArgument2) {
     auto t = (ETIMER *)Context;
-    if (t->ApcAssociated)
-        KeInsertQueueApc(&t->TimerApc, SystemArgument1, SystemArgument2, 0);
+    if (t->ApcAssociated && KeInsertQueueApc(&t->TimerApc, SystemArgument1, SystemArgument2, 0))
+        ObfReferenceObject(t); // the queued APC's
+}
+
+// A thread ends (PsTerminateSystemThread): the timers associated with it are cancelled and their APCs taken off its queue.
+void RundownThreadTimers(PKTHREAD Thread) {
+    for (;;) {
+        KIRQL old = KeRaiseIrqlToDpcLevel();
+        ETIMER *timer = AssociatedTimers;
+        while (timer && timer->TimerApc.Thread != Thread)
+            timer = timer->NextAssociated;
+        ULONG references = timer ? EndTimerAssociation(timer) : 0;
+        KfLowerIrql(old);
+        if (!timer)
+            return;
+        DropTimerReferences(timer, references);
+    }
 }
 
 XBAPI NTSTATUS NTAPI NtCreateTimer(PHANDLE TimerHandle, POBJECT_ATTRIBUTES ObjectAttributes, TIMER_TYPE TimerType) {
@@ -203,16 +256,21 @@ XBAPI NTSTATUS NTAPI NtSetTimerEx(HANDLE TimerHandle, PLARGE_INTEGER DueTime, PT
                                 auto t = (ETIMER *)o;
         KIRQL old = KeRaiseIrqlToDpcLevel();
         BOOLEAN state = t->KeTimer.Header.SignalState != 0;
+        ULONG references = EndTimerAssociation(t); // an APC still queued from the last setting goes with it
         KeCancelTimer(&t->KeTimer);
         KeRemoveQueueDpc(&t->TimerDpc);
-        t->ApcAssociated = TimerApcRoutine != nullptr;
         if (TimerApcRoutine) {
             // Called as the APC's normal routine (three 32-bit arguments, stdcall); cast through void (*)() for clang 19+ (as in io_requests.cpp).
             KeInitializeApc(&t->TimerApc, KeGetCurrentThread(), TimerApcKernelRoutine, nullptr, (PKNORMAL_ROUTINE)(void (*)())TimerApcRoutine, ApcMode,
                             TimerContext);
+            t->NextAssociated = AssociatedTimers;
+            AssociatedTimers = t;
+            t->ApcAssociated = TRUE;
+            ObfReferenceObject(t); // the association's
         }
-        KeSetTimerEx(&t->KeTimer, *DueTime, Period, &t->TimerDpc);
+        KeSetTimerEx(&t->KeTimer, *DueTime, Period, TimerApcRoutine ? &t->TimerDpc : nullptr);
         KfLowerIrql(old);
+        DropTimerReferences(t, references);
         if (PreviousState)
             *PreviousState = state;
         return STATUS_SUCCESS;
@@ -222,8 +280,12 @@ XBAPI NTSTATUS NTAPI NtSetTimerEx(HANDLE TimerHandle, PLARGE_INTEGER DueTime, PT
 XBAPI NTSTATUS NTAPI NtCancelTimer(HANDLE TimerHandle, PBOOLEAN CurrentState) {
     return WithReferencedObject(TimerHandle, &ExTimerObjectType, [&](PVOID o) {
                                 auto t = (ETIMER *)o;
+        KIRQL old = KeRaiseIrqlToDpcLevel();
+        ULONG references = EndTimerAssociation(t); // its APC routine is not called any more, queued or not
         KeCancelTimer(&t->KeTimer);
         KeRemoveQueueDpc(&t->TimerDpc);
+        KfLowerIrql(old);
+        DropTimerReferences(t, references);
         if (CurrentState)
             *CurrentState = t->KeTimer.Header.SignalState != 0;
         return STATUS_SUCCESS;
@@ -292,16 +354,17 @@ XBAPI NTSTATUS NTAPI NtSignalAndWaitForSingleObjectEx(HANDLE SignalHandle, HANDL
         return status;
     }
     POBJECT_TYPE type = OBJECT_TO_OBJECT_HEADER(signal)->Type;
-    // Signal with Wait=TRUE so the wait starts atomically at DISPATCH_LEVEL.
-    if (type == &ExEventObjectType) {
+    // Signal with Wait=TRUE so the wait starts atomically at DISPATCH_LEVEL. A signal that cannot be made (a semaphore at its limit, a mutant the caller
+    // does not own) is the call's status, and nothing is waited for.
+    LONG previous;
+    if (type == &ExEventObjectType)
         KeSetEvent((PKEVENT)signal, EVENT_INCREMENT, TRUE);
-    } else if (type == &ExSemaphoreObjectType) {
-        KeReleaseSemaphore((PKSEMAPHORE)signal, SEMAPHORE_INCREMENT, 1, TRUE);
-    } else if (type == &ExMutantObjectType && ((PKMUTANT)signal)->OwnerThread == KeGetCurrentThread()) {
-        KeReleaseMutant((PKMUTANT)signal, MUTANT_INCREMENT, FALSE, TRUE);
-    } else {
+    else if (type == &ExSemaphoreObjectType)
+        status = core::ReleaseSemaphore((PKSEMAPHORE)signal, SEMAPHORE_INCREMENT, 1, TRUE, &previous) ? STATUS_SUCCESS : STATUS_SEMAPHORE_LIMIT_EXCEEDED;
+    else if (type == &ExMutantObjectType)
+        status = core::ReleaseMutant((PKMUTANT)signal, MUTANT_INCREMENT, FALSE, TRUE, &previous) ? STATUS_SUCCESS : STATUS_MUTANT_NOT_OWNED;
+    else
         status = STATUS_OBJECT_TYPE_MISMATCH;
-    }
     if (NT_SUCCESS(status))
         status = KeWaitForSingleObject(GetWaitableObject(wait), UserRequest, WaitMode, Alertable, Timeout);
     ObfDereferenceObject(wait);

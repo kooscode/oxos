@@ -96,6 +96,15 @@ TEST_F(HddfsFatx, CreateWriteClose) {
     ExpectFileHolds(E + "\\a.bin", data);
 }
 
+TEST_F(HddfsFatx, NamesMayHoldEveryByteFrom0x7FUp) {
+    // The stock kernels accept the bytes from 0x7F up in a FATX name (4627 refuses 40 of them by accident; user, 2026-12-10: accept all).
+    std::string name = E + "\\caf\xE9 \x7F\x80\xFF.txt";
+    std::vector<UCHAR> data = MakePatternData(100, 3);
+    MakeFile(name, data);
+    ExpectFileHolds(name, data);
+    EXPECT_EQ(DeleteFile(name), STATUS_SUCCESS);
+}
+
 TEST_F(HddfsFatx, NoRequestStaysCountedAsInProgress) {
     // The power-off sequence waits for this count to reach 0 (spec/oxos_internal/58 §3): every way out of a request must give its count back.
     MakeFile(E + "\\a.bin", MakePatternData(2 * Cluster + 1000, 1));

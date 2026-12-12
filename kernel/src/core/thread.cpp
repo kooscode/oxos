@@ -113,9 +113,12 @@ void ReapDeadThreads() {
     }
 }
 
-// A new thread's first code, at DISPATCH_LEVEL before it lowers it (arch/context_switch.S): the stacks of the threads that ended before it ran.
-extern "C" void KiReapDeadThreads() {
+// A new thread's first code, at DISPATCH_LEVEL before it lowers it (arch/context_switch.S): the stacks of the threads that ended before it ran. A thread
+// whose creation failed after it was made (PsCreateSystemThreadEx found no handle for it) ends here, before its routine is ever called (spec/stock/07).
+extern "C" void KiThreadStarting() {
     ReapDeadThreads();
+    if (KiPcr.PrcbData.CurrentThread->HasTerminated)
+        PsTerminateSystemThread((NTSTATUS)0xC0000017); // STATUS_NO_MEMORY
 }
 
 // Terminate the current thread: signal its object, wake joiners, switch away for good.

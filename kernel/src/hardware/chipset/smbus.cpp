@@ -48,13 +48,18 @@ static void AcquireSMBus() {
     }
     if (KeGetCurrentIrql() >= DISPATCH_LEVEL && !SMBusLock.Header.SignalState)
         SMBusRaisedWhileBusy = SMBusRaisedWhileBusy + 1;
-    if (KeGetCurrentIrql() < DISPATCH_LEVEL)
+    // Held inside a critical region (spec/stock/12 §1): a thread is not suspended in the middle of a transaction, with the bus locked for everyone else.
+    if (KeGetCurrentIrql() < DISPATCH_LEVEL) {
+        KeEnterCriticalRegion();
         KeWaitForSingleObject(&SMBusLock, Executive, KernelMode, FALSE, nullptr);
+    }
 }
 
 static void ReleaseSMBus() {
-    if (KeGetCurrentIrql() < DISPATCH_LEVEL)
+    if (KeGetCurrentIrql() < DISPATCH_LEVEL) {
         KeSetEvent(&SMBusLock, 0, FALSE);
+        KeLeaveCriticalRegion();
+    }
 }
 
 // Transfer size: 1 byte, or with the word flag 2 bytes, or 4 bytes for the 32-bit devices at 0xE0-0xE7 (the 1.6 video encoder; the 5838 kernel's rule,

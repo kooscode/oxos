@@ -7,7 +7,7 @@
 using namespace xk; // the kernel's subsystems as storage::, core::, ...
 
 volatile ULONG KiTestDvdDeviceOk, KiTestDvdBigSum, KiTestDvdBigLength, KiTestDvdReadOk, KiTestDvdDirOk, KiTestDvdErrorsOk, KiTestDvdRawOk, KiTestDvdSortKeyOk,
-    KiTestDvdDone;
+    KiTestDvdScatterOk, KiTestDvdDone;
 volatile char KiTestDvdDirNames[64];
 volatile NTSTATUS KiTestDvdStatus[8];
 
@@ -20,7 +20,8 @@ static NTSTATUS DvdOpen(HANDLE *h, PCSZ path, ACCESS_MASK access = GENERIC_READ,
 }
 
 // UDF disc (milestone 8, boot_test.py --udf with tests/mkudf.py): fragmented, embedded and 16-bit-name files.
-volatile ULONG KiTestUdfVolumeOk, KiTestUdfVobSum, KiTestUdfVobLength, KiTestUdfIfoSum, KiTestUdfSmallOk, KiTestUdfWideOk, KiTestUdfDirOk, KiTestUdfErrorsOk;
+volatile ULONG KiTestUdfVolumeOk, KiTestUdfVobSum, KiTestUdfVobLength, KiTestUdfIfoSum, KiTestUdfSmallOk, KiTestUdfWideOk, KiTestUdfDirOk, KiTestUdfErrorsOk,
+    KiTestUdfRelativeOk;
 volatile char KiTestUdfDirNames[64];
 
 static ULONG DvdReadAll(PCSZ path, PUCHAR buf, ULONG size, ULONG *got) {
@@ -84,6 +85,22 @@ static void UdfSuite(PUCHAR buf) {
     ok &= DvdOpen(&hx, "\\Device\\CdRom0\\VIDEO_TS", GENERIC_READ, FILE_OPEN, FILE_NON_DIRECTORY_FILE) == (NTSTATUS)0xC00000BA;
     ok &= DvdOpen(&hx, "\\Device\\CdRom0\\readme.txt\\", GENERIC_READ) == (NTSTATUS)0xC0000103;
     KiTestUdfErrorsOk = ok;
+    // A file opened relative to its folder's handle, several times over, each read and closed again.
+    bool opened = DvdOpen(&hd, "\\Device\\CdRom0\\VIDEO_TS", FILE_READ_DATA, FILE_OPEN, FILE_DIRECTORY_FILE) == 0;
+    ok = opened;
+    for (ULONG round = 0; ok && round < 4; round++) {
+        OBJECT_STRING name;
+        RtlInitAnsiString(&name, "small.txt");
+        OBJECT_ATTRIBUTES a = {hd, &name, OBJ_CASE_INSENSITIVE};
+        ok = NtCreateFile(&hx, GENERIC_READ | SYNCHRONIZE, &a, &iosb, nullptr, 0, FILE_SHARE_READ, FILE_OPEN, FILE_SYNCHRONOUS_IO_NONALERT) == 0;
+        if (ok) {
+            ok = NtReadFile(hx, nullptr, nullptr, nullptr, &iosb, buf, 100, nullptr) == 0 && iosb.Information == 9 && memcmp(buf, "hello udf", 9) == 0;
+            NtClose(hx);
+        }
+    }
+    if (opened)
+        NtClose(hd);
+    KiTestUdfRelativeOk = ok;
 }
 
 static void NTAPI DvdControllerThread(PVOID) {
@@ -159,6 +176,22 @@ static void NTAPI DvdControllerThread(PVOID) {
         ok &= DvdOpen(&h2, "\\Device\\CdRom0\\media\\Sub\\deep.txt") == 0;
         NtClose(h2);
         KiTestDvdReadOk = ok;
+        // A scatter read of a disc file: two pages filled in reverse order hold what a plain read of the same place does.
+        auto pages = (PUCHAR)MmAllocateContiguousMemory(4 * PAGE_SIZE);
+        bool scatter = pages && DvdOpen(&h2, "\\Device\\CdRom0\\media\\big.bin", GENERIC_READ, FILE_OPEN, FILE_NO_INTERMEDIATE_BUFFERING) == 0;
+        if (scatter) {
+            FILE_SEGMENT_ELEMENT segments[3] = {};
+            segments[0].Buffer = pages + PAGE_SIZE;
+            segments[1].Buffer = pages;
+            off.QuadPart = 0x800;
+            scatter = NtReadFileScatter(h2, nullptr, nullptr, nullptr, &iosb, segments, 2 * PAGE_SIZE, &off) == 0 && iosb.Information == 2 * PAGE_SIZE &&
+                      NtReadFile(h2, nullptr, nullptr, nullptr, &iosb, pages + 2 * PAGE_SIZE, 2 * PAGE_SIZE, &off) == 0 &&
+                      memcmp(pages + PAGE_SIZE, pages + 2 * PAGE_SIZE, PAGE_SIZE) == 0 && memcmp(pages, pages + 3 * PAGE_SIZE, PAGE_SIZE) == 0;
+            NtClose(h2);
+        }
+        if (pages)
+            MmFreeContiguousMemory(pages);
+        KiTestDvdScatterOk = scatter;
     }
 
     // Root enumeration in tree (sorted) order.

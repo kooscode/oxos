@@ -256,6 +256,66 @@ TEST(Ps, CreateSuspendResumeQueueApcAndStatistics) {
     EXPECT_NE(PsQueryStatistics(&bad), STATUS_SUCCESS);
 }
 
+// NtSuspendThread answers with a status where the thread cannot be suspended: a thread already suspended 127 times is not suspended once more
+// (STATUS_SUSPEND_COUNT_EXCEEDED), and a thread that has ended is not suspended at all (STATUS_THREAD_IS_TERMINATING, the previous count left alone). The
+// kernel does not stop for either.
+TEST(Ps, SuspendingAtTheLimitOrAfterTheEndIsAStatus) {
+    constexpr NTSTATUS SUSPEND_COUNT_EXCEEDED = (NTSTATUS)0xC000004A, THREAD_IS_TERMINATING = (NTSTATUS)0xC000004B;
+    HandleThreadStop = false;
+    HANDLE h = nullptr;
+    ASSERT_EQ(PsCreateSystemThread(&h, nullptr, (PVOID)HandleThread, nullptr, FALSE), STATUS_SUCCESS);
+    ULONG previous = 0;
+    for (ULONG i = 0; i < 127; i++) {
+        ASSERT_EQ(NtSuspendThread(h, &previous), STATUS_SUCCESS) << i;
+        ASSERT_EQ(previous, i);
+    }
+    previous = 0x5555;
+    EXPECT_EQ(NtSuspendThread(h, &previous), SUSPEND_COUNT_EXCEEDED);
+    for (ULONG i = 127; i > 0; i--) {
+        ASSERT_EQ(NtResumeThread(h, &previous), STATUS_SUCCESS);
+        ASSERT_EQ(previous, i);
+    }
+    HandleThreadStop = true;
+    PVOID thread;
+    ASSERT_EQ(ObReferenceObjectByHandle(h, nullptr, &thread), STATUS_SUCCESS);
+    KeWaitForSingleObject(thread, Executive, KernelMode, FALSE, nullptr);
+    previous = 0x5555;
+    EXPECT_EQ(NtSuspendThread(h, &previous), THREAD_IS_TERMINATING);
+    EXPECT_EQ(previous, 0x5555u);
+    EXPECT_EQ(NtResumeThread(h, &previous), STATUS_SUCCESS);
+    EXPECT_EQ(previous, 0u);
+    ObfDereferenceObject(thread);
+    NtClose(h);
+}
+
+namespace {
+std::atomic<int> FailedThreadRuns;
+void NTAPI FailedThreadRoutine(PVOID) {
+    FailedThreadRuns++;
+}
+void NTAPI FailedThreadSystemRoutine(PVOID routine, PVOID context) {
+    ((void(NTAPI *)(PVOID))routine)(context);
+    PsTerminateSystemThread(STATUS_SUCCESS);
+}
+} // namespace
+
+// A thread marked as ended before it first ran (what a creation that fails after the thread was made leaves) never calls its routine: it ends with
+// STATUS_NO_MEMORY.
+TEST(Ps, AThreadWhoseCreationFailedNeverRunsItsRoutine) {
+    HANDLE h = nullptr;
+    FailedThreadRuns = 0;
+    ASSERT_EQ(PsCreateSystemThreadEx(&h, 0, 0x3000, 0, nullptr, (PVOID)FailedThreadRoutine, nullptr, TRUE, FALSE, FailedThreadSystemRoutine), STATUS_SUCCESS);
+    ETHREAD *t;
+    ASSERT_EQ(ObReferenceObjectByHandle(h, &PsThreadObjectType, (PVOID *)&t), STATUS_SUCCESS);
+    t->Tcb.HasTerminated = TRUE;
+    NtResumeThread(h, nullptr);
+    KeWaitForSingleObject(t, Executive, KernelMode, FALSE, nullptr);
+    EXPECT_EQ(FailedThreadRuns, 0);
+    EXPECT_EQ(t->ExitStatus, (NTSTATUS)0xC0000017);
+    ObfDereferenceObject(t);
+    NtClose(h);
+}
+
 TEST(Ps, ASystemRoutineThatReturnsIsABugCheck) {
     EXPECT_BUGCHECK(0x0E, KiThreadReturned());
 }

@@ -7,7 +7,10 @@ The algorithms are the published SHA-1, HMAC, RC4, RSA and DES (FIPS 46-3). **St
 ## Crypto vector
 - The 16 exported Xc functions go through a function table (SHAInit, SHAUpdate, SHAFinal, RC4Key, RC4Crypt, HMAC, PKEncPublic, PKDecPrivate, PKGetKeyLen,
   VerifyPKCS1Signature, ModExp, DESKeyParity, KeyTable, BlockCrypt, BlockCryptCBC, CryptService).
-- `XcUpdateCrypto(vector, romHash)` replaces every non-NULL entry. The reference copies a 64-byte table out to romHash; ours returns zeros.
+- `XcUpdateCrypto(vector, out)` (0x8002F84C): each non-null entry of `vector` (16 pointers in the exports' order, read without a null test of the table)
+  replaces its slot of the live vector (0x80036270, in `.data`: a quick reboot starts every title with the defaults again). Then `out`, when not null,
+  receives the constant default table (0x80012818, the kernel's own 16 routines, 64 bytes): always that one, never the live vector, so a caller that
+  chains to what it replaced reaches the kernel's own routines. It is not a ROM hash.
 - XcCryptService returns 0.
 
 ## Public key (BSAFE key blobs)

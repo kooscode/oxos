@@ -393,10 +393,12 @@ static ULONG NTAPI CryptService(ULONG, PVOID) {
 
 // --- The crypto vector: exported Xc* functions call through it; XcUpdateCrypto replaces entries.
 
-static CRYPTO_VECTOR CryptoVector = {InitSHA,      UpdateSHA,            FinishSHA,     InitRC4Key,
-                                     CryptRC4,     ComputeHMAC,          PKEncPublic,   PKDecPrivate,
-                                     PKGetKeyLen,  VerifyPKCS1Signature, ModExp,        DESKeyParity,
-                                     KeyTable,     BlockCrypt,           BlockCryptCBC, CryptService};
+// The kernel's own 16 routines, in the exports' order: what the vector starts as, and what XcUpdateCrypto hands back.
+static const CRYPTO_VECTOR DEFAULT_CRYPTO_VECTOR = {InitSHA,      UpdateSHA,            FinishSHA,     InitRC4Key,
+                                                    CryptRC4,     ComputeHMAC,          PKEncPublic,   PKDecPrivate,
+                                                    PKGetKeyLen,  VerifyPKCS1Signature, ModExp,        DESKeyParity,
+                                                    KeyTable,     BlockCrypt,           BlockCryptCBC, CryptService};
+static CRYPTO_VECTOR CryptoVector = DEFAULT_CRYPTO_VECTOR; // the live vector: the exports call through it
 
 XBAPI void NTAPI XcSHAInit(PUCHAR c) {
     CryptoVector.SHAInit(c);
@@ -462,7 +464,8 @@ XBAPI ULONG NTAPI XcCryptService(ULONG op, PVOID args) {
     return CryptoVector.CryptService(op, args);
 }
 
-// Replace the non-NULL entries; the reference also returns a 64-byte "ROM hash" (not reproduced: zeros).
+// The non-null entries of the caller's table replace the live vector's. Its second argument, when given, then receives the kernel's own 16 routines
+// (never the live vector): what a caller chains to from its replacements (spec/stock/15 "Crypto vector"). It used to get 64 zero bytes.
 XBAPI void NTAPI XcUpdateCrypto(CRYPTO_VECTOR *pNewVector, PUCHAR pROMHash) {
     auto dst = (PVOID *)&CryptoVector;
     auto src = (PVOID *)pNewVector;
@@ -471,7 +474,7 @@ XBAPI void NTAPI XcUpdateCrypto(CRYPTO_VECTOR *pNewVector, PUCHAR pROMHash) {
             dst[i] = src[i];
     }
     if (pROMHash)
-        memset(pROMHash, 0, 64);
+        memcpy(pROMHash, &DEFAULT_CRYPTO_VECTOR, sizeof(DEFAULT_CRYPTO_VECTOR));
 }
 
 } // namespace xk::crypto

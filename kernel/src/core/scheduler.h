@@ -36,9 +36,15 @@ void ReapDeadThreads();
 // --- Waits, APCs, queues and timers (wait.cpp, async_calls.cpp, queue.cpp, timer.cpp)
 
 void WaitTest(DISPATCHER_HEADER *Object, LONG Increment);
+// The releases behind KeReleaseSemaphore / KeReleaseMutant, which report a release that cannot be made instead of stopping the kernel (wait.cpp).
+bool ReleaseSemaphore(PKSEMAPHORE Semaphore, LONG Increment, LONG Adjustment, BOOLEAN Wait, LONG *Previous);
+bool ReleaseMutant(PKMUTANT Mutant, LONG Increment, BOOLEAN Abandoned, BOOLEAN Wait, LONG *Previous);
 void UnwaitThread(PKTHREAD Thread, LONG WaitStatus, LONG Increment);
 extern LIST_ENTRY WaitInListHead;
 bool InsertQueueApc(PKAPC Apc, LONG Increment);
+bool RemoveQueueApc(PKAPC Apc);
+void RundownThread(); // the current thread is ending: its mutants, its APC queues (async_calls.cpp)
+bool SuspendOnce(PKTHREAD Thread, ULONG *Previous); // false at the suspend count's limit (async_calls.cpp)
 void DeliverApc();
 void ExecuteUserApcs();
 void NTAPI SuspendNop(PKAPC, PKNORMAL_ROUTINE *, PVOID *, PVOID *, PVOID *); // the suspension APC (async_calls.cpp)

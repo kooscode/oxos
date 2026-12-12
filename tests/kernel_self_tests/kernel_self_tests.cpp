@@ -471,8 +471,16 @@ static void NTAPI MmControllerThread(PVOID) {
         s[i] = ~i;
     for (ULONG i = 0; ok && i < 0x5000 / 4; i++)
         ok = s[i] == ~i;
-    MmFreeSystemMemory(s, 0x5000);
-    KiTestMmSystemOk = ok && !MmIsAddressValid(s);
+    // Freed with no size: the whole allocation, and the system PTE list stays usable (two more allocations succeed).
+    ok = ok && MmFreeSystemMemory(s, 0) == 5 && !MmIsAddressValid(s);
+    auto larger = (ULONG *)MmAllocateSystemMemory(0x9000, PAGE_READWRITE);
+    auto again = (ULONG *)MmAllocateSystemMemory(0x5000, PAGE_READWRITE);
+    ok = ok && larger && again;
+    if (again)
+        MmFreeSystemMemory(again, 0x5000);
+    if (larger)
+        MmFreeSystemMemory(larger, 0x9000);
+    KiTestMmSystemOk = ok;
 
     XK_SERIAL("mm test 4: I/O space: alias a contiguous page throu\n");
     // I/O space: alias a contiguous page through system PTEs; MMIO pass-through.

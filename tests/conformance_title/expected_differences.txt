@@ -10,12 +10,11 @@ io.create.sharing: FILE_OVERWRITE and FILE_SUPERSEDE of a file open through anot
 io.delete_file: stock opens a file whose delete is pending, and NtDeleteFile on a folder (full or empty) returns success and deletes nothing; OXOS returns DELETE_PENDING, DIRECTORY_NOT_EMPTY for the full folder, and deletes the empty one
 io.device_paths: a path that starts with two separators is OBJECT_PATH_NOT_FOUND on stock, OBJECT_NAME_INVALID on OXOS
 io.directory.enumeration: told of a buffer of 8 or 0 bytes stock returns success and a 73-byte entry, OXOS BUFFER_TOO_SMALL; with room for one character of the name Information is 0x40 on stock, 0x41 on OXOS
-io.directory.patterns: `*.*` and `*.*.*` list every name on stock, on OXOS only names with one dot or more (`*.*`) or two (`*.*.*`); `*.` lists the names without a dot on stock, is NO_SUCH_FILE on OXOS; `a*c`, `*a*` and `*x` are INVALID_PARAMETER on stock, and list the names they match on OXOS
 io.directory.record: a 5-byte file's entry has AllocationSize 5 and attributes 0x80 on stock, 0x4000 and 0x20 on OXOS; a folder's FileIndex is 0 on stock, 4 on OXOS
 io.disc_file.answers: a disc file's attributes are 1 on stock, 0x80 on OXOS; opens that would write and NtDeleteFile are ACCESS_DENIED on stock (FILE_OPEN_IF of a missing name: OBJECT_NAME_NOT_FOUND), MEDIA_WRITE_PROTECTED on OXOS; attribute information in 16 bytes succeeds on stock, is INFO_LENGTH_MISMATCH on OXOS; its flags are 0 on stock, 0x80000 on OXOS; the folder lists in the disc's own order on stock, by name on OXOS
 io.flush: NtFlushBuffersFile on a handle opened for reading, a folder's and the volume's succeeds on stock, and a disc file's is INVALID_DEVICE_REQUEST; all four are ACCESS_DENIED on OXOS, which leaves the status block unwritten
 io.names.forms: the name `a+b,c;d=e` is OBJECT_NAME_INVALID on stock, accepted on OXOS
-io.names.one_byte: of the 254 one-byte names stock accepts 170 (88 of the bytes 0x80-0xFF, and 0x7F), OXOS 85 (none from 0x7F up, and `+ , ; =`, which stock refuses)
+io.names.one_byte: of the 254 one-byte names stock accepts 170 (88 of the bytes 0x80-0xFF, and 0x7F), OXOS more: every byte from 0x7F up (the 40 that 4627 refuses too; the later stock kernels take them), and `+ , ; =`, which stock refuses
 io.query_information.classes: the classes basic (4), standard (5), extended attributes (7), name (9) and all (18) are INVALID_PARAMETER on stock, answered on OXOS
 io.rename: a rename to the same name in other letter case and one onto a read-only file with replace are OBJECT_NAME_COLLISION on stock, done on OXOS; onto an open file is ACCESS_DENIED on stock, OBJECT_NAME_COLLISION on OXOS; a folder into itself ACCESS_DENIED on stock, INVALID_PARAMETER on OXOS; an empty name INVALID_PARAMETER on stock, OBJECT_NAME_INVALID on OXOS
 io.scatter_gather.refusals: NtReadFileScatter and NtWriteFileGather on a handle opened for buffered I/O are INVALID_PARAMETER on stock, success on OXOS
@@ -28,8 +27,6 @@ ke.delay.granularity: KeDelayExecutionThread for 1, 2 and 10 ms takes 2, 3 and 1
 ke.float_state.save_and_restore: after KeSaveFloatingPointState the x87 control word reads 0x027F on stock, 0x037F on OXOS
 ke.is_executing_dpc: at thread level KeIsExecutingDpc returns 0 in all 32 bits on stock; on OXOS it sets the low 8 bits and leaves the rest of EAX as it was
 ke.priority.base_and_priority: after KeSetBasePriorityThread with 16 and -16 the query returns 16 and -16 on stock, 7 and -7 on OXOS; the earlier value the next set returns is the one the query gave on stock, 8 or -8 on OXOS
-ke.suspend.count_limit: the 128th NtSuspendThread of a thread returns SUSPEND_COUNT_EXCEEDED on stock; OXOS halts with bug check 0x1E (0xC000004A), so the check is in skip_oxos.txt
-ke.thread.ended: NtSuspendThread on a thread that has ended is THREAD_IS_TERMINATING on stock, success on OXOS
 ke.timer.periodic: a timer with a period of 16 ms and of 3 ms fires every 17 and 4 clock ticks on stock, every 16 and 3 on OXOS
 ke.wait.timeout_granularity: a wait with a timeout of 1 ms and of 5 ms (relative, or as a system time) takes 2 and 6 clock ticks on stock, 1 and 5 on OXOS
 ke.yield: a thread making waits that never block gives way to a ready thread of its priority after 3 of them on stock, not within 256 on OXOS
@@ -38,7 +35,6 @@ mm.contiguous.old_video_flag: MmAllocateContiguousMemoryEx with protect flag 0x8
 mm.contiguous.range_and_alignment: 3 and 19 pages below 0x01FF6000 aligned to 64 KB are placed at 0x01FE0000 and 0x01FD0000 on stock, 0x01FF0000 and 0x01FE0000 on OXOS
 mm.map_io_space: MmMapIoSpace of 0xFF800000 returns that address on both; MmIsAddressValid of it is true on stock, false on OXOS
 mm.virtual.allocate_statuses: type bit 0x400000 is INVALID_PARAMETER, and PAGE_WRITECOPY, PAGE_EXECUTE_WRITECOPY and PAGE_NOACCESS | PAGE_GUARD are INVALID_PAGE_PROTECTION on stock, all accepted on OXOS; ZeroBits 1 with a fixed address is accepted on stock, INVALID_PARAMETER on OXOS
-mm.virtual.decommit_zero_size: MEM_DECOMMIT with a size of 0 decommits nothing on stock (from an address inside a page: that page) and the whole region on OXOS
 mm.virtual.placement: after a region is released stock places the next regions above the ones still reserved, OXOS in the gap it left
 mm.virtual.protect: over pages of two protections NtProtectVirtualMemory returns as the old one that of the page that changes (2) on stock, the first page's (4) on OXOS; a size of 0 is INVALID_PARAMETER on stock, success on OXOS
 mm.virtual.protections_reported: PAGE_GUARD is reported by NtQueryVirtualMemory and MmQueryAddressProtect on stock (0x104, 0x102), not on OXOS (4, 2)
@@ -69,4 +65,3 @@ rtl.string_conversions: into too little room stock sets Length 8 (to wide) or on
 rtl.unicode_integers: RtlUnicodeStringToInteger of an empty string gives 1 on stock, 0 on OXOS; RtlIntegerToUnicodeString into too little room sets Length 8 on stock, 0 on OXOS
 xbox.kernel_version: XboxKrnlVersion is 1.0.4627.1 on stock; OXOS reports a build number of its own (9000 in a development build) and 0 after it
 xc.hmac.long_key: with a key longer than 64 bytes XcHMAC uses the key's first 64 bytes on stock, the key's SHA-1 on OXOS
-xc.update_crypto.output: XcUpdateCrypto writes 16 addresses in the kernel to its second argument on stock, 16 zeros on OXOS

@@ -436,6 +436,7 @@ void NTAPI CloseFileObject(PVOID Object, ULONG SystemHandleCount);
 void NTAPI DeleteFileObject(PVOID Object);
 void NTAPI DeleteIoCompletion(PVOID Object);
 void QueueThreadIrp(PIRP Irp);
+void WaitForThreadRequests(); // an ending thread waits for the requests it started (io_requests.cpp)
 void LockUserBuffer(PIRP Irp, ULONG Length);
 void CompleteRequestInline(PIRP Irp, PFILE_OBJECT FileObject);
 // The parse routines of the device and file object types (io/file.cpp); the IDE disk driver's devices use the first.

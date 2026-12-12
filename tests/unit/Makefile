@@ -36,10 +36,11 @@ KERNEL_SOURCES := \
     src/objects/object_manager.cpp src/objects/handle_objects.cpp \
     src/runtime/c_library.cpp src/runtime/c_library_extensions.cpp src/runtime/memory.cpp src/runtime/runtime.cpp src/runtime/sprintf.cpp \
     src/runtime/status.cpp src/runtime/string.cpp src/runtime/sync.cpp src/runtime/time.cpp \
-    src/hardware/chipset/interrupts_timers.cpp src/hardware/chipset/port_io.cpp src/user_interface/error_screen_text.cpp \
+    src/hardware/chipset/interrupts_timers.cpp src/hardware/chipset/port_io.cpp src/hardware/chipset/eeprom.cpp \
+    src/user_interface/error_screen_text.cpp src/crypto/crypto.cpp src/crypto/public_key.cpp \
     src/storage/disk_format.cpp modules/disk_formatter.cpp modules/format_exfat.cpp \
     src/io/device.cpp src/io/file.cpp src/io/io_requests.cpp \
-    src/filesystems/cache.cpp src/filesystems/mount.cpp src/filesystems/raw.cpp \
+    src/filesystems/cache.cpp src/filesystems/mount.cpp src/filesystems/raw.cpp src/filesystems/name_pattern.cpp \
     src/filesystems/hddfs/dispatch.cpp src/filesystems/hddfs/directory_exfat.cpp src/filesystems/hddfs/directory_fatx.cpp \
     src/filesystems/hddfs/open_files.cpp src/filesystems/hddfs/volume.cpp src/filesystems/hddfs/volume_exfat.cpp \
     src/filesystems/hddfs/volume_fatx.cpp \
@@ -56,7 +57,8 @@ KERNEL_FLAGS := -std=gnu++23 $(COMMON) $(DEFINES) -I$(KERNEL)/src $(KERNEL_OPT) 
                 -Wall -Wextra -Wno-unused-parameter -Wno-unknown-pragmas $(COVFLAGS) -I$(SHARED) $(SDK_INCLUDES) -DOXOS_KERNEL
 
 # The harness and the tests (host C++: exceptions, RTTI, the C++ library).
-TEST_SOURCES := host/hostcpu.cpp host/boot.cpp host/stubs.cpp host/checks.cpp host/fake_disk.cpp host/volume_check.cpp host/hddfs_test.cpp \
+TEST_SOURCES := host/hostcpu.cpp host/boot.cpp host/stubs.cpp host/checks.cpp host/fake_disk.cpp host/fake_eeprom.cpp host/volume_check.cpp \
+                host/hddfs_test.cpp \
                 $(sort $(wildcard test_*.cpp))
 TEST_FLAGS   := -std=gnu++23 $(COMMON) $(DEFINES) -DXK_KERNEL_DIR=\"$(abspath ../../kernel)\" -DGTEST_HAS_PTHREAD=1 -Ihost -I$(KERNEL)/src \
                 -I$(SHARED) $(SDK_INCLUDES) -DOXOS_KERNEL -isystem $(GTEST_SRC)/include -isystem $(GTEST_SRC)

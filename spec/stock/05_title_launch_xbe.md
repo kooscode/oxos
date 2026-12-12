@@ -115,10 +115,17 @@ Evidence: batch_decompile `ev_38839e94…` (thunk resolver 0x8002ecee, section l
   SizeOfRawData, SectionName, SectionReferenceCount, pointers to the head/tail shared-page USHORT counters, SHA-1 digest[20].
 - **Section load:**
   - commit VA..VA+VirtualSize and bump the head and tail page counters
-  - read the raw data and zero-fill the rest
-  - digest = SHA1(u32 SizeOfRawData ‖ data); a mismatch → 0xC0000190 and the section is unloaded
-  - ReferenceCount = 1. On a boot-time mismatch, retail titles reboot to the firmware.
+  - read the raw data and zero-fill the rest; a commit failure returns its status with the counters untouched; a short read is 0xC0000102
+  - digest = SHA1(u32 SizeOfRawData ‖ data); a mismatch → 0xC0000190
+  - a failed read or digest: the section is unloaded (below). At the image load the status goes back to the loader and the launch fails with it. At
+    run time (`XeLoadSection`) it never returns: the dashboard (title ID 0xFFFE0000) restarts through `HalReturnToFirmware(4)`, any other title halts
+    the processor. **Ours:** the status is returned to the title.
+  - ReferenceCount = 1.
 - **Section unload:** decrement both counters, and decommit the range minus any head/tail page still shared.
+- **`XeLoadSection` / `XeUnloadSection`** (0x8002EB0F, 0x8002EB7E) run whole under one critical section (0x80036240, statically initialised), taken with
+  `RtlEnterCriticalSectionAndRegion`, for every section of the title; the image loader does not take it. A load of a section whose count is not 0 adds 1
+  (no limit); a first load opens the image file by name (`XeImageFileName`), loads as above and closes it. An unload with a count of 0 is
+  STATUS_INVALID_PARAMETER; reaching 0 unloads.
 - **After preload:** non-writable sections become PAGE_EXECUTE_READ, excluding partial head/tail pages unless the HEAD/TAIL_RO flag is set.
 - **Media flags:** the file's volume device type is CD_ROM → (title-disc flag ? 2 : IOCTL_DVD_READ_STRUCTURE 0x335140: STATUS_UNRECOGNIZED_MEDIA → 0xC; layer
   type 1 → 0x14/0x24 by layer count; else 0x44/0x84); otherwise 1.

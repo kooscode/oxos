@@ -187,7 +187,6 @@ NTSTATUS HDDFSSetFileSize(HDDFS_VOLUME *v, HDDFS_FCB *f, ULONGLONG NewSize); // 
 // Names (FATX's rules, on both formats) and timestamps (FATX's format in the FCB).
 bool HDDFSIsValidName(const HDDFS_VOLUME *v, const OBJECT_STRING *Name); // the volume's format's rules
 bool HDDFSNameEqual(const CHAR *a, ULONG alen, const CHAR *b, ULONG blen);
-bool HDDFSWildcardMatch(const CHAR *mask, ULONG mlen, const CHAR *name, ULONG nlen);
 ULONG HDDFSCurrentTimestamp();
 void HDDFSTimestampToTime(ULONG Stamp, PLARGE_INTEGER Time);
 ULONG HDDFSTimeToTimestamp(const LARGE_INTEGER *Time);

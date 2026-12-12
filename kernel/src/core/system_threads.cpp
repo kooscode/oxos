@@ -5,6 +5,7 @@
 #include <runtime/runtime.h>
 #include <diagnostics/diagnostics.h>
 #include <objects/objects.h>
+#include <io/io.h>
 
 namespace xk::core {
 
@@ -104,8 +105,11 @@ XBAPI void NTAPI PsTerminateSystemThread(NTSTATUS ExitStatus) {
         NotifyThreadCreation(t, FALSE);
     if (t->Tcb.Priority < 16)
         KeSetPriorityThread(&t->Tcb, 16);
+    io::WaitForThreadRequests(); // before its APCs are shut off: their completions are APCs of this thread
     t->ExitStatus = ExitStatus;
     KeQuerySystemTime(&t->ExitTime);
+    objects::RundownThreadTimers(&t->Tcb);
+    RundownThread();
     if (t->UniqueThread) {
         HANDLE h = t->UniqueThread;
         t->UniqueThread = nullptr;
@@ -155,11 +159,17 @@ XBAPI NTSTATUS NTAPI NtSuspendThread(HANDLE ThreadHandle, PULONG PreviousSuspend
     NTSTATUS status = ObReferenceObjectByHandle(ThreadHandle, &PsThreadObjectType, (PVOID *)&t);
     if (!NT_SUCCESS(status))
         return status;
-    ULONG prev = KeSuspendThread(t);
-    if (PreviousSuspendCount)
+    // A thread that has ended is not suspended (the caller's own thread has not: it is running), and one suspended 127 times is not suspended once more:
+    // each is the call's status, with the previous count left as it was.
+    ULONG prev;
+    if (t != KeGetCurrentThread() && t->HasTerminated)
+        status = (NTSTATUS)0xC000004B; // STATUS_THREAD_IS_TERMINATING
+    else if (!SuspendOnce(t, &prev))
+        status = (NTSTATUS)0xC000004A; // STATUS_SUSPEND_COUNT_EXCEEDED
+    else if (PreviousSuspendCount)
         *PreviousSuspendCount = prev;
     ObfDereferenceObject(t);
-    return STATUS_SUCCESS;
+    return status;
 }
 
 XBAPI NTSTATUS NTAPI NtResumeThread(HANDLE ThreadHandle, PULONG PreviousSuspendCount) {
