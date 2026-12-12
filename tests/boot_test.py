@@ -1357,17 +1357,26 @@ def udf_checks(mon):
     }}
 
 
-def serial_checks(path):
-    """Debug serial port (spec/oxos_internal/03_debug_serial.md): the boot banner, the start-up steps and the title load reach the SuperIO."""
+def serial_checks(path, quick_reboots=0):
+    """Debug serial port (spec/oxos_internal/03_debug_serial.md): the boot banner, the start-up steps and the title load reach the SuperIO. quick_reboots:
+    how many the run made, each of which leaves the drives as the cold boot set them up (spec/stock/29 §3)."""
     text = open(path, "rb").read().decode("latin1") if os.path.exists(path) else ""
     print(f"  (serial log: {len(text)} bytes, {text.count(chr(10))} lines)")
-    return {
+    checks = {
         "boot banner (cold boot)": "OXOS kernel (" in text and "): cold boot" in text,
         "start-up steps in order": all(f"boot: {s}" in text for s in ("processor", "memory manager", "IDE", "title launcher")) and
             text.index("boot: processor") < text.index("boot: title launcher"),
         "lines end in CR LF": "\r\n" in text and "\n" not in text.replace("\r\n", ""),
         "title load reported": "load \\Device\\CdRom0\\default.xbe: 0" in text,
     }
+    if quick_reboots:
+        found, kept = text.count("dvd: drive found"), text.count("dvd: drive kept from the cold boot")
+        print(f"  (DVD drive: brought up {found} time(s), kept {kept} time(s), over {quick_reboots} quick reboot(s))")
+        checks["the DVD drive is brought up at the cold boot only; a quick reboot sends it no command"] = found == 1 and kept == quick_reboots
+        probes = text.count("av: AV pack")
+        print(f"  (AV pack and video encoder: read {probes} time(s))")
+        checks["the AV pack and the video encoder are read at the cold boot only"] = probes == 1
+    return checks
 
 
 def launch_reason_checks(mon):
@@ -1725,7 +1734,7 @@ def main():
         else:
             results = run_checks(mon, a.hdd, a.title_map)
         if a.serial:
-            results["serial"] = serial_checks(serial_log)
+            results["serial"] = serial_checks(serial_log, mon.read("KiQuickRebootCount") if a.relaunch else 0)
             if a.extensions:  # the SDK's examples write what their sources show, on the serial port too
                 text = open(serial_log, "rb").read().decode("latin1") if os.path.exists(serial_log) else ""
                 results["serial"]["the examples' lines on the serial port: example_kernel_hook's start, example_title_event's title"] = (

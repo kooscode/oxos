@@ -16,7 +16,7 @@ Each phase boots xemu on a copy of the default hard disk (the xemu-dashboard ima
 | `make test_lba48` | a 2 TB disk: sectors either side of the 28-bit limit and at the end (spec oxos_internal/04) |
 | `make test_fatx_layouts` | nine FATX disks as disk formatters make them, up to 4 TB (spec oxos_internal/45 §8–9); `ONLY_CASES=name,...` |
 | `make test_extensions` | the test extensions, the SDK's examples and the shipped ones over a cold boot and two quick reboots (spec oxos_internal/34 §9.3) |
-| `make test_format` | blank and foreign disks formatted as exFAT at boot; no dashboard: error 13, X starts the File Manager |
+| `make test_format` | blank and foreign disks formatted as exFAT at boot; no dashboard: error 13, X starts the File Manager; a format asked for by a running title (the test extension format_now, `format_from_title_test.py`): with the kernel modules' cache, and refused without it |
 | `make test_upload` | the File Manager: page, listings, upload, folders, launching an XBE |
 | `make test_iso` | the ISO launcher: plain, split, CCI, split CCI, over 4 GB (spec oxos_internal/16) |
 | `make test_encoders` | the encoder tables up to date; probe, flags and mode sets on Conexant, Focus and Xcalibur |
@@ -53,7 +53,8 @@ again.
 | `boot_test.py` | the runner of most phases: test disc, disk copy, xemu, results over QMP |
 | `kernel_self_tests/` | the boot self-tests compiled into the self-test kernel, one file per part |
 | `unit/` | the host unit tests ([`unit/README.md`](unit/README.md), spec oxos_internal/11) |
-| `extensions/` | the test extensions for `test_extensions` (hook chain, failing load, wrong version, slow run loop, plain C) |
+| `extensions/` | the test extensions for `test_extensions` (hook chain, failing load, wrong version, slow run loop, plain C), `test_crash_dump` (crash_now) and `test_format` (format_now) |
+| `format_from_title_test.py` | `test_format`'s format asked for by a running title: the serial log and the disk each run leaves |
 | `kernel_test_title/` | the kernel test title: loading, clock, pool, disc reads, threads, drive letters, sections, SHA-1, relaunch |
 | `controller_test_title/` | shows every controller input and records what arrived (XODK, SDL3) |
 | `memory_test_title/` | counts the memory a title gets (XODK, SDL3) |

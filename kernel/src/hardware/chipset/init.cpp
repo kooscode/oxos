@@ -22,21 +22,17 @@ void Pulse() {
     KeStallExecutionProcessor(5);
 }
 
+// --- The cold boot's part: boot-only (spec/oxos_internal/18 §2), as a quick reboot repeats none of it.
+#pragma code_seg(".xkb")
+
 static void DisableLocalApic() {
     constexpr ULONG IA32_APIC_BASE = 0x1B;
     constexpr ULONGLONG APIC_GLOBAL_ENABLE = 1ull << 11;
     wrmsr(IA32_APIC_BASE, rdmsr(IA32_APIC_BASE) & ~APIC_GLOBAL_ENABLE);
 }
 
-void InitHalPhase0(bool coldBoot) {
-    if (!coldBoot) {
-        // Quick reboot: the interrupt controller is reprogrammed, and the video overlay the last title may have left running is stopped.
-        Pulse();
-        InitPic();
-        IdleVideoOverlay();
-        return;
-    }
-
+// Never inlined: InitHalPhase0 is kept code.
+[[gnu::noinline]] static void InitHalPhase0AtColdBoot() {
     outb(0x61, 0x08); // system control port B: disable IOCHK NMI
     Pulse();
     DisableLocalApic();
@@ -77,6 +73,21 @@ void DetectHardware() {
     XboxHardwareInfo.GpuRevision = *(volatile UCHAR *)0xFD000000; // NV2A boot ID, low byte
     if (XboxHardwareInfo.McpRevision <= 0xB3)
         XboxHardwareInfo.Flags |= 0x01;
+}
+
+#pragma code_seg()
+
+// --- Every boot
+
+void InitHalPhase0(bool coldBoot) {
+    if (coldBoot) {
+        InitHalPhase0AtColdBoot();
+        return;
+    }
+    // Quick reboot: the interrupt controller is reprogrammed, and the video overlay the last title may have left running is stopped.
+    Pulse();
+    InitPic();
+    IdleVideoOverlay();
 }
 
 } // namespace xk::hardware::chipset

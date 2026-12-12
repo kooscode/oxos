@@ -36,7 +36,7 @@ KERNEL_SOURCES := \
     src/runtime/c_library.cpp src/runtime/c_library_extensions.cpp src/runtime/memory.cpp src/runtime/runtime.cpp src/runtime/sprintf.cpp \
     src/runtime/status.cpp src/runtime/string.cpp src/runtime/sync.cpp src/runtime/time.cpp \
     src/hardware/chipset/interrupts_timers.cpp src/hardware/chipset/port_io.cpp src/user_interface/error_screen_text.cpp \
-    src/storage/disk_format.cpp src/filesystems/hddfs/format_exfat.cpp \
+    src/storage/disk_format.cpp modules/disk_formatter.cpp modules/format_exfat.cpp \
     src/toasts/toast_queue.cpp src/debugger/debug_port.cpp modules/extension_parser.cpp
 # The code shared with the apps and tools (shared/README.md), built as the kernel builds it (OXOS_KERNEL: the kernel's C library).
 SHARED         := ../../shared

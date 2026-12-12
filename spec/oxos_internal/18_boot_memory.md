@@ -21,6 +21,13 @@ Code and data used only during a cold boot go in two sections of their own, whic
   Manager and B for safe mode, 2026-11-13), the netboot title's installation (`src/titles/title_netboot.cpp`) and the kernel modules' cache file
   (`kernel_modules::WriteKernelModulesCache`, spec/oxos_internal/43). The kernel modules' image itself is appended to the image after these sections, so its
   pages are boot-only too. The files, or those parts of them, say `#pragma code_seg(".xkb")`.
+- Since 2026-12-10 also the hardware set-up that only a cold boot runs, which a quick reboot repeats none of (spec/stock/29 §3): the chipset's
+  (`hardware/chipset/`: the cold half of `InitHalPhase0`, `InitRtc`, `InitRtcLate`, `InitPit`, `InitPci` with the bus-master stop, `InitAcpiPm`,
+  `DetectHardware`, `InitSmcColdBoot`), the graphics engine's (`hardware/video/nv2a.cpp`), the hard disk's (`hardware/ide/hard_disk.cpp`: the ready
+  wait, transfer modes and IDENTIFY, the security unlock, the power-cycle count) and the DVD drive's (`hardware/ide/dvd_drive.cpp`: the ready wait,
+  transfer modes and IDENTIFY PACKET; whether there is a drive is kept in `.persist`, `hardware::ide::DvdAbsentReason`) and the video start-up's
+  (`hardware::video::InitVideo`: the AV pack code and the encoder probe, both kept in `.persist`). A boot-only `static` function that a kept function of the
+  same file calls is marked `[[gnu::noinline]]`: `-Oz` inlines a function with one caller, and inlined code lands in the caller's section.
 - Code that can also run after the pages are freed asks `memory::BootPagesPresent()` before it calls boot-only code: the layout detection runs on every boot,
   and on a quick reboot it skips the disk checks (the cold boot already made the disk usable).
 - `.xka`, read-only data, in this order (COFF grouped sections, sorted by the name after `$`): `$c0`/`$c1` the Conexant's tables, `$f0`/`$f1` the Focus's,
@@ -55,8 +62,9 @@ stays loaded). The kept encoder's tables are still in place: a console's encoder
 `tools/check_kernel_layout.py` runs after every link, and the build fails when either check fails:
 - The linker keeps one copy of an inline function or a shared constant that several objects define, and that copy can be the one a boot-only file put in `.xkb`.
   So no other object may define or use a global symbol that the map places in a boot-only section, except the boot-only files themselves (they call one another
-  before the pages go) and the entries kept code calls on a cold boot: `boot_splash::StartSplash` (start-up), `webserver::Start` and `webserver::Stop` (the
-  dashboard launch with no dashboard: spec/oxos_internal/31). Ending the splash early (`boot_splash::StopSplash`: the format countdown, the upload screen) keeps
+  before the pages go) and the entries kept code calls on a cold boot (`BOOT_ENTRIES` in `kernel/Makefile`): `boot_splash::StartSplash` (start-up),
+  `webserver::Start` and `webserver::Stop` (the dashboard launch with no dashboard: spec/oxos_internal/31), the cold boot's hardware set-up of §2. Ending
+  the splash early (`boot_splash::StopSplash`: the format countdown, the upload screen) keeps
   the pages; the title start (`boot_splash::EndSplash`) frees them.
 - The initialised `.data` must fit in the quick-reboot copy (`KI_DATA_COPY_SIZE`, `src/arch/entry.S`).
 
@@ -110,7 +118,7 @@ available-pages counter (4 KB pages) every 0.5 s:
 | Step | Resident kernel saved |
 |---|---|
 | Title patches and the netbooted title as extensions (spec 34 §10, decided): `title_patcher_ini` 1.7 KB, about 0.5 KB of the loader, `title_netboot` 1.0 KB | about 3 KB (0.005 %) |
-| The exFAT formatter only while formatting (`format_exfat` 4.0 KB, `disk_format` 1.9 KB resident): boot-only plus loaded for the FTP server's format | about 6 KB (0.009 %) |
+| The exFAT formatter only while formatting (`format_exfat` 4.0 KB, `disk_format` 1.9 KB resident): boot-only plus loaded for the FTP server's format (done 2026-12-10: a kernel module, spec/oxos_internal/43 §3) | about 6 KB (0.009 %) |
 | The one kernel stack more than stock (12 KB, seen 2026-11-08; per-thread stacks are the reference's 12 KB, so it is one extra thread of the kernel's) | 12 KB (0.018 %) |
 | All three | about 21 KB (0.032 %) |
 
@@ -140,6 +148,14 @@ pool, file cache, contiguous memory with the kernel's own image and low pages, a
 | Stock 4627 | 16 216 pages (63.34 MB) | 168 pages | contiguous 79, pool 5 |
 | OXOS | 16 212 pages (63.33 MB) | 172 pages | contiguous 86, pool 2 |
 `make test_memory` and `make regression` hold OXOS to 16 212, the stock figure less the 4-page margin the user allows.
+
+**2026-12-10: the cold boot's hardware set-up made boot-only (§2), and the encoder read-back after a mode set left to self-test kernels.** The resident
+kernel lost 5 700 bytes; the kept image ends at 0x80041480 and the Conexant's tables at 0x800429B2, one page lower. `make test_memory`: 16 213 pages given
+to a title (16 212 before).
+
+**2026-12-10: unused code removed, and the disk formatter moved into the kernel modules (spec/oxos_internal/43 §3).** With the two steps above the resident
+kernel is 12.1 KB smaller than on 2026-12-09: the kept image ends at 0x8003FBA0 and the Conexant's tables at 0x800410D2, two pages lower. `make test_memory`:
+16 214 pages given to a title (stock 4627: 16 216).
 
 ## 8. Tests
 - `make test_dash`: at least 5 boot-only pages freed, the splash code's page no longer mapped in the page database, the Conexant's tables still mapped.

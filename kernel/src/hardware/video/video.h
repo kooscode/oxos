@@ -5,16 +5,16 @@
 #include <core/core.h>
 #include <runtime/types.h>
 
-// The AV exports (video.cpp) and the SMC's AV pack code read at boot (7 = none).
+// The AV exports (video.cpp) and the SMC's AV pack code read at the cold boot (7 = none): a 32-bit variable, as titles read it.
 XBAPI ULONG NTAPI AvSetDisplayMode(PVOID RegisterBase, ULONG Step, ULONG Mode, ULONG Format, ULONG Pitch, ULONG FrameBuffer);
 XBAPI void NTAPI AvSendTVEncoderOption(PVOID RegisterBase, ULONG Option, ULONG Param, PULONG Result);
 XBAPI PVOID NTAPI AvGetSavedDataAddress();
 XBAPI void NTAPI AvSetSavedDataAddress(PVOID Address);
-XBAPI UCHAR HalBootSMCVideoMode;
+XBAPI ULONG HalBootSMCVideoMode;
 
 namespace xk::hardware::video {
 
-// The encoder and the boot display (video.cpp).
+// The encoder and the boot display (video.cpp). InitVideo: at a cold boot only (boot-only code).
 void InitVideo();
 ULONG BootModeWord();
 void PrepareBootDisplay();

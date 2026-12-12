@@ -22,8 +22,7 @@ struct MMVAD {
 static LIST_ENTRY VadList;                    // the title's reserved regions, in address order
 static RTL_CRITICAL_SECTION AddressSpaceLock; // the reference's type (MmGlobalData->AddressSpaceLock)
 ULONG VirtualMemoryBytesReserved;
-volatile ULONG CommitFailures, CommitFailNeeded, CommitFailAvailable; // diagnostics (tests, title bring-up)
-volatile ULONG VmFailures, VmLastFailure[5]; // diagnostics: status, base, size, type, protect of the last one
+volatile ULONG CommitFailures; // diagnostics (tests): commits refused for lack of pages
 
 // --- Page tables, the address-space lock, protections
 
@@ -189,18 +188,7 @@ static void DecommitRange(ULONG start, ULONG end) { // [start, end] page-aligned
 static NTSTATUS AllocateVirtualMemory(PVOID *BaseAddress, ULONG ZeroBits, PSIZE_T RegionSize, ULONG AllocationType, ULONG Protect, ULONG Usage);
 
 XBAPI NTSTATUS NTAPI NtAllocateVirtualMemory(PVOID *BaseAddress, ULONG ZeroBits, PSIZE_T RegionSize, ULONG AllocationType, ULONG Protect) {
-    ULONG base = (ULONG)*BaseAddress, size = *RegionSize;
-    NTSTATUS status =
-        AllocateVirtualMemory(BaseAddress, ZeroBits, RegionSize, AllocationType, Protect, MmVirtualMemoryUsage);
-    if (!NT_SUCCESS(status)) {
-        VmFailures = VmFailures + 1;
-        VmLastFailure[0] = (ULONG)status;
-        VmLastFailure[1] = base;
-        VmLastFailure[2] = size;
-        VmLastFailure[3] = AllocationType;
-        VmLastFailure[4] = Protect;
-    }
-    return status;
+    return AllocateVirtualMemory(BaseAddress, ZeroBits, RegionSize, AllocationType, Protect, MmVirtualMemoryUsage);
 }
 
 // The XBE loader commits the title image with this (counted as image pages, as the reference).
@@ -293,8 +281,6 @@ static NTSTATUS AllocateVirtualMemory(PVOID *BaseAddress, ULONG ZeroBits, PSIZE_
         XK_MARK("mark: mm: commit counted");
         if (needed > AvailablePages) {
             CommitFailures = CommitFailures + 1;
-            CommitFailNeeded = needed;
-            CommitFailAvailable = AvailablePages;
             status = STATUS_NO_MEMORY;
         } else {
             for (ULONG va = start; va <= end && NT_SUCCESS(status); va += PAGE_SIZE) {

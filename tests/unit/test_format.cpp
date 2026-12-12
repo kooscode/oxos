@@ -1,6 +1,6 @@
 // Formatting, deleting all partitions and recognising a blank disk (spec/oxos_internal/30_disk_format.md; kernel/src/storage/disk_format.cpp,
-// kernel/src/filesystems/hddfs/format_exfat.cpp), against image files: the exFAT volume in one file (checked with the host's fsck.exfat), the sectors around it
-// in memory.
+// kernel/modules/disk_formatter.cpp, kernel/modules/format_exfat.cpp), against image files: the exFAT volume in one file (checked with the host's
+// fsck.exfat), the sectors around it in memory.
 #include "kernel_test.h"
 
 #include <cstdio>

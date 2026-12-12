@@ -282,7 +282,7 @@ bool BootPagesPresent() {
 // tables through the page directory, title pages through the title page tables, the rest through the system PTE range. The copy and the switch run with
 // interrupts off, so the page may be the current stack.
 
-volatile ULONG Relocations, LastRelocation[5]; // diagnostics: pages moved; the last one {from, to, pte, entry, va}
+volatile ULONG Relocations; // diagnostics (tests): pages moved
 
 static ULONG *FindOwnerPte(ULONG pfn, ULONG e) {
     ULONG *pd = (ULONG *)0xC0300000, index = BusyIndex(e);
@@ -339,9 +339,6 @@ static bool RelocatePage(ULONG pfn) {
     ULONG e = PteArray[pfn];
     ULONG *pte = FindOwnerPte(pfn, e);
     Relocations = Relocations + 1;
-    LastRelocation[0] = pfn;
-    LastRelocation[2] = (ULONG)pte;
-    LastRelocation[3] = e;
     if (!pte || !AvailablePages)
         return false;
     NextColor = pfn & (MM_COLORS - 1); // the replacement keeps the colour
@@ -352,8 +349,6 @@ static bool RelocatePage(ULONG pfn) {
     CopyAndSwitch((ULONG)pte << 10, MM_SYSTEM_PHYSICAL_MAP | (to << PAGE_SHIFT), pte, (*pte & 0xFFF) | (to << PAGE_SHIFT), pageTable);
     PteArray[to] = e;
     InvalidatePage(MM_SYSTEM_PHYSICAL_MAP | (to << PAGE_SHIFT));
-    LastRelocation[1] = to;
-    LastRelocation[4] = (ULONG)pte << 10;
     return true;
 }
 

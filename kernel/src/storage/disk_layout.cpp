@@ -6,7 +6,7 @@
 #include <diagnostics/diagnostics.h>
 #include <runtime/runtime.h>
 #include <hardware/ide/ide.h>
-#include <storage/storage.h>
+#include <kernel_modules/kernel_modules.h>
 #include <storage/disk_format.h>
 #include <filesystems/filesystems.h>
 #include <io/io.h>
@@ -151,9 +151,20 @@ static bool DiskReadPartitionTable(PUCHAR Sector, bool AtEnd) {
     return false;
 }
 
-// --- Formatting (spec/oxos_internal/30_disk_format.md): the sectors go to the whole-disk device
+// --- Formatting (spec/oxos_internal/30_disk_format.md): the sectors go to the whole-disk device. The formatter is a kernel module
+// (kernel/modules/disk_formatter.cpp, spec/oxos_internal/43), mapped for one format.
 
 BOOLEAN DiskReformatted; // formatted or wiped since boot: the old partitions refuse writes until the next boot
+
+// The status of a format that could not start because the formatter could not be mapped (no cache file of this kernel's modules): nothing was written.
+constexpr NTSTATUS STATUS_DRIVER_UNABLE_TO_LOAD = (NTSTATUS)0xC000026C;
+
+// What one format needs.
+struct DISK_FORMAT_SESSION {
+    const XK_KERNEL_MODULES *Formatter; // the kernel modules while they are mapped
+    PUCHAR Scratch;                     // DISK_FORMAT_SCRATCH bytes
+    bool Mapped;                        // this format mapped the modules (a launch that has them mapped keeps them)
+};
 
 static NTSTATUS FormatWrite(PVOID, ULONGLONG Lba, const void *Data, ULONG Count) {
     LARGE_INTEGER o;
@@ -167,22 +178,38 @@ static NTSTATUS FormatRead(PVOID, ULONGLONG Lba, void *Data, ULONG Count) {
 
 static const DISK_FORMAT_IO FormatIo = {nullptr, FormatWrite, FormatRead};
 
+static void EndDiskFormat(DISK_FORMAT_SESSION *Session) {
+    if (Session->Scratch)
+        MmFreeSystemMemory(Session->Scratch, DISK_FORMAT_SCRATCH);
+    if (Session->Mapped)
+        kernel_modules::UnloadKernelModules();
+}
+
+// Maps the kernel modules, unless a launch has them mapped, and takes the scratch buffer. The modules come from the kernel image at a cold boot and from
+// their cache file while a title runs; STATUS_DRIVER_UNABLE_TO_LOAD without them.
+static NTSTATUS BeginDiskFormat(DISK_FORMAT_SESSION *Session) {
+    Session->Mapped = !kernel_modules::Modules;
+    Session->Scratch = nullptr;
+    if (!kernel_modules::LoadKernelModules()) {
+        XK_SERIAL("disk: the formatter (kernel modules) could not be loaded: nothing written\n");
+        return STATUS_DRIVER_UNABLE_TO_LOAD;
+    }
+    Session->Formatter = kernel_modules::Modules;
+    Session->Scratch = (PUCHAR)MmAllocateSystemMemory(DISK_FORMAT_SCRATCH, PAGE_READWRITE);
+    if (Session->Scratch)
+        return STATUS_SUCCESS;
+    EndDiskFormat(Session);
+    return STATUS_INSUFFICIENT_RESOURCES;
+}
+
 // Formats the disk as exFAT, with File on it when given. The caller holds DiskLayoutLock.
 static NTSTATUS DiskFormat(const DISK_FORMAT_FILE *File) {
-    auto scratch = (PUCHAR)MmAllocateSystemMemory(DISK_FORMAT_SCRATCH, PAGE_READWRITE);
-    if (!scratch)
-        return STATUS_INSUFFICIENT_RESOURCES;
-    LARGE_INTEGER now;
-    KeQuerySystemTime(&now);
-    TIME_FIELDS t;
-    RtlTimeToTimeFields(&now, &t);
-    ULONG stamp = filesystems::EXFATTimestamp(t.Year, t.Month, t.Day, t.Hour, t.Minute, t.Second);
-    ULONG serial = (ULONG)now.QuadPart ^ (ULONG)(now.QuadPart >> 32) ^ (ULONG)hardware::ide::DiskLengthInSectors;
-    DISK_FORMAT_RESULT r = {};
-    NTSTATUS status = FormatDiskEXFAT(hardware::ide::DiskLengthInSectors, serial, stamp, File, &FormatIo, scratch, &r);
-    XK_SERIAL("disk: formatted as exFAT: %#lx (partition at %llu, %llu sectors, %lu clusters of %lu KB)\n", status, r.PartitionStart, r.PartitionSectors,
-              r.ClusterCount, (1ul << r.ClusterShift) >> 10);
-    MmFreeSystemMemory(scratch, DISK_FORMAT_SCRATCH);
+    DISK_FORMAT_SESSION session;
+    NTSTATUS status = BeginDiskFormat(&session);
+    if (!NT_SUCCESS(status))
+        return status;
+    status = session.Formatter->FormatDisk(hardware::ide::DiskLengthInSectors, File, &FormatIo, session.Scratch);
+    EndDiskFormat(&session);
     return status;
 }
 
@@ -496,7 +523,8 @@ NTSTATUS NTAPI FormatHardDisk(PCSZ KeepPath) {
     KeWaitForSingleObject(&DiskLayoutLock, Executive, KernelMode, FALSE, nullptr);
     DISK_FORMAT_FILE file = {path, data, length};
     NTSTATUS status = DiskFormat(KeepPath ? &file : nullptr);
-    DiskReformatted = TRUE;
+    if (status != STATUS_DRIVER_UNABLE_TO_LOAD)
+        DiskReformatted = TRUE;
     KeSetEvent(&DiskLayoutLock, 0, FALSE);
     if (data)
         MmFreeSystemMemory(data, allocated);
@@ -516,13 +544,14 @@ NTSTATUS NTAPI DeleteHardDiskPartitions(ULONG CountdownSeconds) {
         if (!DiskHasEXFATLayout && DiskPartitions[i].Length)
             starts[count++] = DiskPartitions[i].Start;
     }
-    NTSTATUS status = STATUS_INSUFFICIENT_RESOURCES;
-    auto scratch = (PUCHAR)MmAllocateSystemMemory(DISK_FORMAT_SCRATCH, PAGE_READWRITE);
-    if (scratch) {
-        status = DeleteAllPartitions(hardware::ide::DiskLengthInSectors, starts, count, CountdownSeconds, &FormatIo, scratch);
-        MmFreeSystemMemory(scratch, DISK_FORMAT_SCRATCH);
+    DISK_FORMAT_SESSION session;
+    NTSTATUS status = BeginDiskFormat(&session);
+    if (NT_SUCCESS(status)) {
+        status = session.Formatter->DeleteAllPartitions(hardware::ide::DiskLengthInSectors, starts, count, CountdownSeconds, &FormatIo, session.Scratch);
+        EndDiskFormat(&session);
     }
-    DiskReformatted = TRUE;
+    if (status != STATUS_DRIVER_UNABLE_TO_LOAD)
+        DiskReformatted = TRUE;
     XK_SERIAL("disk: all partitions deleted: %#lx\n", status);
     KeSetEvent(&DiskLayoutLock, 0, FALSE);
     return status;

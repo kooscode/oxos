@@ -57,8 +57,8 @@ extern XK_PERSIST bool ExfatShownAsFatx;
 
 } // namespace xk::filesystems
 
-// --- Formatting an exFAT volume (filesystems/hddfs/format_exfat.cpp; spec/oxos_internal/30): the disk format
-// (storage/disk_format.cpp) calls it with the types of storage/disk_format.h.
+// --- Formatting an exFAT volume (kernel/modules/format_exfat.cpp, in the kernel modules; spec/oxos_internal/30): the disk formatter
+// (kernel/modules/disk_formatter.cpp) calls it with the types of storage/disk_format.h.
 
 namespace xk::filesystems {
 

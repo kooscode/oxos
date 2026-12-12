@@ -1,9 +1,10 @@
 # 30. Formatting the hard disk as exFAT; deleting all partitions (OXOS's own)
 
-Status: implemented 2026-11-07. Code: `kernel/src/storage/disk_format.cpp` (GPT, partition delete, blank check), `kernel/src/filesystems/hddfs/format_exfat.cpp`
-(the exFAT volume), `kernel/src/storage/disk_layout.cpp` (the exports and the format at boot), `kernel/src/user_interface/format_countdown_screen.cpp` (the
-countdown screen), `kernel/src/storage/disk_format.h`; the FTP server's `SITE FORMAT-EXFAT` and `SITE DELETE-ALL-PARTITIONS` (XODK Dash;
-`apps/oxos_ftp` until v0.5.x).
+Status: implemented 2026-11-07. Code: the formatter, a kernel module since 2026-12-10 (spec/oxos_internal/43): `kernel/modules/disk_formatter.cpp` (GPT,
+partition delete) and `kernel/modules/format_exfat.cpp` (the exFAT volume); `kernel/src/storage/disk_format.cpp` (what a cold boot finds on the disk: the
+blank check, the disk's description), `kernel/src/storage/disk_layout.cpp` (the exports and the format at boot),
+`kernel/src/user_interface/format_countdown_screen.cpp` (the countdown screen), `kernel/src/storage/disk_format.h`; the FTP server's `SITE FORMAT-EXFAT` and
+`SITE DELETE-ALL-PARTITIONS` (XODK Dash; `apps/oxos_ftp` until v0.5.x).
 
 A new or unwanted disk becomes an OXOS exFAT disk (spec/oxos_internal/05) without a PC: from the FTP server, or by itself at boot, after a countdown, when the
 disk is blank or holds something other than FATX or exFAT.
@@ -26,6 +27,15 @@ Until 2026-12-03 they were the plain C functions `OXOSFormatDisk` and `OXOSDelet
   ASCII characters.
 - **After either call** the old partitions refuse writes (STATUS_MEDIA_WRITE_PROTECTED) until the next boot: their file systems' state describes the old layout.
   Only the whole-disk device writes. The caller restarts: the FTP server launches its kept XBE (a quick reboot reads the new layout), or reboots.
+- **The formatter is mapped for the call** (since 2026-12-10): it is part of the kernel modules' image, not of the resident kernel. A cold boot's format takes
+  the image from the kernel image; a call from a running title reads it from `C:\OXOS\cache\oxos_kernel.cache`, which every cold boot writes
+  (spec/oxos_internal/43 §2, §3), and unmaps it afterwards. Without that file (it could not be written, or was deleted) the call fails with 0xC000026C
+  (STATUS_DRIVER_UNABLE_TO_LOAD) before anything is written, and the old partitions stay writable. A cold boot needs no cache: a blank or foreign disk is
+  still formatted at boot (§4), and the File Manager (X at boot) formats from the kernel image.
+- **After a format from a running title the cache file is gone** with the old disk, until the next cold boot writes it again (user, 2026-12-10: accepted,
+  "it needs a restart after format"). The launch that follows the format (the FTP server coming back from its kept XBE) therefore runs without the kernel
+  modules: no extensions, launch redirects or title patches, the dashboard is `C:\xboxdash.xbe`, and a second format is refused. Power the console off and
+  on after a format to have everything back.
 
 ## 2. The format
 - **GPT** (protective MBR, both headers, both 128-entry arrays with their CRCs): one basic-data partition named "OXOS" from sector 2048 up to the backup GPT, in
@@ -88,4 +98,8 @@ the cold boot left and skips them (`memory::BootPagesPresent`):
   the netboot title installed and the server running again.
 - Console, the countdown: `SITE DELETE-ALL-PARTITIONS YES 10` on the same kit: the next boot showed "Blank Hard Disk Found" counting down from 10 on the TV (and
   the serial port), formatted the disk (0.35 s), and the netboot FTP server came back.
-- Cost: resident code 10.6 KB (release `.text` 0x247FC → 0x27160, three pages): the formatter 7.4 KB, the countdown screen and the disk description 3.2 KB.
+- `make test_format`, from a running title (`tests/format_from_title_test.py`, since 2026-12-10): the test extension `format_now` calls `oxos_disk_format`
+  while the dashboard runs on a FATX disk: success, a volume `tests/exfat.py` and `fsck.exfat` find clean; then with the cache file deleted first: 0xC000026C
+  and the disk still FATX.
+- Cost: resident code 10.6 KB when it was written (release `.text` 0x247FC → 0x27160, three pages): the formatter 7.4 KB, the countdown screen and the disk
+  description 3.2 KB. The countdown screen's and the description's code went boot-only on 2026-11-15, the formatter into the kernel modules on 2026-12-10.

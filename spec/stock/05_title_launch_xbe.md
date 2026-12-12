@@ -134,8 +134,8 @@ Evidence: batch_decompile `ev_38839e94…` (thunk resolver 0x8002ecee, section l
   - `XePublicKeyData` holds no Microsoft key but an open BSAFE key with public exponent 1 ('RSA1', 2048 bits, DataLength 0xFF, modulus unused): a signature
     under it is the PKCS#1 block of the digest itself. The CD-ROM driver signs the disc security sectors titles read this way (spec 04 §3a); Microsoft
     signatures do not verify.
-  - Section digest mismatches are counted (`XeDigestMismatches`) but not fatal: homebrew XBEs (nxdk/cxbe) carry no valid digests. The reference reboots with
-    fatal-error firmware return.
+  - Section digests are not checked (nor computed, since 2026-12-10: nothing used the result): homebrew XBEs (nxdk/cxbe) carry no valid digests. The
+    reference reboots with fatal-error firmware return.
   - Retail XOR keys (entry 0xA8FC57AB, thunk 0x5B6D40B6) are tried first, then the debug keys (0x94859D4B / 0xEFB1F152); the reference BIOS kernel used for RE
     carries the debug pair. The retail pair is taken when it gives an entry point inside the image and a thunk table inside it or at 0. A thunk table at 0 is an
     XBE with no kernel imports for the loader to resolve (packed XBEs such as EvolutionX's dashboard resolve their own); it is left alone. Before 2026-11-10

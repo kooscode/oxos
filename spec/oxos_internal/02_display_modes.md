@@ -79,8 +79,9 @@ The option behaviour of stock spec 17 §5a and the encoder specs, except Macrovi
   Xcalibur as byte registers, so reads cannot return data there).
 - **AV pack events** (stock spec 12 §4): the 0xBA writes on Conexant and Focus as the reference; the Xcalibur is left alone (the 4627 rule does not apply to it
   and no 5838 behaviour is documented).
-- **Checks** (`make test_encoders`): Conexant and Focus registers read back as the tables have them after each mode set; on the Xcalibur every write must
-  complete and the test compares the values written with spec 20.
+- **Checks** (`make test_encoders`): every encoder write of a mode set must complete on the bus. The self-test kernel also reads the Conexant's and the
+  Focus's registers back after each mode set and compares them with the tables (since 2026-12-10 in self-test kernels only: the reference does not read its
+  writes back, stock spec 18 §1, and a release kernel does not either); on the Xcalibur the test compares the values written with spec 20.
 
 ## 3b. Gamma ramp
 - `hardware::PrepareBootDisplay` loads an identity ramp (0-255 for red, green and blue) into the RAMDAC colour table before the boot display's first mode set.
@@ -97,6 +98,10 @@ The reference decides from its own BIOS image (stock spec 17 §1). OXOS probes t
 SMBus byte read (protocol 0x0A, command 0) at 0x8A, then 0xD4, then 0xE0; the first that completes (host status 0x10) is the encoder. Reason: OXOS's open BIOS
 has 0x70 at flash offset 0x78, and one image should serve every revision. Flags 0x20 (Focus) / 0x400 (Xcalibur) are reported exactly as the reference would, and
 option 0x10 returns 0 / 1 / 2.
+
+The probe runs at a cold boot only (boot-only code, `hardware::video::InitVideo`), up to three rounds 2 ms apart, and its result is kept across quick reboots
+(`hardware::video::EncoderAddress`, `.persist`), as is the AV pack code (since 2026-12-10). A console's encoder does not change, and the tables of the other
+two encoders are freed before the first title (spec 18 §3): a quick-reboot probe that answered differently would have set modes from freed pages.
 
 ## 5. Xcalibur
 - **SMBus (done):** the 4-byte block form (stock spec 20 §1) in the HAL, keyed by address 0xE0–0xE7 and `WordFlag`, so titles and the kernel see the reference's

@@ -19,9 +19,6 @@ XBAPI OBJECT_TYPE ObSymbolicLinkObjectType = {ExAllocatePoolWithTag, ExFreePool,
 static POBJECT_DIRECTORY RootDirectoryObject, DosDevicesDirectoryObject, Win32NamedObjectsDirectoryObject;
 static PVOID DosDevicesDriveLetterMap[26]; // "\??\X:" fast path
 
-volatile ULONG TraceSymbolicLink; // diagnostics: step lines for one call (set by the caller)
-#define OB_STEP(...) do { if (TraceSymbolicLink) XK_SERIAL(__VA_ARGS__); } while (0)
-
 PVOID GetWaitableObject(PVOID Object) {
     PVOID d = OBJECT_TO_OBJECT_HEADER(Object)->Type->DefaultObject;
     return (LONG)d >= 0 ? (UCHAR *)Object + (ULONG)d : d;
@@ -413,16 +410,10 @@ XBAPI NTSTATUS NTAPI ObCreateObject(POBJECT_TYPE ObjectType, POBJECT_ATTRIBUTES 
 static void InsertIntoDirectory(POBJECT_DIRECTORY dir, PVOID Object) {
     POBJECT_HEADER h = OBJECT_TO_OBJECT_HEADER(Object);
     POBJECT_HEADER_NAME_INFO n = OBJECT_HEADER_TO_NAME_INFO(h);
-    XK_MARK("mark: ob: into dir, hashing");
     ULONG bucket = ComputeHashIndex(&n->Name);
-    XK_MARK("mark: ob: into dir, hashed");
-    OB_STEP("ob: into dir %p bucket %lu (head %p): name '%.*s' (length %u at %p)\n", dir, bucket, dir->HashBuckets[bucket],
-            (int)(n->Name.Length < 40 ? n->Name.Length : 40), n->Name.Buffer, n->Name.Length, n->Name.Buffer);
     ULONG steps = 0;
     for (POBJECT_HEADER_NAME_INFO e = dir->HashBuckets[bucket]; e; e = e->ChainLink) {
-        if (++steps <= 8)
-            OB_STEP("ob:   chain %lu: %p -> %p\n", steps, e, e->ChainLink);
-        if (steps == 10000) {
+        if (++steps == 10000) {
             XK_SERIAL("*** ob: hash chain loops in directory %p bucket %lu (inserting %p)\n", dir, bucket, Object);
             break;
         }
@@ -431,7 +422,6 @@ static void InsertIntoDirectory(POBJECT_DIRECTORY dir, PVOID Object) {
             return;
         }
     }
-    OB_STEP("ob: into dir: chain checked (%lu entries)\n", steps);
     n->ChainLink = dir->HashBuckets[bucket];
     dir->HashBuckets[bucket] = n;
     n->Directory = dir;
@@ -444,10 +434,8 @@ static void InsertIntoDirectory(POBJECT_DIRECTORY dir, PVOID Object) {
                 : ((POBJECT_SYMBOLIC_LINK)Object)->PathLink ? nullptr : ((POBJECT_SYMBOLIC_LINK)Object)->LinkTargetObject;
         }
     }
-    OB_STEP("ob: into dir: linked; referencing\n");
     ObfReferenceObject(dir);
     ObfReferenceObject(Object);
-    OB_STEP("ob: into dir: done\n");
 }
 
 // At DISPATCH_LEVEL; the caller dereferences afterwards (the directory link reference and dir reference).
@@ -487,7 +475,6 @@ XBAPI NTSTATUS NTAPI ObInsertObject(PVOID Object, POBJECT_ATTRIBUTES ObjectAttri
         OBJECT_STRING rest = *ObjectAttributes->ObjectName;
         PVOID dir = nullptr; // stays null when the root does not resolve (released below only if set)
         status = ResolveRoot(ObjectAttributes->RootDirectory, &rest, &dir);
-        OB_STEP("ob: insert root %#lx dir %p\n", status, dir);
         // Walk to the parent directory (all elements but the last).
         while (NT_SUCCESS(status)) {
             OBJECT_STRING element;
@@ -500,9 +487,7 @@ XBAPI NTSTATUS NTAPI ObInsertObject(PVOID Object, POBJECT_ATTRIBUTES ObjectAttri
                 status = STATUS_OBJECT_PATH_NOT_FOUND;
                 break;
             }
-            OB_STEP("ob: insert element '%.*s' in %p\n", (int)element.Length, element.Buffer, dir);
             PVOID found = LookupElementNameInDirectory((POBJECT_DIRECTORY)dir, &element, rest.Length != 0);
-            OB_STEP("ob: insert found %p\n", found);
             if (!rest.Length) { // final element
                 if (!found) {
                     InsertIntoDirectory((POBJECT_DIRECTORY)dir, Object);
@@ -525,10 +510,8 @@ XBAPI NTSTATUS NTAPI ObInsertObject(PVOID Object, POBJECT_ATTRIBUTES ObjectAttri
         if (dir)
             ObfDereferenceObject(dir);
     }
-    OB_STEP("ob: insert status %#lx; creating handle\n", status);
     if (NT_SUCCESS(status)) {
         HANDLE handle = CreateObjectHandle(target);
-        OB_STEP("ob: insert handle %p\n", handle);
         if (!handle) {
             if (target == Object && (h->Flags & OB_FLAG_ATTACHED_OBJECT))
                 DetachAndRelease(Object);
@@ -540,9 +523,7 @@ XBAPI NTSTATUS NTAPI ObInsertObject(PVOID Object, POBJECT_ATTRIBUTES ObjectAttri
             *Handle = handle;
         }
     }
-    OB_STEP("ob: insert lowering IRQL to %u\n", old);
     KfLowerIrql(old);
-    OB_STEP("ob: insert dereferencing\n");
     ObfDereferenceObject(Object); // the creator's reference
     return status;
 }
@@ -732,14 +713,11 @@ static bool HasDoubledSeparator(POBJECT_STRING Target, const OBJECT_STRING &Rema
 
 // Permanent link LinkName -> object named TargetName (which must already exist).
 NTSTATUS CreateSymbolicLink(POBJECT_STRING LinkName, POBJECT_STRING TargetName, bool OpenPathTarget) {
-    bool trace = TraceSymbolicLink;
     // Resolve up to the first object with a parse procedure: a target like
     // "\Device\Harddisk0\Partition1\Games\X" makes a path link into that device.
     PVOID target;
     OBJECT_STRING remaining = {};
     NTSTATUS status = LookupObjectNameEx(nullptr, TargetName, OBJ_CASE_INSENSITIVE, nullptr, nullptr, &target, 0, true, &remaining);
-    if (trace)
-        XK_SERIAL("ob: link target lookup %#lx -> %p\n", status, target);
     // A title's link whose target is malformed or names nothing before a device or a parse procedure is an invalid parameter (spec/stock/26 §3 steps 1-3:
     // not starting with '\', a doubled separator, a missing name, a path past an object without a parse procedure).
     if (OpenPathTarget && NT_SUCCESS(status) && HasDoubledSeparator(TargetName, remaining)) {
@@ -766,8 +744,6 @@ NTSTATUS CreateSymbolicLink(POBJECT_STRING LinkName, POBJECT_STRING TargetName, 
         IO_STATUS_BLOCK iosb;
         HANDLE folder;
         status = NtOpenFile(&folder, 0, &targetAttrs, &iosb, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_DIRECTORY_FILE);
-        if (trace)
-            XK_SERIAL("ob: link target folder open %#lx\n", status);
         if (!NT_SUCCESS(status)) {
             ObfDereferenceObject(target);
             return status;
@@ -777,8 +753,6 @@ NTSTATUS CreateSymbolicLink(POBJECT_STRING LinkName, POBJECT_STRING TargetName, 
     OBJECT_ATTRIBUTES attrs = {nullptr, LinkName, OBJ_PERMANENT | OBJ_CASE_INSENSITIVE};
     POBJECT_SYMBOLIC_LINK link;
     status = ObCreateObject(&ObSymbolicLinkObjectType, &attrs, sizeof(OBJECT_SYMBOLIC_LINK), (PVOID *)&link);
-    if (trace)
-        XK_SERIAL("ob: link object %#lx -> %p\n", status, link);
     if (!NT_SUCCESS(status)) {
         ObfDereferenceObject(target);
         return status;
@@ -795,15 +769,9 @@ NTSTATUS CreateSymbolicLink(POBJECT_STRING LinkName, POBJECT_STRING TargetName, 
     link->LinkTarget.Length = TargetName->Length;
     link->LinkTarget.MaximumLength = (USHORT)(TargetName->Length + 1);
     HANDLE h;
-    if (trace)
-        XK_SERIAL("ob: link target buffer %p; inserting\n", link->LinkTarget.Buffer);
     status = ObInsertObject(link, &attrs, 0, &h);
-    if (trace)
-        XK_SERIAL("ob: link inserted %#lx, handle %p\n", status, h);
     if (NT_SUCCESS(status))
         NtClose(h);
-    if (trace)
-        XK_SERIAL("ob: link handle closed\n");
     return status;
 }
 

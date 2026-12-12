@@ -457,6 +457,23 @@ static OBJECT_TYPE DiskDirectoryObjectType = {ExAllocatePoolWithTag, ExFreePool,
 
 volatile UCHAR DiskLastStatus; // diagnostics: the disk's status register when its start-up wait ended
 
+// The string's length: its buffer without the trailing spaces IDENTIFY pads it with.
+static void SetIdentifyStringLength(STRING *s) {
+    ULONG n = s->MaximumLength;
+    while (n && s->Buffer[n - 1] == ' ')
+        n--;
+    s->Length = (USHORT)n;
+}
+
+// The drive password: HMAC-SHA1(XboxHDKey, model, serial) over the trimmed IDENTIFY strings, zero-padded to 32.
+void ComputeDiskPassword(PUCHAR Password) {
+    XcHMAC(XboxHDKey, 16, (PUCHAR)HalDiskModelNumber.Buffer, HalDiskModelNumber.Length, (PUCHAR)HalDiskSerialNumber.Buffer, HalDiskSerialNumber.Length,
+           Password);
+}
+
+// --- The cold boot's disk start-up: boot-only (spec/oxos_internal/18 §2). A quick reboot sends the disk no command (InitDisk).
+#pragma code_seg(".xkb")
+
 static bool DiskCommand(UCHAR command, UCHAR features, UCHAR count) {
     outb(IDE_DRIVE, 0xE0);
     if (!WaitForIdeStatus(IDE_STATUS_BSY, 0, 1000000))
@@ -468,14 +485,6 @@ static bool DiskCommand(UCHAR command, UCHAR features, UCHAR count) {
     return WaitForIdeStatus(IDE_STATUS_BSY, 0, 5000000) && !(inb(IDE_ALT_STATUS) & IDE_STATUS_ERR);
 }
 
-// The string's length: its buffer without the trailing spaces IDENTIFY pads it with.
-static void SetIdentifyStringLength(STRING *s) {
-    ULONG n = s->MaximumLength;
-    while (n && s->Buffer[n - 1] == ' ')
-        n--;
-    s->Length = (USHORT)n;
-}
-
 static void CopyIdentifyString(const USHORT *words, ULONG count, char *out, STRING *s) {
     for (ULONG i = 0; i < count; i++) {
         out[2 * i] = (char)(words[i] >> 8);
@@ -484,18 +493,10 @@ static void CopyIdentifyString(const USHORT *words, ULONG count, char *out, STRI
     SetIdentifyStringLength(s);
 }
 
-// The drive password: HMAC-SHA1(XboxHDKey, model, serial) over the trimmed IDENTIFY strings, zero-padded to 32.
-void ComputeDiskPassword(PUCHAR Password) {
-    XcHMAC(XboxHDKey, 16, (PUCHAR)HalDiskModelNumber.Buffer, HalDiskModelNumber.Length, (PUCHAR)HalDiskSerialNumber.Buffer, HalDiskSerialNumber.Length,
-           Password);
-}
-
-static NTSTATUS DiskExecutePassThrough(ATA_PASS_THROUGH *p);
-
 // SECURITY UNLOCK (0xF2, user password) with the pass-through code (the reference sends the IOCTL to Partition0; ours runs on the boot thread, which cannot own
 // IRPs), then IDENTIFY again and INITIALIZE DEVICE PARAMETERS (16 heads, 63 sectors). Failures: fatal error 6 (unlock, except on manufacturing units) or 8 (the
 // follow-up commands).
-static void DiskUnlock(const UCHAR *Password) {
+[[gnu::noinline]] static void DiskUnlock(const UCHAR *Password) {
     UCHAR block[512]; // on the boot stack: a static buffer would cost a resident image page (spec/stock/09 §7)
     memset(block, 0, sizeof(block));
     memcpy(block + 2, Password, 32);
@@ -560,7 +561,7 @@ void CountDiskPowerCycle() {
 }
 
 // The cold boot's disk start-up (spec/stock/04 §2): wait for the disk, set its transfer modes, IDENTIFY it and keep what it reports.
-static void IdentifyDisk() {
+[[gnu::noinline]] static void IdentifyDisk() {
     outb(IDE_DRIVE, 0xA0);
     // Wait for the disk: not busy and ready, as the reference does, for up to 30 s. OXOS deviations:
     // - a disk that is no longer busy but has not set DRDY after 1 s is used anyway (IDENTIFY below decides), as XboxDev/cromwell does; some drives and SATA
@@ -614,6 +615,10 @@ static void IdentifyDisk() {
     XK_SERIAL("disk: %.40s, %lu sectors%s, security %#x, status %#x\n", DiskModel, (ULONG)DiskLengthInSectors, DiskSupportsLba48 ? " (LBA48)" : "",
               DiskSecurityWord, DiskLastStatus);
 }
+
+#pragma code_seg()
+
+// --- Every boot
 
 // The disk at every boot. A quick reboot sends it no command, as the reference (spec/stock/29 §3): the drive may still be finishing the last title's
 // transfer, which the quick reboot lets complete, and it stays set up and unlocked; the cold boot's IDENTIFY results are kept, and only the devices are made

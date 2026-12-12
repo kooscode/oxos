@@ -159,7 +159,8 @@ static NTSTATUS DvdReadCapacity() {
 
 // --- Dispatch
 
-volatile ULONG DvdAbsentReason; // 0 = a DVD drive, else why none was found (DvdStart)
+// 0 = a DVD drive, else why none was found (DvdStart): set at the cold boot and kept across quick reboots, which send the drive no command.
+XK_PERSIST volatile ULONG DvdAbsentReason;
 
 static NTSTATUS DvdComplete(PIRP Irp, NTSTATUS Status, ULONG_PTR Information) {
     Irp->IoStatus.Status = Status;
@@ -633,6 +634,11 @@ DRIVER_OBJECT DvdDriverObject = {
      IoInvalidDeviceRequest, IoInvalidDeviceRequest, IoInvalidDeviceRequest, DvdDeviceControl, IoInvalidDeviceRequest, IoInvalidDeviceRequest,
      IoInvalidDeviceRequest}};
 
+// --- The cold boot's bring-up: boot-only (spec/oxos_internal/18 §2). A quick reboot sends the drive no command, as the reference
+// (spec/stock/29 §3).
+#pragma code_seg(".xkb")
+#pragma const_seg(".xka$y")
+
 // Bring the drive up (device 1): 0 = ready, else the step that found no drive (1 select, 2 busy, 3 transfer mode, 4 IDENTIFY PACKET). Called at the channel's
 // IRQL. One attempt at bringing device 1 up (SET FEATURES PIO 4, UDMA 2; IDENTIFY PACKET DEVICE): 0, or the failing step. Wait for (status & mask) == value, as
 // WaitForIdeStatus, but give up early when nothing answers: a command written with device 1 selected and no device 1 on the cable leaves the status register at
@@ -731,10 +737,8 @@ static ULONG DvdStart() {
     return step;
 }
 
-// A console without a DVD drive (OXOS deviation: the reference stops with fatal error 10, 11 or 12) still gets \Device\CdRom0, because every title's start-up
-// links D: to it, but the device acts as an empty drive: reads and drive commands fail with STATUS_NO_MEDIA_IN_DEVICE without touching the bus, so the
-// dashboard starts.
-void InitDvdDrive() {
+// The drive at a cold boot: brought up, or the reason there is none (DvdAbsentReason). Never inlined: InitDvdDrive is kept code.
+[[gnu::noinline]] static void BringUpDvdDrive() {
     ULONG reason = DvdWaitReady();
     KIRQL old = KfRaiseIrql(IdexChannelObject.InterruptIrql);
     DvdAbsentReason = reason ? reason : DvdStart();
@@ -748,6 +752,25 @@ void InitDvdDrive() {
     }
     KfLowerIrql(old);
     XK_SERIAL("dvd: %s (step %lu)\n", DvdAbsentReason ? "no drive" : "drive found", DvdAbsentReason);
+    // Leave device 0 (the disk) selected and both devices out of a data phase.
+    outb(IDE_DRIVE, 0xA0);
+    KeStallExecutionProcessor(1);
+}
+
+#pragma code_seg()
+#pragma const_seg()
+
+// --- Every boot
+
+// A console without a DVD drive (OXOS deviation: the reference stops with fatal error 10, 11 or 12) still gets \Device\CdRom0, because every title's start-up
+// links D: to it, but the device acts as an empty drive: reads and drive commands fail with STATUS_NO_MEDIA_IN_DEVICE without touching the bus, so the
+// dashboard starts. A quick reboot only makes the device again: the drive stays as the cold boot set it up, and the disk on the same cable may still be
+// finishing the last title's transfer (spec/stock/29 §2, §3).
+void InitDvdDrive() {
+    if (KiQuickRebootFlag)
+        XK_SERIAL("dvd: drive kept from the cold boot (%s)\n", DvdAbsentReason ? "none" : "found");
+    else
+        BringUpDvdDrive();
 
     PDEVICE_OBJECT dev;
     NTSTATUS created = io::CreateDevice(&DvdDriverObject, 0, "\\Device\\CdRom0", FILE_DEVICE_CD_ROM, &dev);
@@ -761,9 +784,6 @@ void InitDvdDrive() {
     DvdDeviceObject = dev;
     KeInitializeTimerEx(&DvdRetryTimer, NotificationTimer);
     KeInitializeDpc(&DvdRetryDpc, DvdRetryRoutine, nullptr);
-    // Leave device 0 (the disk) selected and both devices out of a data phase.
-    outb(IDE_DRIVE, 0xA0);
-    KeStallExecutionProcessor(1);
 }
 
 } // namespace xk::hardware::ide

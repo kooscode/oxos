@@ -17,6 +17,7 @@ for it. The kernel extension loader (spec 34 §8.1) was the first such code (202
 | `launch_redirect.cpp` | the target `oxos_launch_redirect.ini` gives a launched XBE (`FindLaunchRedirect`) | 33 |
 | `dashboard_resolver.cpp` | loads the first dashboard `oxos_settings.ini`'s `[dashboard]` lists that loads (`LoadListedDashboard`) | 19 |
 | `title_patcher.cpp` | builds a title's patch records from `oxos_title_patches.ini` (`BuildTitlePatches`) | 25 §3 |
+| `disk_formatter.cpp`, `format_exfat.cpp` | formats the hard disk as exFAT and deletes all partitions (`FormatDisk`, `DeleteAllPartitions`): mapped for one format, at a cold boot or while a title runs (§3) | 30 |
 | `kernel_modules.cpp` | the image's entry point `XkKernelModulesEntry`: the table of the functions above (`XK_KERNEL_MODULES`) | |
 
 With them go the shared ini reader and parsers (`shared/ini_file/`), which nothing resident uses any more.
@@ -43,9 +44,13 @@ the XBE loader, `C:\xboxdash.xbe` as the fallback dashboard, and the error scree
   file. The header is checked (magic, this kernel's stamp, base, sizes, entry), the image copied into contiguous pages, mapped at 0xB0000000 through a
   temporary page table, and its entry point called for the table (`kernel_modules::Modules`).
 - **Unloading:** the page directory entry cleared, the pages and the page table freed; `Modules` is null again. The title gets every page back.
+- **For one disk format** (since 2026-12-10, `storage/disk_layout.cpp`): a format or a partition delete maps the image the same way, calls the formatter and
+  unmaps it, unless a launch has the image mapped already. While a title runs that takes the image's pages and its page table from the title's free memory
+  for the length of the format. Both exports hold the disk layout lock, so one format maps the image at a time; nothing else maps it while a title runs.
+  The format takes the cache file with the old disk: until the next cold boot writes it again, launches run without the modules (spec/oxos_internal/30 §1).
 - **Without the modules** (no cache: the disk full or not writable; or a cache from another kernel, which a cold boot replaces): `Modules` stays null and every
-  caller has a way without them: no extensions, no launch redirects, no title patches, the boot video off, and the dashboard is `C:\xboxdash.xbe`. The serial
-  log says so.
+  caller has a way without them: no extensions, no launch redirects, no title patches, the boot video off, the dashboard is `C:\xboxdash.xbe`, and a format
+  asked for by a running title is refused (spec/oxos_internal/30 §1). The serial log says so.
 
 ## 4. Memory (2026-11-17)
 - The resident kernel lost 3 996 bytes (`.text` 0x285D4 to 0x27638): the title patcher (1.7 KB), launch redirects (0.8 KB), the ini reader (0.5 KB), the

@@ -141,9 +141,10 @@ extern "C" void KiSystemStartup(ULONG arg0, const UCHAR *bootKeys, ULONG handOve
     KiBootStep("EEPROM");
     hardware::chipset::InitEeprom();
     KiBootStep("AV");
-    hardware::video::InitVideo();
-    if (!quick)
+    if (!quick) {
+        hardware::video::InitVideo();
         hardware::chipset::InitSmcColdBoot((titles::KernelFromDiskFlags & titles::KERNEL_FROM_DISK_HANDED_OVER) != 0);
+    }
     // The splash before the IDE set-up: a hard disk or DVD drive can take seconds to spin up after power-on, and the drive waits run at this
     // thread's IRQL, so the splash shows meanwhile (spec/oxos_internal/00).
     if (!quick)

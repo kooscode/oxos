@@ -137,6 +137,10 @@ void IdleVideoOverlay() {
     }
 }
 
+// --- The cold boot's chipset set-up: boot-only (spec/oxos_internal/18 §2); a quick reboot repeats none of it (InitHalPhase0).
+#pragma code_seg(".xkb")
+#pragma const_seg(".xka$y")
+
 // Every MCPX function and the GPU at entry: bus mastering off, each engine stopped or reset.
 static void QuiesceBusMasters() {
     constexpr ULONG DEVS[] = {DEV_USB0, DEV_USB1, DEV_NIC, DEV_APU, DEV_AC97, DEV_IDE};
@@ -211,8 +215,7 @@ static void QuiesceBusMasters() {
     pfb[0x324 / 4] = 0; // Z-compression tag offset
 }
 
-// --- Chipset set-up (spec/stock/02_executive_init.md §3.7-3.8), and the ACPI power-management block
-// The bus masters stopped first, then each MCPX and NV2A function in the reference's order.
+// Chipset set-up (spec/stock/02_executive_init.md §3.7-3.8): the bus masters stopped first, then each MCPX and NV2A function in the reference's order.
 void InitPci() {
     QuiesceBusMasters();
     // MCPX ISA/LPC bridge.
@@ -318,5 +321,8 @@ void InitAcpiPm() {
     outw(0x8002, inw(0x8002) | 0x0001); // PM1 enable: timer
     outw(0x8028, inw(0x8028) | 0x0001);
 }
+
+#pragma code_seg()
+#pragma const_seg()
 
 } // namespace xk::hardware::chipset

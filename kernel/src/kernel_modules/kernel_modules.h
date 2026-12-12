@@ -31,6 +31,8 @@ constexpr ULONG XK_VIDEO_MODE_TOAST_OFF = 8; // [toasts] show_video_mode = no
 constexpr ULONG XK_EXFAT_AS_FATX = 16;       // [compatibility] show_exfat_as_fatx = yes (spec/oxos_internal/05 §3.1)
 
 struct KERNEL_FROM_DISK_SETTINGS; // shared/ini_file/settings_ini.h
+struct DISK_FORMAT_FILE;          // storage/disk_format.h
+struct DISK_FORMAT_IO;
 
 // The modules' functions: the table the image's entry point returns.
 struct XK_KERNEL_MODULES {
@@ -65,6 +67,12 @@ struct XK_KERNEL_MODULES {
     // disk_transfer_mode.cpp, at a cold boot before the first title: the hard disk and the IDE controller to [compatibility]'s master_udma, after a check
     // read (spec/oxos_internal/57 §4); UDMA 2 stays without it, or when anything fails.
     void (*SetDiskTransferMode)();
+    // disk_formatter.cpp, whenever a format is asked for (spec/oxos_internal/30 §3): the disk of DiskSectors sectors formatted as exFAT (a GPT, one volume
+    // with its folders and File, when given), every sector through Io; Scratch: DISK_FORMAT_SCRATCH bytes.
+    NTSTATUS (*FormatDisk)(ULONGLONG DiskSectors, const DISK_FORMAT_FILE *File, const DISK_FORMAT_IO *Io, PUCHAR Scratch);
+    // disk_formatter.cpp: every partition deleted and the blank-disk marker written (storage::DeleteAllPartitions, storage/disk_format.h).
+    NTSTATUS (*DeleteAllPartitions)(ULONGLONG DiskSectors, const ULONGLONG *Extra, ULONG ExtraCount, ULONG CountdownSeconds, const DISK_FORMAT_IO *Io,
+                                    PUCHAR Scratch);
 };
 
 // The image's entry point (kernel/modules/kernel_modules.cpp): the table.
@@ -75,8 +83,9 @@ namespace xk::kernel_modules {
 // The modules while they are mapped (from LoadKernelModules to UnloadKernelModules), else null: every caller has a way without them.
 extern const XK_KERNEL_MODULES *Modules;
 
-// Maps the image at XK_KERNEL_MODULES_BASE for this launch: at a cold boot from the kernel image (still in its boot-only pages), after a quick reboot from
-// the cache file. False (Modules null) when there is none, or it was linked against another kernel: the launch goes on without the modules.
+// Maps the image at XK_KERNEL_MODULES_BASE for this launch (or, while a title runs, for one disk format): while the kernel image's boot-only pages are
+// there from the kernel image, afterwards from the cache file. False (Modules null) when there is none, or it was linked against another kernel: the launch
+// goes on without the modules.
 bool LoadKernelModules();
 
 // Unmaps the image and frees its pages; before the title starts.

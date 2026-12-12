@@ -5,7 +5,8 @@ Not the reference's behaviour: the retail kernel stops the boot with fatal error
 with no drive). Code: `kernel/src/hardware/ide/dvd_drive.cpp` (`DvdStart`, `storage::InitDvdDrive`).
 
 ## 1. Detection
-At IDE initialisation the drive is brought up as the reference does (select device 1, wait while busy, SET FEATURES PIO 4 and UDMA 2, IDENTIFY PACKET DEVICE).
+At a cold boot's IDE initialisation the drive is brought up as the reference does (select device 1, wait while busy, SET FEATURES PIO 4 and UDMA 2, IDENTIFY
+PACKET DEVICE). A quick reboot sends it no command, as the reference (spec/stock/29 §3): the result of the cold boot is kept (since 2026-12-10).
 It counts as absent when:
 1. the status register reads 0xFF (nothing drives the bus) or 0x7F (only the host's pull-down on DD7) right after device 1 is selected;
 2. it stays busy for 30 s (600 polls of 50 ms, the reference's limit);
@@ -13,7 +14,7 @@ It counts as absent when:
 4. IDENTIFY PACKET DEVICE gives no data within 5 s, or the status register stays exactly 0 for 100 ms after the command (added 2026-10-25). With some disks
    (seen with two SSDs) device 0 answers status reads for an absent device 1 with 0x00, so the SET FEATURES of step 3 seem to pass and the 5 s wait ran out on
    every boot; a drive that is there shows BSY within microseconds of a command, then DRQ, DRDY or ERR.
-`storage::DvdAbsentReason` records the step (0 when a drive was found). Device 0 is selected again afterwards.
+`hardware::ide::DvdAbsentReason` records the step (0 when a drive was found) and is kept across quick reboots. Device 0 is selected again afterwards.
 
 ## 2. Behaviour without a drive
 - `\Device\CdRom0` and `\??\CdRom0:` are still created: every title's start-up code links `D:` to `\Device\CdRom0`, and the stock dashboard asks for a

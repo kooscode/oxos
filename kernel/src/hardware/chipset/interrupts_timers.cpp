@@ -143,6 +143,9 @@ void WriteCmos(UCHAR reg, UCHAR v) {
     outb(CMOS_DATA, v);
 }
 
+// The cold boot's set-up of the RTC and the PIT (InitHalPhase0): boot-only.
+#pragma code_seg(".xkb")
+
 void InitRtc() {
     ULONG flags = save_flags_cli();
     WriteCmos(0x0A, 0x2D);
@@ -167,6 +170,8 @@ void InitPit() {
     outb(0x40, PIT_COUNT & 0xFF);
     outb(0x40, PIT_COUNT >> 8);
 }
+
+#pragma code_seg()
 
 // --- Real-time clock (BCD; century in register 0x7F). Fields: year, month, day, hour, minute, second, ms, weekday.
 

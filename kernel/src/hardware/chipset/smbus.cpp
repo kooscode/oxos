@@ -316,9 +316,10 @@ static void WriteSmc(UCHAR Register, ULONG Value) {
     }
 }
 
-// Cold boot (the reference's 0x80054f2d): AV pack, events pending from before the kernel, the scratch register. HandedOver: a kernel from disk
+// Cold boot (the reference's 0x80054f2d), boot-only: AV pack, events pending from before the kernel, the scratch register. HandedOver: a kernel from disk
 // (spec/oxos_internal/54 §4), whose BootFlags came with the hand-over record: the flashed kernel already took the SMC's events and scratch bits, opened the
 // tray for an eject-button power-on and wrote the scratch register.
+#pragma code_seg(".xkb")
 void InitSmcColdBoot(bool HandedOver) {
     ULONG v;
     if (NT_SUCCESS(HalReadSMBusValue(SMC_ADDRESS, SMC_AV_PACK, FALSE, &v)))
@@ -351,6 +352,7 @@ void InitSmcColdBoot(bool HandedOver) {
         CurrentTrayState = 0x20;
     }
 }
+#pragma code_seg()
 
 // Final step of every SMC-driven shutdown or reset (the reference's 0x80014867 chain).
 [[noreturn]] static void SmcShutdown(UCHAR Register, UCHAR Value) {

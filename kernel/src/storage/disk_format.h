@@ -1,7 +1,7 @@
-// Formatting the hard disk (spec/oxos_internal/30_disk_format.md), shared by its two halves: the partition table and the disk-level jobs
-// (storage/disk_format.cpp: GPT, deleting all partitions, recognising a blank disk) and the exFAT volume (filesystems/hddfs/format_exfat.cpp). Neither touches
-// the hardware: every sector goes through the caller's DISK_FORMAT_IO (the kernel: the whole-disk device, storage/disk_layout.cpp; the unit tests: an image
-// file).
+// Formatting the hard disk (spec/oxos_internal/30_disk_format.md), shared by its parts: the formatter, a kernel module (kernel/modules/disk_formatter.cpp:
+// the GPT, deleting all partitions; kernel/modules/format_exfat.cpp: the exFAT volume), and what a cold boot finds on the disk (storage/disk_format.cpp:
+// recognising a blank disk, naming a foreign one). None touches the hardware: every sector goes through the caller's DISK_FORMAT_IO (the kernel: the whole-disk
+// device, storage/disk_layout.cpp; the unit tests: an image file).
 #pragma once
 #include <runtime/types.h>
 
@@ -34,6 +34,8 @@ constexpr ULONGLONG DISK_FORMAT_PARTITION_START = 2048;
 
 // The blank-disk marker's sector (DeleteAllPartitions): one the blank check does not read and the format zeroes.
 constexpr ULONGLONG DISK_FORMAT_MARKER = 1023;
+// The blank-disk marker in that sector: this text (16 bytes with its end), then the countdown in seconds (little-endian, 4 bytes).
+constexpr char DISK_FORMAT_BLANK_MARKER[16] = "OXOS BLANK DISK";
 // The countdown for a blank disk without a marker and for a foreign disk (not FATX, not exFAT), in seconds: release builds, development builds (made without
 // VERSION=); and the longest a marker may ask for.
 constexpr ULONG DISK_FORMAT_COUNTDOWN = 30, DISK_FORMAT_DEV_COUNTDOWN = 5, DISK_FORMAT_MAX_COUNTDOWN = 600;
@@ -58,7 +60,7 @@ inline void StoreLittleEndian64(PUCHAR p, ULONGLONG v) {
     StoreLittleEndian32(p + 4, (ULONG)(v >> 32));
 }
 
-// --- storage/disk_format.cpp
+// --- kernel/modules/disk_formatter.cpp: the kernel calls these through the kernel modules' table (kernel_modules/kernel_modules.h)
 
 // A GPT disk with one basic-data partition (from DISK_FORMAT_PARTITION_START to the backup GPT, in whole MiB) holding an exFAT volume (EXFATFormatVolume).
 // Serial is the volume serial number and seeds the GPT's GUIDs.
@@ -70,6 +72,11 @@ NTSTATUS FormatDiskEXFAT(ULONGLONG DiskSectors, ULONG Serial, ULONG Timestamp, c
 // sectors (other partitions' starts). Then writes the blank-disk marker (sector DISK_FORMAT_MARKER): the seconds the next boot counts down before it formats
 // the disk (0: at once).
 NTSTATUS DeleteAllPartitions(ULONGLONG DiskSectors, const ULONGLONG *Extra, ULONG ExtraCount, ULONG CountdownSeconds, const DISK_FORMAT_IO *Io, PUCHAR Scratch);
+
+// Count zero sectors from Lba (Scratch is zeroed and used as the source).
+NTSTATUS WriteZeroSectors(const DISK_FORMAT_IO *Io, PUCHAR Scratch, ULONGLONG Lba, ULONGLONG Count);
+
+// --- storage/disk_format.cpp
 
 // The countdown before a blank disk is formatted: the marker's seconds (at most DISK_FORMAT_MAX_COUNTDOWN) when DeleteHardDiskPartitions left one, else Default
 // (a disk blanked by something else, or a new one).
@@ -83,9 +90,6 @@ ULONG DescribeDisk(ULONGLONG DiskSectors, const DISK_FORMAT_IO *Io, PUCHAR Scrat
 // True when every sector a layout is recognised by reads back as zeros: sectors 0, 1 and 2048, the last sector and the one 8 before it, and the first sectors
 // of the retail C: and E:. A read that fails means not blank.
 bool IsDiskBlank(ULONGLONG DiskSectors, const DISK_FORMAT_IO *Io, PUCHAR Scratch);
-
-// Count zero sectors from Lba (Scratch is zeroed and used as the source).
-NTSTATUS WriteZeroSectors(const DISK_FORMAT_IO *Io, PUCHAR Scratch, ULONGLONG Lba, ULONGLONG Count);
 
 // CRC-32 (IEEE 802.3, as GPT uses it).
 ULONG Crc32(const UCHAR *Data, ULONG Length);

@@ -2,6 +2,7 @@
 // launch, when it maps the image (kernel_modules/kernel_module_loader.cpp).
 #include <kernel_modules/kernel_modules.h>
 #include <extensions/extensions.h>
+#include <storage/disk_format.h>
 #include "modules.h"
 
 namespace {
@@ -18,6 +19,8 @@ const XK_KERNEL_MODULES Table = {
     xk::modules::WriteBootInfo,
     xk::modules::ApplyReportedKernelVersion,
     xk::modules::SetDiskTransferMode,
+    xk::modules::FormatDisk,
+    xk::storage::DeleteAllPartitions,
 };
 
 } // namespace

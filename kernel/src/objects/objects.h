@@ -142,9 +142,6 @@ XBAPI NTSTATUS NTAPI NtQueryDirectoryObject(HANDLE DirectoryHandle, PVOID Buffer
 XBAPI NTSTATUS NTAPI NtOpenSymbolicLinkObject(PHANDLE LinkHandle, POBJECT_ATTRIBUTES ObjectAttributes);
 XBAPI NTSTATUS NTAPI NtQuerySymbolicLinkObject(HANDLE LinkHandle, POBJECT_STRING LinkTarget, PULONG ReturnedLength);
 
-namespace xk::objects {
-extern volatile ULONG TraceSymbolicLink;
-} // namespace xk::objects
 // The executive objects' query results and the timer APC (objects/handle_objects.cpp).
 struct EVENT_BASIC_INFORMATION {
     EVENT_TYPE EventType;

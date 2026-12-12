@@ -1,9 +1,12 @@
 // The NV2A graphics engine at a cold boot: brought to a valid live context, as a stock console's boot animation leaves it
-// (spec/oxos_internal/24_graphics_engine_init.md).
+// (spec/oxos_internal/24_graphics_engine_init.md). Boot-only (spec/oxos_internal/18 §2): the chipset's cold-boot set-up calls it.
 #include <hardware/chipset/chipset.h>
 #include <arch/arch.h>
 #include <hardware/video/gpu_context.h>
 #include <diagnostics/diagnostics.h>
+
+#pragma code_seg(".xkb")
+#pragma const_seg(".xka$y")
 
 namespace xk::hardware::video {
 

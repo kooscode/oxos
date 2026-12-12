@@ -18,6 +18,8 @@ BUILD     := $(OUT)/self_tests
 RELEASE_BUILD := $(OUT)/release
 # The same kernels with the debug serial log (SERIAL=1), shipped in the release zip's OXOS\bios\serial_debug_bios\ for logging on a console.
 RELEASE_SERIAL_BUILD := $(OUT)/release_serial
+# The release kernel with the serial log, for the tests that read it (test_relaunch, test_boot_video, test_crash_dump).
+SERIAL_BUILD := $(OUT)/serial
 DEBUG_BUILD   := $(OUT)/debug
 TRACE_BASIC_BUILD := $(OUT)/trace_basic
 # IMAGE=open (default) needs no Microsoft files. IMAGE=base instead packs the kernel into your own MCPX 1.0 BIOS image (BIOS_BASE, its 2BL decrypted with
@@ -183,6 +185,11 @@ BOOT_ENTRIES := $(BOOT_ENTRIES),titles::LaunchAtColdBoot,titles::ServeFileManage
 BOOT_ENTRIES := $(BOOT_ENTRIES),titles::PrepareKernelFromDisk,titles::WriteBootRecord,titles::BootPreparedKernel,titles::TakeBootRecords
 BOOT_ENTRIES := $(BOOT_ENTRIES),extensions::SetKernelVersionText,boot_splash::HandOverSplash,boot_splash::TakeHandedScreen
 BOOT_ENTRIES := $(BOOT_ENTRIES),hardware::video::GetDisplayState,hardware::video::SetDisplayState
+# The cold boot's hardware set-up, which the start-up calls only when it is not a quick reboot (core/startup.cpp, hardware/chipset/init.cpp), and the
+# power-cycle count of the cold boot's launch (titles/title_loader.cpp).
+BOOT_ENTRIES := $(BOOT_ENTRIES),hardware::chipset::InitRtc,hardware::chipset::InitRtcLate,hardware::chipset::InitPit,hardware::chipset::InitPci
+BOOT_ENTRIES := $(BOOT_ENTRIES),hardware::chipset::InitAcpiPm,hardware::chipset::DetectHardware,hardware::chipset::InitSmcColdBoot
+BOOT_ENTRIES := $(BOOT_ENTRIES),hardware::video::InitGraphicsEngine,hardware::video::InitVideo,hardware::ide::CountDiskPowerCycle
 # The quick-reboot copy of the initialised .data (src/arch/entry.S).
 KI_DATA_COPY_SIZE := $(shell sed -n 's/^\#define KI_DATA_COPY_SIZE \(0x[0-9A-Fa-f]*\).*/\1/p' src/arch/entry.S)
 
@@ -558,6 +565,11 @@ test_relaunch: $(TEST_TITLE).xbe $(HDD_FETCH)
 	        --map $(RELEASE_BUILD)/oxoskrnl.map --hdd $(HDD_IMAGE) --title $(TEST_TITLE).xbe \
 	        --title-map $(TEST_TITLE).map --relaunch --boot-wait 1 $$run || exit 1; \
 	done
+	# ... and on the serial-log kernel, whose log shows what each boot does to the drives: brought up at the cold boot only (spec/stock/29 §3).
+	$(MAKE) BUILD=$(SERIAL_BUILD) SELFTEST=0 SERIAL=1 $(SERIAL_BUILD)/bios.bin
+	python3 -I $(ROOT)/tests/boot_test.py --bios $(SERIAL_BUILD)/bios.bin $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) \
+	    --map $(SERIAL_BUILD)/oxoskrnl.map --hdd $(HDD_IMAGE) --title $(TEST_TITLE).xbe \
+	    --title-map $(TEST_TITLE).map --relaunch --boot-wait 1 --memory 64 --serial
 
 # The kernel extensions OXOS ships (kernel/extensions/NAME/, one folder each), built with the extension SDK as it ships, like anyone's extension, into
 # build/kernel/extensions/NAME/; an extension's app (NAME/app/, an XODK app) is built too and copied there as NAME.xbe, and its settings (NAME/NAME.ini) as
@@ -625,12 +637,19 @@ test_fatal:
 FORMAT_TEST = python3 -I $(ROOT)/tests/boot_test.py --bios $(RELEASE_BUILD)/bios.bin \
     $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) --map $(RELEASE_BUILD)/oxoskrnl.map --no-disc --blank-hdd 16 --boot-wait 2 \
     $(if $(VERSION),--countdown 30)
-test_format:
+test_format: $(HDD_FETCH)
 	$(MAKE) BUILD=$(RELEASE_BUILD) SELFTEST=0 $(RELEASE_BUILD)/bios.bin
 	$(FORMAT_TEST)
 	$(FORMAT_TEST) --blank-marker 0
 	$(FORMAT_TEST) --foreign
 	$(FORMAT_TEST) --blank-marker 0 --x-at-error
+	# ... and from a running title (tests/format_from_title_test.py): the test extension format_now calls oxos_disk_format on the dashboard disk, on the
+	# serial-log kernel; then again without the kernel modules' cache, where the call must fail and leave the disk alone.
+	$(MAKE) BUILD=$(SERIAL_BUILD) SELFTEST=0 SERIAL=1 $(SERIAL_BUILD)/bios.bin
+	$(MAKE) -C $(ROOT)/sdk
+	mkdir -p $(TEST_EXTENSIONS_DIR)
+	$(MAKE) -C $(ROOT)/tests/extensions $(EXTENSION_SYMBOLS) OXOS_OUT=$(TEST_EXTENSIONS_DIR)
+	python3 -I $(ROOT)/tests/format_from_title_test.py --bios $(SERIAL_BUILD)/bios.bin --format-now $(TEST_EXTENSIONS_DIR)/format_now.xos
 
 # The upload server (spec/oxos_internal/31): a blank disk formatted at once (exFAT), no dashboard on it, so the kernel serves the upload page; the test uploads
 # a file and the FTP server's XBE through xemu's NAT network and launches it. Then the same on two FATX disks (copies), opened with X held during the splash:
@@ -995,7 +1014,6 @@ oxos_intro_video: $(OXOS_INTRO_VIDEO)
 
 # Boot video test (tests/boot_video_test.py): cold boots of a serial-log kernel with the player, oxos_settings.ini and the OXOS boot video on the disk: plays,
 # skipped with a button, missing file, switched off, no player.
-SERIAL_BUILD := $(ROOT)/build/kernel/serial
 test_boot_video: $(OXOS_BOOT_VIDEO_XBE) $(OXOS_INTRO_VIDEO) $(HDD_FETCH)
 	$(MAKE) BUILD=$(SERIAL_BUILD) SELFTEST=0 SERIAL=1 $(SERIAL_BUILD)/bios.bin
 	python3 -I $(ROOT)/tests/boot_video_test.py --bios $(SERIAL_BUILD)/bios.bin --player $(OXOS_BOOT_VIDEO_XBE) --video $(OXOS_INTRO_VIDEO)

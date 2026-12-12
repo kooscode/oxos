@@ -98,7 +98,7 @@ regression. Where a piece of kernel code goes decides what it costs:
 |---|---|---|---|
 | Resident | `kernel/src/` | always | what runs while a title runs (its kernel calls, interrupts, quick reboots) |
 | Boot-only | `#pragma code_seg(".xkb")`, `XK_BOOT_DATA` (spec/oxos_internal/18) | nothing: freed before the first title | cold boot only (splash, disk checks, the cold boot's choices) |
-| Kernel module | `kernel/modules/` (spec/oxos_internal/43) | nothing: mapped during a launch, freed before the title starts | launch-time code, every launch including quick reboots: the extension loader, ini reading, launch redirects, the dashboard order, title patches |
+| Kernel module | `kernel/modules/` (spec/oxos_internal/43) | nothing: mapped during a launch, freed before the title starts | launch-time code, every launch including quick reboots: the extension loader, ini reading, launch redirects, the dashboard order, title patches; and the disk formatter, mapped for one format |
 | Kernel extension | `.xos` file, `sdk/` (spec/oxos_internal/34) | its own pages, only when listed in `oxos_extensions.ini` | optional features that hook a title's kernel calls or events |
 
 - **Kernel modules:** one image (`build/kernel/*/kernel_modules.exe`), linked at 0xB0000000 against the kernel's map (`tools/link_kernel_modules.py`), appended
