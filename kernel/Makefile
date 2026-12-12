@@ -914,6 +914,31 @@ test_memory: $(MEMORY_XBE) $(HDD_FETCH)
 	python3 -I $(ROOT)/tests/memory_test.py --bios $(or $(MEMORY_BIOS),$(RELEASE_BUILD)/bios.bin) --xbe $(MEMORY_XBE) \
 	    --both --memory $(or $(MEMORY),64) --hdd $(HDD_IMAGE) $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM))
 
+# Conformance (tests/conformance_title, an XODK title): the kernel calls titles make, run on a stock kernel and on OXOS, and what each returned compared
+# (tests/conformance_test.py). make test_conformance runs the title on the release build and compares with the stock kernel's recorded answers
+# (tests/conformance_title/stock_reference.json); the checks listed in expected_differences.txt may differ, those in skip_oxos.txt are left out
+# (ONLY_CHECKS=id,id runs some). make conformance_reference records the stock kernel's answers again: STOCK_BIOS, a stock 4627 BIOS that starts unsigned
+# XBEs (your own, never in the repo), with the MCPX boot ROM it needs (STOCK_MCPX_ROM); it leaves out the checks in skip_stock.txt.
+CONFORMANCE_DIR := $(ROOT)/tests/conformance_title
+CONFORMANCE_OUT := $(APPS_BUILD)/tests/conformance_title
+CONFORMANCE_XBE := $(CONFORMANCE_OUT)/xbox/default.xbe
+
+$(CONFORMANCE_XBE): $(XODK_READY) $(XODK_APP_FILES) $(wildcard $(CONFORMANCE_DIR)/*.cpp $(CONFORMANCE_DIR)/*.h) $(CONFORMANCE_DIR)/Makefile
+	$(XODK_ENV) $(MAKE) -C $(CONFORMANCE_DIR) -j8
+
+test_conformance: $(CONFORMANCE_XBE) $(HDD_FETCH)
+	$(MAKE) BUILD=$(RELEASE_BUILD) SELFTEST=0 $(RELEASE_BUILD)/bios.bin
+	python3 -I $(ROOT)/tests/conformance_test.py --bios $(RELEASE_BUILD)/bios.bin --xbe $(CONFORMANCE_XBE) --hdd $(HDD_IMAGE) \
+	    $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) --reference $(CONFORMANCE_DIR)/stock_reference.json --expected $(CONFORMANCE_DIR)/expected_differences.txt \
+	    --skip $(CONFORMANCE_DIR)/skip_oxos.txt --status-list $(CONFORMANCE_DIR)/stock_status_to_error.txt \
+	    --save-status-list $(CONFORMANCE_OUT)/oxos_status_to_error.txt $(if $(ONLY_CHECKS),--only $(ONLY_CHECKS))
+
+conformance_reference: $(CONFORMANCE_XBE) $(HDD_FETCH)
+	$(if $(and $(STOCK_BIOS),$(STOCK_MCPX_ROM)),,$(error conformance_reference needs STOCK_BIOS=... and STOCK_MCPX_ROM=...))
+	python3 -I $(ROOT)/tests/conformance_test.py --bios $(STOCK_BIOS) --mcpx-rom $(STOCK_MCPX_ROM) --xbe $(CONFORMANCE_XBE) --hdd $(HDD_IMAGE) \
+	    --record $(CONFORMANCE_DIR)/stock_reference.json --skip $(CONFORMANCE_DIR)/skip_stock.txt \
+	    --status-list $(CONFORMANCE_DIR)/stock_status_to_error.txt
+
 # FATX disk layouts (spec/oxos_internal/45 §8, §9): large disks laid out and formatted as disk formatters do (tables with 48-bit entries,
 # clusters up to 1 MB, F: or G: to the disk's end, a stale table at the end), each booted with the partition probe title (tests/partition_probe_title), which
 # reports every partition's place and reads and writes a file on F: and G:.
@@ -1058,4 +1083,4 @@ run_stock: $(PLAY_FETCH)
 clean:
 	rm -rf $(OUT)
 
-.PHONY: all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test_crash_dump test_power_cut test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_usb test_memory test_gdb test_gdb_extension test_gdb_network test_kernel_from_disk test_oxos_loader regression extensions release_zip xodk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher apps xodk_dash oxos_boot_video oxos_boot_manager oxos_loader oxos_intro_video test_boot_video test_iso iso_disc run_iso xodk_app_debug
+.PHONY: all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test_crash_dump test_power_cut test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_usb test_memory test_conformance conformance_reference test_gdb test_gdb_extension test_gdb_network test_kernel_from_disk test_oxos_loader regression extensions release_zip xodk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher apps xodk_dash oxos_boot_video oxos_boot_manager oxos_loader oxos_intro_video test_boot_video test_iso iso_disc run_iso xodk_app_debug

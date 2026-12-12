@@ -31,11 +31,14 @@ Each phase boots xemu on a copy of the default hard disk (the xemu-dashboard ima
 | `make test_oxos_loader` | the OXOS Loader (spec oxos_internal/55) under `STOCK_BIOS`, a BIOS of your own that starts unsigned XBEs (a modified 4627 one), with the boot ROM it needs (`STOCK_MCPX_ROM`): the hand-over to the release image, the loader's loop guard starting XODK Dash, the boot record |
 | `make test_memory` | the memory the kernel gives a title (its free pages and its own), with and without the "limit to 64 MB" flag; `MEMORY=128`, `MEMORY_BIOS=...` |
 | `make test_power_cut` | power cuts during file operations (the test extension power_cut, `power_cut_test.py`): xemu killed at a random moment while files on E: are overwritten, cut down, renamed, moved, created and deleted, 20 times on an exFAT disk and 20 on the FATX disk (`ROUNDS=N`); each round is clean, leaked clusters only, or damage, which is reported and fails only with `STRICT=1` (`KEEP=DIR` keeps the damaged disks); about 5 minutes; not in the regression |
+| `make test_conformance` | the conformance title on the release kernel: each check's kernel calls return what the stock kernel returned (`conformance_title/stock_reference.json`), or the check is listed in `expected_differences.txt`; `ONLY_CHECKS=id,id`; not in the regression |
+| `make conformance_reference` | records that reference again: the conformance title on a stock 4627 BIOS that starts unsigned XBEs (`STOCK_BIOS=... STOCK_MCPX_ROM=...`, your own files) |
 | `make image_test` / `run_image_test` | the image test title ([`image_test_title/`](image_test_title/README.md)); not in the regression |
 
-Needs: `test_format`, `test_upload`, `test_controller`, `test_usb` and `test_boot_video` write access to `/dev/uinput`; `test_controller` and `test_memory` XODK (`make -C
-kernel xodk`) and cmake, flex, bison; `test_boot_video` ffmpeg and the PC's X display; `test_power_cut` qemu-img. `fsck.exfat` (exfatprogs) is used when it is
-installed: `test_exfat`, `test_format`, `test_upload` and `test_power_cut` check their exFAT volumes with it too, and print `[SKIP]` without it.
+Needs: `test_format`, `test_upload`, `test_controller`, `test_usb` and `test_boot_video` write access to `/dev/uinput`; `test_controller`, `test_memory` and
+`test_conformance` XODK (`make -C kernel xodk`) and cmake, flex, bison; `test_boot_video` ffmpeg and the PC's X display; `test_power_cut` qemu-img.
+`fsck.exfat` (exfatprogs) is used when it is installed: `test_exfat`, `test_format`, `test_upload` and `test_power_cut` check their exFAT volumes with it
+too, and print `[SKIP]` without it.
 
 ## Regression run
 `make regression` (in `kernel/`): the host unit tests, then every phase above (about 20 minutes).
@@ -62,10 +65,12 @@ again.
 | `controller_test_title/` | shows every controller input and records what arrived (XODK, SDL3) |
 | `memory_test_title/` | counts the memory a title gets (XODK, SDL3) |
 | `disk_speed_title/` | the hard disk's sequential write and read rates through a 256 MB file on E:, every word checked (XODK; `make -C tests/disk_speed_title`; spec oxos_internal/57 §8) |
+| `conformance_title/` | makes the kernel calls titles make and keeps what each returned (XODK): one file of checks per part of the kernel (`conformance.h` says how to add one), the stock kernel's recorded results (`stock_reference.json`, `stock_status_to_error.txt`), the differences OXOS may show (`expected_differences.txt`) and the checks each side leaves out (`skip_stock.txt`, `skip_oxos.txt`) |
 | `gdb_test_title/`, `gdb_test.py` | the title and the driver of the `test_gdb*` phases |
 | `partition_probe_title/`, `fatx_layout_test.py` | the title and the checks of `test_fatx_layouts` |
 | `boot_video_test.py` | `test_boot_video` |
 | `memory_test.py` | `test_memory` |
+| `conformance_test.py` | `test_conformance`, `conformance_reference` |
 | `controller_test.py` | `test_controller` (`--igs`: the shortcuts), `test_usb` (`--usb`: through oxos_usb) |
 | `virtual_gamepad.py` | a uinput gamepad that xemu sees as a USB pad (`VirtualPad`) |
 | `mkxiso.py` | the XDVDFS test disc, or any folder as a disc |

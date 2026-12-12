@@ -1,0 +1,1 @@
+# Checks the stock kernel does not run: `check.id: why`. tests/conformance_test.py records them as skipped (make -C kernel conformance_reference).

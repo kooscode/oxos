@@ -1,0 +1,3 @@
+# Checks OXOS does not run: `check.id: why`. Each is also in expected_differences.txt (make -C kernel test_conformance).
+
+ke.suspend.count_limit: the 128th NtSuspendThread of a thread halts OXOS with bug check 0x1E (0xC000004A)
