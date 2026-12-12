@@ -7,18 +7,28 @@ EXCEPTION_RECORD (0x50). **Status: implemented (milestone 5b).**
 ## Trap translation
 | Vector | Code |
 |---|---|
-| 0 | STATUS_INTEGER_DIVIDE_BY_ZERO 0xC0000094 |
+| 0 | STATUS_INTEGER_DIVIDE_BY_ZERO 0xC0000094, or STATUS_INTEGER_OVERFLOW 0xC0000095 when the divisor is not 0 (below); no parameters |
 | 1 | STATUS_SINGLE_STEP 0x80000004 |
-| 3 | STATUS_BREAKPOINT 0x80000003 (address = the int3, Eip backed up by one) |
-| 4 | STATUS_INTEGER_OVERFLOW 0xC0000095 |
+| 3 | STATUS_BREAKPOINT 0x80000003, parameters {0, ECX, EDX}; address = the int3, and the context's Eip is moved back to it |
+| 4 | STATUS_INTEGER_OVERFLOW 0xC0000095, no parameters; address = the INTO, the context's Eip stays after it |
 | 5 | STATUS_ARRAY_BOUNDS_EXCEEDED 0xC000008C |
 | 6 | STATUS_ILLEGAL_INSTRUCTION 0xC000001D |
-| 13 | STATUS_ACCESS_VIOLATION, parameters {0, 0xFFFFFFFF} |
+| 11, 12, 13 | STATUS_ACCESS_VIOLATION, parameters {0, the CPU's error code (its low 16 bits)} |
 | 14 | STATUS_ACCESS_VIOLATION, parameters {write ? 1 : 0, CR2} |
-| 16 | x87: from the status word (stack check, invalid, divide by zero, denormal, overflow, underflow, inexact) |
-| 17 | STATUS_DATATYPE_MISALIGNMENT 0x80000002 |
-| 19 | STATUS_FLOAT_MULTIPLE_TRAPS 0xC00002B5 |
+| 16 | x87 (below) |
+| 17 | no exception: bug check 0x7F (UNEXPECTED_KERNEL_MODE_TRAP), parameters {0x11, 0, 0, 0} |
+| 19 | SIMD: STATUS_FLOAT_MULTIPLE_TRAPS 0xC00002B5 or STATUS_FLOAT_MULTIPLE_FAULTS 0xC00002B4 (below), parameters {0} |
 | 0x2D | debug service (0x8001B424): STATUS_BREAKPOINT at the int3 that follows `int 2Dh`, parameters {EAX (service), ECX, EDX} |
+
+- **Vector 0** (4627 0x8001CAA0, 5838 0x8001CC58): the faulting instruction is decoded (segment, LOCK and REP prefixes skipped, an operand-size prefix
+  noted, an address-size prefix ends the decode); for an F6/F7 divide its divisor operand is read: not 0 → integer overflow, else (or not decodable,
+  or the read faults) divide by zero.
+- **Vector 16:** raised in the thread that owns the FPU; when another thread owns it, its saved state is marked (TS in Cr0NpxState) and it gets the
+  error at its next FPU use. The first unmasked status bit in this order decides: invalid with stack fault → STATUS_FLOAT_STACK_CHECK 0xC0000092
+  {0, the FPU data pointer}; invalid → STATUS_FLOAT_INVALID_OPERATION 0xC0000090; divide by zero → 0xC000008E; denormal → 0xC0000090 as well; overflow
+  → 0xC0000091; underflow → 0xC0000093; inexact → 0xC000008F (these {0}); none → bug check 0x12. Address = the FPU's last instruction pointer.
+- **Vector 19:** invalid, divide by zero or denormal → MULTIPLE_TRAPS; overflow, underflow or inexact → MULTIPLE_FAULTS; address = the trap's Eip.
+  Another thread owning the FPU, or no unmasked flag → bug check 0x12 {0xD, …}.
 
 **Debug services** (`mov eax, service; int 2Dh; int 3`, the way titles' DbgPrint / OutputDebugString reach the kernel). With no kernel debugger the breakpoint
 goes first to 0x80018B06, which takes it when parameter 0 is 1, 3, 4, 7, 8 or 0xB: a print (1, and 0xB) hands parameter 1, a counted STRING, to the
@@ -58,8 +68,16 @@ frame, reads CR2 and enables interrupts. Then:
     Each call runs under an **unwind guard** (0x8002293C, guard handler 0x800229A5): it answers ContinueSearch to an exception and CollidedUnwind to an unwind,
     with dispatcherContext = the guarded frame; on CollidedUnwind (an unwind started inside an unwind handler has already run the handlers up to there) the walk
     carries on from that frame.
-  - then continue in the caller's frame at targetIp (or the return address) with Eax = returnValue. A NULL record gets STATUS_UNWIND.
-- **RtlCaptureContext:** the state at the caller's return point.
+  - then continue right after the call to RtlUnwind: the context is captured on entry (ContextFlags 0x10007), with Eip = RtlUnwind's return address,
+    Esp = the caller's stack with the 16 bytes of arguments removed, Ebp as at the call, Eax = returnValue and Ebx, Ecx, Edx, Esi, Edi = 0: a caller
+    keeps nothing in registers across it. **targetIp is not used.** A NULL record gets a local one: STATUS_UNWIND, address = RtlUnwind's return
+    address. The chain ending without targetFrame: 0xFFFFFFFF continues as above; any other targetFrame raises the record again, not first chance.
+    Errors (raised noncontinuable): targetFrame below a registration STATUS_INVALID_UNWIND_TARGET 0xC0000029; a registration off the stack (the DPC
+    stack accepted while a DPC runs) or misaligned STATUS_BAD_STACK 0xC0000028; a handler answer other than ContinueSearch or CollidedUnwind
+    STATUS_INVALID_DISPOSITION 0xC0000026 (4627 0x80023C41, 5838 0x80023EB2).
+- **RtlCaptureContext(context)** (4627 0x800229DC, 5838 0x80022C40): the caller's caller as the caller returns to it: Eip = the caller's return
+  address, Ebp = the caller's saved frame pointer, Esp = the caller's frame pointer + 8 (both from the caller's EBP frame, so the caller needs one);
+  Eax, Ebx, Ecx, Edx, Esi, Edi as at the call; SegCs, SegSs, EFlags as they are. ContextFlags and the floating-point area are not written.
 - **RtlWalkFrameChain / RtlCaptureStackBackTrace / RtlGetCallersAddress:** follow the EBP chain inside the current thread's stack (the kernel is built with
   frame pointers).
 

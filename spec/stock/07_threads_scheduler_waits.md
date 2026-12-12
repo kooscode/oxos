@@ -6,15 +6,19 @@ PsTerminateSystemThread), and objdump of the clock ISR (0x80030ea0), the #NM tra
 (milestones 2b and 2b+; APCs, alerts, queues and boosts are specified in spec 08).** Implementation choices that differ internally but not in ABI:
 - the switch frame also saves ebp/ebx/esi/edi
 - IRQ dispatch levels: a connected KINTERRUPT's IRQL replaces the default level for its IRQ when the PIC mask is computed
-- kernel stacks and thread objects come from a boot-time bump allocator and are not yet reclaimed
+- a terminated thread's stack is freed, and its object's running reference dropped, by the next thread that runs, not by a reaper
 
 ## Corrections to spec 06
 - **Clock IRQ0 runs at IRQL 0x1C (28)**, not 26 − 0. Decoding the reference per-IRQL PIC mask table (0x80014224, low 16 bits) gives the IRQL at which each IRQ
   is first masked: IRQ0 → 28, IRQ8 → 26, IRQ12 → 27, IRQ2 never; every other IRQ n → 26 − n. `HalGetInterruptVector` still returns 26 − n for every IRQ.
-- The reference clock bucketizes timers into 32 lists indexed by `tick & 31` (0x8003A900); our sorted list is equivalent.
+- The reference keeps timers in 32 lists (0x8003A900), each in due order: a timer goes into list (due time / 10000) & 31, its due time in whole
+  milliseconds of interrupt time (4627 0x8001CCAC). Not equivalent to one sorted list in timing: see the clock tick below and spec 06 §5.
 
 ## Clock tick (every 1 ms)
-- Advance KeInterruptTime and KeSystemTime by 10000; KeTickCount++. Queue the timer-expiry DPC if the current bucket's head is due.
+- Advance KeInterruptTime and KeSystemTime by 10000; KeTickCount++. Then look at one list only, the one indexed by the tick count before the
+  increment, & 31: if its first timer is due by the new interrupt time (unsigned) and the timer DPC is not queued, queue it with SystemArgument1 = that
+  tick count (4627 0x80030ED8–0x80030F2C; 5838 0x80031D94–0x80031DE8). Interrupt time and tick count start at 0 together, so a timer due at D is
+  found by the first tick that ends after D, and one tick late when D is exactly on a tick (a 1 ms delay takes 2 ticks: spec 06 §5).
 - Time accounting by the interrupted IRQL: < 2 → `thread.KernelTime`; == 2 → `Prcb.DpcTime` if a DPC is running, else `KernelTime`; > 2 → `Prcb.InterruptTime`.
 - **Quantum**: `thread.Quantum (+0x6C) -= 3`. If ≤ 0 and the thread is not idle: `Prcb.QuantumEnd (+0x38) = nonzero`, request a DISPATCH software interrupt.
   Process quantum 0x3C → 20 ms; idle process 0x7F.
@@ -61,7 +65,9 @@ list. StackBase = top, StackLimit = top − size. **Context init**:
   - if no NextThread and t.Priority > Current.Priority → Current.Preempted = 1, NextThread = t (Standby)
   - if a NextThread exists and t.Priority > Next.Priority → t replaces it (Standby), and the displaced thread is re-readied as preempted
   - otherwise state Ready, inserted at the **head** if it was preempted, else at the tail; set its summary bit
-  - (first-thread flag 0x8003AA04: the first ready thread becomes NextThread unconditionally)
+  - (idle flag 0x8003AA04: set when the switch finds no ready thread and runs the idle thread, and at the end of initialisation; the next
+    KiReadyThread clears it and makes its thread NextThread at once, whatever its priority (a priority-0 thread too), without marking the current
+    thread preempted)
 - **KiUnlockDispatcherDatabase(oldIrql)**: if NextThread:
   - oldIrql < 2 → switch now (Current.WaitIrql = oldIrql; ready the old thread if it's still running; KiSwapContext; deliver a kernel APC if one is pending),
     then lower to the new thread's WaitIrql
@@ -121,7 +127,7 @@ list. StackBase = top, StackLimit = top − size. **Context init**:
 5. ExitStatus = status; ExitTime = now. NtClose(UniqueThread); UniqueThread = 0.
 6. Inside a critical region: APC queuing is disabled and a suspended thread is resumed; leaving the region delivers the kernel APCs still pending.
 7. The user-mode APC queue is flushed (each APC's rundown routine is called, or the APC is freed), then the kernel-mode queue: an APC left there →
-   `KeBugCheckEx(0x20, …)`.
+   `KeBugCheckEx(0x20, …)`, parameters (the first APC's list entry, KernelApcDisable, IRQL, 0).
 8. KeTerminateThread (signal the thread object, never return).
 
 **KeTerminateThread** (0x800192cb), at DISPATCH_LEVEL:

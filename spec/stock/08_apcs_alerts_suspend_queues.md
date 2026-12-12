@@ -75,10 +75,19 @@ There is no `KeRemoveQueueApc` export on the Xbox.
 - `KeSynchronizeExecution(int, routine, ctx)`: run routine at the interrupt's IRQL.
 
 ## Priority APIs
-- `KeSetBasePriorityThread(t, increment)`: base = process base + increment, clamped to the thread's class (1 to 15, or 16 to 31). An increment of 16
-  or more, up or down, saturates: the base goes to the top or the bottom of the class, and `KeQueryBasePriorityThread` answers 16 or -16 while it
-  stays so (otherwise the base less the process's base). The call returns what the query gave before it. The current priority is shifted by the same
-  delta. Observed on the 4627 kernel with OXOS's conformance title (2026-12-10; an earlier reading here said ±8): from a process base of 8, increments
-  1, 2, 15, 16, -15, -16, 8, 0 read back as 1, 2, 7, 16, -7, -16, 7, 0.
-- `KeSetDisableBoostThread`, `KeBoostPriorityThread(t, inc)`: as NT.
-- `KeSetPriorityProcess`: shift every thread's base by the same delta.
+- `KeSetBasePriorityThread(t, increment)` (4627 0x80019147, 5838 0x800192B7), at DISPATCH_LEVEL: returns what `KeQueryBasePriorityThread` answered
+  before the call (16 × Saturation while saturated, else the base less the process's base). Saturation becomes +1 / −1 for an increment of 16 or more
+  up / down, else 0. Base = process base + increment, clamped to the process's class (16 to 31 when the process's base is 16 or more, else 1 to 15).
+  The new priority is the new base for a real-time process or a saturated thread; otherwise the current priority shifted by the same delta
+  (Priority − PriorityDecrement − old base + new base), 15 at most. DecrementCount and PriorityDecrement become 0; when the priority changes the
+  quantum is refilled from the process and the priority set (ready-list move or preemption). Observed on the 4627 kernel with OXOS's conformance
+  title (2026-12-10; an earlier reading here said ±8): from a process base of 8, increments 1, 2, 15, 16, -15, -16, 8, 0 read back as 1, 2, 7, 16, -7,
+  -16, 7, 0.
+- `KeSetDisableBoostThread(t, disable)` (0x80019215) stores DisableBoost and returns the old value. `KeBoostPriorityThread(t, increment)`
+  (4627 0x80018FFC, 5838 0x8001916C), at DISPATCH_LEVEL, no return value: only when the thread's priority is below 16 and its PriorityDecrement is 0,
+  new = BasePriority + increment; if new is above the current priority it is capped at 15, the quantum is refilled from the process and the
+  priority set to it. DisableBoost is not tested; PriorityDecrement is not written.
+- `KeSetPriorityProcess(process, base)` (4627 0x8001AD2D, 5838 0x8001AF1E), at DISPATCH_LEVEL: stores the new base and returns the old one. Each
+  thread's base moves by the same delta, clamped to the new class (16 to 31 when the new base is 16 or more, else 1 to 15). A saturated thread is left
+  alone if the class is unchanged, else it goes to the top (+1) or bottom (−1) of the new class. Every thread changed gets DecrementCount and
+  PriorityDecrement 0, a refilled quantum, and its priority set to its new base (a boost is dropped).

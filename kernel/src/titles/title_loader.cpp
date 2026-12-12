@@ -933,7 +933,7 @@ NTSTATUS SwitchTitle(const char *Path) {
 #pragma const_seg(".xka$y")
 
 // §1: bit 0 the clock was never set (CMOS signature, see NtSetSystemTime) or is outside [2001, 2101); bits 1/2 the user settings are unreadable or lack a
-// language (+0x08) / time zone (+0x30).
+// time zone (bit 1: the byte at +0x08, setting 1's name) / a language (bit 2: the dword at +0x30, setting 7).
 static ULONG CheckFirstBoot() {
     ULONG reason = 0;
     if (hardware::chipset::CmosSignatureValid()) {

@@ -22,8 +22,9 @@ writes observed in the kernel. §5.1 (2026-12-09): REA (Ghidra 12.1.4) and objdu
 - `KeGetCurrentIrql` returns the PCR byte.
 
 ## 2. Software interrupts
-- `HalRequestSoftwareInterrupt(FASTCALL KIRQL level)`: with interrupts disabled, mark `level` pending. If the highest pending software level is above the
-  current IRQL, run its handler now.
+- `HalRequestSoftwareInterrupt(FASTCALL KIRQL level)` (4627 0x80014128, 5838 0x80013AE4): with interrupts disabled, mark `level` pending. Only the
+  APC level is then looked at: an APC request with the IRQL at PASSIVE runs the APC handler now. A DISPATCH request is only latched, at any IRQL: it
+  runs when `KfLowerIrql` (or the end of an interrupt) next takes the IRQL below DISPATCH, which runs every pending level above the new one, highest first.
 - `HalClearSoftwareInterrupt(FASTCALL KIRQL level)`: clear the pending bit.
 - **DISPATCH handler**: raise to DISPATCH, clear the pending bit, enable interrupts, run `KiDispatchInterrupt` (drain DPCs, then switch to `Prcb.NextThread` if
   one is set), then return to the previous level.
@@ -62,7 +63,7 @@ SystemArgument2`.
 - `KeRemoveQueueDpc(dpc)`: if inserted, unlink and clear Inserted. The reference does this **without raising IRQL**.
 - Retiring: the DISPATCH handler pops DPCs in FIFO order. For each one: clear Inserted, then call `routine(dpc, ctx, a1, a2)` at DISPATCH_LEVEL with interrupts
   enabled. `DpcRoutineActive` is set while the list drains. The reference runs DPCs on the PRCB DPC stack (+0x34; 0x3000 bytes).
-- `KeIsExecutingDpc()` returns `Prcb.DpcRoutineActive`.
+- `KeIsExecutingDpc()` returns `Prcb.DpcRoutineActive`, the whole 32-bit value: 0, or a non-zero stack address while DPCs run.
 
 ## 5. Timers (`KTIMER`, 0x28 bytes)
 `+0 DISPATCHER_HEADER` (Type 8 = notification, 9 = synchronization; Size 10), `+0x10 DueTime (u64)`, `+0x18 TimerListEntry`, `+0x20 Dpc`, `+0x24 Period (ms)`.
@@ -76,8 +77,12 @@ SystemArgument2`.
      re-insert at `Period × 10000` (100 ns) relative.
 - `KeSetTimer(t, DueTime, Dpc)` = `KeSetTimerEx(t, DueTime, 0, Dpc)`.
 - `KeCancelTimer(t)`: if inserted, remove it. Returns the previous Inserted value.
-- **Expiry** (clock-driven DPC): for each expired timer: remove it, SignalState = 1, satisfy waiters, queue its Dpc with the system time as arguments, and
-  re-insert periodic timers at due + Period.
+- **Expiry** (the timer DPC, 4627 0x8001C29B, 5838 0x8001C48A; spec 07 "Clock tick" for when it is queued): with the interrupt time read once, it
+  takes from the lists between the one the clock found due and the current tick's (all 32 after 32 ticks or more) every timer due by then, in due
+  order. For each (4627 0x8001C10D): remove it, SignalState = 1, satisfy waiters (increment 0); a periodic timer is re-inserted Period × 10000
+  (100 ns) after the interrupt time of that moment, not after its old due time, and keeps SignalState = 1. Its Dpc is **not queued**: the timer DPC
+  calls the routine itself, `routine(dpc, DeferredContext, system time low, system time high)` with the system time read once, up to 16 at a time
+  after releasing the dispatcher lock, at DISPATCH_LEVEL; the KDPC's Inserted flag and the DPC queue are not touched.
 - **When a timer is expired** (observed on the 4627 kernel with OXOS's conformance title, 2026-12-10): at the first clock tick after its due time,
   not at the tick that reaches it. Counted from a tick, a delay or a timed wait of 1, 2, 5 and 10 ms returns after 2, 3, 6 and 11 ticks (the same for a
   limit given as a system time), and a periodic timer of 16 ms and of 3 ms fires every 17 and every 4 ticks: its next due time is counted from the

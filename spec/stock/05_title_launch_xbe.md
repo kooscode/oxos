@@ -9,11 +9,12 @@ Returns a reason bit mask (0 = all good):
   for indexes 0x10–0x6F and then 0x80–0xFF, write the index to port **0x72** and read port **0x71**; the bytes must alternate **0x55, 0xAA, 0x55, …**
   (restarting at 0x55 for the second range). `NtSetSystemTime` (ord 228) writes this pattern (0x800156e8) after setting the RTC, so the check means "the clock
   has been set at least once".
-- Read EEPROM user settings (`ExQueryNonVolatileSetting(0xFF, …, 0x60 bytes)`):
-  - read failure → bits 1|2
-  - the dword at settings offset 0x30 is 0 → bit 2
-  - the byte at settings offset 0x08 is 0 → bit 1
-  (Likely "language/time zone not configured" → the dashboard's first-run set-up. Inferred.)
+- Read EEPROM user settings (`ExQueryNonVolatileSetting(0xFF, …, 0x60 bytes)`: setting 0xFF is the whole 0x60-byte user section, EEPROM 0x60–0xBF,
+  its checksum dword first; setting table 4627 0x80010930, 5838 0x80010970):
+  - the read fails (the EEPROM cannot be read, or the user section's checksum is wrong: STATUS_DEVICE_DATA_ERROR 0xC000009C) → bits 1|2
+  - the dword at offset 0x30, setting 7 (the language), is 0 → bit 2
+  - the byte at offset 0x08, the first byte of setting 1 (the time zone's standard name), is 0 → bit 1
+  (No language or no time zone chosen yet: the dashboard's first-run set-up. The setting names are the public meanings of the indexes.)
 A non-zero result is passed as the launch reason (§2), which ends at the dashboard with that reason.
 
 ## 2. Title selection (`XeLaunchTitle`, inferred, 0x8002f2f4, argument = reason)
@@ -176,5 +177,5 @@ Evidence: batch_decompile `ev_38839e94…` (thunk resolver 0x8002ecee, section l
 
 ## Open questions
 - 0x8002ebba (signature), 0x8002ecee (thunk resolve), 0x8002ec30 (media flags), 0x8002ea65/0x8002e9ad (section load / post-step), 0x800565f3 (logo), 0x8002ed7c.
-- Where 0x8003B158 (game region) is loaded from the EEPROM; the meaning of EEPROM settings 0x08 / 0x30.
+- Where 0x8003B158 (game region) is loaded from the EEPROM.
 - INIT graphics library and boot animation: needed for parity of the boot visuals, not for title compatibility.

@@ -39,8 +39,9 @@ OBJECT_TYPE / OBJECT_ATTRIBUTES layouts follow nxdk. **Status: implemented (mile
   - missing final element → STATUS_OBJECT_NAME_NOT_FOUND (0xC0000034); missing or non-directory intermediate → STATUS_OBJECT_PATH_NOT_FOUND (0xC000003A)
 - `ObInsertObject(obj, attrs, bias, &handle)` (at DISPATCH):
   - unnamed objects get a handle (PointerCount += bias + 1)
-  - named objects: walk to the parent directory and insert. The directory and the object reference each other. The name already existing → OBJ_OPENIF with the
-    same type opens the existing object (**STATUS_OBJECT_NAME_EXISTS 0x40000000**); otherwise STATUS_OBJECT_NAME_COLLISION (0xC0000035)
+  - named objects: walk to the parent directory and insert. The directory and the object reference each other. The name already existing: with OBJ_OPENIF,
+    an object of the same type is opened (STATUS_OBJECT_NAME_EXISTS 0x40000000), one of another type is STATUS_OBJECT_TYPE_MISMATCH (0xC0000024); without
+    OBJ_OPENIF, STATUS_OBJECT_NAME_COLLISION (0xC0000035) (4627 0x80021359–0x8002137C, 5838 0x800215A1–0x800215C4)
   - OBJ_PERMANENT sets flag 2
   - always drops the creator's reference at the end (a failed insert destroys the new object)
 - `NtClose`: remove the handle, HandleCount−−, call Close(obj, previousCount) at PASSIVE. If it was the last handle of a named, non-permanent object, unlink it
@@ -58,7 +59,9 @@ OBJECT_TYPE / OBJECT_ATTRIBUTES layouts follow nxdk. **Status: implemented (mile
 - Semaphore: requires 0 ≤ initial ≤ max and max > 0. Releasing past the limit → STATUS_SEMAPHORE_LIMIT_EXCEEDED.
 - Timer: KTIMER + DPC + APC. NtSetTimerEx with an APC routine queues `routine(context, low, high)` (system time) to the thread that set the timer, in the given
   mode.
-- Waits: `NtWaitForSingleObject(h, alertable, timeout)` = Ex(h, **UserMode**, …); WaitReason UserRequest; the wait target comes from DefaultObject.
+- Waits: `NtWaitForSingleObject(h, alertable, timeout)` = Ex(h, **KernelMode** (0), alertable, timeout) (4627 0x80021142, 5838 0x8002138A): user APCs
+  never end it. `NtWaitForSingleObjectEx` waits on the type's DefaultObject (a kernel address: that object; otherwise an offset into the object) with
+  WaitReason UserRequest (6) and the given mode, and returns the exception code when the wait raises (a mutant's recursion limit).
   `NtWaitForMultipleObjectsEx` accepts up to 64 handles; a wait for all with the same handle twice is STATUS_INVALID_PARAMETER_MIX (a wait for any takes it), and the calling thread's pseudo handle (-2) in the list is STATUS_INVALID_HANDLE (both observed the same way). `NtSignalAndWaitForSingleObjectEx` signals with Wait=TRUE so the signal and the wait are atomic.
 
 ## 5. Ps threads

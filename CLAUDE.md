@@ -178,7 +178,7 @@ Restart Claude Code afterwards; `claude mcp list` should show `rea: ... ✔ Conn
 **What a spec may hold:** behaviour, order of steps, conditions and their outcomes, constants, register writes and their values, data formats and file
 layouts, error codes, timings, and the reference's addresses as citations (so a later study can check them). Tables over prose.
 **Never:** source code, pseudocode or decompiled C, disassembly or instruction listings, byte sequences of code, or anything copied that could be compiled back.
-The only data taken from Microsoft images are the encoder and pad calibration tables and the status-to-error number pairs (`dmca_compliance.md` §5). The model
+The only data taken from Microsoft images are the encoder and pad calibration tables; the status-to-error number pairs come from observing the running stock kernel (`dmca_compliance.md` §5). The model
 of the level of detail: [`spec/stock/23_boot_hardware_setup.md`](spec/stock/23_boot_hardware_setup.md) (sources and binary hashes, the code ranges searched,
 every hardware write in order with its value, what was checked and ruled out, the versions compared).
 
