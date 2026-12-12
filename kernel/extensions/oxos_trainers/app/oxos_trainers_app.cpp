@@ -4,9 +4,9 @@
 // the game with the settings as they are. Changed switches are written to the game's section of C:\OXOS\extensions\oxos_trainers.ini first; then the page is
 // put back and the game started through it, a launch oxos_trainers.xos lets through, and the trainer runs as the section says.
 //
-// Drawn with XODK's widgets (<xodk/ui/ui.hpp>) in OXOS's theme (apps/oxos_theme): the background, panels, buttons, the cheats' list, badges, hints,
-// dialogs and the launch animation are the widgets'; the logo is assets/oxos_trainers_logo.svg, drawn by the kernel's vector renderer
-// (shared/graphics/vector_renderer.cpp) into canvas textures; the reticle, the "+N" badge and the incompatible band are the menu's own drawing.
+// Drawn with XODK's widgets (<xodk/ui/ui.hpp>) in OXOS's theme (apps/oxos_theme): the background, panels, buttons, switches, the trainer selector, the
+// cheats' list, badges, hints, dialogs and the launch animation are the widgets'; the logo is assets/oxos_trainers_logo.svg, drawn by the kernel's vector
+// renderer (shared/graphics/vector_renderer.cpp) into canvas textures; the reticle, the "+N" badge and the incompatible band are the menu's own drawing.
 #include <oxos_kernel.h>
 #include <xodk/graphics/canvas.hpp>
 #include <xodk/input/gamepad.hpp>
@@ -24,6 +24,7 @@
 #include <cstdio>
 #include <cstring>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <strings.h>
 #include <vector>
@@ -111,6 +112,7 @@ bool SameText(const std::string &a, const char *b) {
 constexpr char OWN_NAME[] = "\\oxos_trainers.xbe";
 
 LAUNCH_DATA_PAGE SavedPage; // the page as the game's launcher wrote it, put back to start the game
+static_assert(sizeof(LAUNCH_DATA_PAGE) == xodk::title::LAUNCH_PAGE_BYTES);
 char GamePath[sizeof(SavedPage.LaunchPath)];
 
 // The game this menu was started for, from the launch data page's path ("\Device\...\folder;name.xbe"). Without a page, the disc: oxos_trainers.xos starts
@@ -118,15 +120,15 @@ char GamePath[sizeof(SavedPage.LaunchPath)];
 // the kernel frees as it starts the disc, so the game still gets no launch data. False when the menu was started on its own (a page that names nothing,
 // or the menu).
 bool ReadLaunchPage() {
-    auto page = static_cast<const LAUNCH_DATA_PAGE *>(LaunchDataPage);
-    if (!page) {
+    std::vector<uint8_t> page = xodk::title::CopyLaunchPage();
+    if (page.empty()) {
         std::memset(&SavedPage, 0, sizeof(SavedPage));
         SavedPage.LaunchDataType = LAUNCH_DATA_NONE;
         std::snprintf(SavedPage.LaunchPath, sizeof(SavedPage.LaunchPath), "\\Device\\CdRom0;default.xbe");
-    } else if (page->LaunchPath[0]) {
-        std::memcpy(&SavedPage, page, sizeof(SavedPage));
     } else {
-        return false;
+        std::memcpy(&SavedPage, page.data(), sizeof(SavedPage));
+        if (!SavedPage.LaunchPath[0])
+            return false;
     }
     std::snprintf(GamePath, sizeof(GamePath), "%s", SavedPage.LaunchPath);
     char *folderEnd = std::strchr(GamePath, ';');
@@ -137,17 +139,14 @@ bool ReadLaunchPage() {
 }
 
 // Starts the game as it was started before this menu: its launch data page as the launcher wrote it (the kernel's "already tried" flag cleared) and a quick
-// reboot, as a dashboard starts a title. Without a game, the dashboard.
+// reboot, as a dashboard starts a title. Without a game, or without memory for the page, the dashboard.
 [[noreturn]] void StartGame(bool haveGame) {
     xodk::ui::Close();
-    if (!haveGame)
-        xodk::title::LaunchDashboard(xodk::title::DashboardPage::MAIN);
-    if (!LaunchDataPage)
-        LaunchDataPage = MmAllocateContiguousMemory(sizeof(LAUNCH_DATA_PAGE));
-    std::memcpy(LaunchDataPage, &SavedPage, sizeof(SavedPage));
-    static_cast<LAUNCH_DATA_PAGE *>(LaunchDataPage)->Flags = 0;
-    MmPersistContiguousMemory(LaunchDataPage, sizeof(LAUNCH_DATA_PAGE), TRUE);
-    xodk::title::QuickReboot(); // runs XODK's exit steps, leaves the page as written here
+    if (haveGame) {
+        SavedPage.Flags = 0;
+        static_cast<void>(xodk::title::RelaunchWithPage({reinterpret_cast<const uint8_t *>(&SavedPage), sizeof(SavedPage)}));
+    }
+    xodk::title::LaunchDashboard(xodk::title::DashboardPage::MAIN);
 }
 
 // --- The game's XBE: its title ID, name and title image
@@ -1136,12 +1135,6 @@ void StrokeArc(float cx, float cy, float r, float width, float a0, float a1, Col
     canvas::DrawGeometry(nullptr, vertices.data(), static_cast<int>(vertices.size()), indexes.data(), static_cast<int>(indexes.size()), Blend::ADD);
 }
 
-// STOPGAP until XODK's button glyphs have the D-pad's directions: a small triangle pointing left (direction -1) or right (1), its point at x.
-void DrawArrow(float x, float y, int direction, Colour colour) {
-    float back = x - 7.0f * static_cast<float>(direction);
-    ui::FillPolygon({{x, y + 5}, {back, y}, {back, y + 10}}, colour, colour);
-}
-
 // --- The logo: assets/oxos_trainers_logo.svg's two pictures (the X in metal, then green), the top LOGO_HEIGHT rows of the 640x480 scene
 
 constexpr float LOGO_WIDTH = 640;
@@ -1188,8 +1181,8 @@ constexpr float TRAINER_Y = START_Y + START_H + 12, ROW_H = 26;
 constexpr float CHEATS_Y = TRAINER_Y + ROW_H + 26; // the first cheat row
 constexpr int MOST_VISIBLE_CHEATS = 7; // one fewer when the trainer has in-game keys: the keys strip takes the last row
 constexpr float IMAGE_SIZE = 128;
-constexpr float SWITCH_W = 44, SWITCH_H = 18;
-constexpr float SWITCH_FROM_END = 56; // the switches, from the list's inner end
+constexpr float SWITCH_FROM_END = 38; // the switches (26 wide), from the list's inner end
+constexpr float SWITCH_Y = 7;         // and from a row's top (12 tall)
 constexpr float HINTS_Y = HEIGHT - 32;
 
 enum ITEM { START_ITEM = 0, TRAINER_ITEM = 1, FIRST_CHEAT = 2 };
@@ -1338,22 +1331,6 @@ void Toggle() {
     Menu.Changed = true;
 }
 
-// STOPGAP until XODK has an on/off switch among its controls (it has radio buttons, choices and check boxes): a pill with a knob, in the accent and to
-// the right when on, "ON" on it then.
-void DrawSwitch(float x, float y, bool on, float dim) {
-    const ui::Theme &theme = ui::GetTheme();
-    Rect track{x, y, SWITCH_W, SWITCH_H};
-    ui::FillRounded(track, SWITCH_H / 2, ui::FadeColour(on ? theme.accentDark : theme.track, dim),
-                    ui::FadeColour(on ? theme.accent : ui::MakeColour(0x2C3829), dim));
-    ui::StrokeRounded(track, SWITCH_H / 2, 1, ui::FadeColour(on ? theme.accentLight : theme.metal, 0.8f * dim));
-    float knobX = x + SWITCH_H / 2 + (on ? SWITCH_W - SWITCH_H : 0);
-    if (on)
-        ui::FillCircle(knobX, y + SWITCH_H / 2, 12, ui::FadeColour(theme.accent, 0.25f * dim), Blend::ADD);
-    ui::FillCircle(knobX, y + SWITCH_H / 2, SWITCH_H / 2 - 2, ui::FadeColour(on ? theme.accentPale : ui::MakeColour(0x9AA894), dim));
-    if (on)
-        ui::DrawText(x + 6, y + 5, "ON", ui::FadeColour(theme.accentDeep, dim));
-}
-
 // The panels: the game card at the left, the list at the right to the screen's other edge.
 Rect GetListRect() {
     float x = EDGE + CARD_W + GAP;
@@ -1417,6 +1394,7 @@ void DrawCard(float slide) {
         ui::DrawShadowedText(cx - ui::MeasureText(count, 3) / 2, by + 6, count, on ? theme.accentPale : ui::MakeColour(0xC9D3C2), 3);
         ui::DrawCentredText(cx, by + 40, "CHEATS", theme.dimText);
         float ty = by + 58;
+        ui::AsWrittenScope asWritten; // the trainer's name and author as its file has them
         for (const std::string &line : ui::WrapText(Menu.Trainer.Name, 21)) {
             if (ty > CARD_Y + CARD_H - 40)
                 break;
@@ -1441,6 +1419,7 @@ void DrawCard(float slide) {
 // One cheat's row: its number, its name (scrolling when the selected one is too long), a KEY badge for an in-game-key cheat, its switch at switchX.
 void DrawCheat(int cheat, const Rect &row, float switchX, float dim) {
     const ui::Theme &theme = ui::GetTheme();
+    ui::AsWrittenScope asWritten; // the cheat's name as the trainer file has it
     std::string name = Menu.Trainer.Cheats[cheat];
     bool key = !Menu.Keys[cheat].empty();
     std::size_t tag = name.find("(IGKey)");
@@ -1467,13 +1446,15 @@ void DrawCheat(int cheat, const Rect &row, float switchX, float dim) {
     }
     if (key)
         ui::DrawBadge(badgeX, y + 6, "KEY", ui::FadeColour(theme.warning, 0.85f * dim));
-    DrawSwitch(switchX, y + 4, Menu.On[cheat], dim);
+    bool fits = CanSwitchOn();
+    ui::DrawSwitch(switchX, y + SWITCH_Y, Menu.On[cheat], selected && fits, fits && Menu.Enabled);
 }
 
 // The keys strip under the cheats, its top at y: the selected cheat's in-game keys as button caps ("RIGHT STICK + D-PAD DOWN", combinations side by side,
 // scrolling when they do not fit), or what the KEY badge means.
 void DrawKeys(float x, float w, float y) {
     const ui::Theme &theme = ui::GetTheme();
+    ui::AsWrittenScope asWritten; // the buttons' names as the section or the trainer file has them
     ui::FillAcross(Rect{x, y - 3, w / 2, 1}, ui::FadeColour(theme.warning, 0), ui::FadeColour(theme.warning, 0.45f));
     ui::FillAcross(Rect{x + w / 2, y - 3, w / 2, 1}, ui::FadeColour(theme.warning, 0.45f), ui::FadeColour(theme.warning, 0));
     int cheat = Menu.Selected - FIRST_CHEAT;
@@ -1538,20 +1519,21 @@ void DrawList(float slide) {
     ui::DrawPanel(panel);
     float inner = panel.x + 12, innerW = panel.w - 24, switchX = inner + innerW - SWITCH_FROM_END;
     if (!Menu.HaveTrainer && Menu.Problem)
-        ui::DrawText(inner + 8, TRAINER_Y + 20, Menu.Problem, theme.warning);
+        ui::DrawTextAsWritten(inner + 8, TRAINER_Y + 20, Menu.Problem, theme.warning);
     ui::BoxButtonOptions start;
     start.textScale = 3;
     start.shine = true;
+    start.chevron = true;
     ui::DrawBoxButton(Rect{inner, START_Y, innerW, START_H}, Menu.HaveGame ? "START GAME" : "DASHBOARD", Menu.Selected == START_ITEM, start);
     if (!Menu.HaveTrainer)
         return;
-    // The trainer's switch, then the cheats under a heading.
+    // The trainer's switch (its selection bar slides to and from the cheats' list), then the cheats under a heading.
     bool trainerSelected = Menu.Selected == TRAINER_ITEM, trainerOn = IsTrainerOn();
     if (trainerSelected)
-        ui::DrawSelectionBar(Rect{inner, TRAINER_Y, innerW, ROW_H});
+        ui::DrawSelectionBar(Rect{inner, TRAINER_Y, innerW, ROW_H}, Menu.CheatList);
     ui::DrawShadowedText(inner + 12, TRAINER_Y + 5, "TRAINER", trainerSelected ? theme.accentPale : theme.text, 2);
     ui::DrawText(inner + 140, TRAINER_Y + 9, trainerOn ? "ON IN THE GAME" : "OFF", trainerOn ? theme.accent : theme.dimText);
-    DrawSwitch(switchX, TRAINER_Y + 4, trainerOn, CanSwitchOn() ? 1.0f : 0.45f);
+    ui::DrawSwitch(switchX, TRAINER_Y + SWITCH_Y, trainerOn, trainerSelected && CanSwitchOn(), CanSwitchOn());
     unsigned on = static_cast<unsigned>(std::count(Menu.On.begin(), Menu.On.end(), true));
     char heading[40];
     std::snprintf(heading, sizeof(heading), "CHEATS  %u OF %u ON", on, static_cast<unsigned>(Menu.On.size()));
@@ -1584,16 +1566,11 @@ void DrawHints() {
         hints.push_back({ui::GamepadGlyph(gamepad::Button::A), onRow ? "ON/OFF" : start});
     if (onRow)
         hints.push_back({ui::GamepadGlyph(gamepad::Button::START), start});
-    float x = ui::DrawHints(30, HINTS_Y, hints);
-    if (Menu.HaveTrainer && Menu.Choices.size() > 1) {
-        // STOPGAP until XODK's glyphs have the D-pad's directions: the arrows drawn here.
-        DrawArrow(x + 2, HINTS_Y + 4, -1, theme.accentLight);
-        DrawArrow(x + 21, HINTS_Y + 4, 1, theme.accentLight);
-        ui::DrawText(x + 28, HINTS_Y + 5, "TRAINER", theme.text);
-        x += 28 + ui::MeasureText("TRAINER") + 22;
-    }
+    if (Menu.HaveTrainer && Menu.Choices.size() > 1)
+        hints.push_back({ui::ArrowGlyph(ui::ButtonShape::LEFT_RIGHT), "TRAINER"});
     if (Menu.HaveGame)
-        ui::DrawHint(x, HINTS_Y, {ui::GamepadGlyph(gamepad::Button::BACK), "EXIT"});
+        hints.push_back({ui::GamepadGlyph(gamepad::Button::BACK), "EXIT"});
+    ui::DrawHints(30, HINTS_Y, hints);
     if (Menu.Changed) {
         float textX = ui::GetScreenArea().w - 30 - ui::MeasureText("SAVED AT START");
         ui::DrawLamp(textX - 10, HINTS_Y + 9, ui::Lamp::WAITING);
@@ -1601,32 +1578,31 @@ void DrawHints() {
     }
 }
 
-// The game's name under the logo; for a title with several trainers, "2 OF 8" beside it between arrows (LEFT and RIGHT switch), green when the trainer is
-// made for this build of the game, amber when it is made for another (DrawIncompatible crosses its cheats out).
+// The game's name under the logo; for a title with several trainers, "2 OF 8" beside it between arrows (LEFT and RIGHT switch, round from the last to
+// the first), in the accent when the trainer is made for this build of the game, amber when it is made for another (DrawIncompatible crosses its cheats
+// out).
 void DrawGameName() {
     const ui::Theme &theme = ui::GetTheme();
     float t = ui::GetTime(), appear = ui::SmoothStep((t - 0.2f) / 0.5f), y = LOGO_HEIGHT + 4, width = ui::GetScreenArea().w;
-    bool choosing = Menu.HaveTrainer && Menu.Choices.size() > 1, fits = true;
+    bool choosing = Menu.HaveTrainer && Menu.Choices.size() > 1;
     std::string tag;
     if (choosing) {
-        fits = FitsGame(Menu.Choices[Menu.Choice]);
         char text[48];
         std::snprintf(text, sizeof(text), "%d OF %d", Menu.Choice + 1, static_cast<int>(Menu.Choices.size()));
         tag = text;
     }
-    float tagW = choosing ? ui::MeasureBadge(tag) + 2 * 16 : 0; // the tag and an arrow on each side
+    float tagW = choosing ? ui::MeasureSelector(tag) : 0;
     std::size_t characters = static_cast<std::size_t>((width - 40 - tagW - 12) / 16);
+    ui::AsWrittenScope asWritten; // the name as the game's XBE has it
     std::string name = ui::ShortenText(Menu.Game.Name, std::min<std::size_t>(36, characters));
     float w = ui::MeasureText(name, 2), x = (width - w - (choosing ? 12 + tagW : 0)) / 2;
     ui::DrawGlowingText(x, y, name, ui::FadeColour(theme.accentPale, appear), ui::FadeColour(theme.accent, 0.12f * appear), 2);
     if (!choosing)
         return;
-    // STOPGAP until XODK has a selector (a value between left and right arrows): the arrows drawn here, the value as a badge.
-    float left = x + w + 12, bob = 1.5f * std::sin(t * 5);
-    Colour colour = fits ? theme.accent : theme.warning;
-    DrawArrow(left + 8 - bob, y + 3, -1, ui::FadeColour(colour, appear));
-    float badge = ui::DrawBadge(left + 16, y, tag, ui::FadeColour(fits ? theme.accentLight : theme.warning, appear));
-    DrawArrow(left + 16 + badge + 8 + bob, y + 3, 1, ui::FadeColour(colour, appear));
+    std::optional<Colour> colour;
+    if (!FitsGame(Menu.Choices[Menu.Choice]))
+        colour = theme.warning;
+    ui::DrawSelector(x + w + 12, y, tag, true, true, colour); // the trainers go round: both arrows always lead to another
 }
 
 // The whole menu, as a frame shows it and as it stands behind the launch animation.
@@ -1690,17 +1666,9 @@ void ShowRefresh(std::size_t done, std::size_t total) {
         box.alert = "THE SETTINGS COULD NOT BE SAVED";
     box.ok = "EXIT";
     box.closeWithB = false;
-    // STOPGAP until ui::Notify takes more buttons that close a notice: START closes this one too, as it starts the game on the menu, so the loop is the
-    // menu's own, and with it the legend (A EXIT at the bottom, which only Ask, Notify and Wait draw).
-    for (bool closed = false; !closed;) {
-        for (gamepad::ButtonEvent event; !closed && gamepad::NextButtonEvent(&event);)
-            closed = event.pressed && (event.button == gamepad::Button::START || ui::PressDialog(box, event.button) != ui::DialogAnswer::NONE);
-        ui::BeginFrame();
-        DrawLogo();
-        ui::DrawDialog(ui::GetScreenArea(), box);
-        ui::DrawHints(30, HINTS_Y, {{ui::GamepadGlyph(gamepad::Button::A), box.ok}});
-        ui::EndFrame();
-    }
+    box.closeButtons = {gamepad::Button::START}; // as it starts the game on the menu
+    box.legend = ui::Point{30, HINTS_Y};
+    ui::Notify(box, DrawLogo);
     ui::PlayLaunch("", DrawLogo, 0.75f);
     StartGame(false);
 }
@@ -1726,23 +1694,16 @@ void ShowRefresh(std::size_t done, std::size_t total) {
     } else if (!leaving) {
         text.clear();
     }
-    ui::PlayLaunch(text, [] {
-        DrawMenu();
-        // STOPGAP until the launch animation takes a second line: the warning stands behind it, and fades with the screen.
-        if (!Menu.Saved)
-            ui::DrawCentredText(ui::GetScreenArea().w / 2, HEIGHT / 2 + 20, "THE SETTINGS COULD NOT BE SAVED", ui::GetTheme().warning);
-    }, 0.75f);
+    std::string detail = Menu.Saved ? "" : "THE SETTINGS COULD NOT BE SAVED";
+    ui::PlayLaunch(text, detail, DrawMenu, 0.75f);
     StartGame(Menu.HaveGame && !leaving);
 }
 
 } // namespace
 
 int main() {
-    // The names come from the game's XBE and the trainer files and are shown as written; the menu's own labels are written in capitals.
-    ui::Theme theme = oxos_theme::Make();
-    theme.capitals = false;
     // The screen first, for the refresh screen; then the scan for new trainers, before the game's section is read (spec/oxos_internal/37 §7.3).
-    bool screen = ui::Open(theme);
+    bool screen = ui::Open(oxos_theme::Make());
     if (screen)
         MakeLogo();
     ScanTrainers(screen ? ShowRefresh : nullptr);
