@@ -165,6 +165,27 @@ void CheckCreateSharing() {
     CloseHandle(holder.Handle);
 }
 
+// FILE_OVERWRITE_IF of a file held open with everything shared (io.create.sharing has FILE_OVERWRITE and FILE_SUPERSEDE), and again once the file is
+// closed: the status, the Information and the file's length each time.
+void CheckOverwriteIfWhileOpen() {
+    MakeFolder(MakeScratchPath("overwrite_if"));
+    const char *path = MakeScratchPath("overwrite_if\\file.bin");
+    MakeFile(path, "12345678", 8);
+    OPEN_RESULT holder = OpenExisting(path, GENERIC_READ | WRITE_ACCESS);
+    Record(holder.Status);
+    OPEN_RESULT second = OpenPath(path, WRITE_ACCESS, FILE_ATTRIBUTE_NORMAL, SHARE_ALL, FILE_OVERWRITE_IF, FILE_NON_DIRECTORY_FILE);
+    Record(second.Status);
+    Record(second.Information);
+    CloseHandle(second.Handle);
+    Record(QueryHandle(holder.Handle).EndOfFile.LowPart);
+    CloseHandle(holder.Handle);
+    second = OpenPath(path, GENERIC_READ | WRITE_ACCESS, FILE_ATTRIBUTE_NORMAL, SHARE_ALL, FILE_OVERWRITE_IF, FILE_NON_DIRECTORY_FILE);
+    Record(second.Status);
+    Record(second.Information);
+    Record(second.Handle ? QueryHandle(second.Handle).EndOfFile.LowPart : 0xFFFFFFFF);
+    CloseHandle(second.Handle);
+}
+
 // --- Reading and writing
 
 void CheckReadWrite() {
@@ -1019,6 +1040,9 @@ const CHECK CHECKS[] = {
      "delete_access_while_shared_read,overwrite_while_open_status,overwrite_while_open_information,length_after_overwrite,supersede_while_open_status,"
      "supersede_while_open_information,length_after_supersede",
      CheckCreateSharing},
+    {"io.create.overwrite_if_while_open",
+     "hold_status,while_open_status,while_open_information,length_while_open,once_closed_status,once_closed_information,length_once_closed",
+     CheckOverwriteIfWhileOpen},
     {"io.read_write.basics",
      "create_status,write_status,write_information,position_after_write,read_status,read_information,read_at_end_status,read_at_end_information,"
      "read_past_end_status,write_to_end_status,length_after_write_to_end,read_at_position_status,negative_offset_status,read_nothing_status,"

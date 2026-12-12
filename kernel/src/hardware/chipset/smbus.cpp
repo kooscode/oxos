@@ -291,6 +291,7 @@ NTSTATUS ResetConsole(ULONG Kind) {
 XBAPI void NTAPI HalReturnToFirmware(ULONG Routine) {
     XK_SERIAL("firmware: HalReturnToFirmware(%lu) from %p\n", Routine, __builtin_return_address(0));
 #if XK_DEBUG_SERIAL
+    runtime::ReportStatusTranslations(); // the title is ending: how its status translations were answered
 #endif
     if (Routine != 2) {
         if (Routine == 4)

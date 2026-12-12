@@ -1,7 +1,7 @@
 # Open Xbox kernel
 A clean-room C++ reimplementation of the original Xbox kernel, ABI-compatible with retail 1.0.4627.1, built as `oxoskrnl.exe`.
 - Written from the behavioural specs in `../spec/stock/`: no Microsoft code. The only Microsoft data: the video encoder and pad calibration tables
-  ([`../dmca_compliance.md`](../dmca_compliance.md)).
+  and the status-to-error number pairs ([`../dmca_compliance.md`](../dmca_compliance.md)).
 - Runs on console revisions 1.0–1.6 with all three video encoders, from one image (spec [oxos/28 §5](../spec/oxos_internal/28_1_6_console.md)).
 - Builds on Linux with clang and lld-link.
 
@@ -193,8 +193,8 @@ To make one on purpose: the test extension `tests/extensions/crash_now.cpp` (`cr
 
 ## What the image contains
 - OXOS's code, Cromwell's X-codes and EEPROM key states (GPL-2.0) and Intel's CPU microcode ([`../THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md)).
-- No Microsoft code. Microsoft-derived data: the video encoder and pad calibration tables, and the retail certificate key, so saves and System Link work with
-  stock consoles (`dmca_compliance.md` §5, §6).
+- No Microsoft code. Microsoft-derived data: the video encoder and pad calibration tables, the status-to-error number pairs, and the retail certificate
+  key, so saves and System Link work with stock consoles (`dmca_compliance.md` §5, §6).
 - The boot: the MCPX boot ROM runs Cromwell's X-codes, whose "overflow trick" hands control to OXOS's 2BL without a Microsoft key (spec stock/01 §5).
 - `IMAGE=base` packs the kernel into your own Microsoft BIOS for comparisons: never distribute that image.
 
@@ -329,5 +329,7 @@ All 364 exports of the 4627 retail kernel are implemented.
 - Power-off: the file system's requests in progress are waited for instead of the stock kernel's must-complete count, and `IoMarkIrpMustComplete`
   does nothing (spec oxos/58).
 - A setting is not saved to the EEPROM after a failed SMBus read: the stock kernel then rewrites the user section from zeros (spec stock/12 §3).
+- `RtlNtStatusToDosError` above PASSIVE_LEVEL gives 317 for a status OXOS's kernel does not use itself and that was not asked lately: the full table is
+  on the disk, not in memory (spec oxos/59 §5).
 - `XeLoadSection`: a failed read returns its status to the title, where the stock kernel halts or restarts the dashboard (spec stock/05 §7).
 - FATX names: every byte from 0x7F up is legal, and `+ , ; =` too (spec stock/04b §1).

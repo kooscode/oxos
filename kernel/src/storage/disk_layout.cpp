@@ -163,7 +163,6 @@ constexpr NTSTATUS STATUS_DRIVER_UNABLE_TO_LOAD = (NTSTATUS)0xC000026C;
 struct DISK_FORMAT_SESSION {
     const XK_KERNEL_MODULES *Formatter; // the kernel modules while they are mapped
     PUCHAR Scratch;                     // DISK_FORMAT_SCRATCH bytes
-    bool Mapped;                        // this format mapped the modules (a launch that has them mapped keeps them)
 };
 
 static NTSTATUS FormatWrite(PVOID, ULONGLONG Lba, const void *Data, ULONG Count) {
@@ -181,14 +180,12 @@ static const DISK_FORMAT_IO FormatIo = {nullptr, FormatWrite, FormatRead};
 static void EndDiskFormat(DISK_FORMAT_SESSION *Session) {
     if (Session->Scratch)
         MmFreeSystemMemory(Session->Scratch, DISK_FORMAT_SCRATCH);
-    if (Session->Mapped)
-        kernel_modules::UnloadKernelModules();
+    kernel_modules::UnloadKernelModules();
 }
 
-// Maps the kernel modules, unless a launch has them mapped, and takes the scratch buffer. The modules come from the kernel image at a cold boot and from
-// their cache file while a title runs; STATUS_DRIVER_UNABLE_TO_LOAD without them.
+// Maps the kernel modules (shared with a launch that has them mapped) and takes the scratch buffer. The modules come from the kernel image at a cold
+// boot and from their cache file while a title runs; STATUS_DRIVER_UNABLE_TO_LOAD without them.
 static NTSTATUS BeginDiskFormat(DISK_FORMAT_SESSION *Session) {
-    Session->Mapped = !kernel_modules::Modules;
     Session->Scratch = nullptr;
     if (!kernel_modules::LoadKernelModules()) {
         XK_SERIAL("disk: the formatter (kernel modules) could not be loaded: nothing written\n");

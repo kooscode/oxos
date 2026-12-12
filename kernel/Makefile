@@ -204,6 +204,14 @@ ifneq ($(DEBUG),1)
 $(call KERNEL_OBJECT,$(FAST_SRCS)): FILE_OPT := -O2
 endif
 
+# A debug kernel with the gdb stub (DEBUG=1 GDB=1: make test_gdb) is the largest image there is, and its 256 KB bank is nearly full. So that it fits,
+# the code least stepped through in it is built for size there: the disk formatter and the ini parsers (both covered by the host unit tests). The
+# debug kernel without the stub (make run_gdb) builds them unoptimised like everything else.
+SMALL_IN_GDB_DEBUG_SRCS := modules/disk_formatter.cpp modules/format_exfat.cpp $(wildcard $(ROOT)/shared/ini_file/*.cpp)
+ifeq ($(DEBUG)$(GDB),11)
+$(call KERNEL_OBJECT,$(SMALL_IN_GDB_DEBUG_SRCS)): FILE_OPT := -Oz
+endif
+
 # Each object also depends on every header it includes (the compiler writes the list; -MP keeps a removed header from breaking the build).
 $(BUILD)/%.obj: src/%.cpp $(KERNEL_HEADERS)
 	@mkdir -p $(dir $@)
@@ -556,6 +564,9 @@ test_dash: $(HDD_FETCH)
 	# ... with EvoX installed and listed first: EvoX.
 	python3 -I $(ROOT)/tests/boot_test.py --bios $(RELEASE_BUILD)/bios.bin $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) \
 	    --map $(RELEASE_BUILD)/oxoskrnl.map --hdd $(HDD_IMAGE) --no-disc --dash --evox --dash-order 'C:\evoxdash.xbe,C:\Dashboard\default.xbe'
+	# ... with an EvoX whose file ends in the middle of a section (an interrupted upload) listed first: refused, the Xbox dashboard starts.
+	python3 -I $(ROOT)/tests/boot_test.py --bios $(RELEASE_BUILD)/bios.bin $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) \
+	    --map $(RELEASE_BUILD)/oxoskrnl.map --hdd $(HDD_IMAGE) --no-disc --dash --evox --evox-cut --dash-order 'C:\evoxdash.xbe,C:\xboxdash.xbe'
 	# ... with C:\xboxdash.xbe moved to C:\Dashboard\default.xbe and listed after a missing EvoX: started from there.
 	python3 -I $(ROOT)/tests/boot_test.py --bios $(RELEASE_BUILD)/bios.bin $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) \
 	    --map $(RELEASE_BUILD)/oxoskrnl.map --hdd $(HDD_IMAGE) --no-disc --dash --xbl --dash-order 'C:\evoxdash.xbe,C:\Dashboard\default.xbe'

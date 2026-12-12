@@ -219,6 +219,9 @@ static void NTAPI RtlControllerThread(PVOID) {
     // FP state save/restore around FPU use
     alignas(16) KFLOATING_SAVE_ save;
     ok = KeSaveFloatingPointState(&save) == 0;
+    volatile USHORT controlAfterSave = 0;
+    __asm__ volatile("fnstcw %0" : "=m"(controlAfterSave));
+    ok &= controlAfterSave == 0x027F; // a new thread's control word, not fninit's 0x037F
     volatile ULONGLONG x = 0x3FF8000000000000ULL; // 1.5
     __asm__ volatile("fldl %0; fmul %%st(0), %%st(0); fstpl %0" : "+m"(x));
     ok &= x == 0x4002000000000000ULL && KeRestoreFloatingPointState(&save) == 0; // 2.25

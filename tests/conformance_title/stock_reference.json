@@ -248,6 +248,18 @@
     "gone_after_second_close=0xC0000034"
    ]
   },
+  "io.create.overwrite_if_while_open": {
+   "state": "done",
+   "words": [
+    "hold_status=0x00000000",
+    "while_open_status=0xC0000043",
+    "while_open_information=0x00000000",
+    "length_while_open=0x00000008",
+    "once_closed_status=0x00000000",
+    "once_closed_information=0x00000003",
+    "length_once_closed=0x00000000"
+   ]
+  },
   "io.create.sharing": {
    "state": "done",
    "words": [
@@ -2016,6 +2028,15 @@
     "move_down_more_text=0x06050605"
    ]
   },
+  "rtl.status_to_error.raised_irql": {
+   "state": "done",
+   "words": [
+    "raised_first=0x00000523",
+    "raised_common_status=0x00000002",
+    "passive=0x00000523",
+    "raised_again=0x00000523"
+   ]
+  },
   "rtl.status_to_error.samples": {
    "state": "done",
    "words": [
@@ -2081,6 +2102,22 @@
     "not_default_c007=0x00000000",
     "not_default_e000=0x00010000",
     "list_file_status=0x00000000"
+   ]
+  },
+  "rtl.status_to_error.threads": {
+   "state": "done",
+   "words": [
+    "sha1_0=0xA6AE9A71",
+    "sha1_1=0x0D19ECD9",
+    "sha1_2=0x14FAB78C",
+    "sha1_3=0xE89466AB",
+    "sha1_4=0x85EE2142",
+    "threads_started=0x00000006",
+    "threads_ended=0x00000006",
+    "sleepers_asked=0x00000300",
+    "runners_went_round=0x00000003",
+    "wrong_answers=0x00000000",
+    "wrong_afterwards=0x00000000"
    ]
   },
   "rtl.string_append_and_copy": {

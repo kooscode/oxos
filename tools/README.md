@@ -47,6 +47,7 @@ Python scripts for the PC (the `kernel/Makefile` targets call them; details in e
 | `link_kernel_modules.py` | links `kernel/modules/` at 0xB0000000 against the kernel (spec/oxos_internal/43) |
 | `check_c_library_use.py` | after every link: fails when OXOS code calls an `Rtl*` string function instead of the C library |
 | `gen_av_tables.py` | the video encoder tables from the encoder specs; `--out FILE`, `--check FILE` |
+| `gen_status_errors.py` | `RtlNtStatusToDosError`'s two tables (the pinned pairs, resident, and the full table in the kernel modules) from the stock kernel's answers in `tests/conformance_title/stock_status_to_error.txt` (spec/oxos_internal/59) |
 | `make_kernel_symbols.py` | after every link: `oxoskrnl.elf`, the kernel's symbols for gdb (spec/oxos_internal/51 §7.1) |
 | `check_kernel_layout.py` | after every link: fails when resident code uses boot-only symbols, or `.data` outgrows its copy (spec/oxos_internal/18 §5) |
 | `mkucode.py` | the Xbox CPU's microcode from Intel's files |

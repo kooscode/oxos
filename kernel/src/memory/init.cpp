@@ -335,12 +335,16 @@ static void CopyAndSwitch(ULONG src, ULONG dst, ULONG *pte, ULONG value, bool pa
     restore_flags(flags);
 }
 
-static bool RelocatePage(ULONG pfn) {
+// Moves a busy page to a free one: its contents are copied through the cached map of physical memory and its owner's entry is pointed at the new page.
+// memoryTypes collects the owners' entries: when one is uncached or write-combined the caller flushes the caches before that owner runs again, since the copy
+// left the new page in them as ordinary cached memory.
+static bool RelocatePage(ULONG pfn, ULONG &memoryTypes) {
     ULONG e = PteArray[pfn];
     ULONG *pte = FindOwnerPte(pfn, e);
     Relocations = Relocations + 1;
     if (!pte || !AvailablePages)
         return false;
+    memoryTypes |= *pte;
     NextColor = pfn & (MM_COLORS - 1); // the replacement keeps the colour
     ULONG to = RemoveAnyPage();
     PteArray[to] = (to << PAGE_SHIFT) | PTE_PRESENT | PTE_WRITE | PTE_ACCESSED | PTE_DIRTY;
@@ -394,13 +398,15 @@ bool AllocateContiguousPages(ULONG count, ULONG lowPfn, ULONG highPfn, ULONG ali
                 PteArray[pfn] = MM_PFN_BUSY | 2; // held (locked) until mapped below
             }
         }
+        ULONG memoryTypes = pteBits; // the block's own entry bits and those of the owners of every page moved out of it
         for (ULONG i = 0; i < count && found; i++) {
             ULONG pfn = start + i;
             if (PteArray[pfn] != (MM_PFN_BUSY | 2))
-                found = RelocatePage(pfn);
+                found = RelocatePage(pfn, memoryTypes);
         }
-        if (found && (pteBits & (PTE_PCD | PTE_PWT)))
-            FlushCaches(); // the run (and pages just moved out of it) leaves the caches before its new memory type
+        // The run leaves the caches before its new memory type, and so do the pages moved out of it whose owners map them uncached or write-combined.
+        if (memoryTypes & (PTE_PCD | PTE_PWT))
+            FlushCaches();
         for (ULONG i = 0; i < count; i++) {
             ULONG pfn = start + i;
             if (found) {

@@ -75,7 +75,10 @@ There is no `KeRemoveQueueApc` export on the Xbox.
 - `KeSynchronizeExecution(int, routine, ctx)`: run routine at the interrupt's IRQL.
 
 ## Priority APIs
-- `KeSetBasePriorityThread(t, increment)`: base = process base + increment, clamped to the thread's class. ±8 saturates. The current priority is shifted by the
-  same delta.
+- `KeSetBasePriorityThread(t, increment)`: base = process base + increment, clamped to the thread's class (1 to 15, or 16 to 31). An increment of 16
+  or more, up or down, saturates: the base goes to the top or the bottom of the class, and `KeQueryBasePriorityThread` answers 16 or -16 while it
+  stays so (otherwise the base less the process's base). The call returns what the query gave before it. The current priority is shifted by the same
+  delta. Observed on the 4627 kernel with OXOS's conformance title (2026-12-10; an earlier reading here said ±8): from a process base of 8, increments
+  1, 2, 15, 16, -15, -16, 8, 0 read back as 1, 2, 7, 16, -7, -16, 7, 0.
 - `KeSetDisableBoostThread`, `KeBoostPriorityThread(t, inc)`: as NT.
 - `KeSetPriorityProcess`: shift every thread's base by the same delta.

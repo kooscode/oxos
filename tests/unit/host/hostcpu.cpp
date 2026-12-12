@@ -33,6 +33,7 @@ bool KiRestartSListPop(unsigned long &Eip, bool InterruptsOn);
 namespace host {
 
 volatile uint32_t Cr0 = 0x80010031, Cr2, Cr3 = 0xF000, Cr4 = 0x610;
+volatile uint32_t CacheFlushes; // the wbinvd and invd instructions the kernel has run
 volatile uint64_t PageFills, TlbFlushes, ClockInterrupts;
 volatile uint32_t KernelFaultAddress;
 void (*volatile OnSListPopRestart)();
@@ -438,7 +439,8 @@ static bool Emulate(ucontext_t *uc) {
     }
     case 0x0F:
         switch (p[1]) {
-        case 0x08: case 0x09: // invd / wbinvd: the caches are coherent here
+        case 0x08: case 0x09: // invd / wbinvd: the caches are coherent here; counted for the tests
+            CacheFlushes = CacheFlushes + 1;
             uc->uc_mcontext.gregs[REG_EIP] = eip + 2;
             return true;
         case 0x01: { // group 7: lgdt /2, lidt /3, invlpg /7

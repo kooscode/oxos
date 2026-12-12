@@ -78,6 +78,10 @@ SystemArgument2`.
 - `KeCancelTimer(t)`: if inserted, remove it. Returns the previous Inserted value.
 - **Expiry** (clock-driven DPC): for each expired timer: remove it, SignalState = 1, satisfy waiters, queue its Dpc with the system time as arguments, and
   re-insert periodic timers at due + Period.
+- **When a timer is expired** (observed on the 4627 kernel with OXOS's conformance title, 2026-12-10): at the first clock tick after its due time,
+  not at the tick that reaches it. Counted from a tick, a delay or a timed wait of 1, 2, 5 and 10 ms returns after 2, 3, 6 and 11 ticks (the same for a
+  limit given as a system time), and a periodic timer of 16 ms and of 3 ms fires every 17 and every 4 ticks: its next due time is counted from the
+  tick it fired at.
 
 ### 5.1 The most negative interval: a wait for ever
 The relative interval **0x8000000000000000** (the most negative 64-bit value) is due 2^63 × 100 ns (about 29 227 years) after now: the wrapping subtraction

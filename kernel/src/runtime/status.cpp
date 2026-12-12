@@ -1,86 +1,131 @@
-// NTSTATUS -> Win32 error translation (spec/stock/13: the reference's algorithm; the table holds common codes only).
+// NTSTATUS -> Win32 error translation (RtlNtStatusToDosError; spec/stock/13 and, for the pairs, what a stock kernel answered the conformance title,
+// tests/conformance_title/stock_status_to_error.txt; spec/oxos_internal/59). In three steps, so that the whole stock table costs a title no page:
+//   1. pinned: the statuses OXOS's own kernel returns, resident (status_errors_pinned.inc, tools/gen_status_errors.py): nearly every call ends here;
+//   2. recent: the last few answers that came from the full table, least recently used out first;
+//   3. the full table, in the kernel modules (kernel/modules/status_errors.cpp): mapped from their cache file for the one lookup, at PASSIVE_LEVEL only.
+// Any thread may ask at any time: the recent answers change with interrupts off, and threads that need the modules at the same time share their mapping.
 #include <runtime/runtime.h>
 #include <runtime/types.h>
+#include <kernel_modules/kernel_modules.h>
+#include <core/core.h>
+#include <arch/arch.h>
+#include <diagnostics/diagnostics.h>
 
 namespace xk::runtime {
 
-struct RTL_STATUS_MAP {
-    ULONG Status;
-    ULONG Error;
+namespace {
+// A pinned pair: the status as 16 bits (its two top bits and its low 14 bits: PINNED_ZERO_BITS are zero in every pinned status) and its error
+// (PINNED_ITSELF: the status itself).
+struct RTL_PINNED_ERROR {
+    USHORT Key, Error;
 };
+const RTL_PINNED_ERROR PINNED_ERRORS[] = {
+#include "status_errors_pinned.inc"
+};
+constexpr ULONG PINNED_ZERO_BITS = 0x3FFFC000;
+constexpr USHORT PINNED_ITSELF = 0xFFFF;
+constexpr ULONG ERROR_NOT_KNOWN = 317; // ERROR_MR_MID_NOT_FOUND: the answer for a status the table does not have
 
-static const RTL_STATUS_MAP StatusToDosErrorTable[] = {
-    {0x00000000, 0},    // STATUS_SUCCESS
-    {0x00000103, 997},  // STATUS_PENDING -> ERROR_IO_PENDING
-    {0x00000105, 234},  // STATUS_MORE_ENTRIES -> ERROR_MORE_DATA
-    {0x0000010C, 1022}, // STATUS_NOTIFY_ENUM_DIR -> ERROR_NOTIFY_ENUM_DIR
-    {0x80000001, 0x80000001}, // STATUS_GUARD_PAGE_VIOLATION maps to itself
-    {0x80000005, 234},  // STATUS_BUFFER_OVERFLOW -> ERROR_MORE_DATA
-    {0x80000006, 18},   // STATUS_NO_MORE_FILES
-    {0x8000001A, 259},  // STATUS_NO_MORE_ENTRIES -> ERROR_NO_MORE_ITEMS
-    {0xC0000001, 31},   // STATUS_UNSUCCESSFUL -> ERROR_GEN_FAILURE
-    {0xC0000002, 1},    // STATUS_NOT_IMPLEMENTED -> ERROR_INVALID_FUNCTION
-    {0xC0000003, 87},   // STATUS_INVALID_INFO_CLASS -> ERROR_INVALID_PARAMETER
-    {0xC0000004, 24},   // STATUS_INFO_LENGTH_MISMATCH -> ERROR_BAD_LENGTH
-    {0xC0000005, 998},  // STATUS_ACCESS_VIOLATION -> ERROR_NOACCESS
-    {0xC0000008, 6},    // STATUS_INVALID_HANDLE
-    {0xC000000D, 87},   // STATUS_INVALID_PARAMETER
-    {0xC000000E, 2},    // STATUS_NO_SUCH_DEVICE -> ERROR_FILE_NOT_FOUND
-    {0xC000000F, 2},    // STATUS_NO_SUCH_FILE
-    {0xC0000010, 1},    // STATUS_INVALID_DEVICE_REQUEST
-    {0xC0000011, 38},   // STATUS_END_OF_FILE -> ERROR_HANDLE_EOF
-    {0xC0000013, 21},   // STATUS_NO_MEDIA_IN_DEVICE -> ERROR_NOT_READY
-    {0xC0000016, 234},  // STATUS_MORE_PROCESSING_REQUIRED
-    {0xC0000017, 8},    // STATUS_NO_MEMORY -> ERROR_NOT_ENOUGH_MEMORY
-    {0xC0000022, 5},    // STATUS_ACCESS_DENIED
-    {0xC0000023, 122},  // STATUS_BUFFER_TOO_SMALL -> ERROR_INSUFFICIENT_BUFFER
-    {0xC0000024, 6},    // STATUS_OBJECT_TYPE_MISMATCH -> ERROR_INVALID_HANDLE
-    {0xC0000032, 1392}, // STATUS_DISK_CORRUPT_ERROR -> ERROR_FILE_CORRUPT
-    {0xC0000033, 123},  // STATUS_OBJECT_NAME_INVALID -> ERROR_INVALID_NAME
-    {0xC0000034, 2},    // STATUS_OBJECT_NAME_NOT_FOUND
-    {0xC0000035, 183},  // STATUS_OBJECT_NAME_COLLISION -> ERROR_ALREADY_EXISTS
-    {0xC0000039, 161},  // STATUS_OBJECT_PATH_INVALID -> ERROR_BAD_PATHNAME
-    {0xC000003A, 3},    // STATUS_OBJECT_PATH_NOT_FOUND
-    {0xC000003B, 161},  // STATUS_OBJECT_PATH_SYNTAX_BAD
-    {0xC000003E, 23},   // STATUS_DATA_ERROR -> ERROR_CRC
-    {0xC000003F, 23},   // STATUS_CRC_ERROR
-    {0xC0000043, 32},   // STATUS_SHARING_VIOLATION
-    {0xC0000056, 5},    // STATUS_DELETE_PENDING -> ERROR_ACCESS_DENIED
-    {0xC000007F, 112},  // STATUS_DISK_FULL
-    {0xC000009A, 1450}, // STATUS_INSUFFICIENT_RESOURCES -> ERROR_NO_SYSTEM_RESOURCES
-    {0xC000009C, 23},   // STATUS_DEVICE_DATA_ERROR -> ERROR_CRC
-    {0xC00000A2, 19},   // STATUS_MEDIA_WRITE_PROTECTED -> ERROR_WRITE_PROTECT
-    {0xC00000B5, 121},  // STATUS_IO_TIMEOUT -> ERROR_SEM_TIMEOUT
-    {0xC00000BA, 5},    // STATUS_FILE_IS_A_DIRECTORY -> ERROR_ACCESS_DENIED
-    {0xC00000BB, 50},   // STATUS_NOT_SUPPORTED
-    {0xC0000101, 145},  // STATUS_DIRECTORY_NOT_EMPTY -> ERROR_DIR_NOT_EMPTY
-    {0xC0000102, 1392}, // STATUS_FILE_CORRUPT_ERROR -> ERROR_FILE_CORRUPT
-    {0xC0000103, 267},  // STATUS_NOT_A_DIRECTORY -> ERROR_DIRECTORY
-    {0xC0000120, 995},  // STATUS_CANCELLED -> ERROR_OPERATION_ABORTED
-    {0xC0000128, 6},    // STATUS_FILE_CLOSED -> ERROR_INVALID_HANDLE
-    {0xC000014F, 1005}, // STATUS_UNRECOGNIZED_VOLUME
-    {0xC0000185, 1117}, // STATUS_IO_DEVICE_ERROR
-    {0xC000026E, 21},   // STATUS_VOLUME_DISMOUNTED -> ERROR_NOT_READY
+// A recent answer from the full table: the error for every status from First to Last (one status, or a gap the stock table does not know).
+struct RTL_RECENT_ERROR {
+    ULONG First, Last, Error;
 };
+constexpr ULONG RECENT_COUNT = 8;
+} // namespace
+
+// The recent answers, most recently used first; an unused slot holds zeros (status 0 is pinned and never asks here).
+static RTL_RECENT_ERROR RecentErrors[RECENT_COUNT];
+#if XK_DEBUG_SERIAL
+// How the answers came, for the report at each title's end (serial builds): all of them, and of those the recent ones, the ones read from the modules
+// and the ones that could not be read just then. The rest were pinned or by rule.
+volatile ULONG StatusAnswers, StatusAnswersRecent, StatusAnswersRead, StatusAnswersNotRead;
+#define COUNT_ANSWER(Counter) (Counter = Counter + 1)
+#else
+#define COUNT_ANSWER(Counter) ((void)0)
+#endif
+
+// The recent answers, one routine for both uses, so the list is reordered in one place, with interrupts off (any thread, any IRQL). The answer that
+// holds for Status, if one is kept, moves to the front (the most recently used) and its error is returned in *Error. When none is kept and Answer is
+// given (what the full table just said), Answer goes to the front and the least recently used one drops off the end. False: none kept, none given.
+static bool UseRecentError(ULONG Status, const RTL_RECENT_ERROR *Answer, ULONG *Error) {
+    ULONG flags = save_flags_cli();
+    ULONG at = 0;
+    while (at < RECENT_COUNT && (Status < RecentErrors[at].First || Status > RecentErrors[at].Last))
+        at++;
+    bool kept = at < RECENT_COUNT;
+    if (!kept && Answer)
+        at = RECENT_COUNT - 1; // the least recently used one's place
+    if (at < RECENT_COUNT) {
+        RTL_RECENT_ERROR front = kept ? RecentErrors[at] : *Answer;
+        memmove(&RecentErrors[1], &RecentErrors[0], at * sizeof(RTL_RECENT_ERROR));
+        RecentErrors[0] = front;
+        *Error = front.Error;
+    }
+    restore_flags(flags);
+    return at < RECENT_COUNT;
+}
+
+// The full table's answer for Status, kept among the recent ones. False when it cannot be read now: above PASSIVE_LEVEL (the read would wait), or with
+// no kernel modules (no cache file after a format, a kernel linked differently, no memory for the image). The thread cannot be suspended while it has
+// the modules mapped (a critical region): the mapping would stay.
+static bool ReadFullTable(ULONG Status, ULONG *Error) {
+    if (KeGetCurrentIrql() != PASSIVE_LEVEL)
+        return false;
+    KeEnterCriticalRegion();
+    bool read = kernel_modules::LoadKernelModules();
+    if (read) {
+        RTL_RECENT_ERROR answer;
+        answer.Error = kernel_modules::Modules->FindStatusError(Status, &answer.First, &answer.Last);
+        kernel_modules::UnloadKernelModules();
+        UseRecentError(Status, &answer, Error);
+        XK_SERIAL_NO_MARK("status: %08lx read from the kernel modules: %lu (the answer for %08lx-%08lx)\n", Status, answer.Error, answer.First, answer.Last);
+    }
+    KeLeaveCriticalRegion();
+    return read;
+}
 
 XBAPI ULONG NTAPI RtlNtStatusToDosError(NTSTATUS Status) {
     // The reference's order (spec/stock/13): customer codes unchanged, Win32 warnings (0x8007xxxx) to their low word, 0xD... looked up as 0xC..., the table,
     // then facility 0xC001 to its low word, else ERROR_MR_MID_NOT_FOUND. Small success codes that the table does not list (STATUS_TIMEOUT among them) also end
     // there.
-    ULONG s = (ULONG)Status;
+    ULONG s = (ULONG)Status, error;
+    COUNT_ANSWER(StatusAnswers);
     if (s & 0x20000000)
         return s;
     if ((s >> 16) == 0x8007)
         return s & 0xFFFF;
     if ((s >> 28) == 0xD)
         s &= ~0x30000000u;
-    for (const auto &m : StatusToDosErrorTable) {
-        if (m.Status == s)
-            return m.Error;
+    if (!(s & PINNED_ZERO_BITS)) {
+        for (const RTL_PINNED_ERROR &pinned : PINNED_ERRORS) {
+            if (pinned.Key == (USHORT)(s >> 16 | s))
+                return pinned.Error == PINNED_ITSELF ? s : pinned.Error;
+        }
     }
     if ((s >> 16) == 0xC001)
         return s & 0xFFFF;
-    return 317; // ERROR_MR_MID_NOT_FOUND
+    if (UseRecentError(s, nullptr, &error)) {
+        COUNT_ANSWER(StatusAnswersRecent);
+        return error;
+    }
+    if (ReadFullTable(s, &error)) {
+        COUNT_ANSWER(StatusAnswersRead);
+        return error;
+    }
+    COUNT_ANSWER(StatusAnswersNotRead);
+    return ERROR_NOT_KNOWN;
 }
+
+#if XK_DEBUG_SERIAL
+// Serial builds, as a title ends: how its status translations were answered (to judge the recent answers' size and how often the disk is read).
+void ReportStatusTranslations() {
+    XK_SERIAL("status: translations: %lu pinned or by rule, %lu recent, %lu read from the kernel modules, %lu not readable\n",
+              StatusAnswers - StatusAnswersRecent - StatusAnswersRead - StatusAnswersNotRead, StatusAnswersRecent, StatusAnswersRead, StatusAnswersNotRead);
+    StatusAnswers = 0;
+    StatusAnswersRecent = 0;
+    StatusAnswersRead = 0;
+    StatusAnswersNotRead = 0;
+}
+#endif
 
 } // namespace xk::runtime

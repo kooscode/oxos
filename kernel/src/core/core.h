@@ -264,6 +264,7 @@ XK_SIZE(KTHREAD, 0x110);
 constexpr ULONG NPX_FRAME_LENGTH = 0x210;
 constexpr UCHAR NPX_STATE_LOADED = 0, NPX_STATE_NOT_LOADED = 0x0A;
 
+constexpr ULONG DPC_ROUTINE_ACTIVE = 0xFFFFFFFF; // KPRCB.DpcRoutineActive and KeIsExecutingDpc's answer inside a DPC: not zero in any byte
 typedef struct _KPRCB {
     PKTHREAD CurrentThread;      // +0x00
     PKTHREAD NextThread;         // +0x04
@@ -276,7 +277,7 @@ typedef struct _KPRCB {
     ULONG KeContextSwitches;     // +0x20
     ULONG DpcInterruptRequested; // +0x24
     LIST_ENTRY DpcListHead;      // +0x28
-    ULONG DpcRoutineActive;      // +0x30
+    ULONG DpcRoutineActive;      // +0x30: 0, or DPC_ROUTINE_ACTIVE while the DPC list is being run
     PVOID DpcStack;              // +0x34
     ULONG QuantumEnd;            // +0x38
     UCHAR NpxSaveArea[0x210];    // +0x3C
@@ -349,7 +350,7 @@ XBAPI void NTAPI KeQuerySystemTime(PLARGE_INTEGER CurrentTime);
 XBAPI void NTAPI KeInitializeDpc(PKDPC Dpc, PKDEFERRED_ROUTINE DeferredRoutine, PVOID DeferredContext);
 XBAPI BOOLEAN NTAPI KeInsertQueueDpc(PKDPC Dpc, PVOID SystemArgument1, PVOID SystemArgument2);
 XBAPI BOOLEAN NTAPI KeRemoveQueueDpc(PKDPC Dpc);
-XBAPI BOOLEAN NTAPI KeIsExecutingDpc();
+XBAPI ULONG NTAPI KeIsExecutingDpc();
 
 XBAPI void NTAPI KeInitializeTimerEx(PKTIMER Timer, TIMER_TYPE Type);
 XBAPI BOOLEAN NTAPI KeSetTimer(PKTIMER Timer, LARGE_INTEGER DueTime, PKDPC Dpc);

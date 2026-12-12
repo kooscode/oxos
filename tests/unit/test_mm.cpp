@@ -184,6 +184,31 @@ TEST_F(Mm, ContiguousRequestsMoveUnlockedPagesAndKeepTheirContents) {
     (void)relocations;
 }
 
+TEST_F(Mm, AMovedPageOfAnotherMemoryTypeLeavesTheCaches) {
+    // A contiguous request moves a busy page by copying it through the cached map of physical memory. A page its owner maps write-combined or uncached
+    // must not stay in the caches after that, so the request flushes them even when its own block is plainly cached; moving a plain page needs no flush.
+    for (ULONG type : {(ULONG)PAGE_WRITECOMBINE, (ULONG)PAGE_NOCACHE, 0ul}) {
+        auto page = (uint32_t *)MmAllocateSystemMemory(4096, PAGE_READWRITE | type);
+        ASSERT_NE(page, nullptr);
+        page[5] = 0x12345678;
+        ULONG physical = MmGetPhysicalAddress(page);
+        ULONG relocations = memory::Relocations, flushes = host::CacheFlushes;
+        // The one page the request accepts is the busy one: it has to move.
+        void *block = MmAllocateContiguousMemoryEx(4096, physical, physical + 4095, 0, PAGE_READWRITE);
+        ASSERT_NE(block, nullptr);
+        EXPECT_EQ(MmGetPhysicalAddress(block), physical);
+        EXPECT_EQ(memory::Relocations, relocations + 1);
+        EXPECT_NE(MmGetPhysicalAddress(page), physical) << "the page moved";
+        EXPECT_EQ(page[5], 0x12345678u) << "with its contents";
+        if (type)
+            EXPECT_GT(host::CacheFlushes, flushes) << "protection " << type;
+        else
+            EXPECT_EQ(host::CacheFlushes, flushes) << "a plain page into a plain block: no flush";
+        MmFreeContiguousMemory(block);
+        MmFreeSystemMemory(page, 4096);
+    }
+}
+
 TEST_F(Mm, LockedPagesAreNotMoved) {
     // Allocate every free page as single system pages, lock one in the middle, then ask for a contiguous run of half of memory: the locked page must stay where
     // it is.

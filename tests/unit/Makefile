@@ -38,7 +38,7 @@ KERNEL_SOURCES := \
     src/runtime/status.cpp src/runtime/string.cpp src/runtime/sync.cpp src/runtime/time.cpp \
     src/hardware/chipset/interrupts_timers.cpp src/hardware/chipset/port_io.cpp src/hardware/chipset/eeprom.cpp \
     src/user_interface/error_screen_text.cpp src/crypto/crypto.cpp src/crypto/public_key.cpp \
-    src/storage/disk_format.cpp modules/disk_formatter.cpp modules/format_exfat.cpp \
+    src/storage/disk_format.cpp modules/disk_formatter.cpp modules/format_exfat.cpp modules/status_errors.cpp \
     src/io/device.cpp src/io/file.cpp src/io/io_requests.cpp \
     src/filesystems/cache.cpp src/filesystems/mount.cpp src/filesystems/raw.cpp src/filesystems/name_pattern.cpp \
     src/filesystems/hddfs/dispatch.cpp src/filesystems/hddfs/directory_exfat.cpp src/filesystems/hddfs/directory_fatx.cpp \

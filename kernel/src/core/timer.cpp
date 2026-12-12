@@ -127,7 +127,7 @@ static void NTAPI TimerExpiration(PKDPC, PVOID, PVOID, PVOID) {
             return;
         }
         PKTIMER timer = CONTAINING_RECORD(TimerListHead.Flink, KTIMER, TimerListEntry);
-        if (timer->DueTime > ReadKernelTime(KeInterruptTime)) {
+        if (timer->DueTime >= ReadKernelTime(KeInterruptTime)) { // not past its due time yet (see CheckTimers)
             sti();
             return;
         }
@@ -152,7 +152,9 @@ static void NTAPI TimerExpiration(PKDPC, PVOID, PVOID, PVOID) {
 void CheckTimers() {
     if (IsListEmpty(&TimerListHead) || TimerExpireDpc.Inserted)
         return;
-    if (CONTAINING_RECORD(TimerListHead.Flink, KTIMER, TimerListEntry)->DueTime <= ReadKernelTime(KeInterruptTime))
+    // A timer fires at the first clock tick after its due time, not at the tick that reaches it: the stock kernel's timing, as the conformance title
+    // measured it (a delay of 1 ms takes 2 ticks, of 10 ms 11; a period of 16 ms comes every 17). Titles' pacing was written against it.
+    if (CONTAINING_RECORD(TimerListHead.Flink, KTIMER, TimerListEntry)->DueTime < ReadKernelTime(KeInterruptTime))
         KeInsertQueueDpc(&TimerExpireDpc, nullptr, nullptr);
 }
 

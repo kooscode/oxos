@@ -376,7 +376,11 @@ static NTSTATUS LookupObjectNameEx(HANDLE RootDirectory, POBJECT_STRING ObjectNa
 XBAPI NTSTATUS NTAPI ObCreateObject(POBJECT_TYPE ObjectType, POBJECT_ATTRIBUTES ObjectAttributes, ULONG ObjectBodySize, PVOID *Object) {
     *Object = nullptr;
     POBJECT_STRING name = ObjectAttributes ? ObjectAttributes->ObjectName : nullptr;
-    if (!name || !name->Length) {
+    // A name that is given but empty is no name the object could have: STATUS_OBJECT_NAME_INVALID, as the stock kernel answers (the conformance title's
+    // ob.named.create). Without a name the object has none.
+    if (name && !name->Length)
+        return STATUS_OBJECT_NAME_INVALID;
+    if (!name) {
         auto h = (POBJECT_HEADER)ObjectType->AllocateProcedure(ObjectBodySize + sizeof(OBJECT_HEADER), ObjectType->PoolTag);
         if (!h)
             return STATUS_INSUFFICIENT_RESOURCES_OB;
@@ -491,11 +495,13 @@ XBAPI NTSTATUS NTAPI ObInsertObject(PVOID Object, POBJECT_ATTRIBUTES ObjectAttri
             if (!rest.Length) { // final element
                 if (!found) {
                     InsertIntoDirectory((POBJECT_DIRECTORY)dir, Object);
-                } else if ((ObjectAttributes->Attributes & OBJ_OPENIF) && OBJECT_TO_OBJECT_HEADER(found)->Type == h->Type) {
+                } else if (!(ObjectAttributes->Attributes & OBJ_OPENIF)) {
+                    status = STATUS_OBJECT_NAME_COLLISION;
+                } else if (OBJECT_TO_OBJECT_HEADER(found)->Type == h->Type) {
                     target = found;
                     status = STATUS_OBJECT_NAME_EXISTS;
-                } else {
-                    status = STATUS_OBJECT_NAME_COLLISION;
+                } else { // asked for the object that has the name, and it is of another type (the stock kernel's answer)
+                    status = STATUS_OBJECT_TYPE_MISMATCH;
                 }
                 break;
             }
@@ -604,6 +610,13 @@ XBAPI NTSTATUS NTAPI NtDuplicateObject(HANDLE SourceHandle, PHANDLE TargetHandle
         *TargetHandle = nullptr;
         return status;
     }
+    // Closing the source: the copy takes its place, so the same handle value goes on naming the object (the stock kernel hands back the source's
+    // value; the conformance title's ob.handle.duplicate). The thread's own pseudo handle has no place to take: it gets a handle like any copy.
+    if ((Options & DUPLICATE_CLOSE_SOURCE) && SourceHandle != NtCurrentThread()) {
+        ObfDereferenceObject(o);
+        *TargetHandle = SourceHandle;
+        return STATUS_SUCCESS;
+    }
     KIRQL old = KeRaiseIrqlToDpcLevel();
     HANDLE h = CreateObjectHandle(o);
     KfLowerIrql(old);
@@ -613,8 +626,6 @@ XBAPI NTSTATUS NTAPI NtDuplicateObject(HANDLE SourceHandle, PHANDLE TargetHandle
         return STATUS_INSUFFICIENT_RESOURCES_OB;
     }
     *TargetHandle = h;
-    if (Options & DUPLICATE_CLOSE_SOURCE)
-        NtClose(SourceHandle);
     return STATUS_SUCCESS;
 }
 

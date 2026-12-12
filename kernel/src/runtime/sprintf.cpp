@@ -21,6 +21,7 @@ struct RTLP_OUT {
 static void EmitNumber(RTLP_OUT &o, ULONGLONG v, bool negative, ULONG base, bool upper, int width, int precision, bool left, bool zero, char sign, bool alt) {
     CHAR digits[66];
     int n = 0;
+    bool notZero = v != 0; // 0 gets no 0x in the alternate form (as the stock kernel prints it)
     const char *set = upper ? "0123456789ABCDEF" : "0123456789abcdef";
     if (v || precision != 0)
         do {
@@ -35,7 +36,7 @@ static void EmitNumber(RTLP_OUT &o, ULONGLONG v, bool negative, ULONG base, bool
         prefix[p++] = '-';
     else if (sign)
         prefix[p++] = sign;
-    if (alt && base == 16 && n) {
+    if (alt && base == 16 && notZero) {
         prefix[p++] = '0';
         prefix[p++] = upper ? 'X' : 'x';
     } else if (alt && base == 8 && (!n || digits[n - 1] != '0')) {
@@ -109,9 +110,11 @@ static int FormatText(RTLP_OUT &o, const char *f, va_list ap) {
         }
         int size = 0; // 0 int, 1 long, 2 64-bit, -1 short, 'w' wide
         bool wide = false;
-        if (*f == 'h') {
+        if (*f == 'h') { // a second h is still a short
             size = -1;
             f++;
+            if (*f == 'h')
+                f++;
         } else if (*f == 'l') {
             size = 1;
             f++;
@@ -131,6 +134,8 @@ static int FormatText(RTLP_OUT &o, const char *f, va_list ap) {
         } else if (f[0] == 'I' && f[1] == '3' && f[2] == '2') {
             size = 1;
             f += 3;
+        } else if (*f == 'I') { // alone: the size of a pointer, an int
+            f++;
         }
         if (!*f)
             break;
@@ -157,10 +162,17 @@ static int FormatText(RTLP_OUT &o, const char *f, va_list ap) {
         case 'p':
             EmitNumber(o, (ULONG)va_arg(ap, void *), false, 16, true, 8, 8, left, false, 0, false);
             break;
+        case 'e':
+        case 'E':
+        case 'f':
+        case 'g':
+        case 'G': // no floating point in the kernel: nothing printed, the 8 bytes of the argument taken (as the stock kernel does)
+            va_arg(ap, ULONGLONG);
+            break;
         case 'c':
         case 'C': {
             int c = va_arg(ap, int);
-            bool w = (*f == 'C') != (size == -1) || wide || size == 1;
+            bool w = size != -1 && (*f == 'C' || wide || size == 1); // h: 8-bit whatever the letter; w, l, or C alone: wide
             if (!left) {
                 for (int i = 1; i < width; i++)
                     o.Put(' ');
@@ -176,7 +188,7 @@ static int FormatText(RTLP_OUT &o, const char *f, va_list ap) {
         case 'S':
         case 'Z': {
             const void *s = va_arg(ap, const void *);
-            bool w = (*f == 'S') != (size == -1) || wide || size == 1;
+            bool w = size != -1 && (*f == 'S' || wide || size == 1); // h: 8-bit whatever the letter; w, l, or S alone: wide
             ULONG n = 0;
             if (*f == 'Z') { // counted string (ANSI_STRING, or UNICODE_STRING with w/l)
                 auto str = (const STRING *)s;
@@ -242,16 +254,14 @@ extern "C" int XK_C(snprintf)(char *Buffer, size_t Size, const char *Format, ...
     return n;
 }
 
-// --- The Xbox kernel's, for titles: _snprintf's rules (-1 when the output was cut short, and then no 0 at its end).
+// --- The Xbox kernel's, for titles: _snprintf's rules (the length, with a 0 after the text when there is room for it; -1 when the text was cut short).
 
 XBAPI int __cdecl RtlVsnprintf(char *Buffer, SIZE_T Size, const char *Format, va_list Args) {
     RTLP_OUT o = {Buffer, Size, 0};
     int n = FormatText(o, Format, Args);
-    if ((ULONG)n < Size) {
+    if ((ULONG)n < Size)
         Buffer[n] = 0;
-        return n;
-    }
-    return -1; // truncated, no terminator (as _vsnprintf)
+    return (ULONG)n <= Size ? n : -1; // a text that just fits has no terminator; a longer one is cut short
 }
 
 XBAPI int __cdecl RtlVsprintf(char *Buffer, const char *Format, va_list Args) {

@@ -40,7 +40,8 @@ constexpr ULONG XBE_ENTRY_KEY_DEBUG = 0x94859D4B, XBE_THUNK_KEY_DEBUG = 0xEFB1F1
 constexpr ULONG XBE_SECTION_WRITABLE = 1, XBE_SECTION_PRELOAD = 2, XBE_SECTION_HEAD_RO = 0x10, XBE_SECTION_TAIL_RO = 0x20;
 constexpr ULONG XBE_INIT_LIMIT_64_MB = 4; // header +0x124 (init flags): the title keeps to 64 MB on a 128 MB console
 constexpr NTSTATUS STATUS_INVALID_IMAGE_FORMAT = (NTSTATUS)0xC000007B, STATUS_ORDINAL_NOT_FOUND = (NTSTATUS)0xC0000138,
-                   STATUS_REGION_MISMATCH = (NTSTATUS)0xC0050001, STATUS_MEDIA_MISMATCH = (NTSTATUS)0xC0050002;
+                   STATUS_REGION_MISMATCH = (NTSTATUS)0xC0050001, STATUS_MEDIA_MISMATCH = (NTSTATUS)0xC0050002,
+                   STATUS_FILE_CORRUPT_ERROR = (NTSTATUS)0xC0000102;
 constexpr NTSTATUS STATUS_REPARSE = 0x00000104; // LoadImage: an extension starts another XBE in its place
 
 
@@ -68,6 +69,8 @@ XK_PERSIST ULONG ConsoleGameRegion = 0x7FFFFFFF; // all regions until the EEPROM
 volatile NTSTATUS LastLoadStatus;
 volatile ULONG LastMissingOrdinal;
 
+// Reads length bytes at offset. A caller that does not take the count needs them all: fewer is STATUS_FILE_CORRUPT_ERROR, as the stock loader answers a short
+// read of a section (spec/stock/05 §7). A file cut short (an upload that was interrupted) is then refused, where its missing data used to load as zeros.
 static NTSTATUS ReadWholeFile(HANDLE h, PVOID buffer, ULONG length, ULONG offset, ULONG *got = nullptr) {
     IO_STATUS_BLOCK iosb;
     LARGE_INTEGER o;
@@ -75,6 +78,8 @@ static NTSTATUS ReadWholeFile(HANDLE h, PVOID buffer, ULONG length, ULONG offset
     NTSTATUS status = NtReadFile(h, nullptr, nullptr, nullptr, &iosb, buffer, length, &o);
     if (got)
         *got = NT_SUCCESS(status) ? iosb.Information : 0;
+    else if (NT_SUCCESS(status) && iosb.Information != length)
+        status = STATUS_FILE_CORRUPT_ERROR;
     return status;
 }
 
@@ -1122,7 +1127,7 @@ static void NTAPI TitleThread(PVOID, PVOID) {
 #endif
     storage::RestoreVirtualDiscMounts();
     // The kernel modules for this launch (spec/oxos_internal/43): the extension loader, the settings, launch redirects, the dashboards and title patches.
-    kernel_modules::LoadKernelModules();
+    bool modulesMapped = kernel_modules::LoadKernelModules();
     if (KiQuickRebootFlag) {
         MoveLaunchDataPageLow(); // the page the last title made, before anything of this launch sees it
         // A codec the last title left frozen: the console is powered off and on and this launch made again after it (spec/oxos_internal/46 §3), unless that
@@ -1144,7 +1149,8 @@ static void NTAPI TitleThread(PVOID, PVOID) {
         LaunchAtColdBoot();
     }
     extensions::TitleLoaded();
-    kernel_modules::UnloadKernelModules();
+    if (modulesMapped)
+        kernel_modules::UnloadKernelModules();
     filesystems::HDDFSRememberTitleFolder();
     PrepareToEnterTitle();
     hardware::chipset::SetBootLed(hardware::chipset::LED_GREEN); // solid green: the title (dashboard or game) is starting

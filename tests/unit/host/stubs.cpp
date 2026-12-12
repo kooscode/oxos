@@ -72,8 +72,32 @@ volatile bool DvdMediaChanged;
 
 // diagnostics/: the start-up marks and last words (CMOS records) are not under test here; the debug log goes to the harness's log.
 // The debug port's image list (debugger/debug_port.cpp): no kernel modules mapped and no extension loaded in host tests.
+// The kernel modules for the host tests: nothing is mapped at a launch; RtlNtStatusToDosError's on-demand load gets a table that holds only the status
+// lookup (kernel/modules/status_errors.cpp, built into the tests), and the loads are counted.
+namespace xk::modules {
+ULONG FindStatusError(ULONG Status, ULONG *First, ULONG *Last);
+}
+namespace host {
+unsigned long KernelModuleLoads; // times LoadKernelModules mapped the modules
+unsigned long KernelModuleUsers; // users that have them mapped now: every load must be paired with an unload
+bool KernelModulesMissing;       // LoadKernelModules fails (no cache file)
+} // namespace host
 namespace xk::kernel_modules {
 const XK_KERNEL_MODULES *Modules;
+bool LoadKernelModules() {
+    static XK_KERNEL_MODULES table;
+    if (host::KernelModulesMissing)
+        return false;
+    table.FindStatusError = xk::modules::FindStatusError;
+    Modules = &table;
+    host::KernelModuleLoads++;
+    host::KernelModuleUsers++;
+    return true;
+}
+void UnloadKernelModules() {
+    if (!--host::KernelModuleUsers)
+        Modules = nullptr;
+}
 } // namespace xk::kernel_modules
 
 namespace xk::extensions {
@@ -116,8 +140,13 @@ void PrintLogText(const char *Text, ULONG Length) {
 
 volatile BOOLEAN BootMarksOn;
 
-void BootMark(const char *) {
-    // Not under test.
+// A test's routine, called with each start-up mark's label: it runs the test's code at that point of a kernel call (a commit between its page count and its
+// first page, to play another thread that takes memory there).
+void (*HostBootMarkHook)(const char *label);
+
+void BootMark(const char *label) {
+    if (HostBootMarkHook)
+        HostBootMarkHook(label);
 }
 
 void BootMarkWatchdog(ULONG, UCHAR) {

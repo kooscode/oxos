@@ -418,7 +418,7 @@ OXOS_IMPORT LONG NTAPI KeInsertHeadQueue(PKQUEUE Queue, PLIST_ENTRY Entry);
 OXOS_IMPORT LONG NTAPI KeInsertQueue(PKQUEUE Queue, PLIST_ENTRY Entry);
 OXOS_IMPORT BOOLEAN NTAPI KeInsertQueueApc(PKAPC Apc, PVOID SystemArgument1, PVOID SystemArgument2, LONG Increment);
 OXOS_IMPORT BOOLEAN NTAPI KeInsertQueueDpc(PKDPC Dpc, PVOID SystemArgument1, PVOID SystemArgument2);
-OXOS_IMPORT BOOLEAN NTAPI KeIsExecutingDpc(void);
+OXOS_IMPORT ULONG NTAPI KeIsExecutingDpc(void);
 OXOS_IMPORT void NTAPI KeLeaveCriticalRegion(void);
 OXOS_IMPORT LONG NTAPI KePulseEvent(PKEVENT Event, LONG Increment, BOOLEAN Wait);
 OXOS_IMPORT LONG NTAPI KeQueryBasePriorityThread(PKTHREAD Thread);

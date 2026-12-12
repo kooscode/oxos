@@ -267,6 +267,12 @@ static NTSTATUS HDDFSCommonCreate(HDDFS_VOLUME *v, PIRP Irp, ULONG_PTR *Informat
             status = HDDFSCheckAttributes(access, options, f->Attributes, false);
     }
     ULONG info = created ? FILE_CREATED : FILE_OPENED;
+    // A file that is open through another handle is not overwritten or superseded, whatever sharing the handles allow: the stock kernel answers
+    // STATUS_SHARING_VIOLATION and the file keeps its length (the conformance title's io.create.sharing). Emptied under the handle that has it open,
+    // that handle's owner would go on with a file it did not expect.
+    if (NT_SUCCESS(status) && !created && f->CleanupCount &&
+        (disposition == FILE_SUPERSEDE || disposition == FILE_OVERWRITE || disposition == FILE_OVERWRITE_IF))
+        status = STATUS_SHARING_VIOLATION;
     if (NT_SUCCESS(status))
         status = HDDFSOpenFcb(v, s, f, fo);
     if (NT_SUCCESS(status) && !created &&
@@ -275,7 +281,7 @@ static NTSTATUS HDDFSCommonCreate(HDDFS_VOLUME *v, PIRP Irp, ULONG_PTR *Informat
         f->LastWriteTime = HDDFSCurrentTimestamp();
         status = HDDFSSetFileSize(v, f, 0);
         if (NT_SUCCESS(status)) {
-            info = disposition == FILE_SUPERSEDE ? FILE_SUPERSEDED : FILE_OVERWRITTEN;
+            info = FILE_OVERWRITTEN; // for a supersede too: the stock kernel reports 3 for all three (the conformance title's io.create.dispositions)
         } else {
             IoRemoveShareAccess(fo, &f->ShareAccess);
             f->CleanupCount--;

@@ -48,6 +48,8 @@ TEST(Boost, SetEventBoostPriorityWakesTheFirstWaiter) {
     Join(t);
 }
 
+// The stock kernel's answers (the conformance title's ke.priority.base_and_priority), for a thread of the system process (base 8): an increment of 16 or
+// more either way saturates and reads back as 16 or -16; a smaller one is added and kept inside 1 to 15; each set returns what the query gave before it.
 TEST(Priority, BasePriorityAndSaturation) {
     std::atomic<bool> stop{false};
     PKTHREAD t = Spawn([&] {
@@ -55,17 +57,49 @@ TEST(Priority, BasePriorityAndSaturation) {
             SleepMs(1);
     });
     EXPECT_EQ(KeQueryBasePriorityThread(t), 0) << "system process base 8, thread base 8";
-    EXPECT_EQ(KeSetBasePriorityThread(t, 2), 0);
+    EXPECT_EQ(KeSetBasePriorityThread(t, 1), 0);
+    EXPECT_EQ(KeQueryBasePriorityThread(t), 1);
+    EXPECT_EQ(KeSetBasePriorityThread(t, 2), 1);
     EXPECT_EQ(t->BasePriority, 10);
     EXPECT_EQ(KeQueryBasePriorityThread(t), 2);
-    EXPECT_EQ(KeSetBasePriorityThread(t, 16), 2) << "saturation: +16 means the top of the class";
+    EXPECT_EQ(KeSetBasePriorityThread(t, 15), 2);
+    EXPECT_EQ(t->BasePriority, 15) << "8 + 15 stops at the top of the class";
+    EXPECT_EQ(KeQueryBasePriorityThread(t), 7) << "not saturated: the difference to the process's base";
+    EXPECT_EQ(KeSetBasePriorityThread(t, 16), 7);
     EXPECT_EQ(t->BasePriority, 15);
-    EXPECT_EQ(KeSetBasePriorityThread(t, -16), 8) << "previous reported as half the class";
+    EXPECT_EQ(KeQueryBasePriorityThread(t), 16) << "saturated: +16 reads back as 16";
+    EXPECT_EQ(KeSetBasePriorityThread(t, -15), 16);
+    EXPECT_EQ(t->BasePriority, 1) << "8 - 15 stops at the bottom of the class";
+    EXPECT_EQ(KeQueryBasePriorityThread(t), -7);
+    EXPECT_EQ(KeSetBasePriorityThread(t, -16), -7);
     EXPECT_EQ(t->BasePriority, 1);
-    KeSetBasePriorityThread(t, 0);
+    EXPECT_EQ(KeQueryBasePriorityThread(t), -16);
+    EXPECT_EQ(KeSetBasePriorityThread(t, 8), -16);
+    EXPECT_EQ(KeQueryBasePriorityThread(t), 7);
+    EXPECT_EQ(KeSetBasePriorityThread(t, 0), 7);
     EXPECT_EQ(t->BasePriority, 8);
+    EXPECT_EQ(KeQueryBasePriorityThread(t), 0);
     EXPECT_FALSE(KeSetDisableBoostThread(t, TRUE));
     EXPECT_TRUE(KeSetDisableBoostThread(t, FALSE));
+    stop = true;
+    Join(t);
+}
+
+// A thread that carries a boost when its base goes to the top of its class stays in that class: priority 15, not above it (16 and more are the
+// real-time priorities, where no quantum end and no wake-up brings a thread back down).
+TEST(Priority, ABoostedThreadSetToTheTopOfItsClassStaysInIt) {
+    std::atomic<bool> stop{false};
+    PKTHREAD t = Spawn([&] {
+        while (!stop)
+            SleepMs(1);
+    });
+    KIRQL old = KeRaiseIrqlToDpcLevel();
+    t->Priority = (SCHAR)(t->BasePriority + 3); // as a wake-up boost leaves it
+    KfLowerIrql(old);
+    KeSetBasePriorityThread(t, 16);
+    EXPECT_EQ(t->BasePriority, 15);
+    EXPECT_EQ(t->Priority, 15);
+    KeSetBasePriorityThread(t, 0);
     stop = true;
     Join(t);
 }

@@ -779,12 +779,14 @@ static void NTAPI ObControllerThread(PVOID) {
     waitHandles[1] = hs;
     KiTestNtWaitMultipleOk = NtWaitForMultipleObjectsEx(2, waitHandles, WaitAny, KernelMode, FALSE, nullptr) == 1;
 
-    // Duplicate keeps the object alive after the source closes.
-    HANDLE hdup;
-    ok = NtDuplicateObject(hs, &hdup, 1 /*DUPLICATE_CLOSE_SOURCE*/) == 0 && NtClose(hs) == STATUS_INVALID_HANDLE;
-    ok &= NtReleaseSemaphore(hdup, 1, nullptr) == 0 && NtWaitForSingleObject(hdup, FALSE, &zero) == 0;
+    // A duplicate that closes its source takes the source's place: the same handle value goes on naming the object, as on the stock kernel; a plain
+    // duplicate is another handle, and the object lives until both are closed.
+    HANDLE hdup, hcopy;
+    ok = NtDuplicateObject(hs, &hdup, 1 /*DUPLICATE_CLOSE_SOURCE*/) == 0 && hdup == hs;
+    ok &= NtDuplicateObject(hs, &hcopy, 0) == 0 && hcopy != hs && NtClose(hs) == 0 && NtClose(hs) == STATUS_INVALID_HANDLE;
+    ok &= NtReleaseSemaphore(hcopy, 1, nullptr) == 0 && NtWaitForSingleObject(hcopy, FALSE, &zero) == 0;
     KiTestObDuplicateOk = ok;
-    NtClose(hdup);
+    NtClose(hcopy);
     NtClose(ApcWaitEventHandle);
 
     // Everything created above was released (the Q: link and its directory are permanent).

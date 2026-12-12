@@ -165,6 +165,197 @@ TEST(RtlFormat, MatchesTheCLibraryForTheStandardConversions) {
     EXPECT_STREQ(mine, theirs);
 }
 
+// The 8-bit case mappings are Latin-1's, as the stock kernel's are (the conformance title's rtl.case.upper_char_sweep and lower_char_sweep: 57 and 56
+// bytes change): the letters a-z and the accented ones 0xE0-0xFE but the division sign 0xF7 go up by 0x20 less; 0xFF, whose capital no byte holds,
+// becomes '?'; A-Z and 0xC0-0xDE but the multiplication sign 0xD7 go down.
+TEST(RtlStrings, EightBitCaseIsLatin1) {
+    ULONG up = 0, down = 0;
+    for (ULONG c = 0; c < 256; c++) {
+        UCHAR upper = (UCHAR)RtlUpperChar((CHAR)c), lower = (UCHAR)RtlLowerChar((CHAR)c);
+        bool small = (c >= 'a' && c <= 'z') || (c >= 0xE0 && c <= 0xFE && c != 0xF7);
+        bool capital = (c >= 'A' && c <= 'Z') || (c >= 0xC0 && c <= 0xDE && c != 0xD7);
+        EXPECT_EQ(upper, c == 0xFF ? (ULONG)'?' : small ? c - 0x20 : c) << c;
+        EXPECT_EQ(lower, capital ? c + 0x20 : c) << c;
+        up += upper != c;
+        down += lower != c;
+    }
+    EXPECT_EQ(up, 57u);
+    EXPECT_EQ(down, 56u);
+}
+
+// The stock kernel's answers to the conformance title's rtl.compare.strings and rtl.string_append_and_copy.
+TEST(RtlStrings, ComparesAndUpperStringFoldLatin1Letters) {
+    struct PAIR {
+        const char *First, *Second;
+        BOOLEAN IgnoreCase;
+        LONG Compare;
+        BOOLEAN Equal;
+    };
+    const PAIR pairs[] = {
+        {"abc", "ABC", FALSE, 0x20, FALSE}, {"abc", "ABC", TRUE, 0, TRUE},    {"\xE9", "\xC9", FALSE, 0x20, FALSE}, {"\xE9", "\xC9", TRUE, 0, TRUE},
+        {"\xE0", "\xC0", TRUE, 0, TRUE},    {"\xF7", "\xD7", TRUE, 0x20, FALSE}, {"\xFF", "?", TRUE, 0, TRUE},         {"\xFF", "Y", TRUE, -26, FALSE},
+        {"a", "ab", TRUE, -1, FALSE},       {"", "", TRUE, 0, TRUE},          {"\x80", "\x7F", FALSE, 1, FALSE},    {"abd", "ABC", TRUE, 1, FALSE},
+    };
+    for (const PAIR &pair : pairs) {
+        STRING first, second;
+        RtlInitAnsiString(&first, pair.First);
+        RtlInitAnsiString(&second, pair.Second);
+        EXPECT_EQ(RtlCompareString(&first, &second, pair.IgnoreCase), pair.Compare) << pair.First << " / " << pair.Second;
+        EXPECT_EQ(RtlEqualString(&first, &second, pair.IgnoreCase), pair.Equal) << pair.First << " / " << pair.Second;
+    }
+    char text[] = "a\xE9z\xFF", upper[8] = {};
+    STRING source, destination = {0, sizeof(upper), upper};
+    RtlInitAnsiString(&source, text);
+    RtlUpperString(&destination, &source);
+    EXPECT_EQ(std::string(upper, 4), "A\xC9Z?");
+}
+
+// RtlCompareUnicodeString and RtlEqualUnicodeString ignoring case fold as RtlUpcaseUnicodeChar does, and a string against a longer one that starts
+// with it compares as the difference of their lengths in bytes (the stock kernel's answers to rtl.compare.unicode_strings, for the letters OXOS's
+// case mapping has).
+TEST(RtlStrings, UnicodeComparesFoldLatin1AndCountBytes) {
+    struct PAIR {
+        const WCHAR First[4], Second[4];
+        BOOLEAN IgnoreCase;
+        LONG Compare;
+        BOOLEAN Equal;
+    };
+    const PAIR pairs[] = {
+        {{'a', 'b', 'c'}, {'A', 'B', 'C'}, FALSE, 0x20, FALSE}, {{'a', 'b', 'c'}, {'A', 'B', 'C'}, TRUE, 0, TRUE}, {{0xE9}, {0xC9}, TRUE, 0, TRUE},
+        {{0xF7}, {0xD7}, TRUE, 0x20, FALSE},                    {{0xFF}, {0x178}, TRUE, 0, TRUE},                  {{0xFFFF}, {0x0001}, FALSE, 0xFFFE, FALSE},
+        {{'a'}, {'a', 'b'}, TRUE, -2, FALSE},                   {{'a', 'b', 'd'}, {'A', 'B', 'C'}, TRUE, 1, FALSE},
+    };
+    for (const PAIR &pair : pairs) {
+        UNICODE_STRING first, second;
+        RtlInitUnicodeString(&first, pair.First);
+        RtlInitUnicodeString(&second, pair.Second);
+        EXPECT_EQ(RtlCompareUnicodeString(&first, &second, pair.IgnoreCase), pair.Compare) << std::hex << pair.First[0] << " / " << pair.Second[0];
+        EXPECT_EQ(RtlEqualUnicodeString(&first, &second, pair.IgnoreCase), pair.Equal) << std::hex << pair.First[0] << " / " << pair.Second[0];
+    }
+}
+
+// The stock kernel's answers to the conformance title's rtl.string_conversions, for "abcd" into the caller's buffer: the wide text needs room for
+// its terminator too, and Length is set to the whole text's even when it does not fit; the 8-bit text is cut to one less than the room, with
+// STATUS_BUFFER_OVERFLOW; the case conversions into too little room are STATUS_BUFFER_OVERFLOW.
+TEST(RtlStrings, ConversionsIntoTooLittleRoomAnswerAsTheStockKernel) {
+    constexpr NTSTATUS OVERFLOWED = (NTSTATUS)0x80000005;
+    char text[] = "abcd";
+    const WCHAR wideText[] = {'a', 'b', 'c', 'd', 0};
+    STRING narrow;
+    UNICODE_STRING wide;
+    RtlInitAnsiString(&narrow, text);
+    RtlInitUnicodeString(&wide, wideText);
+    struct CASE {
+        USHORT Room;
+        NTSTATUS Status;
+        USHORT Length;
+    };
+    for (const CASE &c : {CASE{4, OVERFLOWED, 8}, CASE{8, OVERFLOWED, 8}, CASE{10, STATUS_SUCCESS, 8}}) {
+        WCHAR characters[8];
+        memset(characters, 0xAA, sizeof(characters));
+        UNICODE_STRING destination = {0, c.Room, characters};
+        EXPECT_EQ(RtlAnsiStringToUnicodeString(&destination, &narrow, FALSE), c.Status) << c.Room;
+        EXPECT_EQ(destination.Length, c.Length) << c.Room;
+        EXPECT_EQ(characters[4], c.Status == STATUS_SUCCESS ? 0 : 0xAAAA) << c.Room;
+    }
+    for (const CASE &c : {CASE{2, OVERFLOWED, 1}, CASE{4, OVERFLOWED, 3}, CASE{5, STATUS_SUCCESS, 4}}) {
+        char bytes[8];
+        memset(bytes, 0xAA, sizeof(bytes));
+        STRING destination = {0, c.Room, bytes};
+        EXPECT_EQ(RtlUnicodeStringToAnsiString(&destination, &wide, FALSE), c.Status) << c.Room;
+        EXPECT_EQ(destination.Length, c.Length) << c.Room;
+        EXPECT_EQ(std::string(bytes, c.Length), std::string("abcd", c.Length)) << c.Room;
+        EXPECT_EQ(bytes[c.Length], 0) << c.Room << ": the cut text ends in 0";
+    }
+    WCHAR characters[8];
+    UNICODE_STRING destination = {0, 4, characters};
+    EXPECT_EQ(RtlUpcaseUnicodeString(&destination, &wide, FALSE), OVERFLOWED);
+    EXPECT_EQ(destination.Length, 0);
+    EXPECT_EQ(RtlDowncaseUnicodeString(&destination, &wide, FALSE), OVERFLOWED);
+}
+
+// The stock kernel's answers to the conformance title's rtl.integer_to_char and rtl.unicode_integers: a negative length is that much room with no 0
+// after the digits; a wide text that does not fit leaves Length at the whole text's.
+TEST(RtlStrings, IntegerConversionsIntoExactOrTooLittleRoom) {
+    char digits[8];
+    memset(digits, 0xAA, sizeof(digits));
+    EXPECT_EQ(RtlIntegerToChar(255, 16, -2, digits), STATUS_SUCCESS);
+    EXPECT_EQ(std::string(digits, 2), "FF");
+    EXPECT_EQ((UCHAR)digits[2], 0xAA) << "no terminator asked for";
+    EXPECT_EQ(RtlIntegerToChar(255, 16, -1, digits), (NTSTATUS)0x80000005) << "more digits than the room";
+    EXPECT_EQ(RtlIntegerToChar(255, 16, 3, digits), STATUS_SUCCESS);
+    EXPECT_STREQ(digits, "FF");
+    for (USHORT room : {4, 8}) {
+        WCHAR characters[8];
+        UNICODE_STRING text = {0, room, characters};
+        EXPECT_EQ(RtlIntegerToUnicodeString(1234, 10, &text), (NTSTATUS)0x80000005) << room;
+        EXPECT_EQ(text.Length, 8) << room;
+    }
+}
+
+// U+00FF's capital is U+0178, which no byte holds: upcased into 8-bit text it is '?' (the conformance title's rtl.conversions.to_multibyte).
+TEST(RtlStrings, UpcasingToEightBitTurnsYDiaeresisIntoAQuestionMark) {
+    EXPECT_EQ(RtlUpcaseUnicodeChar(0x00FF), 0x0178);
+    EXPECT_EQ(RtlDowncaseUnicodeChar(0x0178), 0x00FF);
+    const WCHAR wide[] = {'a', 0x00E9, 0x0101, 0x00FF};
+    char bytes[8];
+    ULONG length = 0;
+    memset(bytes, 0xAA, sizeof(bytes));
+    EXPECT_EQ(RtlUpcaseUnicodeToMultiByteN(bytes, 8, &length, (PWSTR)wide, 8), STATUS_SUCCESS);
+    EXPECT_EQ(length, 4u);
+    EXPECT_EQ(std::string(bytes, 4), "A\xC9??");
+}
+
+// What the stock kernel printed for the conformance title's format checks (rtl.format.strings, .integers, .floats, .unknown_conversions,
+// .truncation), where OXOS printed something else.
+TEST(RtlFormat, FormatsAsTheStockKernelDoes) {
+    char text[64];
+    auto print = [&](const char *format, auto... arguments) {
+        memset(text, 0, sizeof(text));
+        int length = RtlSprintf(text, format, arguments...);
+        EXPECT_EQ(length, (int)strlen(text)) << format;
+        return std::string(text);
+    };
+    // h is the 8-bit string or character whatever the conversion's letter; w and l are the wide one; S and C alone are wide.
+    EXPECT_EQ(print("[%hs]", "abc"), "[abc]");
+    EXPECT_EQ(print("[%s]", "abc"), "[abc]");
+    const WCHAR wide[] = {'a', 'b', 'c', 0}; // the kernel's 16-bit characters (the host's L"" literals are 32-bit)
+    EXPECT_EQ(print("[%ws|%ls|%S]", wide, wide, wide), "[abc|abc|abc]");
+    EXPECT_EQ(print("[%hS]", "abc"), "[abc]");
+    EXPECT_EQ(print("[%c%hc%wc]", 'x', 'y', (int)L'z'), "[xyz]");
+    // A second h is still a short; I alone is an int.
+    EXPECT_EQ(print("%hhd|%d", 0x1234, 7), "4660|7");
+    EXPECT_EQ(print("%Id|%Iu|%d", 5, 6, 7), "5|6|7");
+    EXPECT_EQ(print("%I64d|%d", 0x123456789ABLL, 7), "1250999896491|7");
+    // The alternate form gives 0 no prefix.
+    EXPECT_EQ(print("%#x|%#X|%#o|%#x", 255, 255, 8, 0), "0xff|0XFF|010|0");
+    // No floating point in the kernel: the conversion prints nothing and takes its 8 bytes.
+    EXPECT_EQ(print("%f|%d", 1.5, 7), "|7");
+    EXPECT_EQ(print("%e|%d", 1.5, 7), "|7");
+    EXPECT_EQ(print("%g|%d", 1.5, 7), "|7");
+    EXPECT_EQ(print("%.2f|%d", 2.25, 7), "|7");
+    // A letter that is no conversion prints itself and takes nothing.
+    EXPECT_EQ(print("%q|%d", 1, 2), "q|1");
+    EXPECT_EQ(print("%lq|%d", 5, 6), "q|5");
+}
+
+// RtlSnprintf into room for exactly the text returns its length and writes no 0 after it; -1 only when the text does not fit.
+TEST(RtlFormat, SnprintfThatFitsExactlyReturnsTheLength) {
+    char text[16];
+    memset(text, 0xAA, sizeof(text));
+    EXPECT_EQ(RtlSnprintf(text, 8, "%s", "abcdefgh"), 8);
+    EXPECT_EQ(memcmp(text, "abcdefgh", 8), 0);
+    EXPECT_EQ((UCHAR)text[8], 0xAA) << "no terminator";
+    memset(text, 0xAA, sizeof(text));
+    EXPECT_EQ(RtlSnprintf(text, 9, "%s", "abcdefgh"), 8);
+    EXPECT_EQ(text[8], 0);
+    memset(text, 0xAA, sizeof(text));
+    EXPECT_EQ(RtlSnprintf(text, 4, "%s", "abcdefgh"), -1);
+    EXPECT_EQ(memcmp(text, "abcd", 4), 0);
+    EXPECT_EQ((UCHAR)text[4], 0xAA);
+    EXPECT_EQ(RtlSnprintf(text, 0, "%s", "abcdefgh"), -1);
+}
+
 TEST(RtlFormat, TruncationAndTheMicrosoftExtensions) {
     char buf[8];
     memset(buf, '#', sizeof(buf));

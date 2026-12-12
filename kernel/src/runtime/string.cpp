@@ -4,12 +4,23 @@
 
 namespace xk::runtime {
 
+// The 8-bit characters' case is Latin-1's, as the stock kernel's is (its answers to the conformance title for all 256 bytes): the accented letters
+// 0xE0-0xFE and 0xC0-0xDE are 0x20 apart like a-z and A-Z, but for the division and multiplication signs (0xF7, 0xD7); 0xFF, whose capital (U+0178)
+// no byte holds, becomes '?'. RtlCompareString, RtlEqualString and RtlUpperString fold through RtlUpperChar.
 XBAPI CHAR NTAPI RtlUpperChar(CHAR Character) {
-    return (CHAR)toupper((UCHAR)Character);
+    UCHAR c = (UCHAR)Character;
+    if (c == 0xFF)
+        return '?';
+    if ((c >= 'a' && c <= 'z') || (c >= 0xE0 && c != 0xF7))
+        c -= 0x20;
+    return (CHAR)c;
 }
 
 XBAPI CHAR NTAPI RtlLowerChar(CHAR Character) {
-    return (Character >= 'A' && Character <= 'Z') ? (CHAR)(Character - 'A' + 'a') : Character;
+    UCHAR c = (UCHAR)Character;
+    if ((c >= 'A' && c <= 'Z') || (c >= 0xC0 && c <= 0xDE && c != 0xD7))
+        c += 0x20;
+    return (CHAR)c;
 }
 
 XBAPI void NTAPI RtlInitAnsiString(PANSI_STRING DestinationString, PCSZ SourceString) {
@@ -48,22 +59,18 @@ XBAPI BOOLEAN NTAPI RtlEqualString(const ANSI_STRING *String1, const ANSI_STRING
     return String1->Length == String2->Length && RtlCompareString(String1, String2, CaseInSensitive) == 0;
 }
 
-static WCHAR UpcaseW(WCHAR c) {
-    return (c >= 'a' && c <= 'z') ? (WCHAR)(c - 'a' + 'A') : c;
-}
-
 XBAPI LONG NTAPI RtlCompareUnicodeString(const UNICODE_STRING *String1, const UNICODE_STRING *String2, BOOLEAN CaseInSensitive) {
     USHORT n1 = String1->Length / 2, n2 = String2->Length / 2, n = n1 < n2 ? n1 : n2;
     for (USHORT i = 0; i < n; i++) {
         WCHAR a = String1->Buffer[i], b = String2->Buffer[i];
         if (CaseInSensitive) {
-            a = UpcaseW(a);
-            b = UpcaseW(b);
+            a = RtlUpcaseUnicodeChar(a);
+            b = RtlUpcaseUnicodeChar(b);
         }
         if (a != b)
             return (LONG)a - (LONG)b;
     }
-    return (LONG)n1 - (LONG)n2;
+    return (LONG)String1->Length - (LONG)String2->Length; // in bytes, as the stock kernel answers: -2 for one character less
 }
 
 XBAPI BOOLEAN NTAPI RtlEqualUnicodeString(const UNICODE_STRING *String1, const UNICODE_STRING *String2, BOOLEAN CaseInSensitive) {
@@ -96,14 +103,15 @@ XBAPI NTSTATUS NTAPI RtlAnsiStringToUnicodeString(PUNICODE_STRING DestinationStr
         if (!DestinationString->Buffer)
             return (NTSTATUS)0xC0000017;
         DestinationString->MaximumLength = (USHORT)(bytes + 2);
-    } else if (bytes > DestinationString->MaximumLength) {
-        return (NTSTATUS)0x80000005; // STATUS_BUFFER_OVERFLOW
     }
+    // Into the caller's buffer the text needs room for its terminator too; Length is the whole text's either way (the stock kernel's answers to the
+    // conformance title's rtl.string_conversions: room for exactly the text is STATUS_BUFFER_OVERFLOW with Length set).
+    DestinationString->Length = (USHORT)bytes;
+    if (bytes + 2 > DestinationString->MaximumLength)
+        return (NTSTATUS)0x80000005; // STATUS_BUFFER_OVERFLOW
     for (USHORT i = 0; i < SourceString->Length; i++)
         DestinationString->Buffer[i] = (UCHAR)SourceString->Buffer[i];
-    DestinationString->Length = (USHORT)bytes;
-    if (bytes + 2 <= DestinationString->MaximumLength)
-        DestinationString->Buffer[bytes / 2] = 0;
+    DestinationString->Buffer[bytes / 2] = 0;
     return STATUS_SUCCESS;
 }
 
@@ -114,17 +122,23 @@ XBAPI NTSTATUS NTAPI RtlUnicodeStringToAnsiString(PANSI_STRING DestinationString
         if (!DestinationString->Buffer)
             return (NTSTATUS)0xC0000017;
         DestinationString->MaximumLength = (USHORT)(chars + 1);
-    } else if (chars > DestinationString->MaximumLength) {
-        return (NTSTATUS)0x80000005;
+    }
+    // Into a caller's buffer without room for the text and its terminator, the text is cut to one character less than the room and the status is
+    // STATUS_BUFFER_OVERFLOW (the stock kernel's answers to the conformance title's rtl.string_conversions).
+    NTSTATUS status = STATUS_SUCCESS;
+    if (chars + 1 > DestinationString->MaximumLength) {
+        status = (NTSTATUS)0x80000005;
+        if (!DestinationString->MaximumLength)
+            return status;
+        chars = DestinationString->MaximumLength - 1u;
     }
     for (ULONG i = 0; i < chars; i++) {
         WCHAR c = SourceString->Buffer[i];
         DestinationString->Buffer[i] = c < 0x100 ? (CHAR)c : '?';
     }
     DestinationString->Length = (USHORT)chars;
-    if (chars < DestinationString->MaximumLength)
-        DestinationString->Buffer[chars] = 0;
-    return STATUS_SUCCESS;
+    DestinationString->Buffer[chars] = 0;
+    return status;
 }
 
 XBAPI void NTAPI RtlFreeAnsiString(PANSI_STRING AnsiString) {

@@ -161,7 +161,23 @@ static bool EnsureUserPageTable(ULONG va) {
     return true;
 }
 
-static void DecommitRange(ULONG start, ULONG end) { // [start, end] page-aligned VAs, inclusive end page
+// A software bit in a title page's entry while the commit that added the page is still running (the address-space lock is held): what a commit that runs out
+// of memory part way gives back. No entry carries it once the call has returned.
+constexpr ULONG PTE_ADDED_BY_THIS_COMMIT = 0x200;
+
+// Gives the page table of va's 4 MB back when none of its pages is committed.
+static void FreePageTableIfUnused(ULONG va) {
+    ULONG *pde = PdeAddress(va);
+    if (!(*pde & PTE_PRESENT) || PageTableUse(va) != 0)
+        return;
+    ULONG pfn = *pde >> PAGE_SHIFT;
+    *pde = 0;
+    InvalidatePage((ULONG)PteAddress(va) & ~(PAGE_SIZE - 1));
+    FreePage(pfn);
+}
+
+// Decommits [start, end] (page-aligned addresses, the end page included); with onlyMarked, only the pages whose entries have all of those bits.
+static void DecommitRange(ULONG start, ULONG end, ULONG onlyMarked = 0) {
     for (ULONG va = start; va <= end; va += PAGE_SIZE) {
         ULONG *pde = PdeAddress(va);
         if (!(*pde & PTE_PRESENT)) {
@@ -169,19 +185,14 @@ static void DecommitRange(ULONG start, ULONG end) { // [start, end] page-aligned
             continue;
         }
         ULONG *pte = PteAddress(va);
-        if (!*pte)
+        if (!*pte || (*pte & onlyMarked) != onlyMarked)
             continue;
         ULONG pfn = *pte >> PAGE_SHIFT;
         *pte = 0;
         InvalidatePage(va);
         FreePage(pfn);
         AdjustPageTableUse(va, -1);
-        if (PageTableUse(va) == 0) {
-            ULONG ptPfn = *pde >> PAGE_SHIFT;
-            *pde = 0;
-            InvalidatePage((ULONG)PteAddress(va) & ~(PAGE_SIZE - 1));
-            FreePage(ptPfn);
-        }
+        FreePageTableIfUnused(va);
     }
 }
 
@@ -285,7 +296,8 @@ static NTSTATUS AllocateVirtualMemory(PVOID *BaseAddress, ULONG ZeroBits, PSIZE_
             CommitFailures = CommitFailures + 1;
             status = STATUS_NO_MEMORY;
         } else {
-            for (ULONG va = start; va <= end && NT_SUCCESS(status); va += PAGE_SIZE) {
+            ULONG va = start;
+            for (; va <= end; va += PAGE_SIZE) {
                 XK_MARK("mark: mm: commit, page table");
                 if (!EnsureUserPageTable(va)) {
                     status = STATUS_NO_MEMORY;
@@ -308,9 +320,21 @@ static NTSTATUS AllocateVirtualMemory(PVOID *BaseAddress, ULONG ZeroBits, PSIZE_
                 }
                 if (pteBits & (PTE_PCD | PTE_PWT))
                     FlushCaches(); // the zeroing went through a cached alias: out of the caches before the new type
-                *pte = (pfn << PAGE_SHIFT) | pteBits;
+                *pte = (pfn << PAGE_SHIFT) | pteBits | PTE_ADDED_BY_THIS_COMMIT;
                 InvalidatePage(va);
                 AdjustPageTableUse(va, 1);
+            }
+            if (NT_SUCCESS(status)) {
+                for (ULONG added = start; added <= end; added += PAGE_SIZE)
+                    *PteAddress(added) &= ~PTE_ADDED_BY_THIS_COMMIT;
+            } else {
+                // The count fitted, and then another thread or a DPC took pages before this call had them all. What the call added goes back (its pages up
+                // to the one that failed, and a page table made for that one), so that a failed commit takes no memory from the title. Pages committed
+                // before the call stay, those the call reached with the protection it asked for.
+                KIRQL old = KeRaiseIrqlToDpcLevel();
+                DecommitRange(start, va, PTE_ADDED_BY_THIS_COMMIT);
+                FreePageTableIfUnused(va);
+                KfLowerIrql(old);
             }
             if (Protect & (PAGE_NOCACHE | PAGE_WRITECOMBINE))
                 FlushCaches();
@@ -369,7 +393,6 @@ XBAPI NTSTATUS NTAPI NtFreeVirtualMemory(PVOID *BaseAddress, PSIZE_T RegionSize,
         KfLowerIrql(old);
         if (FreeType == MEM_RELEASE) {
             ULONG s = start >> PAGE_SHIFT, e = end >> PAGE_SHIFT;
-            VirtualMemoryBytesReserved -= (e - s + 1) << PAGE_SHIFT;
             if (s == vad->StartVpn && e == vad->EndVpn) {
                 RemoveEntryList(&vad->Links);
                 ExFreePool(vad);
@@ -378,6 +401,7 @@ XBAPI NTSTATUS NTAPI NtFreeVirtualMemory(PVOID *BaseAddress, PSIZE_T RegionSize,
             } else if (e == vad->EndVpn) {
                 vad->EndVpn = s - 1;
             } else { // split
+                // After the pages went back, so that one of them can serve the pool. Without a block the range is decommitted and the reservation stays whole.
                 auto tail = (MMVAD *)ExAllocatePoolWithTag(sizeof(MMVAD), 'SdaV');
                 if (!tail) {
                     Unlock();
@@ -388,6 +412,7 @@ XBAPI NTSTATUS NTAPI NtFreeVirtualMemory(PVOID *BaseAddress, PSIZE_T RegionSize,
                 vad->EndVpn = s - 1;
                 InsertVad(tail);
             }
+            VirtualMemoryBytesReserved -= (e - s + 1) << PAGE_SHIFT;
         }
         *BaseAddress = (PVOID)start;
         *RegionSize = end - start + 1;

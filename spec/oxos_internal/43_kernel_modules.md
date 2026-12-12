@@ -18,6 +18,7 @@ for it. The kernel extension loader (spec 34 §8.1) was the first such code (202
 | `dashboard_resolver.cpp` | loads the first dashboard `oxos_settings.ini`'s `[dashboard]` lists that loads (`LoadListedDashboard`) | 19 |
 | `title_patcher.cpp` | builds a title's patch records from `oxos_title_patches.ini` (`BuildTitlePatches`) | 25 §3 |
 | `disk_formatter.cpp`, `format_exfat.cpp` | formats the hard disk as exFAT and deletes all partitions (`FormatDisk`, `DeleteAllPartitions`): mapped for one format, at a cold boot or while a title runs (§3) | 30 |
+| `status_errors.cpp` | the stock kernel's whole table of status-to-error pairs, for the statuses `RtlNtStatusToDosError`'s resident table does not hold (`FindStatusError`): mapped for one lookup while a title runs (§3) | stock 13 |
 | `kernel_modules.cpp` | the image's entry point `XkKernelModulesEntry`: the table of the functions above (`XK_KERNEL_MODULES`) | |
 
 With them go the shared ini reader and parsers (`shared/ini_file/`), which nothing resident uses any more.
@@ -45,9 +46,17 @@ the XBE loader, `C:\xboxdash.xbe` as the fallback dashboard, and the error scree
   temporary page table, and its entry point called for the table (`kernel_modules::Modules`).
 - **Unloading:** the page directory entry cleared, the pages and the page table freed; `Modules` is null again. The title gets every page back.
 - **For one disk format** (since 2026-12-10, `storage/disk_layout.cpp`): a format or a partition delete maps the image the same way, calls the formatter and
-  unmaps it, unless a launch has the image mapped already. While a title runs that takes the image's pages and its page table from the title's free memory
-  for the length of the format. Both exports hold the disk layout lock, so one format maps the image at a time; nothing else maps it while a title runs.
+  unmaps it. While a title runs that takes the image's pages and its page table from the title's free memory for the length of the format.
   The format takes the cache file with the old disk: until the next cold boot writes it again, launches run without the modules (spec/oxos_internal/30 §1).
+- **For one status lookup** (since 2026-12-11, `runtime/status.cpp`): `RtlNtStatusToDosError` maps the image for a status its resident table does not
+  hold, at PASSIVE_LEVEL only, asks `FindStatusError` and unmaps it.
+- **Several users at once** (since 2026-12-11): a launch, a format and status lookups on any number of threads share the one mapping.
+  `LoadKernelModules` counts a user in (the first one maps the image), `UnloadKernelModules` counts one out (the last one unmaps it), and every
+  `LoadKernelModules` that returned true is paired with one `UnloadKernelModules`. Mapping and unmapping are done by one thread at a time, under
+  `ModulesLock`: a synchronization event, so a release hands the lock to the thread that waited longest (a lock that waiting threads tried again every
+  millisecond was kept by a thread that took it again and again: a waiting thread got nowhere for a minute in the threaded test, 2026-12-11). The
+  event is made at a start's first `LoadKernelModules`, which the boot or the launch calls before any other thread can. The modules' functions run
+  outside the lock. A `LoadKernelModules` from the thread that holds it (a call out of the load itself) returns false.
 - **Without the modules** (no cache: the disk full or not writable; or a cache from another kernel, which a cold boot replaces): `Modules` stays null and every
   caller has a way without them: no extensions, no launch redirects, no title patches, the boot video off, the dashboard is `C:\xboxdash.xbe`, and a format
   asked for by a running title is refused (spec/oxos_internal/30 §1). The serial log says so.

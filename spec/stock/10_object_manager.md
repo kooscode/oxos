@@ -45,7 +45,7 @@ OBJECT_TYPE / OBJECT_ATTRIBUTES layouts follow nxdk. **Status: implemented (mile
   - always drops the creator's reference at the end (a failed insert destroys the new object)
 - `NtClose`: remove the handle, HandleCount−−, call Close(obj, previousCount) at PASSIVE. If it was the last handle of a named, non-permanent object, unlink it
   from the directory. Then dereference.
-- `ObMakeTemporaryObject` clears permanent and unlinks if there are no handles. `NtDuplicateObject(src, &dst, opts)`: option 1 closes the source; the handle it returns then has the source's own value (observed on the 4627 kernel with OXOS's conformance title, 2026-12-10).
+- `ObMakeTemporaryObject` clears permanent and unlinks if there are no handles. `NtDuplicateObject(src, &dst, opts)`: option 1 closes the source; the handle it returns then has the source's own value (observed on the 4627 kernel with OXOS's conformance title, 2026-12-10). Observed the same way for named objects: a create with OBJ_OPENIF whose name belongs to an object of another type is STATUS_OBJECT_TYPE_MISMATCH (without OBJ_OPENIF: STATUS_OBJECT_NAME_COLLISION); a name that is given with length 0 is STATUS_OBJECT_NAME_INVALID; a name ending in a separator is accepted.
 - Symbolic links: {LinkTargetObject (referenced at creation), LinkTarget string}. `NtQuerySymbolicLinkObject` returns the string (STATUS_BUFFER_TOO_SMALL if it
   doesn't fit).
 - `NtQueryDirectoryObject` returns OBJECT_DIRECTORY_INFORMATION {Name, Type}, one entry per call; the context is a running index; STATUS_NO_MORE_ENTRIES at the

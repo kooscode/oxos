@@ -94,17 +94,13 @@ void NTAPI FinishSHA(PUCHAR pbSHAContext, PUCHAR pbDigest) {
     }
 }
 
-// HMAC-SHA1 over the concatenation of two inputs (either may be empty).
+// HMAC-SHA1 over the concatenation of two inputs (either may be empty). A key longer than the 64-byte block is cut to its first 64 bytes, as the
+// stock kernel does (its answers to the conformance title; the published HMAC hashes such a key first): what a title signs with a long key must come
+// out as it does on a stock console.
 void NTAPI ComputeHMAC(const UCHAR *pbKeyMaterial, ULONG cbKeyMaterial, const UCHAR *pbData, ULONG cbData, const UCHAR *pbData2, ULONG cbData2,
                        PUCHAR HmacData) {
     UCHAR key[64] = {}, ctx[116], inner[20];
-    if (cbKeyMaterial > 64) {
-        InitSHA(ctx);
-        UpdateSHA(ctx, pbKeyMaterial, cbKeyMaterial);
-        FinishSHA(ctx, key);
-    } else {
-        memcpy(key, pbKeyMaterial, cbKeyMaterial);
-    }
+    memcpy(key, pbKeyMaterial, cbKeyMaterial > 64 ? 64 : cbKeyMaterial);
     UCHAR pad[64];
     for (int i = 0; i < 64; i++)
         pad[i] = key[i] ^ 0x36;

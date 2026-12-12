@@ -92,8 +92,10 @@ XBAPI NTSTATUS NTAPI KeSaveFloatingPointState(KFLOATING_SAVE_ *FloatSave) {
         for (ULONG i = 0; i < 512; i++)
             area[i] = NpxArea(current)[i];
     }
-    // Fresh state for the caller: the current thread now owns the FPU with defaults.
-    __asm__ volatile("fninit");
+    // Fresh state for the caller: the current thread now owns the FPU with the defaults a new thread has, the x87 control word 0x027F among them
+    // (53-bit precision; the stock kernel's, as the conformance title read it after a save; fninit alone leaves 0x037F).
+    USHORT control = 0x027F;
+    __asm__ volatile("fninit\n\tfldcw %0" ::"m"(control));
     ULONG mxcsr = 0x1F80;
     __asm__ volatile("ldmxcsr %0" ::"m"(mxcsr));
     current->NpxState = NPX_STATE_LOADED;

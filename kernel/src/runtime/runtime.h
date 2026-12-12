@@ -24,6 +24,11 @@ XBAPI int __cdecl RtlSnprintf(char *Buffer, SIZE_T Size, const char *Format, ...
 XBAPI int __cdecl RtlSprintf(char *Buffer, const char *Format, ...);
 XBAPI int __cdecl RtlVsnprintf(char *Buffer, SIZE_T Size, const char *Format, va_list Args);
 XBAPI ULONG NTAPI RtlNtStatusToDosError(NTSTATUS Status);
+#if XK_DEBUG_SERIAL
+namespace xk::runtime {
+void ReportStatusTranslations(); // serial builds, as a title ends: pinned, recent, read, not readable (runtime/status.cpp)
+}
+#endif
 
 // Numbers and memory (runtime/runtime.cpp).
 XBAPI NTSTATUS NTAPI RtlIntegerToChar(ULONG Value, ULONG Base, LONG OutputLength, PCHAR String);

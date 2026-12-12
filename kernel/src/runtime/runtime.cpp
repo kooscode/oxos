@@ -301,9 +301,12 @@ XBAPI BOOLEAN NTAPI RtlCreateUnicodeString(PUNICODE_STRING DestinationString, PC
     return TRUE;
 }
 
-// Latin-1 case mapping (0xDF and 0xFF have no single-character upper case in Latin-1).
+// Latin-1 case mapping, and its one letter whose capital lies outside it: U+00FF and U+0178 (the stock kernel treats the two as a pair; upcased into
+// 8-bit text U+00FF so becomes '?'). 0xDF has no single-character upper case.
 XBAPI WCHAR NTAPI RtlUpcaseUnicodeChar(WCHAR SourceCharacter) {
     WCHAR c = SourceCharacter;
+    if (c == 0xFF)
+        return 0x178;
     if ((c >= 'a' && c <= 'z') || (c >= 0xE0 && c <= 0xFE && c != 0xF7))
         return (WCHAR)(c - 0x20);
     return c;
@@ -311,6 +314,8 @@ XBAPI WCHAR NTAPI RtlUpcaseUnicodeChar(WCHAR SourceCharacter) {
 
 XBAPI WCHAR NTAPI RtlDowncaseUnicodeChar(WCHAR SourceCharacter) {
     WCHAR c = SourceCharacter;
+    if (c == 0x178)
+        return 0xFF;
     if ((c >= 'A' && c <= 'Z') || (c >= 0xC0 && c <= 0xDE && c != 0xD7))
         return (WCHAR)(c + 0x20);
     return c;
@@ -323,7 +328,7 @@ static NTSTATUS ChangeUnicodeCase(PUNICODE_STRING Destination, const UNICODE_STR
             return STATUS_NO_MEMORY_;
         Destination->MaximumLength = Source->Length;
     } else if (Source->Length > Destination->MaximumLength) {
-        return STATUS_BUFFER_TOO_SMALL_;
+        return (NTSTATUS)0x80000005; // STATUS_BUFFER_OVERFLOW, as the stock kernel answers (not BUFFER_TOO_SMALL)
     }
     for (ULONG i = 0; i < Source->Length / 2u; i++)
         Destination->Buffer[i] = Map(Source->Buffer[i]);
@@ -467,10 +472,13 @@ XBAPI NTSTATUS NTAPI RtlIntegerToChar(ULONG Value, ULONG Base, LONG OutputLength
         return STATUS_INVALID_PARAMETER_;
     CHAR digits[33];
     ULONG n = FormatUnsigned(Value, Base, digits);
-    if ((LONG)n > OutputLength)
+    // A negative length is that much room with no 0 wanted after the digits (the stock kernel's answer to the conformance title's
+    // rtl.integer_to_char: 255 in base 16 into -2 is "FF").
+    ULONG room = OutputLength < 0 ? (ULONG)-OutputLength : (ULONG)OutputLength;
+    if (n > room)
         return STATUS_BUFFER_OVERFLOW_;
     memcpy(String, digits, n);
-    if ((LONG)n < OutputLength)
+    if (OutputLength > 0 && n < room)
         String[n] = 0;
     return STATUS_SUCCESS;
 }
@@ -482,12 +490,12 @@ XBAPI NTSTATUS NTAPI RtlIntegerToUnicodeString(ULONG Value, ULONG Base, PUNICODE
         return STATUS_INVALID_PARAMETER_;
     CHAR digits[33];
     ULONG n = FormatUnsigned(Value, Base, digits);
+    String->Length = (USHORT)(n * 2); // the whole text's, also when it does not fit (as the stock kernel leaves it)
     if ((n + 1) * 2 > String->MaximumLength)
         return STATUS_BUFFER_OVERFLOW_;
     for (ULONG i = 0; i < n; i++)
         String->Buffer[i] = (UCHAR)digits[i];
     String->Buffer[n] = 0;
-    String->Length = (USHORT)(n * 2);
     return STATUS_SUCCESS;
 }
 

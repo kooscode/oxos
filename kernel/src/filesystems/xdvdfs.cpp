@@ -572,7 +572,8 @@ DRIVER_OBJECT XdvdfsDriverObject = {
     nullptr,
     XdvdfsDeleteVolume,
     XdvdfsDismountVolume,
-    {XdvdfsFsdCreate, XdvdfsFsdClose, XdvdfsFsdRead, IoInvalidDeviceRequest, XdvdfsFsdQueryInformation, XdvdfsFsdSetInformation, XdvdfsFsdSuccess,
+    // A flush is refused (STATUS_INVALID_DEVICE_REQUEST), as the stock kernel answers one on a disc file.
+    {XdvdfsFsdCreate, XdvdfsFsdClose, XdvdfsFsdRead, IoInvalidDeviceRequest, XdvdfsFsdQueryInformation, XdvdfsFsdSetInformation, IoInvalidDeviceRequest,
      XdvdfsFsdQueryVolume, XdvdfsFsdDirectoryControl, io::DismountOnlyFsControl, XdvdfsFsdPassDown, IoInvalidDeviceRequest, IoInvalidDeviceRequest,
      XdvdfsFsdSuccess}};
 

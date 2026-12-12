@@ -50,6 +50,19 @@ implemented (milestone 5a).**
 - **Strings:** ANSI for STRING, UTF-16 for UNICODE_STRING. Multibyte conversions are Latin-1; characters above 0xFF become '?'.
 - **RtlSprintf family:** MS C runtime format syntax (flags, width, precision, h/l/ll/I64/w sizes, %d %i %u %x %X %o %c %C %s %S %Z %p %n). The *nprintf
   functions return −1 without a terminator when truncated.
+  - Observed on the 4627 kernel with OXOS's conformance title (2026-12-10): `h` makes a string or character 8-bit whatever the conversion's letter
+    (`%hs`, `%hS`, `%hc`), `w` and `l` make it wide, `%S` and `%C` alone are wide; a second `h` (`%hhd`) is still a short; `I` alone (`%Id`, `%Iu`) is
+    an int; `ll` is read as `l` (`%lld` prints the low 32 bits and the next conversion gets the high ones); `%#x` of 0 prints `0`; `%f`, `%e` and
+    `%g` print nothing and take their 8 bytes of arguments; a letter that is no conversion prints itself and takes nothing. `RtlSnprintf` into room
+    for exactly the text returns its length and writes no 0 after it; into less it returns -1 with the room filled.
+- **8-bit case** (observed the same way, every byte): `RtlUpperChar` changes 57 bytes: a-z, and 0xE0-0xFE but 0xF7, to the byte 0x20 below, and 0xFF
+  to `?` (its capital, U+0178, is in no byte); `RtlLowerChar` changes 56: A-Z, and 0xC0-0xDE but 0xD7, to the byte 0x20 above. `RtlCompareString`
+  and `RtlEqualString` ignoring case, and `RtlUpperString`, fold the same way (0xE9 equals 0xC9; 0xFF equals `?`), comparing bytes as unsigned.
+  `RtlUpcaseUnicodeToMultiByteN` turns U+00FF into `?`.
+- **String conversions into the caller's buffer** (observed the same way, "abcd"): `RtlAnsiStringToUnicodeString` needs room for the text and its
+  terminator; without it the status is STATUS_BUFFER_OVERFLOW and Length is still set to the whole text's (8, into room for 4 and for 8 bytes).
+  `RtlUnicodeStringToAnsiString` into too little room cuts the text to one character less than the room (Length 1 in room 2, 3 in room 4) and returns
+  STATUS_BUFFER_OVERFLOW. `RtlUpcaseUnicodeString` and `RtlDowncaseUnicodeString` into too little room are STATUS_BUFFER_OVERFLOW with Length 0.
 - **RtlNtStatusToDosError(status)** (4627 0x80023653; 5838 0x800238b3, same code and byte-identical tables). Checks in this order:
   1. customer bit (0x20000000) set → return the status unchanged;
   2. high word 0x8007 (HRESULT_FROM_WIN32 warning form) → return the low word. Only 0x8007xxxx: 0xC007xxxx is not special (it goes through the table and ends at

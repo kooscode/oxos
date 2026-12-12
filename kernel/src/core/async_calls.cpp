@@ -106,6 +106,7 @@ void DeliverApc() {
         auto kernelRoutine = (PKKERNEL_ROUTINE)apc->KernelRoutine;
         auto normalRoutine = (PKNORMAL_ROUTINE)apc->NormalRoutine;
         PVOID ctx = apc->NormalContext, a1 = apc->SystemArgument1, a2 = apc->SystemArgument2;
+        bool normalRan = false;
         if (!normalRoutine) { // special APC: kernel routine only, at APC_LEVEL
             DequeueApc(head);
             KfLowerIrql(old);
@@ -121,10 +122,14 @@ void DeliverApc() {
                 KfLowerIrql(PASSIVE_LEVEL);
                 CallTitleRoutine((PVOID)normalRoutine, ctx, a1, a2);
                 KfRaiseIrql(APC_LEVEL);
+                normalRan = true;
             }
         }
         KeRaiseIrqlToSynchLevel();
-        t->ApcState.KernelApcInProgress = FALSE;
+        // Only the normal routine that has just returned ends "in progress": a special APC delivered while one runs (an I/O completion) must not, or the
+        // next normal APC would start inside it (spec/stock/08, Delivery: normal kernel APCs never nest).
+        if (normalRan)
+            t->ApcState.KernelApcInProgress = FALSE;
     }
     KfLowerIrql(old);
 }

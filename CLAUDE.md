@@ -98,7 +98,7 @@ regression. Where a piece of kernel code goes decides what it costs:
 |---|---|---|---|
 | Resident | `kernel/src/` | always | what runs while a title runs (its kernel calls, interrupts, quick reboots) |
 | Boot-only | `#pragma code_seg(".xkb")`, `XK_BOOT_DATA` (spec/oxos_internal/18) | nothing: freed before the first title | cold boot only (splash, disk checks, the cold boot's choices) |
-| Kernel module | `kernel/modules/` (spec/oxos_internal/43) | nothing: mapped during a launch, freed before the title starts | launch-time code, every launch including quick reboots: the extension loader, ini reading, launch redirects, the dashboard order, title patches; and the disk formatter, mapped for one format |
+| Kernel module | `kernel/modules/` (spec/oxos_internal/43) | nothing: mapped during a launch, freed before the title starts | launch-time code, every launch including quick reboots: the extension loader, ini reading, launch redirects, the dashboard order, title patches; and, mapped on demand while a title runs, the disk formatter (for one format) and the full status-to-error table (for one lookup) |
 | Kernel extension | `.xos` file, `sdk/` (spec/oxos_internal/34) | its own pages, only when listed in `oxos_extensions.ini` | optional features that hook a title's kernel calls or events |
 
 - **Kernel modules:** one image (`build/kernel/*/kernel_modules.exe`), linked at 0xB0000000 against the kernel's map (`tools/link_kernel_modules.py`), appended
@@ -116,6 +116,7 @@ regression. Where a piece of kernel code goes decides what it costs:
 - **A log line is not free in a release build:** `XK_SERIAL(...)` leaves a start-up mark there, a call of about 11 resident bytes (the marks name
   where a release console froze during start-up). In code that only runs once a title has started, use `XK_SERIAL_NO_MARK(...)`: nothing in a
   release build.
+- **A pause is `core::SleepMilliseconds(N)`**, never a hand-written `KeDelayExecutionThread` with its own interval (about 20 resident bytes each).
 - **The kernel is built `-Oz` on purpose** (free pages for titles); do not switch it to `-O2`.
 - **Finding what cost a page:** build the last good commit in a `git worktree` and compare `test_memory` and the section sizes, then move code boot-only or
   into a module.
@@ -175,10 +176,10 @@ Restart Claude Code afterwards; `claude mcp list` should show `rea: ... ✔ Conn
 
 **What a spec may hold:** behaviour, order of steps, conditions and their outcomes, constants, register writes and their values, data formats and file
 layouts, error codes, timings, and the reference's addresses as citations (so a later study can check them). Tables over prose.
-**Never:** source code, pseudocode or decompiled C, disassembly or instruction listings, byte sequences of code, or anything copied that could be compiled
-back. The only data taken from Microsoft images are the encoder and pad calibration tables (`dmca_compliance.md` §5). The model of the level of detail:
-[`spec/stock/23_boot_hardware_setup.md`](spec/stock/23_boot_hardware_setup.md) (sources and binary hashes, the code ranges searched, every hardware write in
-order with its value, what was checked and ruled out, the versions compared).
+**Never:** source code, pseudocode or decompiled C, disassembly or instruction listings, byte sequences of code, or anything copied that could be compiled back.
+The only data taken from Microsoft images are the encoder and pad calibration tables and the status-to-error number pairs (`dmca_compliance.md` §5). The model
+of the level of detail: [`spec/stock/23_boot_hardware_setup.md`](spec/stock/23_boot_hardware_setup.md) (sources and binary hashes, the code ranges searched,
+every hardware write in order with its value, what was checked and ruled out, the versions compared).
 
 **The hand-off prompt** (Agent tool), in short:
 ```text
@@ -262,7 +263,7 @@ Each tool's invocation and options are in its README (folders) or its docstring 
 | Boot splash | `tools/svg_splash.py`, `tools/vsplash/` | one picture, faded in, 4 s (spec oxos_internal/00) |
 | BIOS image internals | `tools/mkbios.py`, `tools/lzx.py`, `tools/harden_xcodes.py`, `tools/link_kernel_modules.py`, `tools/make_kernel_symbols.py` (`oxoskrnl.elf`) | `make` runs them |
 | Checks that run after every kernel link | `tools/check_kernel_layout.py`, `tools/check_c_library_use.py` | a failure stops the build |
-| Generated sources | `tools/gen_def.py` (exports), `tools/gen_oxos_sdk.py` (SDK), `tools/gen_av_tables.py` (video encoders), `tools/mkucode.py` | regenerate, never edit by hand |
+| Generated sources | `tools/gen_def.py` (exports), `tools/gen_oxos_sdk.py` (SDK), `tools/gen_av_tables.py` (video encoders), `tools/gen_status_errors.py` (status-to-error tables), `tools/mkucode.py` | regenerate, never edit by hand |
 
 ## Commits
 - One commit per finished feature, with a message of one short sentence: what changed and why. No body, no lists, no test results; the changed files

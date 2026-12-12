@@ -267,8 +267,7 @@ TEST(Ob, HandleTableGrowsAndHandlesAreReused) {
     dups[350] = reused;
     HANDLE moved;
     ASSERT_EQ(NtDuplicateObject(dups[0], &moved, 1 /*DUPLICATE_CLOSE_SOURCE*/), STATUS_SUCCESS);
-    PVOID o;
-    EXPECT_EQ(ObReferenceObjectByHandle(dups[0], nullptr, &o), INVALID_HANDLE);
+    EXPECT_EQ(moved, dups[0]) << "the copy takes the source's place: the same handle value, as on the stock kernel";
     dups[0] = moved;
     for (HANDLE h : dups)
         EXPECT_EQ(NtClose(h), STATUS_SUCCESS);
@@ -329,6 +328,57 @@ TEST(ExObjects, EventsThroughHandles) {
     EXPECT_EQ(NtWaitForSingleObject(e, FALSE, &zero), STATUS_TIMEOUT);
     EXPECT_EQ(NtSetEvent((HANDLE)0x00FFFFF0, &prev), INVALID_HANDLE);
     NtClose(e);
+}
+
+// The stock kernel's answers to the conformance title's ob.named.create: asking for the object that has a name (OBJ_OPENIF) when that object is of
+// another type is STATUS_OBJECT_TYPE_MISMATCH, not a name collision; and a name that is given but empty is STATUS_OBJECT_NAME_INVALID.
+TEST(ObNames, OpenIfOfAnotherTypeIsATypeMismatchAndAnEmptyNameIsInvalid) {
+    HANDLE dir = MakeDirectory("\\ObNamesTest");
+    HANDLE event = MakeEvent("\\ObNamesTest\\Thing");
+    HANDLE other = nullptr;
+    Name openIf("\\ObNamesTest\\Thing", OBJ_CASE_INSENSITIVE | OBJ_OPENIF);
+    EXPECT_EQ(NtCreateEvent(&other, &openIf.a, NotificationEvent, FALSE), NAME_EXISTS) << "the same type: the object that has the name";
+    EXPECT_EQ(NtClose(other), STATUS_SUCCESS);
+    EXPECT_EQ(NtCreateMutant(&other, &openIf.a, FALSE), TYPE_MISMATCH);
+    EXPECT_EQ(NtCreateSemaphore(&other, &openIf.a, 0, 1), TYPE_MISMATCH);
+    Name plain("\\ObNamesTest\\Thing");
+    EXPECT_EQ(NtCreateMutant(&other, &plain.a, FALSE), NAME_COLLISION) << "without OBJ_OPENIF it is a collision";
+    Name empty("", OBJ_CASE_INSENSITIVE, dir);
+    EXPECT_EQ(NtCreateEvent(&other, &empty.a, NotificationEvent, FALSE), (NTSTATUS)0xC0000033) << "STATUS_OBJECT_NAME_INVALID";
+    EXPECT_EQ(NtCreateEvent(&other, nullptr, NotificationEvent, FALSE), STATUS_SUCCESS) << "no name at all is an object without one";
+    NtClose(other);
+    NtClose(event);
+    NtClose(dir);
+}
+
+// NtDuplicateObject that closes its source (option 1) hands back the source's own handle value, which goes on naming the object (the stock kernel's
+// answers to the conformance title's ob.handle.duplicate); without the option the copy is another handle.
+TEST(ObHandles, ADuplicateThatClosesItsSourceKeepsTheHandleValue) {
+    HANDLE event = nullptr, copy = nullptr, moved = nullptr;
+    ASSERT_EQ(NtCreateEvent(&event, nullptr, NotificationEvent, FALSE), STATUS_SUCCESS);
+    ASSERT_EQ(NtDuplicateObject(event, &copy, 0), STATUS_SUCCESS);
+    EXPECT_NE(copy, event);
+    EXPECT_EQ(NtClose(copy), STATUS_SUCCESS);
+    ASSERT_EQ(NtDuplicateObject(event, &moved, 1), STATUS_SUCCESS);
+    EXPECT_EQ(moved, event);
+    EXPECT_EQ(NtSetEvent(moved, nullptr), STATUS_SUCCESS);
+    EXPECT_EQ(NtClose(moved), STATUS_SUCCESS);
+    EXPECT_EQ(NtClose(event), STATUS_INVALID_HANDLE) << "one handle, closed once";
+}
+
+// The stock kernel's answers to the conformance title's ob.wait.multiple: a wait for all of them cannot name the same object twice, a wait for any may;
+// the calling thread's own pseudo handle is not taken in this call.
+TEST(ObWait, AllOfTheSameObjectTwiceAndTheOwnThreadsHandleAreRefused) {
+    HANDLE event = nullptr;
+    ASSERT_EQ(NtCreateEvent(&event, nullptr, NotificationEvent, TRUE), STATUS_SUCCESS);
+    LARGE_INTEGER noWait;
+    noWait.QuadPart = 0;
+    HANDLE twice[2] = {event, event};
+    EXPECT_EQ(NtWaitForMultipleObjectsEx(2, twice, WaitAll, KernelMode, FALSE, &noWait), (NTSTATUS)0xC0000030) << "STATUS_INVALID_PARAMETER_MIX";
+    EXPECT_EQ(NtWaitForMultipleObjectsEx(2, twice, WaitAny, KernelMode, FALSE, &noWait), STATUS_SUCCESS);
+    HANDLE withOwnThread[2] = {event, NtCurrentThread()};
+    EXPECT_EQ(NtWaitForMultipleObjectsEx(2, withOwnThread, WaitAny, KernelMode, FALSE, &noWait), (NTSTATUS)0xC0000008) << "STATUS_INVALID_HANDLE";
+    EXPECT_EQ(NtClose(event), STATUS_SUCCESS) << "no reference was left on the event";
 }
 
 TEST(ExObjects, SemaphoresAndMutantsThroughHandles) {

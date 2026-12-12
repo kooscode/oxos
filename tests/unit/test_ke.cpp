@@ -62,6 +62,26 @@ TEST(Dpc, RunsAtDispatchLevelOnceIrqlDrops) {
     EXPECT_EQ(Events[1], "B@2+dpc");
 }
 
+namespace {
+ULONG AnswerInDpc; // KeIsExecutingDpc's whole answer inside a DPC
+void NTAPI AskInDpc(PKDPC, PVOID, PVOID, PVOID) {
+    AnswerInDpc = KeIsExecutingDpc();
+}
+} // namespace
+
+// The stock kernel's answers (the conformance title's ke.is_executing_dpc): 0 in all 32 bits at thread level; inside a DPC not zero, in the low byte
+// and in the bits above it. A caller compiled for a 32-bit answer tests all of EAX.
+TEST(Dpc, KeIsExecutingDpcAnswersInAllThirtyTwoBits) {
+    EXPECT_EQ(sizeof(KeIsExecutingDpc()), sizeof(ULONG));
+    EXPECT_EQ(KeIsExecutingDpc(), 0u);
+    AnswerInDpc = 0;
+    KeInitializeDpc(&DpcA, AskInDpc, nullptr);
+    EXPECT_TRUE(KeInsertQueueDpc(&DpcA, nullptr, nullptr));
+    EXPECT_NE(AnswerInDpc & 0xFF, 0u);
+    EXPECT_NE(AnswerInDpc & 0xFFFFFF00, 0u);
+    EXPECT_EQ(KeIsExecutingDpc(), 0u) << "over again once the DPC has returned";
+}
+
 TEST(Dpc, RemovedDpcDoesNotRun) {
     Events.clear();
     KeInitializeDpc(&DpcA, RecordDpc, (PVOID) "A");
@@ -134,12 +154,26 @@ TEST(Timer, PeriodicTimerKeepsFiring) {
     TimerDpcs = 0;
     KeSetTimerEx(&t, RelativeMs(3), 3, &TimerDpc);
     host::AdvanceTime(31);
-    EXPECT_GE(TimerDpcs, 9);
-    EXPECT_LE(TimerDpcs, 11);
+    EXPECT_EQ(TimerDpcs, 7) << "a period of 3 ms comes every 4 clock ticks, as on the stock kernel";
     KeCancelTimer(&t);
     int n = TimerDpcs;
     host::AdvanceTime(10);
     EXPECT_EQ(TimerDpcs, n);
+}
+
+// A timer fires at the first clock tick after its due time (the stock kernel's timing, measured by the conformance title: a delay of 1 ms takes 2
+// ticks, of 10 ms 11; a wait with a 5 ms limit 6).
+TEST(Timer, FiresAtTheFirstTickAfterItsDueTime) {
+    for (ULONG ms : {1u, 2u, 5u, 10u}) {
+        KTIMER t;
+        KeInitializeTimerEx(&t, NotificationTimer);
+        KeSetTimer(&t, RelativeMs(ms), nullptr);
+        host::AdvanceTime(ms);
+        EXPECT_EQ(t.Header.SignalState, 0) << ms << " ms: not at the tick that reaches the due time";
+        host::AdvanceTime(1);
+        EXPECT_EQ(t.Header.SignalState, 1) << ms << " ms: at the tick after it";
+        KeCancelTimer(&t);
+    }
 }
 
 TEST(Timer, TimersFireInDueOrderAndPastDueTimesFireAtOnce) {
@@ -535,6 +569,41 @@ TEST(Apc, CriticalRegionHoldsNormalApcsButNotSpecialOnes) {
     ASSERT_EQ(ApcLog.size(), 3u);
     EXPECT_EQ(ApcLog[1], "kernel:n@1");
     EXPECT_EQ(ApcLog[2], "normal:n@0");
+}
+
+namespace {
+KAPC NestedSpecial, NestedSecond;
+// The first normal routine queues a second normal APC and a special one to its own thread while it runs.
+void NTAPI QueueTwoMoreApcs(PVOID, PVOID, PVOID) {
+    ApcLog.push_back("first begins");
+    KeInsertQueueApc(&NestedSecond, nullptr, nullptr, 0);
+    KeInsertQueueApc(&NestedSpecial, nullptr, nullptr, 0);
+    ApcLog.push_back("first ends");
+}
+void NTAPI KeepNormalRoutine(PKAPC, PKNORMAL_ROUTINE *, PVOID *, PVOID *, PVOID *) {
+}
+void NTAPI LogSpecial(PKAPC, PKNORMAL_ROUTINE *, PVOID *, PVOID *, PVOID *) {
+    ApcLog.push_back("special");
+}
+void NTAPI LogSecond(PVOID, PVOID, PVOID) {
+    ApcLog.push_back("second");
+}
+} // namespace
+
+// Normal kernel APCs never nest (spec/stock/08, Delivery): a special APC delivered while a normal routine runs (an I/O completion, for one) does not
+// let the next normal APC start inside that routine.
+TEST(Apc, ASpecialApcDoesNotLetASecondNormalApcStartInsideTheFirst) {
+    ApcLog.clear();
+    KAPC first;
+    KeInitializeApc(&first, KeGetCurrentThread(), KeepNormalRoutine, nullptr, QueueTwoMoreApcs, KernelMode, nullptr);
+    KeInitializeApc(&NestedSecond, KeGetCurrentThread(), KeepNormalRoutine, nullptr, LogSecond, KernelMode, nullptr);
+    KeInitializeApc(&NestedSpecial, KeGetCurrentThread(), LogSpecial, nullptr, nullptr, KernelMode, nullptr);
+    KeInsertQueueApc(&first, nullptr, nullptr, 0);
+    ASSERT_EQ(ApcLog.size(), 4u);
+    EXPECT_EQ(ApcLog[0], "first begins");
+    EXPECT_EQ(ApcLog[1], "special") << "a special APC runs at once, inside the normal routine";
+    EXPECT_EQ(ApcLog[2], "first ends") << "the second normal APC waits for the first routine to return";
+    EXPECT_EQ(ApcLog[3], "second");
 }
 
 TEST(Apc, KernelApcInterruptsAWaitWhichThenContinues) {

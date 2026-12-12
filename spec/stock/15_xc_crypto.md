@@ -4,6 +4,10 @@ Evidence: objdump of the export stubs (0x8002f937–0x8002f9fb) and XcUpdateCryp
 `ev_9eece4e7…`, `ev_d5297719…`, `ev_f406717f…` (RSA encrypt/decrypt, key-length, PKCS#1 check, modexp, DES parity, key table, block crypt, CBC, crypt service).
 The algorithms are the published SHA-1, HMAC, RC4, RSA and DES (FIPS 46-3). **Status: implemented (milestone 5c).**
 
+**HMAC with a long key** (observed on the 4627 kernel with OXOS's conformance title, 2026-12-10): a key longer than the 64-byte block is cut to its
+first 64 bytes; the published HMAC would hash it first. RFC 2202's sixth case (80 bytes of 0xAA) gives 070a9899 2c4c1a83 474cb780 fc564608 df3cf503,
+and a key of 65 bytes gives what its first 64 give.
+
 ## Crypto vector
 - The 16 exported Xc functions go through a function table (SHAInit, SHAUpdate, SHAFinal, RC4Key, RC4Crypt, HMAC, PKEncPublic, PKDecPrivate, PKGetKeyLen,
   VerifyPKCS1Signature, ModExp, DESKeyParity, KeyTable, BlockCrypt, BlockCryptCBC, CryptService).

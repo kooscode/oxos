@@ -161,20 +161,25 @@ XBAPI LONG NTAPI KeSetPriorityThread(PKTHREAD Thread, LONG Priority) {
     return previous;
 }
 
+// An increment of BASE_PRIORITY_SATURATION or more, up or down, puts a thread at the top or the bottom of its class, and is what its base priority
+// reads back as while it stays there (the stock kernel's answers to the conformance title: 16 and -16).
+constexpr LONG BASE_PRIORITY_SATURATION = 16;
+
 XBAPI LONG NTAPI KeQueryBasePriorityThread(PKTHREAD Thread) {
+    if (Thread->Saturation)
+        return BASE_PRIORITY_SATURATION * Thread->Saturation;
     return Thread->BasePriority - Thread->ApcState.Process->BasePriority;
 }
 
-// Base priority = process base + increment; +/-16 saturates to the top/bottom of the thread's class.
+// Base priority = process base + increment, kept inside the thread's class; +/-16 or beyond saturates to the top/bottom of the class. Returns what
+// KeQueryBasePriorityThread gave before.
 XBAPI LONG NTAPI KeSetBasePriorityThread(PKTHREAD Thread, LONG Increment) {
     KIRQL old = KeRaiseIrqlToDpcLevel();
-    LONG previous = Thread->BasePriority - Thread->ApcState.Process->BasePriority;
-    if (Thread->Saturation)
-        previous = (16 / 2) * Thread->Saturation;
+    LONG previous = KeQueryBasePriorityThread(Thread);
     LONG processBase = Thread->ApcState.Process->BasePriority;
     LONG base = processBase + Increment;
     Thread->Saturation = 0;
-    if (Increment >= 16 / 2 || Increment <= -(16 / 2)) {
+    if (Increment >= BASE_PRIORITY_SATURATION || Increment <= -BASE_PRIORITY_SATURATION) {
         Thread->Saturation = (CHAR)(Increment > 0 ? 1 : -1);
         base = processBase >= 16 ? (Increment > 0 ? 31 : 16) : (Increment > 0 ? 15 : 1);
     } else if (processBase >= 16) {
@@ -186,9 +191,12 @@ XBAPI LONG NTAPI KeSetBasePriorityThread(PKTHREAD Thread, LONG Increment) {
     Thread->BasePriority = (SCHAR)base;
     Thread->Quantum = Thread->ApcState.Process->ThreadQuantum;
     Thread->PriorityDecrement = 0;
+    // The priority keeps what it had above the old base (a boost), but not past the top of the class: 16 and above are the real-time priorities.
     LONG priority = base >= 16 ? base : Thread->Priority - oldBase + base;
     if (priority < base)
         priority = base;
+    if (base < 16 && priority > 15)
+        priority = 15;
     SetPriorityThread(Thread, (SCHAR)priority);
     KiUnlockDispatcherDatabase(old);
     return previous;

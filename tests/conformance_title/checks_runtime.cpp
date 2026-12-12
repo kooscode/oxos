@@ -119,6 +119,137 @@ void CheckStatusToErrorSamples() {
         Record(RtlNtStatusToDosError(static_cast<NTSTATUS>(status)));
 }
 
+// --- RtlNtStatusToDosError from several threads at once, and above PASSIVE_LEVEL
+
+// What the threads ask, in four kinds: statuses that kernel calls return all the time, statuses that only a full table knows (more of them than a kernel
+// that keeps a few recent answers can hold), statuses no table has, and statuses answered by rule.
+constexpr ULONG THREAD_STATUSES[] = {
+    0x00000000, 0x00000103, 0x80000005, 0x80000006, 0xC0000001, 0xC0000008, 0xC000000D, 0xC000000F, // returned by kernel calls
+    0xC0000022, 0xC0000034, 0xC0000035, 0xC000003A, 0xC0000043, 0xC000007F, 0xC00000BA, 0xC0000101,
+    0xC000000A, 0xC0000052, 0xC0000065, 0xC0000077, 0xC000008B, 0xC00000A4, 0xC00000BD, 0xC00000CF, // only in a full table
+    0xC00000E5, 0xC00000FB, 0xC0000124, 0xC0000142, 0xC000015D, 0xC000017F, 0xC0000195, 0xC000020D,
+    0xC000022D, 0xC0000247, 0xC0000279, 0xC0000135, 0x80090300, 0x8009030A, 0x80090320, 0xC0020001,
+    0xC0020016, 0xC002002E, 0xC0020043, 0xC0030001, 0xC0030007, 0xC0030059, 0xC0980001, 0xC0980002,
+    0x40000002, 0x40000009, 0x40020056, 0xD0000135,
+    0xC0FFEE00, 0xC0000FFF, 0x00000102, 0x40000000, 0x8000FFFF, 0xC0020FFF, 0xC0070005,             // in no table
+    0x80070005, 0xC0010005, 0xE0001234, 0x20000005, 0xFFFFFFFF,                                     // answered by rule
+};
+constexpr ULONG THREAD_STATUS_COUNT = sizeof(THREAD_STATUSES) / sizeof(THREAD_STATUSES[0]);
+static_assert(THREAD_STATUS_COUNT == 64, "the threads' odd steps reach every status only in a list of a power of two");
+constexpr ULONG STATUS_THREADS = 6, STATUS_SLEEPERS = 3, STATUS_SLEEPER_ROUNDS = 4;
+// Each thread's step through the list: odd, so that it reaches all 64 statuses, and each thread in another order.
+constexpr ULONG STATUS_THREAD_STEPS[STATUS_THREADS] = {1, 3, 5, 7, 11, 13};
+// The first three threads' priorities, above the title's own 8: each of them sleeps a millisecond after every question, so it wakes on a clock tick
+// and takes the processor from whichever thread is running, in the middle of whatever that one is doing.
+constexpr LONG STATUS_SLEEPER_PRIORITIES[STATUS_SLEEPERS] = {9, 10, 11};
+constexpr LONG STATUS_THREADS_LIMIT_MS = 60000;
+constexpr ULONG STATUS_RUNNER_LIMIT = 4000000; // a runner's questions at most: it ends even when no sleeper ever does
+
+struct STATUS_THREAD {
+    const ULONG *Expected; // every status's error, as one thread alone got it before the threads started
+    ULONG Step;            // this thread's step through the list
+    LONG Priority;         // a sleeper's priority; 0: a runner, at the title's own priority, asking without a pause until the sleepers are done
+    HANDLE Go;             // the event all the threads start on
+    ULONG Calls, Wrong;    // how many it asked, and how many answers were not the expected one
+};
+// The threads' records and expected answers: not on the check's stack, which a thread that outlives the check's wait would still write to.
+STATUS_THREAD StatusThreads[STATUS_THREADS];
+ULONG ExpectedErrors[THREAD_STATUS_COUNT];
+volatile LONG StatusSleepersAsking; // the sleepers that have not asked all their questions yet
+
+void AskStatusesFromThread(void *context) {
+    STATUS_THREAD *thread = static_cast<STATUS_THREAD *>(context);
+    bool sleeper = thread->Priority != 0;
+    if (sleeper)
+        KeSetPriorityThread(KeGetCurrentThread(), thread->Priority);
+    NtWaitForSingleObject(thread->Go, FALSE, nullptr);
+    ULONG at = thread->Step;
+    ULONG questions = sleeper ? STATUS_SLEEPER_ROUNDS * THREAD_STATUS_COUNT : STATUS_RUNNER_LIMIT;
+    while (thread->Calls < questions && (sleeper || StatusSleepersAsking != 0)) {
+        ULONG error = RtlNtStatusToDosError(static_cast<NTSTATUS>(THREAD_STATUSES[at]));
+        thread->Calls++;
+        if (error != thread->Expected[at])
+            thread->Wrong++;
+        at = (at + thread->Step) % THREAD_STATUS_COUNT;
+        if (sleeper)
+            SleepMilliseconds(1);
+    }
+    if (sleeper)
+        InterlockedDecrement(&StatusSleepersAsking);
+}
+
+// Six threads ask the same 64 statuses at the same time, each in another order: three above the title's priority that sleep a millisecond after every
+// question (four times round the list each) and so cut into the other three, which ask without a pause until those are done. Every answer must be the
+// one a thread alone got. The words: the SHA-1 of those 64 answers, the threads started and ended, the sleepers' questions, whether each of the other
+// three got round the list at least once, the answers that were wrong, and how many of the 64 are wrong when one thread asks again afterwards.
+void CheckStatusToErrorFromThreads() {
+    Sha1 digest;
+    for (ULONG i = 0; i < THREAD_STATUS_COUNT; i++) {
+        ExpectedErrors[i] = RtlNtStatusToDosError(static_cast<NTSTATUS>(THREAD_STATUSES[i]));
+        digest.Add(&ExpectedErrors[i], sizeof(ExpectedErrors[i]));
+    }
+    ULONG words[5];
+    digest.Finish(words);
+    RecordDigest(words);
+
+    HANDLE go = CreateEvent(NOTIFICATION_EVENT);
+    HANDLE threads[STATUS_THREADS] = {};
+    ULONG started = 0, ended = 0, sleepersAsked = 0, runnersWentRound = 0, wrong = 0;
+    StatusSleepersAsking = 0;
+    for (ULONG i = 0; i < STATUS_THREADS; i++) {
+        LONG priority = i < STATUS_SLEEPERS ? STATUS_SLEEPER_PRIORITIES[i] : 0;
+        StatusThreads[i] = {ExpectedErrors, STATUS_THREAD_STEPS[i], priority, go, 0, 0};
+        threads[i] = StartThread(AskStatusesFromThread, &StatusThreads[i]);
+        started += threads[i] != nullptr;
+        if (threads[i] && priority)
+            InterlockedIncrement(&StatusSleepersAsking);
+    }
+    NtSetEvent(go, nullptr);
+    for (ULONG i = 0; i < STATUS_THREADS; i++) {
+        if (!threads[i])
+            continue;
+        LARGE_INTEGER limit = MakeInterval(STATUS_THREADS_LIMIT_MS);
+        ended += NtWaitForSingleObject(threads[i], FALSE, &limit) == STATUS_SUCCESS;
+        CloseHandle(threads[i]);
+        if (i < STATUS_SLEEPERS)
+            sleepersAsked += StatusThreads[i].Calls;
+        else
+            runnersWentRound += StatusThreads[i].Calls >= THREAD_STATUS_COUNT;
+        wrong += StatusThreads[i].Wrong;
+    }
+    CloseHandle(go);
+    Record(started);
+    Record(ended);
+    Record(sleepersAsked);
+    Record(runnersWentRound);
+    Record(wrong);
+    ULONG wrongAfterwards = 0;
+    for (ULONG i = 0; i < THREAD_STATUS_COUNT; i++)
+        wrongAfterwards += RtlNtStatusToDosError(static_cast<NTSTATUS>(THREAD_STATUSES[i])) != ExpectedErrors[i];
+    Record(wrongAfterwards);
+}
+
+// A status that only a full table knows, asked above PASSIVE_LEVEL: first when nothing has asked it lately (ten other such statuses were asked since),
+// then, back at PASSIVE_LEVEL, once more, and then above PASSIVE_LEVEL again. With it a status kernel calls return, also above PASSIVE_LEVEL.
+void CheckStatusToErrorAtDispatchLevel() {
+    constexpr ULONG ASKED_BEFORE[] = {0xC0000057, 0xC0000058, 0xC0000059, 0xC000005A, 0xC000005B, 0xC000005C, 0xC000005D, 0xC000005E, 0xC000005F, 0xC0000060};
+    constexpr ULONG STATUS = 0xC0000062;
+    for (ULONG status : ASKED_BEFORE)
+        RtlNtStatusToDosError(static_cast<NTSTATUS>(status));
+    KIRQL irql = KeRaiseIrqlToDpcLevel();
+    ULONG raisedFirst = RtlNtStatusToDosError(static_cast<NTSTATUS>(STATUS));
+    ULONG raisedCommon = RtlNtStatusToDosError(static_cast<NTSTATUS>(0xC0000034));
+    KfLowerIrql(irql);
+    ULONG passive = RtlNtStatusToDosError(static_cast<NTSTATUS>(STATUS));
+    irql = KeRaiseIrqlToDpcLevel();
+    ULONG raisedAgain = RtlNtStatusToDosError(static_cast<NTSTATUS>(STATUS));
+    KfLowerIrql(irql);
+    Record(raisedFirst);
+    Record(raisedCommon);
+    Record(passive);
+    Record(raisedAgain);
+}
+
 // --- Case mappings
 
 // Sweeps one of the wide case mappings over every character: how many change, the SHA-1 of all 65 536 results (two bytes each, low byte first), the first
@@ -650,6 +781,10 @@ const CHECK CHECKS[] = {
      "status_c000003a,status_c0000043,status_c000007f,status_c00000ba,status_c0000101,status_c0000135,status_c000014f,status_d0000034,status_80070005,"
      "status_c0070005,status_c0010005,status_e0001234,status_20000005,status_ffffffff",
      CheckStatusToErrorSamples},
+    {"rtl.status_to_error.threads",
+     "sha1_0,sha1_1,sha1_2,sha1_3,sha1_4,threads_started,threads_ended,sleepers_asked,runners_went_round,wrong_answers,wrong_afterwards",
+     CheckStatusToErrorFromThreads},
+    {"rtl.status_to_error.raised_irql", "raised_first,raised_common_status,passive,raised_again", CheckStatusToErrorAtDispatchLevel},
     {"rtl.case.upcase_unicode_sweep",
      "changed,sha1_0,sha1_1,sha1_2,sha1_3,sha1_4,first_changed,last_changed,changed_0000_007f,changed_0080_00ff,changed_0100_03ff,changed_0400_05ff,"
      "changed_0600_1fff,changed_2000_ffff",

@@ -125,7 +125,9 @@ def run_checks(mon, hdd=None, title_map=None):
         },
         "M2a": {
             "DPC queued at boot ran once": values["KiTestDpcCount"] == 1,
-            "10 ms periodic timer ~100 DPCs/s": 90 <= timer_rate <= 110,
+            # A timer fires at the first tick after its due time (spec/stock/06 §5): every 11 ticks for a 10 ms period, 90.9 a second. The two counters
+            # are read a few milliseconds apart, so the rate is within a tenth of that.
+            "10 ms periodic timer: a DPC every 11 ticks (~91 a second)": 82 <= timer_rate <= 100,
             "300 ms one-shot timer fired once": values["KiTestOneShotFired"] == 1,
             "event set from timer DPC": values["KiTestEventState"] == 1,
             "RTC KINTERRUPT serviced 16 times": values["KiTestRtcCount"] == 16,
@@ -1013,7 +1015,20 @@ def misc_checks(mon):
     }
 
 
-def dash_checks(mon, evox=False, xbl=False, order=""):
+def cut_in_a_section(xbe):
+    """The XBE cut in the middle of the file data of the last section that is loaded at launch (flag 2, preload): every read before it is whole, the read
+    of that section gets half of what it asks for, and no later read is made."""
+    base, count, headers = struct.unpack_from("<I", xbe, 0x104)[0], struct.unpack_from("<I", xbe, 0x11C)[0], struct.unpack_from("<I", xbe, 0x120)[0]
+    preloaded = []
+    for i in range(count):
+        flags, _address, _size, raw_at, raw_size = struct.unpack_from("<5I", xbe, headers - base + 0x38 * i)
+        if flags & 2 and raw_size:
+            preloaded.append((raw_at, raw_size))
+    raw_at, raw_size = max(preloaded)
+    return xbe[:raw_at + raw_size // 2]
+
+
+def dash_checks(mon, evox=False, xbl=False, order="", evox_cut=False):
     for _ in range(60):
         if mon.read("titles::TitleLaunched"):
             break
@@ -1041,10 +1056,11 @@ def dash_checks(mon, evox=False, xbl=False, order=""):
     raw = b"".join(struct.pack("<I", int(w, 16)) for w in re.findall(r"0x([0-9a-f]{8})", mon.hmp(f"x/16wx {ptr:#x}").split(":", 1)[1]))
     dash = raw.split(b"\0")[0].decode("latin-1")
     # Which dashboard should start (spec/oxos_internal/19): the first of --dash-order that is on the disk, else C:\xboxdash.xbe.
-    listed_evox = evox and "evoxdash" in order.lower()
+    listed_evox = evox and "evoxdash" in order.lower() and not evox_cut  # a cut file is refused: the next one listed starts
     listed_xbl = xbl and "dashboard\\default.xbe" in order.lower()
     want = "\\Device\\Harddisk0\\Partition2\\" + ("evoxdash.xbe" if listed_evox else "Dashboard\\default.xbe" if listed_xbl else "xboxdash.xbe")
     case = (f"[dashboard] {order}" if order else "no [dashboard]") + (", EvoX on the disk" if evox else "") + (", XBL loader on the disk" if xbl else "")
+    case += ", cut short in a section" if evox_cut else ""
     # The boot screen's diagnostics (kernel/src/boot_splash), read once: the splash has ended.
     bs = {name: mon.read(f"boot_splash::{name}") for name in ("SplashFullMs", "SplashFrames", "SplashSource", "SplashStatus")}
     return {"M4b-2": {
@@ -1640,6 +1656,9 @@ def main():
                     help="--dash: write C:\\OXOS\\oxos_settings.ini with these dashboards as [dashboard] dashboard_1, dashboard_2, ... on the disk copy")
     ap.add_argument("--evox", action="store_true",
                     help="--dash: put C:\\evoxdash.xbe on the disk copy and check that " "the kernel starts it instead of C:\\xboxdash.xbe")
+    ap.add_argument("--evox-cut", action="store_true",
+                    help="--dash --evox: C:\\evoxdash.xbe ends in the middle of a section's data (an upload that was interrupted): the kernel must refuse "
+                         "it and start the next dashboard listed")
     ap.add_argument("--encoder", choices=sorted(ENCODERS),
                     help="present this video encoder (xemu -machine " "video-encoder=...) and check that the kernel finds and reports it")
     ap.add_argument("--memory", type=int, choices=(64, 128), default=64, help="the console's RAM in MB; --relaunch "
@@ -1692,7 +1711,8 @@ def main():
             os.replace(hdd_copy + ".new", hdd_copy)
         if a.evox:  # an EvoX-style install: C:\evoxdash.xbe (here a copy of C:\xboxdash.xbe)
             q = Qcow2(hdd_copy)
-            FATXWriter(q, "C").write_file("evoxdash.xbe", FATX(q, "C").read_file("xboxdash.xbe"))
+            evox_dash = FATX(q, "C").read_file("xboxdash.xbe")
+            FATXWriter(q, "C").write_file("evoxdash.xbe", cut_in_a_section(evox_dash) if a.evox_cut else evox_dash)
             q.save(hdd_copy + ".new")
             os.replace(hdd_copy + ".new", hdd_copy)
         if a.dash_order and not (a.kfd or a.loader):  # C:\OXOS\oxos_settings.ini's [dashboard]: dashboard_1, dashboard_2, ... (spec/oxos_internal/19)
@@ -1770,7 +1790,7 @@ def main():
                                                                                                                                   bool(a.loader_boot_manager),
                                                                                                                                   a.dash_order or "")}
         elif a.dash:
-            results = dash_checks(mon, a.evox, a.xbl, a.dash_order or "")
+            results = dash_checks(mon, a.evox, a.xbl, a.dash_order or "", a.evox_cut)
         elif a.kept_cache_format:
             results = {"exFAT cache partitions": kept_cache_format_checks(mon, a.title_map)}
         elif a.relaunch:

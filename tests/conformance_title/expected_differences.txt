@@ -5,14 +5,11 @@
 av.gpu_state_at_entry: when the title starts the GPU's graphics interrupt enable reads 0xFFFFFFFF and the CRTC's reads 1 on stock; both read 0 on OXOS
 io.attributes: a file's attributes after a write are 0x80 on stock, 0x20 on OXOS; setting the directory attribute on a file is INVALID_PARAMETER on stock, success on OXOS
 io.completion.queue: a wait on a completion port's handle while a packet is queued times out on stock, succeeds on OXOS
-io.create.dispositions: FILE_SUPERSEDE of an existing file reports Information 3 on stock, 0 on OXOS
-io.create.sharing: FILE_OVERWRITE and FILE_SUPERSEDE of a file open through another handle are SHARING_VIOLATION on stock; on OXOS they succeed and the file's length becomes 0
 io.delete_file: stock opens a file whose delete is pending, and NtDeleteFile on a folder (full or empty) returns success and deletes nothing; OXOS returns DELETE_PENDING, DIRECTORY_NOT_EMPTY for the full folder, and deletes the empty one
 io.device_paths: a path that starts with two separators is OBJECT_PATH_NOT_FOUND on stock, OBJECT_NAME_INVALID on OXOS
 io.directory.enumeration: told of a buffer of 8 or 0 bytes stock returns success and a 73-byte entry, OXOS BUFFER_TOO_SMALL; with room for one character of the name Information is 0x40 on stock, 0x41 on OXOS
 io.directory.record: a 5-byte file's entry has AllocationSize 5 and attributes 0x80 on stock, 0x4000 and 0x20 on OXOS; a folder's FileIndex is 0 on stock, 4 on OXOS
 io.disc_file.answers: a disc file's attributes are 1 on stock, 0x80 on OXOS; opens that would write and NtDeleteFile are ACCESS_DENIED on stock (FILE_OPEN_IF of a missing name: OBJECT_NAME_NOT_FOUND), MEDIA_WRITE_PROTECTED on OXOS; attribute information in 16 bytes succeeds on stock, is INFO_LENGTH_MISMATCH on OXOS; its flags are 0 on stock, 0x80000 on OXOS; the folder lists in the disc's own order on stock, by name on OXOS
-io.flush: NtFlushBuffersFile on a handle opened for reading, a folder's and the volume's succeeds on stock, and a disc file's is INVALID_DEVICE_REQUEST; all four are ACCESS_DENIED on OXOS, which leaves the status block unwritten
 io.names.forms: the name `a+b,c;d=e` is OBJECT_NAME_INVALID on stock, accepted on OXOS
 io.names.one_byte: of the 254 one-byte names stock accepts 170 (88 of the bytes 0x80-0xFF, and 0x7F), OXOS more: every byte from 0x7F up (the 40 that 4627 refuses too; the later stock kernels take them), and `+ , ; =`, which stock refuses
 io.query_information.classes: the classes basic (4), standard (5), extended attributes (7), name (9) and all (18) are INVALID_PARAMETER on stock, answered on OXOS
@@ -23,12 +20,6 @@ io.times: a time between the disk's two-second steps is stored as the next step 
 io.volume.buffer_lengths: volume information in 0x17 or 0x14 bytes is INFO_LENGTH_MISMATCH on stock, success on OXOS; attribute information in 12 or 15 bytes is INFO_LENGTH_MISMATCH on stock, BUFFER_OVERFLOW on OXOS
 io.volume.classes: volume information returns 0x11 bytes on stock, 0x12 on OXOS; the label class is INVALID_INFO_CLASS on stock, INVALID_PARAMETER on OXOS; full size information is INVALID_PARAMETER on stock, answered (0x20 bytes) on OXOS
 io.volume.values: the data partition's file system attribute flags are 0 on stock, 2 on OXOS
-ke.delay.granularity: KeDelayExecutionThread for 1, 2 and 10 ms takes 2, 3 and 11 clock ticks on stock; 1, 2 and 10 on OXOS
-ke.float_state.save_and_restore: after KeSaveFloatingPointState the x87 control word reads 0x027F on stock, 0x037F on OXOS
-ke.is_executing_dpc: at thread level KeIsExecutingDpc returns 0 in all 32 bits on stock; on OXOS it sets the low 8 bits and leaves the rest of EAX as it was
-ke.priority.base_and_priority: after KeSetBasePriorityThread with 16 and -16 the query returns 16 and -16 on stock, 7 and -7 on OXOS; the earlier value the next set returns is the one the query gave on stock, 8 or -8 on OXOS
-ke.timer.periodic: a timer with a period of 16 ms and of 3 ms fires every 17 and 4 clock ticks on stock, every 16 and 3 on OXOS
-ke.wait.timeout_granularity: a wait with a timeout of 1 ms and of 5 ms (relative, or as a system time) takes 2 and 6 clock ticks on stock, 1 and 5 on OXOS
 ke.yield: a thread making waits that never block gives way to a ready thread of its priority after 3 of them on stock, not within 256 on OXOS
 mm.address_queries: MmIsAddressValid(0xFF800000) is true on stock, false on OXOS
 mm.contiguous.old_video_flag: MmAllocateContiguousMemoryEx with protect flag 0x800 returns memory on stock (its physical address reads 0x40000000 above its place), null on OXOS
@@ -39,29 +30,14 @@ mm.virtual.placement: after a region is released stock places the next regions a
 mm.virtual.protect: over pages of two protections NtProtectVirtualMemory returns as the old one that of the page that changes (2) on stock, the first page's (4) on OXOS; a size of 0 is INVALID_PARAMETER on stock, success on OXOS
 mm.virtual.protections_reported: PAGE_GUARD is reported by NtQueryVirtualMemory and MmQueryAddressProtect on stock (0x104, 0x102), not on OXOS (4, 2)
 mm.virtual.top_down: MEM_TOP_DOWN reservations of 64 KB, 64 KB and one page are at 0x7FFC0000, 0x7FFB0000 and 0x7FFD0000 on stock; 0x7FFD0000, 0x7FFC0000 and 0x7FFB0000 on OXOS
-ob.handle.duplicate: NtDuplicateObject that closes its source returns the source's handle value on stock, another value on OXOS
-ob.named.create: OBJ_OPENIF with a name an object of another type has is OBJECT_TYPE_MISMATCH on stock, OBJECT_NAME_COLLISION on OXOS; an empty name is OBJECT_NAME_INVALID on stock, accepted on OXOS; a name ending in a separator is accepted on stock, OBJECT_NAME_INVALID on OXOS
+ob.named.create: a name ending in a separator is accepted on stock, OBJECT_NAME_INVALID on OXOS
 ob.symbolic_link.query: NtQuerySymbolicLinkObject writes no zero after the target on stock, one on OXOS; into room for 3 characters stock writes them and sets Length 3 before BUFFER_TOO_SMALL, OXOS writes nothing; a second wait on a directory's handle times out on stock, succeeds on OXOS
 ob.timer.set_query_cancel: NtQueryTimer's remaining time of a timer that is not running is not zero on stock (negative when new or expired, positive after a cancel), zero on OXOS; NtSetTimerEx with ResumeTimer returns TIMER_RESUME_IGNORED on stock, success on OXOS
-ob.wait.multiple: a wait for all of one handle given twice is INVALID_PARAMETER_MIX on stock, success on OXOS; the calling thread's own handle value (-2) in the list is INVALID_HANDLE on stock, accepted on OXOS
 ob.wait.user_apc_modes: a queued user APC is delivered by an alertable wait in user mode only on stock; on OXOS already by an alertable NtWaitForSingleObject, whose wait is in kernel mode
-rtl.case.downcase_unicode_sweep: RtlDowncaseUnicodeChar changes 673 characters on stock (the last U+FF3A), 56 on OXOS (the last U+00DE)
-rtl.case.lower_char_sweep: RtlLowerChar changes 56 bytes on stock (A-Z, and 0xC0-0xDE but 0xD7), 26 on OXOS (A-Z)
-rtl.case.upcase_unicode_sweep: RtlUpcaseUnicodeChar changes 636 characters on stock (the last U+FF5A), 56 on OXOS (the last U+00FE)
-rtl.case.upper_char_sweep: RtlUpperChar changes 57 bytes on stock (a-z, and 0xE0-0xFF but 0xF7), 26 on OXOS (a-z)
-rtl.compare.strings: ignoring case RtlCompareString and RtlEqualString treat 0xE9 and 0xC9, 0xE0 and 0xC0, and 0xFF and `?` as equal on stock, as different on OXOS
-rtl.compare.unicode_strings: ignoring case the letter pairs of Latin-1, Latin Extended-A, Greek, Cyrillic and Armenian, and U+00FF with U+0178, are equal on stock, different on OXOS; a string against a longer one that starts with it compares as -2 on stock, -1 on OXOS
-rtl.conversions.to_multibyte: RtlUpcaseUnicodeToMultiByteN turns U+00FF into `?` on stock, into the byte 0xFF on OXOS
-rtl.format.floats: `%f`, `%e` and `%g` print nothing and take their 8 bytes of arguments on stock; OXOS prints the letter and reads the next argument from those bytes
-rtl.format.integers: `%lld` prints the low 32 bits and takes the high ones as the next argument on stock, prints all 64 on OXOS; `%Id` and `%Iu` print the number on stock, `Id` and `Iu` on OXOS; `%#x` of 0 prints `0` on stock, `0x0` on OXOS
-rtl.format.strings: `%hs` prints its 8-bit string on stock; OXOS reads the string as a wide one
-rtl.format.truncation: RtlSnprintf of 8 characters into room for 8 returns 8 on stock, -1 on OXOS
-rtl.format.unknown_conversions: `%hhd` prints the number on stock, `hd` on OXOS
-rtl.integer_to_char: RtlIntegerToChar with a negative length writes the digits without a zero after them on stock, is BUFFER_OVERFLOW on OXOS
-rtl.status_to_error.samples: RtlNtStatusToDosError(0xC0000135) is 126 on stock, 317 on OXOS
-rtl.status_to_error.sweep: outside the ranges both answer by rule 1 149 swept statuses have an error of their own on stock, 94 of them on OXOS; 0xC0000032 and 0xD0000032 give 1393 on stock, 1392 on OXOS
-rtl.string_append_and_copy: RtlUpperString turns 0xE9 into 0xC9 and 0xFF into `?` on stock, leaves both on OXOS
-rtl.string_conversions: into too little room stock sets Length 8 (to wide) or one less than fits (to 8-bit), OXOS 0; room for the text but not its terminator is BUFFER_OVERFLOW on stock, success on OXOS; the case conversions into too little room are BUFFER_OVERFLOW on stock, BUFFER_TOO_SMALL on OXOS
-rtl.unicode_integers: RtlUnicodeStringToInteger of an empty string gives 1 on stock, 0 on OXOS; RtlIntegerToUnicodeString into too little room sets Length 8 on stock, 0 on OXOS
+rtl.case.downcase_unicode_sweep: RtlDowncaseUnicodeChar changes 673 characters on stock (the last U+FF3A), 57 on OXOS (Latin-1's, and U+0178)
+rtl.case.upcase_unicode_sweep: RtlUpcaseUnicodeChar changes 636 characters on stock (the last U+FF5A), 57 on OXOS (Latin-1's, and U+00FF)
+rtl.compare.unicode_strings: ignoring case the letter pairs of Latin Extended-A, Greek, Cyrillic and Armenian are equal on stock, different on OXOS, whose case mapping has Latin-1's letters only
+rtl.format.integers: `%lld` prints the low 32 bits and takes the high ones as the next argument on stock, prints all 64 on OXOS
+rtl.status_to_error.raised_irql: above PASSIVE_LEVEL a status that only the full table knows and that was not asked lately (0xC0000062) is 1315 on stock, 317 on OXOS, which keeps that table on the disk and reads nothing at a raised IRQL; asked at PASSIVE_LEVEL first, both give 1315
+rtl.unicode_integers: RtlUnicodeStringToInteger of an empty string gives 1 on stock, 0 on OXOS
 xbox.kernel_version: XboxKrnlVersion is 1.0.4627.1 on stock; OXOS reports a build number of its own (9000 in a development build) and 0 after it
-xc.hmac.long_key: with a key longer than 64 bytes XcHMAC uses the key's first 64 bytes on stock, the key's SHA-1 on OXOS

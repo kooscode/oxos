@@ -14,6 +14,7 @@ uint8_t *Phys(uint32_t pa);
 
 // Fake CPU state.
 extern volatile uint32_t Cr0, Cr2, Cr3, Cr4;
+extern volatile uint32_t CacheFlushes; // the wbinvd and invd instructions the kernel has run
 bool InterruptsEnabled();
 
 // Interrupts: raise an IRQ line (delivered when unmasked in the fake PIC and interrupts are on).

@@ -43,13 +43,15 @@ XBAPI BOOLEAN NTAPI KeRemoveQueueDpc(PKDPC Dpc) {
     return wasInserted;
 }
 
-XBAPI BOOLEAN NTAPI KeIsExecutingDpc() {
-    return (BOOLEAN)Prcb.DpcRoutineActive;
+// The whole 32-bit answer, as the stock kernel gives it: 0 at thread level, DPC_ROUTINE_ACTIVE inside a DPC (a caller may test the low byte or all of
+// EAX; a one-byte answer left the other 24 bits as the caller had them).
+XBAPI ULONG NTAPI KeIsExecutingDpc() {
+    return Prcb.DpcRoutineActive;
 }
 
 // Runs at DISPATCH_LEVEL with interrupts enabled.
 void RetireDpcList() {
-    Prcb.DpcRoutineActive = TRUE;
+    Prcb.DpcRoutineActive = DPC_ROUTINE_ACTIVE;
     for (;;) {
         cli();
         if (IsListEmpty(&Prcb.DpcListHead)) {

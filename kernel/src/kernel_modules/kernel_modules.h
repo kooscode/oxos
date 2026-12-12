@@ -74,6 +74,9 @@ struct XK_KERNEL_MODULES {
     // disk_formatter.cpp: every partition deleted and the blank-disk marker written (storage::DeleteAllPartitions, storage/disk_format.h).
     NTSTATUS (*DeleteAllPartitions)(ULONGLONG DiskSectors, const ULONGLONG *Extra, ULONG ExtraCount, ULONG CountdownSeconds, const DISK_FORMAT_IO *Io,
                                     PUCHAR Scratch);
+    // status_errors.cpp, whenever RtlNtStatusToDosError meets a status its own table does not hold: the stock kernel's error for it, and the range of
+    // statuses [*First, *Last] that answer holds for (the status alone, or a whole gap of statuses the stock table does not know).
+    ULONG (*FindStatusError)(ULONG Status, ULONG *First, ULONG *Last);
 };
 
 // The image's entry point (kernel/modules/kernel_modules.cpp): the table.
@@ -84,12 +87,14 @@ namespace xk::kernel_modules {
 // The modules while they are mapped (from LoadKernelModules to UnloadKernelModules), else null: every caller has a way without them.
 extern const XK_KERNEL_MODULES *Modules;
 
-// Maps the image at XK_KERNEL_MODULES_BASE for this launch (or, while a title runs, for one disk format): while the kernel image's boot-only pages are
-// there from the kernel image, afterwards from the cache file. False (Modules null) when there is none, or it was linked against another kernel: the launch
-// goes on without the modules.
+// Maps the image at XK_KERNEL_MODULES_BASE for this launch (or, while a title runs, for one disk format or one status lookup): while the kernel image's
+// boot-only pages are there from the kernel image, afterwards from the cache file. False when there is none, or it was linked against another kernel:
+// the caller goes on without the modules. Any thread at PASSIVE_LEVEL may call it; threads that have it at the same time share the one mapping, and
+// Modules stays valid for each until its own UnloadKernelModules.
 bool LoadKernelModules();
 
-// Unmaps the image and frees its pages; before the title starts.
+// Ends one user's use, after a LoadKernelModules that returned true: the last user out unmaps the image and frees its pages. The launch's is before the
+// title starts.
 void UnloadKernelModules();
 
 // Cold boot, boot-only: writes the image from the kernel image to C:\OXOS\cache\oxos_kernel.cache (the folder made just before).

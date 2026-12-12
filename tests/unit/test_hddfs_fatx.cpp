@@ -114,6 +114,70 @@ TEST_F(HddfsFatx, NoRequestStaysCountedAsInProgress) {
     EXPECT_EQ(filesystems::HDDFSCallsInProgress, 0);
 }
 
+// NtFlushBuffersFile needs no write access (the stock kernel's answers to the conformance title's io.flush): on a handle opened for reading, a
+// folder's and the volume's it succeeds, and the status block is written.
+TEST_F(HddfsFatx, AFlushSucceedsOnAHandleOpenedForReadingAFolderAndTheVolume) {
+    MakeFile(E + "\\a.bin", MakePatternData(100, 1));
+    MakeFolder(E + "\\folder");
+    auto open = [&](const std::string &path, ULONG access, ULONG options) {
+        OBJECT_STRING name = {(USHORT)path.size(), (USHORT)path.size(), (PCHAR)path.data()};
+        OBJECT_ATTRIBUTES attributes = {nullptr, &name, OBJ_CASE_INSENSITIVE};
+        IO_STATUS_BLOCK opened;
+        HANDLE handle = nullptr;
+        EXPECT_EQ(NtOpenFile(&handle, access, &attributes, &opened, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, options), STATUS_SUCCESS) << path;
+        return handle;
+    };
+    IO_STATUS_BLOCK iosb = {};
+    iosb.Status = 0x5555;
+    HANDLE file = open(E + "\\a.bin", GENERIC_READ | SYNCHRONIZE, FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE);
+    EXPECT_EQ(NtFlushBuffersFile(file, &iosb), STATUS_SUCCESS);
+    EXPECT_EQ(iosb.Status, STATUS_SUCCESS);
+    NtClose(file);
+    HANDLE folder = open(E + "\\folder", GENERIC_READ | SYNCHRONIZE, FILE_SYNCHRONOUS_IO_NONALERT | FILE_DIRECTORY_FILE);
+    EXPECT_EQ(NtFlushBuffersFile(folder, &iosb), STATUS_SUCCESS);
+    NtClose(folder);
+    HANDLE volume = open(E, GENERIC_READ | SYNCHRONIZE, FILE_SYNCHRONOUS_IO_NONALERT);
+    EXPECT_EQ(NtFlushBuffersFile(volume, &iosb), STATUS_SUCCESS);
+    NtClose(volume);
+}
+
+// A file that is open is not overwritten or superseded through a second open, whatever sharing both allow: STATUS_SHARING_VIOLATION, and the file
+// keeps its data (the stock kernel's answers to the conformance title's io.create.sharing). Once the first handle is closed, it is.
+TEST_F(HddfsFatx, AnOpenFileIsNotOverwrittenThroughASecondOpen) {
+    const std::vector<UCHAR> data = MakePatternData(3000, 1);
+    MakeFile(E + "\\a.bin", data);
+    ULONG information = 0;
+    auto open = [&](ULONG disposition, HANDLE *handle) {
+        const std::string path = E + "\\a.bin";
+        OBJECT_STRING name = {(USHORT)path.size(), (USHORT)path.size(), (PCHAR)path.data()};
+        OBJECT_ATTRIBUTES attributes = {nullptr, &name, OBJ_CASE_INSENSITIVE};
+        IO_STATUS_BLOCK iosb = {};
+        NTSTATUS status = NtCreateFile(handle, GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE, &attributes, &iosb, nullptr, FILE_ATTRIBUTE_NORMAL,
+                                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, disposition,
+                                       FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT);
+        information = (ULONG)iosb.Information;
+        return status;
+    };
+    HANDLE holder = nullptr, second = nullptr;
+    ASSERT_EQ(open(FILE_OPEN, &holder), STATUS_SUCCESS);
+    for (ULONG disposition : {(ULONG)FILE_OVERWRITE, (ULONG)FILE_SUPERSEDE, (ULONG)FILE_OVERWRITE_IF}) {
+        EXPECT_EQ(open(disposition, &second), STATUS_SHARING_VIOLATION) << disposition;
+        std::vector<UCHAR> held;
+        EXPECT_EQ(ReadFile(holder, 0, (ULONG)data.size() + 1, &held), STATUS_SUCCESS);
+        EXPECT_EQ(held, data) << "the file is as it was, read through the handle that has it open";
+    }
+    EXPECT_EQ(open(FILE_OPEN, &second), STATUS_SUCCESS) << "a plain second open is still shared";
+    EXPECT_EQ(NtClose(second), STATUS_SUCCESS);
+    EXPECT_EQ(NtClose(holder), STATUS_SUCCESS);
+    ASSERT_EQ(open(FILE_OVERWRITE, &second), STATUS_SUCCESS) << "not open any more";
+    EXPECT_EQ(information, 3u) << "FILE_OVERWRITTEN";
+    EXPECT_EQ(NtClose(second), STATUS_SUCCESS);
+    ASSERT_EQ(open(FILE_SUPERSEDE, &second), STATUS_SUCCESS);
+    EXPECT_EQ(information, 3u) << "a supersede of an existing file reports 3 as well, as on the stock kernel";
+    EXPECT_EQ(NtClose(second), STATUS_SUCCESS);
+    ExpectFileHolds(E + "\\a.bin", {});
+}
+
 TEST_F(HddfsFatx, Delete) {
     MakeFile(E + "\\a.bin", MakePatternData(3 * Cluster, 1));
     PowerCutReport report = CutPower({.Deletes = {"\\a.bin"}}, [&] {

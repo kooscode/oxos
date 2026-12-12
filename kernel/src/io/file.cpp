@@ -768,8 +768,8 @@ XBAPI NTSTATUS NTAPI NtFlushBuffersFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoSt
     NTSTATUS status = BeginRequest(FileHandle, nullptr, &r);
     if (!NT_SUCCESS(status))
         return status;
-    if (!r.File->WriteAccess)
-        return AbortRequest(&r, STATUS_ACCESS_DENIED);
+    // No access is asked of the handle, as on the stock kernel (its answers to the conformance title): a flush through a handle opened for reading,
+    // a folder's or the volume's succeeds; a disc file's driver refuses it.
     return InformationIrp(&r, IoStatusBlock, nullptr, 0, 0, IRP_MJ_FLUSH_BUFFERS);
 }
 
