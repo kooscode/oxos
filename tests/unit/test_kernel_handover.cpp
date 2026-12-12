@@ -88,7 +88,8 @@ TEST(KernelHandover, ReadsAnImage) {
     EXPECT_EQ(GetStageSize(found), STAGE_KERNEL + 0x3000 + 0x1000);
 }
 
-TEST(KernelHandover, StagesTheKernelKeysSplashAndRecord) {
+// Stages the kernel, the keys, the splash and the record.
+TEST(KernelHandover, Stages) {
     std::vector<uint8_t> kernel = MakeKernel();
     std::vector<uint8_t> image = MakeImage(kernel);
     IMAGE found;
@@ -138,7 +139,8 @@ TEST(KernelHandover, StagesTheKernelKeysSplashAndRecord) {
     EXPECT_FALSE(CopiesWriteInto(stage.data(), 0x00800000, 0x12C000));
 }
 
-TEST(KernelHandover, RefusesWhatItCannotHandOver) {
+// Refuses what it cannot hand over.
+TEST(KernelHandover, Refuses) {
     std::vector<uint8_t> kernel = MakeKernel();
     IMAGE found;
 

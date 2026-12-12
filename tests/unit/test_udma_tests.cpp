@@ -15,7 +15,8 @@ MODE_RUN GoodRun(uint32_t Write, uint32_t Read) {
 
 } // namespace
 
-TEST(UdmaTests, RunFailsOnAnyMismatchOrRefusal) {
+// A run fails on any mismatch or refusal.
+TEST(UdmaTests, RunFails) {
     MODE_RESULTS results{};
     EXPECT_EQ(JudgeRun(6, MODE_RUN{false, false, false, false, 0, 0, 0}, results), MODE_STATUS::NOT_OFFERED);
     MODE_RUN run = GoodRun(860, 870);
@@ -30,7 +31,8 @@ TEST(UdmaTests, RunFailsOnAnyMismatchOrRefusal) {
     EXPECT_EQ(JudgeRun(5, GoodRun(860, 870), results), MODE_STATUS::PASSED) << "nothing below it tested: nothing to be slower than";
 }
 
-TEST(UdmaTests, RunSlowerThanALowerModeIsNotPassed) {
+// A run slower than a lower mode is not passed.
+TEST(UdmaTests, SlowerThanLowerMode) {
     // The debug kit (2026-12-10): UDMA 4 63 MB/s reads, UDMA 5 86 MB/s writes but 21 MB/s reads.
     MODE_RESULTS results{};
     results[2] = MODE_RESULT{MODE_STATUS::PASSED, 320, 315, 324};
@@ -44,7 +46,8 @@ TEST(UdmaTests, RunSlowerThanALowerModeIsNotPassed) {
     EXPECT_EQ(JudgeRun(5, GoodRun(867, 212), results), MODE_STATUS::SLOWER) << "a failed lower mode does not count, UDMA 2 still does";
 }
 
-TEST(UdmaTests, OnlyPassedModesAndTheStockModeAreChoosable) {
+// Only passed modes and the stock mode are choosable.
+TEST(UdmaTests, ChoosableModes) {
     MODE_RESULTS results{};
     EXPECT_TRUE(IsChoosable(2, results));
     for (uint32_t mode = 3; mode <= HIGHEST_MODE; mode++)
@@ -61,7 +64,8 @@ TEST(UdmaTests, OnlyPassedModesAndTheStockModeAreChoosable) {
     EXPECT_FALSE(IsChoosable(7, results));
 }
 
-TEST(UdmaTests, RecommendsTheFastestPassedMode) {
+// Recommends the fastest passed mode.
+TEST(UdmaTests, Recommends) {
     MODE_RESULTS results{};
     EXPECT_EQ(RecommendedMode(results), 2u) << "none passed: the stock mode";
     results[3] = MODE_RESULT{MODE_STATUS::PASSED, 393, 374, 415};
@@ -73,7 +77,8 @@ TEST(UdmaTests, RecommendsTheFastestPassedMode) {
     EXPECT_EQ(RecommendedMode(results), 5u);
 }
 
-TEST(UdmaTests, StatusNamesGoBothWays) {
+// Status names go both ways.
+TEST(UdmaTests, StatusNames) {
     for (MODE_STATUS status : {MODE_STATUS::NOT_TESTED, MODE_STATUS::PASSED, MODE_STATUS::SLOWER, MODE_STATUS::FAILED, MODE_STATUS::FROZE,
                                MODE_STATUS::NOT_OFFERED})
         EXPECT_EQ(StatusFromName(StatusName(status)), status);

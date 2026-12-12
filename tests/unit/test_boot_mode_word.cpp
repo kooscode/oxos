@@ -17,7 +17,8 @@ uint32_t Word(uint32_t avPack, uint32_t standard, uint32_t flags = 0) {
 
 } // namespace
 
-TEST(BootModeWord, EachPackGetsTheWordItsCableShows) {
+// Each pack gets the word its cable shows.
+TEST(BootModeWord, EachPack) {
     EXPECT_EQ(Word(COMPOSITE, NTSC), 0x04010101u);
     EXPECT_EQ(Word(COMPOSITE, JAPAN), 0x04010103u);
     EXPECT_EQ(Word(COMPOSITE, PAL), 0x44030307u);
@@ -29,7 +30,8 @@ TEST(BootModeWord, EachPackGetsTheWordItsCableShows) {
     EXPECT_EQ(Word(VGA, NTSC), 0x88070701u);
 }
 
-TEST(BootModeWord, AVgaPackGets640By480OnAPalConsoleToo) {
+// A VGA pack gets 640x480 on a PAL console too.
+TEST(BootModeWord, VGAOnPAL) {
     // A VGA monitor shows 640x480 at 60 Hz whatever the console's TV standard is. The stock kernel has no word for a VGA pack on a 50 Hz PAL console
     // and shows nothing; following it, OXOS's splash, File Manager and error screens had no picture there either.
     EXPECT_EQ(Word(VGA, PAL), 0x88070701u);

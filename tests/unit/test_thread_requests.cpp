@@ -42,7 +42,8 @@ void NTAPI SendAndEndSystemRoutine(PVOID routine, PVOID context) {
 }
 } // namespace
 
-TEST(ThreadRequests, AnEndingThreadWaitsForItsOutstandingRequest) {
+// An ending thread waits for its outstanding request.
+TEST(ThreadRequests, EndingThreadWaits) {
     ASSERT_EQ(IoCreateDevice(&HoldingDriver, 0, nullptr, FILE_DEVICE_DISK, FALSE, &HoldingDevice), STATUS_SUCCESS);
     HoldingDevice->Flags &= ~DO_DEVICE_INITIALIZING;
     HeldStatus.Status = (NTSTATUS)0x5555;

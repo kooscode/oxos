@@ -5,7 +5,8 @@
 #include <core/core.h>
 #include <memory/memory.h>
 
-TEST(Harness, RunsOnAKernelThreadAtPassiveLevel) {
+// A test runs on a kernel thread at passive level.
+TEST(Harness, KernelThread) {
     EXPECT_EQ(KeGetCurrentIrql(), PASSIVE_LEVEL);
     EXPECT_NE(KeGetCurrentThread(), nullptr);
     EXPECT_TRUE(host::InterruptsEnabled());
@@ -17,7 +18,8 @@ TEST(Harness, ClockAdvances) {
     EXPECT_EQ(KeTickCount - before, 10u);
 }
 
-TEST(Harness, DelayExecutionSleepsOnFakeTime) {
+// KeDelayExecutionThread sleeps on fake time.
+TEST(Harness, FakeTimeDelay) {
     uint64_t t0 = host::NowMs();
     LARGE_INTEGER d;
     d.QuadPart = -10000LL * 50; // 50 ms

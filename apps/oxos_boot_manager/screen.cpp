@@ -4,7 +4,7 @@
 // Copied from XODK Dash (github.com/kooscode/xodk, sdk/tools/xodk_dash/screen.cpp, MIT) so the OXOS Boot Manager looks and works as XODK Dash does: its
 // drawing helpers (gradients, rounded panels, glows, lamps, button glyphs, the grid and sparks, scanlines, the console card's services, the selection bar,
 // radio buttons, box buttons, the question and delete boxes, the tabs and the legend) as they are, with the Boot Manager's tabs. The logo is
-// oxos_boot_manager_logo.svg, drawn into PNG files at both screen sizes (Makefile: make logo). Everything is drawn with canvas.hpp.
+// assets/oxos_boot_manager_logo.svg, drawn into PNG files at both screen sizes (Makefile: make logo). Everything is drawn with canvas.hpp.
 
 #include "screen.hpp"
 #include "boot_manager_version.h"
@@ -29,12 +29,12 @@ namespace boot_manager::screen {
 
 namespace {
 
-// The logo drawn at 480p's and 720p's sizes (oxos_boot_manager_logo.svg, make logo), built into the XBE.
+// The logo drawn at 480p's and 720p's sizes (assets/oxos_boot_manager_logo.svg, make logo), built into the XBE.
 constexpr unsigned char LOGO_480[] = {
-#embed "oxos_boot_manager_logo_480.png"
+#embed "assets/oxos_boot_manager_logo_480.png"
 };
 constexpr unsigned char LOGO_720[] = {
-#embed "oxos_boot_manager_logo_720.png"
+#embed "assets/oxos_boot_manager_logo_720.png"
 };
 
 using canvas::Blend;

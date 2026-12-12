@@ -18,7 +18,8 @@ PoolHeader *Header(void *p) {
 }
 } // namespace
 
-TEST(Pool, SmallBlocksCarryTheReferenceHeader) {
+// Small blocks carry the reference header.
+TEST(Pool, BlockHeader) {
     for (ULONG size : {1u, 24u, 25u, 100u, 1000u, 0xFD8u}) {
         auto p = (uint8_t *)ExAllocatePoolWithTag(size, 'tseT');
         ASSERT_NE(p, nullptr) << size;
@@ -37,7 +38,8 @@ TEST(Pool, SmallBlocksCarryTheReferenceHeader) {
     }
 }
 
-TEST(Pool, LargeRequestsGetWholePages) {
+// Large requests get whole pages.
+TEST(Pool, LargeRequests) {
     ULONG large = memory::PoolLargePages;
     auto p = (uint8_t *)ExAllocatePool(0xFD9);
     ASSERT_NE(p, nullptr);
@@ -54,7 +56,8 @@ TEST(Pool, LargeRequestsGetWholePages) {
     EXPECT_EQ(memory::PoolLargePages, large);
 }
 
-TEST(Pool, SmallSizesGoThroughALookasideListOfTwo) {
+// Small sizes go through a lookaside list of two.
+TEST(Pool, LookasideList) {
     // 100 bytes = 4 units. Three allocations empty the 4-unit lookaside list (it holds two at most).
     void *a = ExAllocatePool(100), *b = ExAllocatePool(100), *c = ExAllocatePool(100);
     ExFreePool(a);
@@ -84,7 +87,8 @@ uint8_t *FreshPage(ULONG units, std::vector<void *> &keep) {
 }
 } // namespace
 
-TEST(Pool, BlocksSplitFromTheFrontAtAPageStartAndFromTheEndElsewhere) {
+// Blocks split from the front at a page start, and from the end elsewhere.
+TEST(Pool, BlockSplit) {
     std::vector<void *> keep;
     uint8_t *page = FreshPage(32, keep);
     ASSERT_EQ(keep.back(), page + 8);
@@ -116,7 +120,8 @@ TEST(Pool, BlocksSplitFromTheFrontAtAPageStartAndFromTheEndElsewhere) {
         ExFreePool(p);
 }
 
-TEST(Pool, FreedNeighboursMergeAndAnEmptyPageGoesBack) {
+// Freed neighbours merge, and an empty page goes back.
+TEST(Pool, NeighboursMerge) {
     std::vector<void *> keep;
     uint8_t *page = FreshPage(32, keep);
     void *a = keep.back();
@@ -143,7 +148,8 @@ TEST(Pool, FreedNeighboursMergeAndAnEmptyPageGoesBack) {
         ExFreePool(p);
 }
 
-TEST(Pool, FreeingEverythingGivesThePagesBack) {
+// Freeing everything gives the pages back.
+TEST(Pool, PagesComeBack) {
     ULONG available = memory::AvailablePages;
     std::vector<void *> blocks;
     for (int i = 0; i < 200; i++)
@@ -157,7 +163,8 @@ TEST(Pool, FreeingEverythingGivesThePagesBack) {
     EXPECT_EQ(CheckPfnDatabase(), "");
 }
 
-TEST(Pool, DoubleFreeIsABugCheck) {
+// A double free is a bug check.
+TEST(Pool, DoubleFree) {
     auto p = ExAllocatePool(64);
     ExFreePool(p);
     EXPECT_BUGCHECK(0xC2, ExFreePool(p));
@@ -171,7 +178,8 @@ TEST(Pool, DoubleFreeIsABugCheck) {
         EXPECT_BUGCHECK(0xC2, ExFreePool(q)); // from the free lists as well
 }
 
-TEST(Pool, RandomTrafficNeverHandsOutOverlappingBlocks) {
+// Random traffic never hands out overlapping blocks.
+TEST(Pool, RandomTraffic) {
     std::mt19937 rng(1234);
     std::map<uint8_t *, ULONG> live;
     for (int step = 0; step < 20000; step++) {
@@ -223,7 +231,8 @@ BOOLEAN NTAPI RaceIsr(PKINTERRUPT, PVOID) {
 }
 } // namespace
 
-TEST(Pool, AnAllocationInsideThePageHandOverGetsItsOwnMemory) {
+// An allocation inside the page hand-over gets its own memory.
+TEST(Pool, DuringPageHandOver) {
     KIRQL irql;
     ULONG vector = HalGetInterruptVector(5, &irql);
     KeInitializeDpc(&RaceDpc, RaceDpcRoutine, nullptr);

@@ -28,7 +28,8 @@ uint32_t &Pte(ULONG va) {
 
 // --- Physical pages
 
-TEST_F(Mm, AllocatePageTakesAFreePageZeroesItAndRecordsItsUse) {
+// AllocatePage takes a free page, zeroes it and records its use.
+TEST_F(Mm, AllocatePage) {
     ULONG before = memory::AllocatedPagesByUsage[MmSystemMemoryUsage];
     ULONG pfn = memory::AllocatePage(MmSystemMemoryUsage, nullptr, false);
     ASSERT_NE(pfn, 0u);
@@ -57,7 +58,8 @@ TEST_F(Mm, AllocatePageTakesAFreePageZeroesItAndRecordsItsUse) {
     EXPECT_EQ(memory::AllocatedPagesByUsage[MmSystemMemoryUsage], before);
 }
 
-TEST_F(Mm, ConsecutivePagesTakeTheColoursInTurn) {
+// Consecutive pages take the colours in turn.
+TEST_F(Mm, PageColours) {
     std::vector<ULONG> pfns;
     for (int i = 0; i < 64; i++)
         pfns.push_back(memory::AllocatePage(MmSystemMemoryUsage, nullptr, false));
@@ -69,7 +71,8 @@ TEST_F(Mm, ConsecutivePagesTakeTheColoursInTurn) {
         memory::FreePage(p);
 }
 
-TEST_F(Mm, ExhaustionReturnsZeroAndEverythingComesBack) {
+// Exhaustion returns zero and everything comes back.
+TEST_F(Mm, Exhaustion) {
     std::vector<ULONG> pfns;
     while (ULONG p = memory::AllocatePage(MmSystemMemoryUsage, nullptr, false))
         pfns.push_back(p);
@@ -82,7 +85,8 @@ TEST_F(Mm, ExhaustionReturnsZeroAndEverythingComesBack) {
     EXPECT_EQ(memory::AvailablePages, available0);
 }
 
-TEST_F(Mm, CorruptFreeCountIsABugCheckNotAHang) {
+// A corrupt free count is a bug check, not a hang.
+TEST_F(Mm, CorruptFreeCount) {
     // The count says pages are free but every list is empty: the allocator must stop with PFN_LIST_CORRUPT.
     MMPFNREGION saved = memory::RetailPfnRegion;
     ULONG savedAvailable = memory::AvailablePages;
@@ -95,7 +99,8 @@ TEST_F(Mm, CorruptFreeCountIsABugCheckNotAHang) {
 
 // --- Contiguous memory
 
-TEST_F(Mm, ContiguousMemoryIsMappedAtThePhysicalMapAndFreedPageByPage) {
+// Contiguous memory is mapped at the physical map and freed page by page.
+TEST_F(Mm, ContiguousMemory) {
     auto p = (uint8_t *)MmAllocateContiguousMemory(5 * 4096 + 1);
     ASSERT_NE(p, nullptr);
     ULONG va = (ULONG)p;
@@ -116,7 +121,8 @@ TEST_F(Mm, ContiguousMemoryIsMappedAtThePhysicalMapAndFreedPageByPage) {
     EXPECT_EQ(memory::AvailablePages, available0);
 }
 
-TEST_F(Mm, ContiguousMemoryHonoursTheRangeAndAlignment) {
+// Contiguous memory honours the range and alignment.
+TEST_F(Mm, ContiguousRangeAndAlignment) {
     auto p = MmAllocateContiguousMemoryEx(3 * 4096, 0x100000, 0x1FFFFF, 0x10000, PAGE_READWRITE);
     ASSERT_NE(p, nullptr);
     ULONG pa = MmGetPhysicalAddress(p);
@@ -129,7 +135,7 @@ TEST_F(Mm, ContiguousMemoryHonoursTheRangeAndAlignment) {
 
 // Where the stock kernel puts an aligned run (spec/stock/09 §4; observed with the conformance title's mm.contiguous.range_and_alignment): the place below
 // which it looks is rounded down to the alignment, and the run's length rounded up to it is taken off.
-TEST_F(Mm, AnAlignedContiguousRunLiesWhereTheStockKernelPutsIt) {
+TEST_F(Mm, ContiguousAlignedPlace) {
     auto physical = [](ULONG pages, ULONG highest, ULONG alignment) {
         auto p = MmAllocateContiguousMemoryEx(pages * 4096, 0, highest, alignment, PAGE_READWRITE);
         ULONG pa = p ? MmGetPhysicalAddress(p) : 0xFFFFFFFF;
@@ -150,7 +156,8 @@ TEST_F(Mm, AnAlignedContiguousRunLiesWhereTheStockKernelPutsIt) {
     MmFreeContiguousMemory(inTheWay);
 }
 
-TEST_F(Mm, ContiguousMemoryWithTheLowestAboveTheHighestClampsTheLowest) {
+// Contiguous memory with the lowest above the highest clamps the lowest.
+TEST_F(Mm, ContiguousLowAboveHigh) {
     // As the reference (0x8001dc6c): the lowest page is clamped to the highest, so only the highest page qualifies, below the requested lowest address.
     auto p = MmAllocateContiguousMemoryEx(4096, 0x2000000, 0x1FFFFF, 0, PAGE_READWRITE);
     ASSERT_NE(p, nullptr);
@@ -176,7 +183,8 @@ TEST_F(Mm, ContiguousMemoryTypes) {
     MmFreeContiguousMemory(ro);
 }
 
-TEST_F(Mm, TheOldVideoFlagStillGetsContiguousMemory) {
+// The old video flag still gets contiguous memory.
+TEST_F(Mm, ContiguousOldVideoFlag) {
     // Protect flag 0x800 (the public headers' PAGE_OLD_VIDEO): the stock kernel returns memory for it, read/write (the conformance title's
     // mm.contiguous.old_video_flag). OXOS returned nothing, which leaves a title that passes the flag without the memory its graphics need.
     constexpr ULONG OLD_VIDEO = 0x800;
@@ -188,7 +196,8 @@ TEST_F(Mm, TheOldVideoFlagStillGetsContiguousMemory) {
     MmFreeContiguousMemory(memory);
 }
 
-TEST_F(Mm, ContiguousRequestsMoveUnlockedPagesAndKeepTheirContents) {
+// Contiguous requests move unlocked pages and keep their contents.
+TEST_F(Mm, ContiguousMovesPages) {
     // Fill the top of memory with system-memory pages (busy, unlocked, movable), each with its own pattern.
     std::vector<uint32_t *> pages;
     for (int i = 0; i < 2000; i++) {
@@ -219,7 +228,8 @@ TEST_F(Mm, ContiguousRequestsMoveUnlockedPagesAndKeepTheirContents) {
     (void)relocations;
 }
 
-TEST_F(Mm, AMovedPageOfAnotherMemoryTypeLeavesTheCaches) {
+// A moved page of another memory type leaves the caches.
+TEST_F(Mm, MovedPageLeavesCaches) {
     // A contiguous request moves a busy page by copying it through the cached map of physical memory. A page its owner maps write-combined or uncached
     // must not stay in the caches after that, so the request flushes them even when its own block is plainly cached; moving a plain page needs no flush.
     for (ULONG type : {(ULONG)PAGE_WRITECOMBINE, (ULONG)PAGE_NOCACHE, 0ul}) {
@@ -244,7 +254,8 @@ TEST_F(Mm, AMovedPageOfAnotherMemoryTypeLeavesTheCaches) {
     }
 }
 
-TEST_F(Mm, LockedPagesAreNotMoved) {
+// Locked pages are not moved.
+TEST_F(Mm, LockedPagesStay) {
     // Allocate every free page as single system pages, lock one in the middle, then ask for a contiguous run of half of memory: the locked page must stay where
     // it is.
     std::vector<uint8_t *> pages;
@@ -274,7 +285,8 @@ TEST_F(Mm, LockedPagesAreNotMoved) {
 
 // --- System memory, system PTEs, kernel stacks, I/O space
 
-TEST_F(Mm, SystemMemoryIsMappedInTheSystemPteRange) {
+// System memory is mapped in the system PTE range.
+TEST_F(Mm, SystemMemory) {
     auto p = (uint8_t *)MmAllocateSystemMemory(3 * 4096, PAGE_READWRITE);
     ASSERT_NE(p, nullptr);
     ULONG va = (ULONG)p;
@@ -295,7 +307,7 @@ TEST_F(Mm, SystemMemoryIsMappedInTheSystemPteRange) {
 
 // A size of 0 frees the whole allocation, up to its end mark. It must never reach the system PTE list as a run of no pages: that overwrote the first page's
 // live PTE with a list link, and every later reservation above it failed.
-TEST_F(Mm, SystemMemoryFreedWithSizeZeroIsFreedWhole) {
+TEST_F(Mm, SystemMemoryFreeWhole) {
     auto p = (uint8_t *)MmAllocateSystemMemory(3 * 4096, PAGE_READWRITE);
     auto above = (uint8_t *)MmAllocateSystemMemory(4096, PAGE_READWRITE); // a live neighbour above
     ASSERT_NE(p, nullptr);
@@ -326,7 +338,8 @@ TEST_F(Mm, SystemMemoryFreedWithSizeZeroIsFreedWhole) {
     MmFreeSystemMemory(one, 4096);
 }
 
-TEST_F(Mm, FreedSystemPtesAreReusedAndDoubleFreesRefused) {
+// Freed system PTEs are reused, and double frees refused.
+TEST_F(Mm, SystemPteReuse) {
     auto a = MmAllocateSystemMemory(4096, PAGE_READWRITE);
     MmFreeSystemMemory(a, 4096);
     auto b = MmAllocateSystemMemory(4096, PAGE_READWRITE);
@@ -339,7 +352,8 @@ TEST_F(Mm, FreedSystemPtesAreReusedAndDoubleFreesRefused) {
     memory::FreePage(pfn); // the page itself (its PTE was released by hand)
 }
 
-TEST_F(Mm, SystemPteRangeGrowsPastOnePageTable) {
+// The system PTE range grows past one page table.
+TEST_F(Mm, SystemPteGrowth) {
     // 1100 pages need a second page table in the system PTE range.
     auto p = (uint8_t *)MmAllocateSystemMemory(1100 * 4096, PAGE_READWRITE);
     ASSERT_NE(p, nullptr);
@@ -353,7 +367,8 @@ TEST_F(Mm, SystemPteRangeGrowsPastOnePageTable) {
     available0 = memory::AvailablePages;
 }
 
-TEST_F(Mm, KernelStacksHaveAGuardPageBelow) {
+// Kernel stacks have a guard page below.
+TEST_F(Mm, KernelStackGuard) {
     auto top = (uint8_t *)MmCreateKernelStack(3 * 4096, FALSE);
     ASSERT_NE(top, nullptr);
     EXPECT_EQ((ULONG)top & 0xFFF, 0u);
@@ -366,7 +381,8 @@ TEST_F(Mm, KernelStacksHaveAGuardPageBelow) {
     EXPECT_EQ(memory::AvailablePages, available0);
 }
 
-TEST_F(Mm, IoSpaceUsesTheIdentityWindowsOrSystemPtes) {
+// I/O space uses the identity windows or system PTEs.
+TEST_F(Mm, IoSpace) {
     EXPECT_EQ(MmMapIoSpace(0xFD000000, 0x1000, PAGE_READWRITE | PAGE_NOCACHE), (PVOID)0xFD000000);
     EXPECT_EQ(MmMapIoSpace(0xF0001000, 0x1000, PAGE_READWRITE | PAGE_WRITECOMBINE), (PVOID)0xF0001000);
     // Anything else gets system PTEs that map the physical address (offset kept).
@@ -383,7 +399,8 @@ TEST_F(Mm, IoSpaceUsesTheIdentityWindowsOrSystemPtes) {
     EXPECT_EQ(MmMapIoSpace(0x1000, 0x1000, PAGE_EXECUTE), nullptr);
 }
 
-TEST_F(Mm, SetAddressProtectChangesEveryPage) {
+// MmSetAddressProtect changes every page.
+TEST_F(Mm, SetAddressProtect) {
     auto p = (uint8_t *)MmAllocateSystemMemory(2 * 4096, PAGE_READWRITE);
     MmSetAddressProtect(p, 2 * 4096, PAGE_READONLY);
     EXPECT_EQ(MmQueryAddressProtect(p), PAGE_READONLY);
@@ -400,7 +417,8 @@ TEST_F(Mm, SetAddressProtectChangesEveryPage) {
     MmFreeSystemMemory(p, 2 * 4096);
 }
 
-TEST_F(Mm, BufferLockingCountsPerPageAndSkipsUnmappedRanges) {
+// Buffer locking counts per page and skips unmapped ranges.
+TEST_F(Mm, BufferLocking) {
     auto p = (uint8_t *)MmAllocateSystemMemory(3 * 4096, PAGE_READWRITE);
     ULONG pfn0 = Pte((ULONG)p) >> 12, pfn2 = Pte((ULONG)p + 8192) >> 12;
     MmLockUnlockBufferPages(p + 100, 2 * 4096, FALSE); // touches pages 0..2
@@ -420,7 +438,8 @@ TEST_F(Mm, BufferLockingCountsPerPageAndSkipsUnmappedRanges) {
     MmFreeSystemMemory(p, 3 * 4096);
 }
 
-TEST_F(Mm, AddressValidityAndPhysicalAddresses) {
+// Which addresses are valid, and their physical addresses.
+TEST_F(Mm, AddressValidity) {
     EXPECT_TRUE(MmIsAddressValid((PVOID)0x80010000)) << "kernel image in the physical map";
     EXPECT_EQ(MmGetPhysicalAddress((PVOID)0x80012345), 0x12345u);
     EXPECT_TRUE(MmIsAddressValid((PVOID)0xFD000000)) << "GPU registers: a large page";
@@ -451,7 +470,7 @@ NTSTATUS Free(ULONG base, ULONG size, ULONG type) {
 
 // As a stock kernel answered (tests/conformance_title, mm.virtual.decommit_zero_size): a size of 0 is no "whole region" for MEM_DECOMMIT, only the pages
 // that [base, base + 0) touches: none from a page's start, that one page from inside it.
-TEST_F(Vm, DecommitWithSizeZeroTakesOnlyThePageItsAddressIsInside) {
+TEST_F(Vm, DecommitSizeZero) {
     ULONG base = 0x00480000;
     ASSERT_EQ(Allocate(&base, 0x4000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE), STATUS_SUCCESS);
     auto state = [](ULONG address) {
@@ -478,7 +497,8 @@ TEST_F(Vm, DecommitWithSizeZeroTakesOnlyThePageItsAddressIsInside) {
     EXPECT_EQ(Free(base, 0, MEM_RELEASE), STATUS_SUCCESS);
 }
 
-TEST_F(Vm, ReserveCommitUseDecommitRelease) {
+// Reserve, commit, use, decommit, release.
+TEST_F(Vm, ReserveToRelease) {
     ULONG base = 0x00400000;
     ASSERT_EQ(Allocate(&base, 0x20000, MEM_RESERVE, PAGE_READWRITE), STATUS_SUCCESS);
     EXPECT_EQ(base, 0x00400000u);
@@ -560,7 +580,7 @@ TEST_F(Vm, ProtectAndPartialRelease) {
 
 // A guard page (spec/stock/30 §11.3, spec/stock/27 §4; the stock kernel's answers: the conformance title's mm.virtual.protections_reported): committed
 // and not present, reported with PAGE_GUARD, until the first touch's page fault takes the guard off and makes it an ordinary page.
-TEST_F(Vm, AGuardPageIsReportedAsOneUntilItsFirstTouch) {
+TEST_F(Vm, GuardPage) {
     ULONG available0 = memory::AvailablePages;
     ULONG base = 0x00A00000;
     ASSERT_EQ(Allocate(&base, 0x2000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE | PAGE_GUARD), STATUS_SUCCESS);
@@ -598,7 +618,8 @@ TEST_F(Vm, AGuardPageIsReportedAsOneUntilItsFirstTouch) {
     EXPECT_EQ(memory::AvailablePages, available0);
 }
 
-TEST_F(Vm, AnywhereAllocationsAreGranularityAligned) {
+// Allocations at no given address are granularity-aligned.
+TEST_F(Vm, GranularityAligned) {
     ULONG a = 0, b = 0;
     ASSERT_EQ(Allocate(&a, 0x1000, MEM_RESERVE, PAGE_READWRITE), STATUS_SUCCESS);
     ASSERT_EQ(Allocate(&b, 0x1000, MEM_RESERVE, PAGE_READWRITE), STATUS_SUCCESS);
@@ -615,7 +636,7 @@ TEST_F(Vm, AnywhereAllocationsAreGranularityAligned) {
 
 // Where the stock kernel puts top-down reservations (observed with the conformance title's mm.virtual.top_down): one of a multiple of 64 KB leaves
 // the highest 64 KB free, which a later smaller one gets.
-TEST_F(Vm, TopDownReservationsLieWhereTheStockKernelPutsThem) {
+TEST_F(Vm, TopDownPlace) {
     ULONG first = 0, second = 0, page = 0, third = 0;
     ASSERT_EQ(Allocate(&first, 0x10000, MEM_RESERVE | MEM_TOP_DOWN, PAGE_READWRITE), STATUS_SUCCESS);
     ASSERT_EQ(Allocate(&second, 0x10000, MEM_RESERVE | MEM_TOP_DOWN, PAGE_READWRITE), STATUS_SUCCESS);
@@ -630,7 +651,7 @@ TEST_F(Vm, TopDownReservationsLieWhereTheStockKernelPutsThem) {
 }
 
 // The zero-bits limit is for a reservation the kernel places; one at an address the caller names is taken with any zero bits, as on the stock kernel.
-TEST_F(Vm, ZeroBitsDoNotRefuseAReservationAtAGivenAddress) {
+TEST_F(Vm, ZeroBitsAtAddress) {
     PVOID base = (PVOID)0x00900000;
     SIZE_T size = 0x10000;
     ASSERT_EQ(NtAllocateVirtualMemory(&base, 1, &size, MEM_RESERVE, PAGE_READWRITE), STATUS_SUCCESS);
@@ -641,7 +662,8 @@ TEST_F(Vm, ZeroBitsDoNotRefuseAReservationAtAGivenAddress) {
     EXPECT_EQ(NtAllocateVirtualMemory(&base, 1, &size, MEM_RESERVE, PAGE_READWRITE), (NTSTATUS)0xC000000D) << "a limit above the title's range";
 }
 
-TEST_F(Vm, StatisticsFollowTheAllocations) {
+// Statistics follow the allocations.
+TEST_F(Vm, Statistics) {
     MM_STATISTICS st = {sizeof(st)};
     ASSERT_EQ(MmQueryStatistics(&st), STATUS_SUCCESS);
     ULONG committed = st.VirtualMemoryBytesCommitted, reserved = st.VirtualMemoryBytesReserved;

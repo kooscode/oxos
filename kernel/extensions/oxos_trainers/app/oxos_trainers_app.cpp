@@ -4,13 +4,13 @@
 // the game with the settings as they are. Changed switches are written to the game's section of C:\OXOS\extensions\oxos_trainers.ini first; then the page is
 // put back and the game started through it, a launch oxos_trainers.xos lets through, and the trainer runs as the section says.
 //
-// The logo is oxos_trainers_logo.svg, drawn by the kernel's vector renderer (shared/graphics/vector_renderer.cpp); everything else is drawn with SDL's
+// The logo is assets/oxos_trainers_logo.svg, drawn by the kernel's vector renderer (shared/graphics/vector_renderer.cpp); everything else is drawn with SDL's
 // renderer every frame, text in SDL's debug font.
 #include <oxos_kernel.h>
 #include <xodk/title/title.hpp>
 
 #include "../trainer_file.h"
-#include "oxos_trainers_logo.h" // generated from oxos_trainers_logo.svg (Makefile)
+#include "oxos_trainers_logo.h" // generated from assets/oxos_trainers_logo.svg (Makefile)
 #include "sdl_screen.h"
 #include <graphics/vector_renderer.h>
 
@@ -1312,7 +1312,7 @@ SDL_Texture *MakeTexture(const PICTURE &picture, SDL_BlendMode blend) {
     return texture;
 }
 
-// --- The logo: oxos_trainers_logo.svg's two pictures (the X in metal, then green), the top LOGO_HEIGHT rows of the 640x480 scene
+// --- The logo: assets/oxos_trainers_logo.svg's two pictures (the X in metal, then green), the top LOGO_HEIGHT rows of the 640x480 scene
 
 constexpr int LOGO_HEIGHT = 104;
 

@@ -27,7 +27,7 @@ const char *const ALL = "alpha.txt beta a.b.c gamma.dat sub x delta.t";
 
 // A '*' that is neither the template's last byte nor followed by a dot: the stock kernel refuses the template; OXOS lets it take any run of bytes
 // (spec/stock/04b §2), so a title or a tool that asks for *abc* gets the names with abc in them.
-TEST(NamePattern, AStarAnywhereTakesAnyRunOfBytes) {
+TEST(NamePattern, Star) {
     EXPECT_EQ(List("a*c"), "a.b.c");
     EXPECT_EQ(List("*a*"), "alpha.txt beta a.b.c gamma.dat delta.t");
     EXPECT_EQ(List("*x"), "x");
@@ -40,7 +40,8 @@ TEST(NamePattern, AStarAnywhereTakesAnyRunOfBytes) {
     EXPECT_EQ(List("*ta"), "beta") << "the name must end there";
 }
 
-TEST(NamePattern, ListsWhatAStockKernelListed) {
+// Lists what a stock kernel listed.
+TEST(NamePattern, StockListing) {
     EXPECT_EQ(List("*"), ALL);
     EXPECT_EQ(List("*.*"), ALL) << "names without a dot too";
     EXPECT_EQ(List("*.*.*"), ALL);
@@ -61,7 +62,8 @@ TEST(NamePattern, ListsWhatAStockKernelListed) {
     EXPECT_EQ(List("s>b"), "");
 }
 
-TEST(NamePattern, AStarAndDotStopAtTheFirstDotAndAQuestionMarkCrossesDots) {
+// A star and a dot stop at the first dot, and a question mark crosses dots.
+TEST(NamePattern, DotsAndQuestionMarks) {
     auto matches = [](std::string pattern, const std::string &name) {
         filesystems::PrepareNamePattern(pattern.data(), (ULONG)pattern.size());
         return filesystems::MatchNamePattern(pattern.data(), (ULONG)pattern.size(), name.data(), (ULONG)name.size());

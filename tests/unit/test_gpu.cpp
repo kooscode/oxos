@@ -19,7 +19,8 @@ std::map<unsigned, unsigned> DefaultImage() {
 }
 } // namespace
 
-TEST(Gpu, DefaultContextFitsTheImageAndIsDwordAligned) {
+// The default context fits the image and is DWORD-aligned.
+TEST(Gpu, DefaultContextFits) {
     auto image = DefaultImage();
     ASSERT_FALSE(image.empty());
     for (auto [offset, value] : image) {
@@ -29,7 +30,8 @@ TEST(Gpu, DefaultContextFitsTheImageAndIsDwordAligned) {
     }
 }
 
-TEST(Gpu, DefaultContextHas136ContiguousBlocks) {
+// The default context has 136 contiguous blocks.
+TEST(Gpu, DefaultContextBlocks) {
     // The stock graphics library writes the 136 blocks 16 bytes apart (nxdk's pbkit writes every other one).
     auto image = DefaultImage();
     for (unsigned i = 0; i < 136; i++) {

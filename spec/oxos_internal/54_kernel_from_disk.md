@@ -216,7 +216,7 @@ apps` builds it and the release zip ships it in `OXOS\apps\` (from 0.6.7).
 ### 12.1 What it shows
 | Part | Contents |
 |---|---|
-| logo | OXOS over "BOOT MANAGER" (`oxos_boot_manager_logo.svg`, drawn into two PNG files with XODK's `svg_to_png`, as XODK Dash's logo) |
+| logo | OXOS over "BOOT MANAGER" (`assets/oxos_boot_manager_logo.svg`, drawn into two PNG files with XODK's `svg_to_png`, as XODK Dash's logo) |
 | card, KERNEL INFO | FLASHED KERNEL (its version from the boot record's `[flash]`; lamp green only when the active kernel came from flash), ACTIVE KERNEL (export 445; `SOURCE: DISK`, `FLASH` or `NETBOOT`, `(ONCE)` after a Boot once), POWER UP KERNEL (the version of the default kernel and its source; amber when it is not the active one), LAST POWER UP (red, when the image could not be used, with the reason) |
 | card, CONSOLE INFO | MEMORY (`MmQueryStatistics`), TEMP (CPU and board, every 3 s), ENCODER (the SMBus address that answers, as the kernel finds it: 0x8A Conexant, 0xD4 Focus, 0xE0 Xcalibur), AV (the SMC's AV pack, register 4), VIDEO (the TV standard), REGION; the drives C, E, F, G that are there, with their free space. No serial number or MAC address (user: they end up in screenshots) |
 | BOOT | the tab it opens on: under CONSOLE FLASH, HDD KERNELS (`C:\OXOS\bios\`) and HDD KERNELS (SERIAL) (`C:\OXOS\bios\serial_debug_bios\`; any other folder there gets its own heading), each with its count: the flashed kernel and every image with a version record (images built before Kernel From Disk are left out); badges DEFAULT and ACTIVE. A sets the default (`[kernel_from_disk]`), X boots it once, Y deletes an image (not the default) |

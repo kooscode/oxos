@@ -117,7 +117,7 @@ void RunStress(unsigned loads, const char *what) {
 // A thread suspended while it is inside a virtual-memory call must not keep the address-space lock: the suspension waits until the call is over (the lock is
 // held inside a critical region, which holds a suspension off). Without that the suspender's own virtual-memory call below never returns: a deadlock, which the
 // harness reports.
-TEST(Stress, AThreadSuspendedInAVirtualMemoryCallHoldsNoLock) {
+TEST(Stress, SuspendInVmCall) {
     Stop = false;
     std::atomic<unsigned long> calls{0};
     PKTHREAD worker = Spawn([&] {
@@ -146,22 +146,27 @@ TEST(Stress, AThreadSuspendedInAVirtualMemoryCallHoldsNoLock) {
     EXPECT_GT(calls.load(), 0u);
 }
 
-TEST(Stress, PoolUnderAsyncInterrupts) {
+// The pool under asynchronous interrupts.
+TEST(Stress, Pool) {
     RunStress(1, "pool");
 }
 
-TEST(Stress, SystemMemoryUnderAsyncInterrupts) {
+// System memory under asynchronous interrupts.
+TEST(Stress, SystemMemory) {
     RunStress(2, "system memory");
 }
 
-TEST(Stress, ContiguousMemoryUnderAsyncInterrupts) {
+// Contiguous memory under asynchronous interrupts.
+TEST(Stress, ContiguousMemory) {
     RunStress(4, "contiguous memory");
 }
 
-TEST(Stress, ThreadsUnderAsyncInterrupts) {
+// Threads under asynchronous interrupts.
+TEST(Stress, Threads) {
     RunStress(8, "threads");
 }
 
-TEST(Stress, EverythingUnderAsyncInterrupts) {
+// Everything at once under asynchronous interrupts.
+TEST(Stress, Everything) {
     RunStress(15, "everything");
 }

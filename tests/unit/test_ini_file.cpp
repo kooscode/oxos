@@ -44,7 +44,8 @@ TEST(IniFile, SectionsKeysAndComments) {
     EXPECT_EQ(Lines("; comment\r\n# also\r\n\r\n  [one]  ; note\r\nkey = value  \r\n\tother=x ; kept\r\n"), (V{"S:one", "K:key=value", "K:other=x ; kept"}));
 }
 
-TEST(IniFile, ValuesMayBeEmptyOrHoldEquals) {
+// Values may be empty or hold equals signs.
+TEST(IniFile, EmptyAndEqualsValues) {
     EXPECT_EQ(Lines("a =\nb = c=d\n"), (V{"K:a=", "K:b=c=d"}));
 }
 
@@ -56,7 +57,8 @@ TEST(IniFile, LastLineWithoutNewline) {
     EXPECT_EQ(Lines("[a]\nk = v"), (V{"S:a", "K:k=v"}));
 }
 
-TEST(IniFile, KeysMatchInAnyCase) {
+// Keys match in any case.
+TEST(IniFile, KeysAnyCase) {
     const std::string text = "SoUrCe = x";
     INI_READER reader = {text.data(), text.data() + text.size()};
     INI_LINE line;
@@ -77,7 +79,8 @@ std::string Replace(const std::string &text, const char *name, const char *body,
 
 } // namespace
 
-TEST(IniFile, ReplaceSectionKeepsTheOthers) {
+// Replacing a section keeps the others.
+TEST(IniFile, ReplaceSection) {
     const std::string text = "; head\n[flash]\nversion = 0.6.6\n\n[booted]\n; why\nversion = 0.6.6\nfrom = flash\n";
     EXPECT_EQ(Replace(text, "booted", "version = 0.6.7+kfd\nfrom = disk\n"),
               "; head\n[flash]\nversion = 0.6.6\n\n[booted]\nversion = 0.6.7+kfd\nfrom = disk\n");
@@ -85,16 +88,19 @@ TEST(IniFile, ReplaceSectionKeepsTheOthers) {
         << "the blank line before the next section is kept";
 }
 
-TEST(IniFile, ReplaceSectionAddsAMissingOne) {
+// Replacing a section the file does not have adds it.
+TEST(IniFile, ReplaceMissingSection) {
     EXPECT_EQ(Replace("", "flash", "version = 1\n"), "[flash]\nversion = 1\n");
     EXPECT_EQ(Replace("[a]\nk = v", "flash", "version = 1\n"), "[a]\nk = v\n\n[flash]\nversion = 1\n");
 }
 
-TEST(IniFile, ReplaceSectionKeepsCrLfAndMatchesAnyCase) {
+// Replacing a section keeps CR LF line ends and matches its name in any case.
+TEST(IniFile, ReplaceSectionCRLF) {
     EXPECT_EQ(Replace("[Flash] ; old\r\nversion = 1\r\n[b]\r\nx = 2\r\n", "flash", "version = 2\n"), "[flash]\r\nversion = 2\r\n[b]\r\nx = 2\r\n");
 }
 
-TEST(IniFile, ReplaceSectionOnlyTheFirstOfTwo) {
+// Of two sections with one name, only the first is replaced.
+TEST(IniFile, ReplaceFirstOfTwo) {
     EXPECT_EQ(Replace("[s]\na = 1\n[s]\na = 2\n", "s", "a = 3\n"), "[s]\na = 3\n[s]\na = 2\n");
 }
 

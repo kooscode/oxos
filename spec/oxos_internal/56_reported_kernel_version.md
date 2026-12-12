@@ -2,7 +2,7 @@
 
 Status: implemented 2026-12-09 (user). Code: `kernel/src/core/startup.cpp` (`XboxKrnlVersion`, the default), `kernel/modules/kernel_settings.cpp`
 (`ApplyReportedKernelVersion`), `shared/ini_file/settings_ini.cpp` (`ReadReportedKernelVersion`), `kernel/settings/oxos_settings.ini` (`[compatibility]`).
-Tests: `tests/unit/test_settings_ini.cpp` (`ReportedKernelVersionIsFourNumbers`); xemu, disc image launchers mounting CCI images with no title patch (§4).
+Tests: `tests/unit/test_settings_ini.cpp` (`SettingsIni.ReportedKernelVersion`); xemu, disc image launchers mounting CCI images with no title patch (§4).
 
 ## 1. What titles read
 `XboxKrnlVersion` is a kernel data export (ordinal 324): four 16-bit numbers, Major, Minor, Build and Qfe. A title imports it like a function, but its

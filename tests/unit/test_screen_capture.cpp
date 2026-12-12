@@ -108,7 +108,8 @@ void ReadTestPng(const std::vector<uint8_t> &Png, uint32_t &Width, uint32_t &Hei
 
 } // namespace
 
-TEST(ScreenCapture, DecodesTheModesSeen) {
+// Decodes the modes seen.
+TEST(ScreenCapture, DecodesModes) {
     DISPLAY display;
     // xemu, an XODK title: 640x480, 32 bits.
     ASSERT_TRUE(DecodeDisplay(MakeRegisters(0xED4000, 640, 480, 2560, 3, 0x00100030), display));
@@ -152,7 +153,8 @@ TEST(ScreenCapture, DecodesTheModesSeen) {
     EXPECT_EQ(display.Format, PIXEL_FORMAT::X8R8G8B8);
 }
 
-TEST(ScreenCapture, RefusesADisplayThatIsOff) {
+// Refuses a display that is off.
+TEST(ScreenCapture, DisplayOff) {
     DISPLAY display;
     EXPECT_FALSE(DecodeDisplay(MakeRegisters(0xED4000, 640, 480, 2560, 0, 0x00100030), display)) << "CR28 depth 0: off";
     EXPECT_FALSE(DecodeDisplay(MakeRegisters(0xED4000, 640, 480, 2560, 1, 0x00100030), display)) << "8 bits: not one of ours";
@@ -160,7 +162,8 @@ TEST(ScreenCapture, RefusesADisplayThatIsOff) {
     EXPECT_FALSE(DecodeDisplay(MakeRegisters(0xED4000, 640, 480, 1280, 3, 0x00100030), display)) << "a pitch too small for 640 32-bit pixels";
 }
 
-TEST(ScreenCapture, KeepsTheFrameBufferInsideTheMemory) {
+// Keeps the frame buffer inside the memory.
+TEST(ScreenCapture, FrameBufferBounds) {
     constexpr uint32_t MB64 = 64 << 20;
     DISPLAY display;
     ASSERT_TRUE(DecodeDisplay(MakeRegisters(0x37CC000, 1280, 720, 5120, 3, 0x00100030), display)); // the 1.6's XODK Dash at 720p
@@ -175,7 +178,8 @@ TEST(ScreenCapture, KeepsTheFrameBufferInsideTheMemory) {
     EXPECT_TRUE(FitsInMemory(display, MB64));
 }
 
-TEST(ScreenCapture, ConvertsEveryFormatToRgb) {
+// Converts every format to RGB.
+TEST(ScreenCapture, ConvertsFormats) {
     uint8_t rgb[6];
     const uint8_t argb[8] = {0x30, 0x20, 0x10, 0xFF, 0xFF, 0xFE, 0xFD, 0x00}; // B G R X, twice
     ConvertRow(argb, PIXEL_FORMAT::X8R8G8B8, 2, rgb);
@@ -193,7 +197,8 @@ TEST(ScreenCapture, ConvertsEveryFormatToRgb) {
     EXPECT_EQ(memcmp(rgb, "\x00\xFF\x00\x00\x00\xFF", 6), 0);
 }
 
-TEST(ScreenCapture, WritesAValidPng) {
+// Writes a valid PNG.
+TEST(ScreenCapture, WritesPNG) {
     for (auto [width, height] : {std::pair<uint32_t, uint32_t>{1, 1}, {3, 2}, {640, 480}, {1280, 720}}) {
         std::vector<uint8_t> png = WriteTestPng(width, height);
         EXPECT_EQ(png.size(), PngSize(width, height)) << width << "x" << height;
@@ -214,7 +219,8 @@ TEST(ScreenCapture, WritesAValidPng) {
     }
 }
 
-TEST(ScreenCapture, StopsWritingOnceTheOutputFails) {
+// Stops writing once the output fails.
+TEST(ScreenCapture, OutputFails) {
     struct COUNTER {
         uint32_t Calls, FailAt;
     } counter = {0, 3};

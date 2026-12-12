@@ -21,7 +21,8 @@ SHORTCUT MakeShortcut(const char *Name, const char *Buttons, const char *Action,
 
 } // namespace
 
-TEST(PadReports, DecodesButtonsAnalogValuesAndSticks) {
+// Decodes buttons, analog values and sticks.
+TEST(PadReports, Decodes) {
     // 00 14, START and BACK, reserved, A full, BLACK past half way, WHITE just under, LT and RT full, sticks LX -2 LY 0x1234 RX 0 RY -32768.
     const UCHAR report[20] = {0x00, 0x14, 0x30, 0x00, 0xFF, 0, 0, 0, 0x81, 0x80, 0xFF, 0xFF, 0xFE, 0xFF, 0x34, 0x12, 0x00, 0x00, 0x00, 0x80};
     OXOS_PAD_STATE state = {};
@@ -34,7 +35,8 @@ TEST(PadReports, DecodesButtonsAnalogValuesAndSticks) {
     EXPECT_EQ(state.ThumbRY, -32768);
 }
 
-TEST(PadReports, RefusesWhatIsNotAPadReport) {
+// Refuses what is not a pad report.
+TEST(PadReports, RefusesOtherReports) {
     UCHAR report[20] = {0x00, 0x06}; // another report of the pad (its rumble's length)
     OXOS_PAD_STATE state = {};
     EXPECT_FALSE(xk::hardware::usb::DecodePadReport(report, state));
@@ -43,7 +45,8 @@ TEST(PadReports, RefusesWhatIsNotAPadReport) {
     EXPECT_FALSE(xk::hardware::usb::DecodePadReport(report, state));
 }
 
-TEST(PadReports, RefusesThePadsCapabilities) {
+// The pad's capabilities are not read as a report of held buttons.
+TEST(PadReports, RefusesCapabilities) {
     // A game asking for the pad's capabilities: the answer, as the done list had it on a console (2026-11-23). Read as buttons it held every one, the in-game
     // reset's combination included.
     UCHAR capabilities[20] = {0x00, 0x14, 0xFF, 0x00};
@@ -57,7 +60,8 @@ TEST(PadReports, RefusesThePadsCapabilities) {
     EXPECT_TRUE(xk::hardware::usb::DecodePadReport(upLeft, state)) << "a diagonal is a real d-pad state";
 }
 
-TEST(InGameShortcuts, ReadsTheShippedShortcuts) {
+// Reads the shipped shortcuts.
+TEST(InGameShortcuts, ShippedShortcuts) {
     SHORTCUT shortcut;
     ASSERT_EQ(ReadShortcut("dashboard", {"ltrigger + rtrigger + back + black", "coldboot", nullptr, "IN GAME RESET", nullptr, nullptr}, shortcut),
               nullptr);
@@ -94,7 +98,8 @@ TEST(InGameShortcuts, ReadsTheShippedShortcuts) {
                  "enabled: not yes or no");
 }
 
-TEST(InGameShortcuts, ReadsEveryButtonNameInAnyCaseAndSpacing) {
+// Reads every button name in any case and spacing.
+TEST(InGameShortcuts, ButtonNames) {
     ULONG buttons;
     ASSERT_TRUE(ReadButtons("padup+paddown + padleft+ padright +start\t+ back + lthumb + rthumb + a + b + x + y + black + white + ltrigger + rtrigger",
                             buttons));
@@ -106,7 +111,8 @@ TEST(InGameShortcuts, ReadsEveryButtonNameInAnyCaseAndSpacing) {
     EXPECT_STREQ(text, "back + black + ltrigger + rtrigger");
 }
 
-TEST(InGameShortcuts, LeavesOutBrokenShortcuts) {
+// Leaves out broken shortcuts.
+TEST(InGameShortcuts, BrokenShortcuts) {
     SHORTCUT shortcut;
     EXPECT_STREQ(ReadShortcut("s", {nullptr, "coldboot", nullptr, nullptr, nullptr, nullptr}, shortcut), "no buttons = line");
     EXPECT_STREQ(ReadShortcut("s", {"black + select", "coldboot", nullptr, nullptr, nullptr, nullptr}, shortcut), "buttons: a name that is not a button");
@@ -134,7 +140,8 @@ TEST(InGameShortcuts, LeavesOutBrokenShortcuts) {
     EXPECT_STREQ(ReadShortcut("s", {"black + white", "warmboot", nullptr, nullptr, nullptr, "0.5"}, shortcut), "launch_delay: not 0 to 5 (seconds)");
 }
 
-TEST(InGameShortcuts, TurnsDrivePathsIntoDevicePaths) {
+// Turns drive paths into device paths.
+TEST(InGameShortcuts, DrivePaths) {
     char out[TARGET_MAX];
     ASSERT_TRUE(ReadTarget("e:/Apps/XBMC/default.xbe", out, sizeof(out)));
     EXPECT_STREQ(out, "\\Device\\Harddisk0\\Partition1\\Apps\\XBMC\\default.xbe");
@@ -149,7 +156,8 @@ TEST(InGameShortcuts, TurnsDrivePathsIntoDevicePaths) {
     EXPECT_FALSE(ReadTarget(tooLong.c_str(), out, sizeof(out)));
 }
 
-TEST(InGameShortcuts, FiresOnExactlyItsButtonsOnceUntilReleased) {
+// Fires on exactly its buttons, once until they are released.
+TEST(InGameShortcuts, FiresOnce) {
     const SHORTCUT shortcuts[] = {MakeShortcut("dashboard", "ltrigger + rtrigger + back + black", "coldboot")};
     ULONG blocked = 0;
     EXPECT_EQ(FindFiringShortcut(shortcuts, 1, 0, blocked), -1);
@@ -165,7 +173,8 @@ TEST(InGameShortcuts, FiresOnExactlyItsButtonsOnceUntilReleased) {
     EXPECT_EQ(FindFiringShortcut(shortcuts, 1, DASHBOARD_BUTTONS, blocked), 0) << "released, then held again";
 }
 
-TEST(InGameShortcuts, OnlyTheShortcutWithExactlyTheHeldButtonsFires) {
+// Only the shortcut with exactly the held buttons fires.
+TEST(InGameShortcuts, ExactButtonsOnly) {
     const SHORTCUT shortcuts[] = {MakeShortcut("one", "black + white", "coldboot"), MakeShortcut("two", "white + black + a", "warmboot"),
                                   MakeShortcut("three", "a + b", "direct")};
     ULONG blocked = 0;

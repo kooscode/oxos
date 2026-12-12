@@ -40,7 +40,8 @@ TEST(RtlMemory, FillCompareMove) {
 
 // --- Strings
 
-TEST(RtlString, AnsiCompareCopyUpperAppend) {
+// ANSI strings: compare, copy, upper-case, append.
+TEST(RtlString, AnsiStrings) {
     ANSI_STRING a, b;
     RtlInitAnsiString(&a, "Hello");
     RtlInitAnsiString(&b, "hello");
@@ -141,7 +142,8 @@ TEST(RtlString, IntegerConversions) {
 
 // --- Formatting: the standard conversions match the C library; truncation follows _snprintf.
 
-TEST(RtlFormat, MatchesTheCLibraryForTheStandardConversions) {
+// Matches the C library for the standard conversions.
+TEST(RtlFormat, StandardConversions) {
     struct Case {
         const char *format;
         unsigned long a;
@@ -168,7 +170,7 @@ TEST(RtlFormat, MatchesTheCLibraryForTheStandardConversions) {
 // The 8-bit case mappings are Latin-1's, as the stock kernel's are (the conformance title's rtl.case.upper_char_sweep and lower_char_sweep: 57 and 56
 // bytes change): the letters a-z and the accented ones 0xE0-0xFE but the division sign 0xF7 go up by 0x20 less; 0xFF, whose capital no byte holds,
 // becomes '?'; A-Z and 0xC0-0xDE but the multiplication sign 0xD7 go down.
-TEST(RtlStrings, EightBitCaseIsLatin1) {
+TEST(RtlStrings, Latin1Case) {
     ULONG up = 0, down = 0;
     for (ULONG c = 0; c < 256; c++) {
         UCHAR upper = (UCHAR)RtlUpperChar((CHAR)c), lower = (UCHAR)RtlLowerChar((CHAR)c);
@@ -184,7 +186,7 @@ TEST(RtlStrings, EightBitCaseIsLatin1) {
 }
 
 // The stock kernel's answers to the conformance title's rtl.compare.strings and rtl.string_append_and_copy.
-TEST(RtlStrings, ComparesAndUpperStringFoldLatin1Letters) {
+TEST(RtlStrings, Latin1Folding) {
     struct PAIR {
         const char *First, *Second;
         BOOLEAN IgnoreCase;
@@ -213,7 +215,7 @@ TEST(RtlStrings, ComparesAndUpperStringFoldLatin1Letters) {
 // RtlCompareUnicodeString and RtlEqualUnicodeString ignoring case fold as RtlUpcaseUnicodeChar does, and a string against a longer one that starts
 // with it compares as the difference of their lengths in bytes (the stock kernel's answers to rtl.compare.unicode_strings, for the letters OXOS's
 // case mapping has).
-TEST(RtlStrings, UnicodeComparesFoldLatin1AndCountBytes) {
+TEST(RtlStrings, UnicodeCompares) {
     struct PAIR {
         const WCHAR First[4], Second[4];
         BOOLEAN IgnoreCase;
@@ -237,7 +239,7 @@ TEST(RtlStrings, UnicodeComparesFoldLatin1AndCountBytes) {
 // The stock kernel's answers to the conformance title's rtl.string_conversions, for "abcd" into the caller's buffer: the wide text needs room for
 // its terminator too, and Length is set to the whole text's even when it does not fit; the 8-bit text is cut to one less than the room, with
 // STATUS_BUFFER_OVERFLOW; the case conversions into too little room are STATUS_BUFFER_OVERFLOW.
-TEST(RtlStrings, ConversionsIntoTooLittleRoomAnswerAsTheStockKernel) {
+TEST(RtlStrings, ConversionsTooLittleRoom) {
     constexpr NTSTATUS OVERFLOWED = (NTSTATUS)0x80000005;
     char text[] = "abcd";
     const WCHAR wideText[] = {'a', 'b', 'c', 'd', 0};
@@ -276,7 +278,7 @@ TEST(RtlStrings, ConversionsIntoTooLittleRoomAnswerAsTheStockKernel) {
 
 // The stock kernel's answers to the conformance title's rtl.integer_to_char and rtl.unicode_integers: a negative length is that much room with no 0
 // after the digits; a wide text that does not fit leaves Length at the whole text's.
-TEST(RtlStrings, IntegerConversionsIntoExactOrTooLittleRoom) {
+TEST(RtlStrings, IntegerConversions) {
     char digits[8];
     memset(digits, 0xAA, sizeof(digits));
     EXPECT_EQ(RtlIntegerToChar(255, 16, -2, digits), STATUS_SUCCESS);
@@ -294,7 +296,7 @@ TEST(RtlStrings, IntegerConversionsIntoExactOrTooLittleRoom) {
 }
 
 // U+00FF's capital is U+0178, which no byte holds: upcased into 8-bit text it is '?' (the conformance title's rtl.conversions.to_multibyte).
-TEST(RtlStrings, UpcasingToEightBitTurnsYDiaeresisIntoAQuestionMark) {
+TEST(RtlStrings, UpcaseYDiaeresis) {
     EXPECT_EQ(RtlUpcaseUnicodeChar(0x00FF), 0x0178);
     EXPECT_EQ(RtlDowncaseUnicodeChar(0x0178), 0x00FF);
     const WCHAR wide[] = {'a', 0x00E9, 0x0101, 0x00FF};
@@ -308,7 +310,7 @@ TEST(RtlStrings, UpcasingToEightBitTurnsYDiaeresisIntoAQuestionMark) {
 
 // What the stock kernel printed for the conformance title's format checks (rtl.format.strings, .integers, .floats, .unknown_conversions,
 // .truncation), where OXOS printed something else.
-TEST(RtlFormat, FormatsAsTheStockKernelDoes) {
+TEST(RtlFormat, StockFormats) {
     char text[64];
     auto print = [&](const char *format, auto... arguments) {
         memset(text, 0, sizeof(text));
@@ -340,7 +342,7 @@ TEST(RtlFormat, FormatsAsTheStockKernelDoes) {
 }
 
 // RtlSnprintf into room for exactly the text returns its length and writes no 0 after it; -1 only when the text does not fit.
-TEST(RtlFormat, SnprintfThatFitsExactlyReturnsTheLength) {
+TEST(RtlFormat, SnprintfExactFit) {
     char text[16];
     memset(text, 0xAA, sizeof(text));
     EXPECT_EQ(RtlSnprintf(text, 8, "%s", "abcdefgh"), 8);
@@ -356,7 +358,8 @@ TEST(RtlFormat, SnprintfThatFitsExactlyReturnsTheLength) {
     EXPECT_EQ(RtlSnprintf(text, 0, "%s", "abcdefgh"), -1);
 }
 
-TEST(RtlFormat, TruncationAndTheMicrosoftExtensions) {
+// Truncation as _snprintf reports it, and the conversions outside the C standard.
+TEST(RtlFormat, TruncationAndExtensions) {
     char buf[8];
     memset(buf, '#', sizeof(buf));
     EXPECT_EQ(RtlSnprintf(buf, 4, "%s", "abcdef"), -1) << "_snprintf: -1 when truncated";
@@ -382,7 +385,8 @@ TEST(RtlFormat, TruncationAndTheMicrosoftExtensions) {
 
 // --- Time
 
-TEST(RtlTime, FieldsRoundTripAndValidate) {
+// Time fields round-trip and are validated.
+TEST(RtlTime, TimeFields) {
     TIME_FIELDS f = {2026, 10, 23, 4, 5, 6, 789, 0};
     LARGE_INTEGER t;
     ASSERT_TRUE(RtlTimeFieldsToTime(&f, &t));
@@ -424,7 +428,8 @@ TEST(RtlTime, FieldsRoundTripAndValidate) {
 
 // --- Critical sections and read/write locks
 
-TEST(RtlSync, CriticalSectionIsRecursiveAndExcludesOthers) {
+// A critical section is recursive and excludes other threads.
+TEST(RtlSync, CriticalSection) {
     RTL_CRITICAL_SECTION cs;
     RtlInitializeCriticalSection(&cs);
     RtlEnterCriticalSection(&cs);
@@ -456,7 +461,8 @@ TEST(RtlSync, CriticalSectionIsRecursiveAndExcludesOthers) {
     EXPECT_EQ(KeGetCurrentThread()->KernelApcDisable, 0);
 }
 
-TEST(RtlSync, ReadWriteLockReadersShareWritersExclude) {
+// The read-write lock: readers share, writers exclude.
+TEST(RtlSync, ReadWriteLock) {
     ERWLOCK l;
     ExInitializeReadWriteLock(&l);
     ExAcquireReadWriteLockShared(&l);
@@ -496,7 +502,8 @@ static SLIST_HEADER RacedList;
 static SINGLE_LIST_ENTRY RacedSecond;
 static int RacedRestarts;
 
-TEST(RtlRuntime, SListPopStartsOverWhenItsEntryWasFreed) {
+// An S-list pop starts over when its entry was freed.
+TEST(RtlRuntime, SListPopRestart) {
     auto page = (SINGLE_LIST_ENTRY *)MmAllocateSystemMemory(PAGE_SIZE, PAGE_READWRITE);
     ASSERT_NE(page, nullptr);
     RacedList = {};
@@ -521,7 +528,7 @@ TEST(RtlRuntime, SListPopStartsOverWhenItsEntryWasFreed) {
 }
 
 // Only that read, and only with interrupts on (with them off the reference bug-checks 0xA instead), starts a pop over.
-TEST(RtlRuntime, OnlyThePopsReadOfNextIsRestarted) {
+TEST(RtlRuntime, SListRestartRange) {
     extern char KiSListPopRead[], KiSListPopRestart[];
     ULONG eip = (ULONG)KiSListPopRead;
     EXPECT_TRUE(KiRestartSListPop(eip, true));
@@ -536,7 +543,7 @@ TEST(RtlRuntime, OnlyThePopsReadOfNextIsRestarted) {
 
 // The S-list functions against spec/stock/13's words, step by step: a model list and the header's second DWORD, which push adds 0x10001 to, pop 0xFFFF, and
 // flush clears with the rest. Random pushes, pops and flushes over 64 entries; after each the result, the whole header and the pushed entry's link agree.
-TEST(RtlRuntime, SListsFollowTheSpec) {
+TEST(RtlRuntime, SLists) {
     SLIST_HEADER h = {};
     SINGLE_LIST_ENTRY entries[64];
     std::vector<PSINGLE_LIST_ENTRY> model; // the list, first entry last

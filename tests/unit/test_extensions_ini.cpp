@@ -29,7 +29,8 @@ Parsed Parse(const std::string &file, uint32_t max = 8) {
 
 } // namespace
 
-TEST(ExtensionList, SectionsInTheFilesOrderWithTheirSettings) {
+// The sections come in the file's order, with their settings.
+TEST(ExtensionList, SectionsInOrder) {
     const std::string file = "; the extensions\r\n"
                              "[oxos_title_patches]\r\nextension = oxos_title_patches.xos\r\nenabled = yes\r\n"
                              "\r\n[netlog]\r\nExtension = NetLog.xos\r\nhost = 192.168.1.10\r\nport = 9000\r\n";
@@ -48,7 +49,8 @@ TEST(ExtensionList, SectionsInTheFilesOrderWithTheirSettings) {
     EXPECT_EQ(Text(p.Entries[1].Values[1]), "9000");
 }
 
-TEST(ExtensionList, OnlyEnabledYesSwitchesASectionOn) {
+// Only "enabled = yes" switches a section on.
+TEST(ExtensionList, EnabledYes) {
     Parsed p = Parse("[a]\nextension = a.xos\nenabled = NO\n[b]\nenabled = Yes\nextension = b.xos\n[c]\nextension = c.xos\n");
     ASSERT_EQ(p.Entries.size(), 3u);
     EXPECT_FALSE(p.Entries[0].Enabled);
@@ -57,13 +59,15 @@ TEST(ExtensionList, OnlyEnabledYesSwitchesASectionOn) {
     EXPECT_EQ(p.Errors, 0u);
 }
 
-TEST(ExtensionList, AnEmptyFileListsNothing) {
+// An empty file lists nothing.
+TEST(ExtensionList, EmptyFile) {
     Parsed p = Parse("");
     EXPECT_TRUE(p.Entries.empty());
     EXPECT_EQ(p.Errors, 0u);
 }
 
-TEST(ExtensionList, BadSectionsAreLeftOutAndCounted) {
+// Bad sections are left out and counted.
+TEST(ExtensionList, BadSections) {
     const std::string file = "extension = outside.xos\n"           // outside a section
                              "[no file]\nnote = x\n"                // no extension =
                              "[path]\nextension = C:\\a.xos\n"      // a path, not a name
@@ -81,7 +85,8 @@ TEST(ExtensionList, BadSectionsAreLeftOutAndCounted) {
     EXPECT_EQ(p.Errors, 7u);
 }
 
-TEST(ExtensionList, TooManySettingsOrALongValueAreCounted) {
+// Too many settings or a long value are counted.
+TEST(ExtensionList, TooManySettings) {
     std::string file = "[a]\nextension = a.xos\nlong = " + std::string(INI_EXTENSION_VALUE_MAX + 1, 'v') + "\n";
     for (uint32_t i = 0; i < INI_EXTENSION_SETTINGS_MAX + 2; i++)
         file += "k" + std::to_string(i) + " = " + std::to_string(i) + "\n";
@@ -92,14 +97,16 @@ TEST(ExtensionList, TooManySettingsOrALongValueAreCounted) {
     EXPECT_EQ(p.Errors, 3u);
 }
 
-TEST(ExtensionList, SectionsPastTheLimitAreCounted) {
+// Sections past the limit are counted.
+TEST(ExtensionList, TooManySections) {
     Parsed p = Parse("[a]\nextension = a.xos\n[b]\nextension = b.xos\n[c]\nextension = c.xos\n", 2);
     ASSERT_EQ(p.Entries.size(), 2u);
     EXPECT_EQ(Text(p.Entries[1].File), "b.xos");
     EXPECT_EQ(p.Errors, 2u); // [c] and its extension = line, outside any kept section
 }
 
-TEST(ExtensionList, LongFileNamesAreRefused) {
+// Long file names are refused.
+TEST(ExtensionList, LongFileNames) {
     std::string name(INI_EXTENSION_FILE_NAME_MAX, 'n');
     Parsed p = Parse("[a]\nextension = " + name + "\n[b]\nextension = " + name + "x\n");
     ASSERT_EQ(p.Entries.size(), 1u);
@@ -108,7 +115,7 @@ TEST(ExtensionList, LongFileNamesAreRefused) {
 }
 
 // An extension's own file (C:\OXOS\extensions\NAME.ini): its settings are the keys before the first section; the sections are its data.
-TEST(ExtensionOwnIni, SettingsAreTheKeysBeforeTheFirstSection) {
+TEST(ExtensionOwnIni, KeysBeforeSections) {
     std::string file = "; settings\r\nbuttons = back black\nformat = png\n\n[4D530064]\nInfinite Ammo = on\nlater = no\n";
     INI_TEXT keys[INI_EXTENSION_SETTINGS_MAX], values[INI_EXTENSION_SETTINGS_MAX];
     uint32_t errors = 99;
@@ -121,7 +128,8 @@ TEST(ExtensionOwnIni, SettingsAreTheKeysBeforeTheFirstSection) {
     EXPECT_EQ(Text(values[1]), "png");
 }
 
-TEST(ExtensionOwnIni, AFileOfOnlyDataHasNoSettings) {
+// A file of only data has no settings.
+TEST(ExtensionOwnIni, DataOnlyFile) {
     std::string file = "[first]\nkey = value\n";
     INI_TEXT keys[4], values[4];
     uint32_t errors = 99;
@@ -129,7 +137,8 @@ TEST(ExtensionOwnIni, AFileOfOnlyDataHasNoSettings) {
     EXPECT_EQ(errors, 0u);
 }
 
-TEST(ExtensionOwnIni, TooManySettingsALongValueOrABadLineAreCounted) {
+// Too many settings, a long value or a bad line are counted.
+TEST(ExtensionOwnIni, BadLinesCounted) {
     std::string file = "a = 1\nb = 2\nc = 3\nnot a setting\nd = " + std::string(INI_EXTENSION_VALUE_MAX + 1, 'x') + "\n";
     INI_TEXT keys[2], values[2];
     uint32_t errors = 0;

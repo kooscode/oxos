@@ -116,7 +116,8 @@ bool Resolve(PVOID Context, ULONG Ordinal, ULONG *Slot) {
 
 } // namespace
 
-TEST(PeImage, ACheckedDllIsMappedRelocatedAndBound) {
+// A checked DLL is mapped, relocated and bound.
+TEST(PeImage, LoadsDLL) {
     std::vector<UCHAR> f = TestDll();
     ULONG size = 0;
     ASSERT_EQ(extensions::CheckImage(f.data(), (ULONG)f.size(), &size), XK_PE_ERROR::NONE);
@@ -137,7 +138,8 @@ TEST(PeImage, ACheckedDllIsMappedRelocatedAndBound) {
     EXPECT_EQ(extensions::FindExport(image.data(), size, "Other"), 0u);
 }
 
-TEST(PeImage, TheKernelsNameMatchesInAnyCase) {
+// The kernel's name matches in any case.
+TEST(PeImage, KernelNameAnyCase) {
     std::vector<UCHAR> f = TestDll("OXOSKRNL.EXE");
     std::vector<UCHAR> image(IMAGE_SIZE);
     ASSERT_EQ(extensions::MapImage(f.data(), (ULONG)f.size(), image.data(), IMAGE_SIZE, IMAGE_BASE), XK_PE_ERROR::NONE);
@@ -145,7 +147,8 @@ TEST(PeImage, TheKernelsNameMatchesInAnyCase) {
     EXPECT_EQ(extensions::BindImports(image.data(), IMAGE_SIZE, Resolve, &r), XK_PE_ERROR::NONE);
 }
 
-TEST(PeImage, ImagesTheLoaderCannotUseAreRefused) {
+// Images the loader cannot use are refused.
+TEST(PeImage, RefusesBadImages) {
     std::vector<UCHAR> f = TestDll();
     f[0] = 'X';
     EXPECT_EQ(Check(f), XK_PE_ERROR::NOT_PE);
@@ -169,7 +172,8 @@ TEST(PeImage, ImagesTheLoaderCannotUseAreRefused) {
     EXPECT_EQ(Check(f), XK_PE_ERROR::NOT_PE);
 }
 
-TEST(PeImage, ImportsMustBeKernelOrdinals) {
+// Imports must be kernel ordinals.
+TEST(PeImage, ImportsByOrdinal) {
     std::vector<UCHAR> image(IMAGE_SIZE);
     for (auto f : {TestDll("kernel32.dll"), TestDll("oxoskrnl.exe", false)}) {
         ASSERT_EQ(extensions::MapImage(f.data(), (ULONG)f.size(), image.data(), IMAGE_SIZE, IMAGE_BASE), XK_PE_ERROR::NONE);
@@ -183,7 +187,8 @@ TEST(PeImage, ImportsMustBeKernelOrdinals) {
     EXPECT_EQ(extensions::BindImports(image.data(), IMAGE_SIZE, Resolve, &r), XK_PE_ERROR::BAD_IMPORT);
 }
 
-TEST(PeImage, OnlyHighLowRelocationsAreApplied) {
+// Only HIGHLOW relocations are applied.
+TEST(PeImage, HighLowRelocations) {
     std::vector<UCHAR> f = TestDll();
     Put16(f, Raw(RELOCATIONS_RVA) + 8, (10 << 12) | 0); // a 64-bit relocation
     std::vector<UCHAR> image(IMAGE_SIZE);

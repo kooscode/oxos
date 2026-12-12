@@ -26,7 +26,8 @@ Result Read(const std::string &text) {
 
 } // namespace
 
-TEST(SettingsIni, BootVideoAsTheSpecShowsIt) {
+// The boot video section as the spec shows it.
+TEST(SettingsIni, BootVideo) {
     Result r = Read("; C:\\OXOS\\oxos_settings.ini\r\n[boot_video]\r\n; on\r\nboot_video_enabled = yes\r\n"
                     "boot_video_file = intro.mpg\r\nboot_video_always = no\r\n");
     EXPECT_TRUE(r.Settings.Enabled);
@@ -35,7 +36,8 @@ TEST(SettingsIni, BootVideoAsTheSpecShowsIt) {
     EXPECT_EQ(r.Errors, 0u);
 }
 
-TEST(SettingsIni, NothingSaidIsOff) {
+// What the file does not say is off.
+TEST(SettingsIni, Defaults) {
     Result r = Read("");
     EXPECT_FALSE(r.Settings.Enabled);
     EXPECT_FALSE(r.Settings.Always);
@@ -45,7 +47,8 @@ TEST(SettingsIni, NothingSaidIsOff) {
     EXPECT_EQ(r.Errors, 0u);
 }
 
-TEST(SettingsIni, OnlyYesTurnsASwitchOn) {
+// Only "yes" turns a switch on.
+TEST(SettingsIni, OnlyYes) {
     EXPECT_TRUE(Read("[boot_video]\nboot_video_enabled = YES\n").Settings.Enabled);
     EXPECT_TRUE(Read("[Boot_Video]\nBOOT_VIDEO_ALWAYS=Yes\n").Settings.Always);
     EXPECT_FALSE(Read("[boot_video]\nboot_video_enabled = true\n").Settings.Enabled);
@@ -53,14 +56,16 @@ TEST(SettingsIni, OnlyYesTurnsASwitchOn) {
     EXPECT_FALSE(Read("[boot_video]\nboot_video_enabled =\n").Settings.Enabled);
 }
 
-TEST(SettingsIni, KeysOutsideTheSectionAreIgnored) {
+// Keys outside the section are ignored.
+TEST(SettingsIni, KeysOutsideSection) {
     Result r = Read("boot_video_enabled = yes\n[other]\nboot_video_enabled = yes\n[boot_video]\nboot_video_file = a.mpg\n[after]\nboot_video_always = yes\n");
     EXPECT_FALSE(r.Settings.Enabled);
     EXPECT_FALSE(r.Settings.Always);
     EXPECT_STREQ(r.Settings.File, "a.mpg");
 }
 
-TEST(SettingsIni, TheFileLosesItsQuotes) {
+// The boot video's file name loses its quotes.
+TEST(SettingsIni, FileNameQuotes) {
     EXPECT_STREQ(Read("[boot_video]\nboot_video_file = \"my intro.mpg\"\n").Settings.File, "my intro.mpg");
     EXPECT_STREQ(Read("[boot_video]\nboot_video_file = E:\\Videos\\x.mpg\n").Settings.File, "E:\\Videos\\x.mpg");
     EXPECT_STREQ(Read("[boot_video]\nboot_video_file = \"half.mpg\n").Settings.File, "\"half.mpg");
@@ -71,7 +76,7 @@ TEST(SettingsIni, TheFileLosesItsQuotes) {
 
 // The kernel reads the file into a buffer of its exact size, with no 0 after it: the file name is copied without reading past the buffer's end (the text is
 // put right before a page that cannot be read; a v0.5.8 console stopped there).
-TEST(SettingsIni, TheFileIsCopiedWithoutReadingPastTheText) {
+TEST(SettingsIni, FileNameAtEnd) {
     const std::string text = "[boot_video]\nboot_video_file = intro.mpg\nboot_video_enabled = yes";
     auto pages = static_cast<char *>(mmap(nullptr, 8192, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
     ASSERT_NE(pages, MAP_FAILED);
@@ -86,13 +91,15 @@ TEST(SettingsIni, TheFileIsCopiedWithoutReadingPastTheText) {
     munmap(pages, 8192);
 }
 
-TEST(SettingsIni, TheLastOfTwoKeysCounts) {
+// The last of two keys counts.
+TEST(SettingsIni, LastKeyCounts) {
     Result r = Read("[boot_video]\nboot_video_enabled = yes\nboot_video_enabled = no\n[boot_video]\nboot_video_always = no\nboot_video_always = yes\n");
     EXPECT_FALSE(r.Settings.Enabled);
     EXPECT_TRUE(r.Settings.Always);
 }
 
-TEST(SettingsIni, UnreadableLinesAreCounted) {
+// Unreadable lines are counted.
+TEST(SettingsIni, UnreadableLines) {
     Result r = Read("[boot_video\nnot a key\n[boot_video]\nboot_video_enabled = yes\n= value\n");
     EXPECT_TRUE(r.Settings.Enabled);
     EXPECT_EQ(r.Errors, 3u);
@@ -107,7 +114,8 @@ std::string Dashboard(const std::string &text, uint32_t number) {
 
 } // namespace
 
-TEST(SettingsIni, DashboardsAsTheShippedFileListsThem) {
+// Dashboards as the shipped file lists them.
+TEST(SettingsIni, Dashboards) {
     std::string text = "; C:\\OXOS\\oxos_settings.ini\r\n[dashboard]\r\n; the order\r\ndashboard_1 = C:\\evoxdash.xbe\r\ndashboard_2 = E:\\evoxdash.xbe\r\n"
                        "dashboard_3 = C:\\xboxdash.xbe\r\ndashboard_4 = C:\\Dashboard\\default.xbe\r\n[boot_video]\r\nboot_video_enabled = no\r\n";
     EXPECT_EQ(Dashboard(text, 1), "\\Device\\Harddisk0\\Partition2\\evoxdash.xbe");
@@ -117,27 +125,31 @@ TEST(SettingsIni, DashboardsAsTheShippedFileListsThem) {
     EXPECT_EQ(Dashboard(text, 5), "(none)");
 }
 
-TEST(SettingsIni, DashboardNumbersOutsideTheListAreNone) {
+// Dashboard numbers outside the list give none.
+TEST(SettingsIni, DashboardNumbers) {
     std::string text = "[dashboard]\ndashboard_0 = C:\\a.xbe\ndashboard_9 = C:\\b.xbe\ndashboard_10 = C:\\c.xbe\n";
     EXPECT_EQ(Dashboard(text, 0), "(none)");
     EXPECT_EQ(Dashboard(text, 9), "(none)");
     EXPECT_EQ(Dashboard(text, 1), "(none)");
 }
 
-TEST(SettingsIni, DashboardKeysOnlyInTheirSection) {
+// Dashboard keys count only in their section.
+TEST(SettingsIni, DashboardSection) {
     std::string text = "dashboard_1 = C:\\top.xbe\n[boot_video]\ndashboard_1 = C:\\video.xbe\n[Dashboard]\nDASHBOARD_2 = \"F:\\Apps\\XBMC\\default.xbe\"\n";
     EXPECT_EQ(Dashboard(text, 1), "(none)");
     EXPECT_EQ(Dashboard(text, 2), "\\Device\\Harddisk0\\Partition6\\Apps\\XBMC\\default.xbe");
 }
 
-TEST(SettingsIni, DashboardPathsOnUnknownDrivesAreNone) {
+// Dashboard paths on unknown drives give none.
+TEST(SettingsIni, DashboardUnknownDrives) {
     std::string text = "[dashboard]\ndashboard_1 = Q:\\x.xbe\ndashboard_2 =\ndashboard_3 = e:/evoxdash.xbe\ndashboard_3 = C:\\last.xbe\n";
     EXPECT_EQ(Dashboard(text, 1), "(none)");
     EXPECT_EQ(Dashboard(text, 2), "(none)");
     EXPECT_EQ(Dashboard(text, 3), "\\Device\\Harddisk0\\Partition2\\last.xbe");
 }
 
-TEST(SettingsIni, ToastsAreOnUnlessTurnedOff) {
+// Toasts are on unless turned off.
+TEST(SettingsIni, ToastsSwitch) {
     const std::string off = "[boot_video]\nenabled = no\n[toasts]\nenabled = No\n";
     EXPECT_FALSE(oxos::ini_file::ReadToastsEnabled(off.data(), (uint32_t)off.size()));
     const std::string on = "[toasts]\nenabled = yes\n";
@@ -154,7 +166,8 @@ static oxos::ini_file::TOAST_LOOK_SETTINGS ReadLook(const std::string &text) {
     return look;
 }
 
-TEST(SettingsIni, ToastsShowWhereTheFileSays) {
+// Toasts show where the file says.
+TEST(SettingsIni, ToastsPlace) {
     EXPECT_EQ(ReadLook("").Place, 7u) << "nothing in the file: the caller's default";
     EXPECT_EQ(ReadLook("[toasts]\nenabled = yes\n").Place, 7u);
     // The six names, in any letter case: the place's row (top 0, bottom 2) times three plus its column (left 0, centre 1, right 2).
@@ -174,7 +187,8 @@ TEST(SettingsIni, ToastsShowWhereTheFileSays) {
     EXPECT_EQ(ReadLook("[toasts]\ntoast_location = TopLeft\n").TextColor, 0x112233u) << "the colours stay";
 }
 
-TEST(SettingsIni, ToastsHaveTheColoursTheFileSays) {
+// Toasts have the colours the file says.
+TEST(SettingsIni, ToastsColours) {
     auto look = ReadLook("[toasts]\ntext_color = 255,255,255\nbg_color = 0,0,128\nborder_color = 255, 128 ,0\n");
     EXPECT_EQ(look.TextColor, 0xFFFFFFu) << "255,255,255 is white";
     EXPECT_EQ(look.BackgroundColor, 0x000080u);
@@ -189,7 +203,8 @@ TEST(SettingsIni, ToastsHaveTheColoursTheFileSays) {
     EXPECT_EQ(ReadLook("[compatibility]\ntext_color = 1,2,3\n").TextColor, 0x112233u) << "another section's key";
 }
 
-TEST(SettingsIni, ABrokenXbeIsAllowedOnlyWhenTurnedOn) {
+// A broken XBE is allowed only when turned on.
+TEST(SettingsIni, AllowBrokenXBE) {
     EXPECT_FALSE(oxos::ini_file::ReadAllowBrokenXbe("", 0));
     const std::string on = "[compatibility]\nlaunch_dvd_at_boot = no\nallow_broken_xbe = Yes\n";
     EXPECT_TRUE(oxos::ini_file::ReadAllowBrokenXbe(on.data(), (uint32_t)on.size()));
@@ -199,7 +214,8 @@ TEST(SettingsIni, ABrokenXbeIsAllowedOnlyWhenTurnedOn) {
     EXPECT_FALSE(oxos::ini_file::ReadAllowBrokenXbe(other.data(), (uint32_t)other.size()));
 }
 
-TEST(SettingsIni, TheDiscStartsAtPowerOnOnlyWhenTurnedOn) {
+// The disc starts at power-on only when turned on.
+TEST(SettingsIni, LaunchDvdAtBoot) {
     EXPECT_FALSE(oxos::ini_file::ReadLaunchDvdAtBoot("", 0));
     const std::string on = "[compatibility]\nshow_exfat_as_fatx = no\nlaunch_dvd_at_boot = YES\n";
     EXPECT_TRUE(oxos::ini_file::ReadLaunchDvdAtBoot(on.data(), (uint32_t)on.size()));
@@ -209,7 +225,8 @@ TEST(SettingsIni, TheDiscStartsAtPowerOnOnlyWhenTurnedOn) {
     EXPECT_FALSE(oxos::ini_file::ReadLaunchDvdAtBoot(other.data(), (uint32_t)other.size()));
 }
 
-TEST(SettingsIni, ExfatIsShownAsItselfUnlessTurnedOn) {
+// exFAT is shown as exFAT unless show_exfat_as_fatx is turned on.
+TEST(SettingsIni, ShowEXFATAsFATX) {
     EXPECT_FALSE(oxos::ini_file::ReadShowExfatAsFatx("", 0));
     const std::string on = "[toasts]\nenabled = no\n[compatibility]\nshow_exfat_as_fatx = Yes\n";
     EXPECT_TRUE(oxos::ini_file::ReadShowExfatAsFatx(on.data(), (uint32_t)on.size()));
@@ -221,7 +238,8 @@ TEST(SettingsIni, ExfatIsShownAsItselfUnlessTurnedOn) {
     EXPECT_FALSE(oxos::ini_file::ReadShowExfatAsFatx(last.data(), (uint32_t)last.size())) << "the last one counts";
 }
 
-TEST(SettingsIni, ReportedKernelVersionIsFourNumbers) {
+// The reported kernel version is four numbers.
+TEST(SettingsIni, ReportedKernelVersion) {
     KERNEL_VERSION_NUMBERS version{7, 7, 7, 7};
     EXPECT_EQ(oxos::ini_file::ReadReportedKernelVersion("", 0, &version), KERNEL_VERSION_SETTING::MISSING);
     const std::string set = "[compatibility]\nshow_exfat_as_fatx = no\nreported_kernel_version = 1.0.9000.0\n";
@@ -252,7 +270,8 @@ TEST(SettingsIni, ReportedKernelVersionIsFourNumbers) {
     EXPECT_EQ(version.Build, 5838) << "the last one counts";
 }
 
-TEST(SettingsIni, MasterUdmaIsOneNumberFromTwoToSix) {
+// The master's UDMA mode is one number from two to six.
+TEST(SettingsIni, MasterUDMA) {
     uint32_t mode = 7;
     EXPECT_EQ(oxos::ini_file::ReadMasterUdma("", 0, &mode), UDMA_MODE_SETTING::MISSING);
     for (uint32_t wanted = 2; wanted <= 6; wanted++) {
@@ -276,7 +295,8 @@ TEST(SettingsIni, MasterUdmaIsOneNumberFromTwoToSix) {
     EXPECT_EQ(mode, 3u) << "the last one counts";
 }
 
-TEST(SettingsIni, VideoModeToastIsOnUnlessTurnedOff) {
+// The video mode toast is on unless turned off.
+TEST(SettingsIni, VideoModeToast) {
     const std::string off = "[toasts]\nenabled = yes\nshow_video_mode = NO\n";
     EXPECT_FALSE(oxos::ini_file::ReadShowVideoMode(off.data(), (uint32_t)off.size()));
     EXPECT_TRUE(oxos::ini_file::ReadToastsEnabled(off.data(), (uint32_t)off.size())) << "only its own key";
@@ -287,7 +307,8 @@ TEST(SettingsIni, VideoModeToastIsOnUnlessTurnedOff) {
     EXPECT_TRUE(oxos::ini_file::ReadShowVideoMode("", 0));
 }
 
-TEST(SettingsIni, KernelFromDiskIsOffAndEmptyByDefault) {
+// Kernel From Disk is off, with no file, by default.
+TEST(SettingsIni, KernelFromDiskDefault) {
     KERNEL_FROM_DISK_SETTINGS settings;
     oxos::ini_file::ReadKernelFromDiskSettings("", 0, &settings);
     EXPECT_FALSE(settings.Enabled);
@@ -295,7 +316,8 @@ TEST(SettingsIni, KernelFromDiskIsOffAndEmptyByDefault) {
     EXPECT_STREQ(settings.Path, "");
 }
 
-TEST(SettingsIni, KernelFromDiskReadsTheSwitchAndTheFile) {
+// Kernel From Disk: the switch and the file are read.
+TEST(SettingsIni, KernelFromDisk) {
     const std::string text = "[boot_video]\nkernel_from_disk_file = C:\\x.bin\n[kernel_from_disk]\nkernel_from_disk_enabled = Yes\n"
                              "kernel_from_disk_file = \"C:\\OXOS\\bios\\bios_v0.6.7_256k.bin\"\n";
     KERNEL_FROM_DISK_SETTINGS settings;
@@ -305,7 +327,8 @@ TEST(SettingsIni, KernelFromDiskReadsTheSwitchAndTheFile) {
     EXPECT_STREQ(settings.Path, "\\Device\\Harddisk0\\Partition2\\OXOS\\bios\\bios_v0.6.7_256k.bin");
 }
 
-TEST(SettingsIni, KernelFromDiskFileMustNameAKnownDrive) {
+// The Kernel From Disk file must name a known drive.
+TEST(SettingsIni, KernelFromDiskDrive) {
     const std::string unknown = "[kernel_from_disk]\nkernel_from_disk_enabled = yes\nkernel_from_disk_file = Q:\\bios.bin\n";
     KERNEL_FROM_DISK_SETTINGS settings;
     oxos::ini_file::ReadKernelFromDiskSettings(unknown.data(), (uint32_t)unknown.size(), &settings);
@@ -319,7 +342,8 @@ TEST(SettingsIni, KernelFromDiskFileMustNameAKnownDrive) {
     EXPECT_STREQ(settings.Path, "\\Device\\Harddisk0\\Partition6\\b.bin");
 }
 
-TEST(SettingsIni, BootOnceNamesAnImageOrTheFlash) {
+// Boot-once names an image or the flash.
+TEST(SettingsIni, BootOnce) {
     KERNEL_FROM_DISK_SETTINGS settings;
     const std::string off = "[kernel_from_disk]\nkernel_from_disk_enabled = no\n";
     oxos::ini_file::ReadKernelFromDiskSettings(off.data(), (uint32_t)off.size(), &settings);

@@ -80,7 +80,8 @@ unsigned At(const std::vector<unsigned> &px, int x, int y) {
 
 } // namespace
 
-TEST(VectorSplash, FillsAPolygonWithAntiAliasedEdges) {
+// Fills a polygon with anti-aliased edges.
+TEST(VectorSplash, FillsPolygon) {
     Bytes paints, layers;
     Solid(paints, 0xFFFFFF);
     Layer(layers, 3, 0, 0, 1);
@@ -95,7 +96,8 @@ TEST(VectorSplash, FillsAPolygonWithAntiAliasedEdges) {
     EXPECT_LE(half, 136u);
 }
 
-TEST(VectorSplash, NonZeroAndEvenOddRules) {
+// The non-zero and even-odd fill rules.
+TEST(VectorSplash, FillRules) {
     Bytes paints, layers;
     Solid(paints, 0x00FF00);
     Layer(layers, 3, 0, 0, 2);
@@ -109,7 +111,8 @@ TEST(VectorSplash, NonZeroAndEvenOddRules) {
     EXPECT_EQ(At(px, 120, 30), 0u) << "even-odd: a hole";
 }
 
-TEST(VectorSplash, PhasesSelectTheLayersOfEachPicture) {
+// Phases select the layers of each picture.
+TEST(VectorSplash, Phases) {
     Bytes paints, layers;
     Solid(paints, 0xFF0000);
     Solid(paints, 0x0000FF);
@@ -142,7 +145,8 @@ TEST(VectorSplash, LinearGradientAndOpacity) {
     EXPECT_NEAR(int(At(Render(Scene(paints, 1, half, 1), vector_renderer::END), 280, 5) & 0xFF), 128, 2);
 }
 
-TEST(VectorSplash, GlowSpreadsAroundTheShapeAndKeepsItSharp) {
+// A glow spreads around the shape and keeps it sharp.
+TEST(VectorSplash, Glow) {
     Bytes paints, layers;
     Solid(paints, 0x00FF00);
     Layer(layers, 3, 2, 5 * 16, 1);

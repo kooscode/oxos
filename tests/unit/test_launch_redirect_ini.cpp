@@ -34,7 +34,8 @@ std::string Device(const std::string &path) {
 
 } // namespace
 
-TEST(LaunchRedirect, DriveLettersBecomeDevicePaths) {
+// Drive letters become device paths.
+TEST(LaunchRedirect, DriveLetters) {
     EXPECT_EQ(Device("C:\\xodash\\xonlinedash.xbe"), LIVE_UPDATER);
     EXPECT_EQ(Device("e:/Apps/XBLive/default.xbe"), XBL_UPDATER);
     EXPECT_EQ(Device("D:\\default.xbe"), "\\Device\\CdRom0\\default.xbe");
@@ -46,7 +47,8 @@ TEST(LaunchRedirect, DriveLettersBecomeDevicePaths) {
     EXPECT_EQ(Device("\\Device\\CdRom0\\media\\second.xbe"), "\\Device\\CdRom0\\media\\second.xbe");
 }
 
-TEST(LaunchRedirect, UnknownDrivesAndBadPathsAreRefused) {
+// Unknown drives and bad paths are refused.
+TEST(LaunchRedirect, BadPaths) {
     EXPECT_EQ(Device("Q:\\a.xbe"), "(refused)");
     EXPECT_EQ(Device("a.xbe"), "(refused)");
     EXPECT_EQ(Device(""), "(refused)");
@@ -55,7 +57,8 @@ TEST(LaunchRedirect, UnknownDrivesAndBadPathsAreRefused) {
     EXPECT_EQ(Device(longest + "a"), "(refused)");
 }
 
-TEST(LaunchRedirect, TheXboxLiveUpdaterIsRedirected) {
+// The Xbox Live updater is redirected.
+TEST(LaunchRedirect, LiveUpdater) {
     const std::string file = "; C:\\OXOS\\oxos_settings.ini\r\n"
                              "[dashboard]\r\ndashboard_1 = C:\\evoxdash.xbe\r\n"
                              "[launch_redirect]\r\n"
@@ -69,7 +72,8 @@ TEST(LaunchRedirect, TheXboxLiveUpdaterIsRedirected) {
     EXPECT_EQ(r.Errors, 0u);
 }
 
-TEST(LaunchRedirect, BlanksAroundTheArrowAreOptional) {
+// Blanks around the arrow are optional.
+TEST(LaunchRedirect, BlanksAroundArrow) {
     Result r = Lookup("[launch_redirect]\na=C:\\xodash\\xonlinedash.xbe>>E:\\Apps\\XBLive\\default.xbe\n", LIVE_UPDATER);
     EXPECT_TRUE(r.Found);
     EXPECT_EQ(r.Target, XBL_UPDATER);
@@ -79,12 +83,14 @@ TEST(LaunchRedirect, BlanksAroundTheArrowAreOptional) {
     EXPECT_EQ(r.Name, "my_xbl_redirect");
 }
 
-TEST(LaunchRedirect, LettersMatchInAnyCase) {
+// Letters match in any case.
+TEST(LaunchRedirect, AnyCase) {
     const std::string file = "[Launch_Redirect]\nx = c:\\XODASH\\XOnlineDash.XBE >> e:\\x.xbe\n";
     EXPECT_TRUE(Lookup(file, LIVE_UPDATER).Found);
 }
 
-TEST(LaunchRedirect, OtherPathsAreNotRedirected) {
+// Other paths are not redirected.
+TEST(LaunchRedirect, OtherPaths) {
     const std::string file = "[launch_redirect]\nx = C:\\xodash\\xonlinedash.xbe >> E:\\x.xbe\n";
     EXPECT_FALSE(Lookup(file, "\\Device\\Harddisk0\\Partition2\\xodash\\xonlinedash.xbe2").Found);
     EXPECT_FALSE(Lookup(file, "\\Device\\Harddisk0\\Partition2\\xodash").Found);
@@ -92,7 +98,8 @@ TEST(LaunchRedirect, OtherPathsAreNotRedirected) {
     EXPECT_FALSE(Lookup("", LIVE_UPDATER).Found);
 }
 
-TEST(LaunchRedirect, OnlyTheLaunchRedirectSectionCounts) {
+// Only the [launch_redirect] section counts.
+TEST(LaunchRedirect, OwnSectionOnly) {
     const std::string file = "top = C:\\xodash\\xonlinedash.xbe >> E:\\top.xbe\n"
                              "[dashboard]\nx = C:\\xodash\\xonlinedash.xbe >> E:\\dash.xbe\ndashboard_1 = C:\\evoxdash.xbe\n";
     Result r = Lookup(file, LIVE_UPDATER);
@@ -100,7 +107,8 @@ TEST(LaunchRedirect, OnlyTheLaunchRedirectSectionCounts) {
     EXPECT_EQ(r.Errors, 0u);
 }
 
-TEST(LaunchRedirect, TheFirstMatchingLineDecides) {
+// The first matching line decides.
+TEST(LaunchRedirect, FirstMatch) {
     const std::string file = "[launch_redirect]\nother = C:\\other.xbe >> E:\\zero.xbe\n"
                              "first = C:\\xodash\\xonlinedash.xbe >> E:\\one.xbe\n"
                              "second = C:\\xodash\\xonlinedash.xbe >> E:\\two.xbe\n";
@@ -116,7 +124,8 @@ TEST(LaunchRedirect, ValuesKeepSemicolons) {
     EXPECT_EQ(r.Target, "\\Device\\Harddisk0\\Partition1\\x;y.xbe");
 }
 
-TEST(LaunchRedirect, BadLinesAreCountedAndSkipped) {
+// Bad lines are counted and skipped.
+TEST(LaunchRedirect, BadLines) {
     const std::string file = "[launch_redirect]\n"
                              "no arrow = C:\\xodash\\xonlinedash.xbe\n"
                              "no target = C:\\xodash\\xonlinedash.xbe >>\n"
@@ -133,14 +142,16 @@ TEST(LaunchRedirect, BadLinesAreCountedAndSkipped) {
     EXPECT_EQ(r.Errors, 7u);
 }
 
-TEST(LaunchRedirect, ErrorsAfterTheMatchStillCount) {
+// Errors after the match still count.
+TEST(LaunchRedirect, ErrorsAfterMatch) {
     const std::string file = "[launch_redirect]\na = C:\\xodash\\xonlinedash.xbe >> E:\\x.xbe\nb = C:\\y.xbe\n";
     Result r = Lookup(file, LIVE_UPDATER);
     EXPECT_TRUE(r.Found);
     EXPECT_EQ(r.Errors, 1u);
 }
 
-TEST(LaunchRedirect, LongNamesAreCut) {
+// Long names are cut.
+TEST(LaunchRedirect, LongNames) {
     const std::string file = "[launch_redirect]\n" + std::string(200, 'n') + " = C:\\xodash\\xonlinedash.xbe >> E:\\x\n";
     Result r = Lookup(file, LIVE_UPDATER);
     EXPECT_EQ(r.Name, std::string(INI_REDIRECT_MAX_NAME, 'n'));

@@ -136,7 +136,8 @@ NTSTATUS SetWriteTime(const std::string &path, LONGLONG time) {
 
 } // namespace
 
-TEST_F(HddfsFatx, AWriteLeavesTheAttributesAsTheyAre) {
+// A write leaves the attributes as they are.
+TEST_F(HddfsFatx, WriteKeepsAttributes) {
     // The stock kernel never sets the archive attribute on FATX: a file made with none and written to reports FILE_ATTRIBUTE_NORMAL, and so does one
     // that an overwriting open emptied. (Until 2026-12-11 every write and every overwrite added the archive bit, in the answer and on the disk. On
     // exFAT they still do, as a PC does: test_hddfs_exfat.cpp.)
@@ -150,7 +151,8 @@ TEST_F(HddfsFatx, AWriteLeavesTheAttributesAsTheyAre) {
     EXPECT_EQ(Disk.Bytes(Volume.Check(Disk).Files["\\a.bin"].EntryOffset, 2)[1], 0) << "the attribute byte of its directory entry";
 }
 
-TEST_F(HddfsFatx, TheDirectoryAttributeIsLeftOutForAFile) {
+// The directory attribute is left out for a file.
+TEST_F(HddfsFatx, DirectoryAttributeDropped) {
     // The stock kernel refuses the call (STATUS_INVALID_PARAMETER). OXOS refuses nothing that it can serve: the other attributes are set, and the file
     // stays a file.
     MakeFile(E + "\\a.bin", MakePatternData(5, 1));
@@ -160,7 +162,8 @@ TEST_F(HddfsFatx, TheDirectoryAttributeIsLeftOutForAFile) {
     EXPECT_EQ(Query(E + "\\a.bin").FileAttributes, (ULONG)FILE_ATTRIBUTE_READONLY);
 }
 
-TEST_F(HddfsFatx, AFilesAllocationSizeIsItsLength) {
+// A file's allocation size is its length.
+TEST_F(HddfsFatx, AllocationSize) {
     // The stock kernel reports a file's length as its allocation size, not the clusters it takes, in the file's own record and in a folder's listing; and
     // a listing's entries carry no index.
     MakeFolder(E + "\\folder");
@@ -192,7 +195,8 @@ TEST_F(HddfsFatx, AFilesAllocationSizeIsItsLength) {
     EXPECT_EQ(folders, 1);
 }
 
-TEST_F(HddfsFatx, AnAllocationSizeBelowTheLengthCutsTheFileToThatSize) {
+// An allocation size below the length cuts the file to that size.
+TEST_F(HddfsFatx, AllocationSizeCuts) {
     // FileAllocationInformation with less than the file's length cuts the file to the size given; one above the length changes no length. (The stock
     // kernel leaves the whole clusters that the size needs: 0x1000 on a file of 0x5000 bytes in 16 KB clusters leaves 0x4000. OXOS keeps its own rule:
     // nothing reads the difference.)
@@ -216,7 +220,8 @@ TEST_F(HddfsFatx, AnAllocationSizeBelowTheLengthCutsTheFileToThatSize) {
     EXPECT_EQ(Volume.Check(Disk).Leaks, std::vector<std::string>{});
 }
 
-TEST_F(HddfsFatx, ATimeIsStoredAsTheNextTwoSecondStep) {
+// A time is stored as the next two-second step.
+TEST_F(HddfsFatx, TimeRoundsUp) {
     // A directory entry's times go in steps of two seconds. The stock kernel stores a time between two steps as the later one, so a file's time is never
     // before the moment it names; OXOS stored the earlier one.
     MakeFile(E + "\\a.bin", MakePatternData(5, 1));
@@ -232,14 +237,16 @@ TEST_F(HddfsFatx, ATimeIsStoredAsTheNextTwoSecondStep) {
     EXPECT_EQ(information.ChangeTime.QuadPart, information.LastWriteTime.QuadPart);
 }
 
-TEST_F(HddfsFatx, ATimeOfMinusOneLeavesTheStoredTime) {
+// A time of minus one leaves the stored time.
+TEST_F(HddfsFatx, TimeMinusOne) {
     MakeFile(E + "\\a.bin", MakePatternData(5, 1));
     ASSERT_EQ(SetWriteTime(E + "\\a.bin", EVEN_SECOND), STATUS_SUCCESS);
     EXPECT_EQ(SetWriteTime(E + "\\a.bin", -1), STATUS_SUCCESS);
     EXPECT_EQ(Query(E + "\\a.bin").LastWriteTime.QuadPart, EVEN_SECOND);
 }
 
-TEST_F(HddfsFatx, ATimeTheEntryCannotHoldIsStoredAsTheNearestOneItCan) {
+// A time the entry cannot hold is stored as the nearest one it can.
+TEST_F(HddfsFatx, TimeOutOfRange) {
     // A directory entry holds the years 2000 to 2127. The stock kernel refuses a time outside them (STATUS_INVALID_PARAMETER); OXOS refuses nothing that
     // it can serve and stores the first or the last time an entry holds. 1999-12-31 23:59:58 and 2200-01-01 00:00:00, and the times 1 and -2 (the year 1601).
     constexpr LONGLONG BEFORE_2000 = 0x01BF53EB243C1300, YEAR_2200 = 0x029F8E129EF10000;
@@ -256,7 +263,8 @@ TEST_F(HddfsFatx, ATimeTheEntryCannotHoldIsStoredAsTheNearestOneItCan) {
     EXPECT_EQ(Query(E + "\\a.bin").LastWriteTime.QuadPart, lastTime.QuadPart);
 }
 
-TEST_F(HddfsFatx, AFileWhoseDeleteIsPendingCanStillBeOpened) {
+// A file whose delete is pending can still be opened.
+TEST_F(HddfsFatx, OpenDeletePending) {
     // A file deleted while a handle has it open goes when that handle is closed. Until then the stock kernel opens it for anybody who asks (the
     // conformance title's io.delete_file); OXOS answered STATUS_DELETE_PENDING, as a PC does, and so refused an open that the stock kernel serves.
     std::vector<UCHAR> data = MakePatternData(100, 1);
@@ -285,7 +293,8 @@ TEST_F(HddfsFatx, AFileWhoseDeleteIsPendingCanStillBeOpened) {
     EXPECT_EQ(check.Leaks, std::vector<std::string>{});
 }
 
-TEST_F(HddfsFatx, TheVolumeReportsNoAttributeFlags) {
+// The volume reports no attribute flags.
+TEST_F(HddfsFatx, VolumeAttributeFlags) {
     HANDLE volume;
     ASSERT_EQ(CreateFile(E + "\\", FILE_OPEN, &volume, FILE_DIRECTORY_FILE), STATUS_SUCCESS);
     ULONG attribute[8] = {0x55555555};
@@ -308,7 +317,8 @@ TEST_F(HddfsFatx, CreateWriteClose) {
     ExpectFileHolds(E + "\\a.bin", data);
 }
 
-TEST_F(HddfsFatx, NamesMayHoldEveryByteFrom0x7FUp) {
+// Names may hold every byte from 0x7F up.
+TEST_F(HddfsFatx, HighByteNames) {
     // The stock kernels accept the bytes from 0x7F up in a FATX name (4627 refuses 40 of them by accident; user, 2026-12-10: accept all).
     std::string name = E + "\\caf\xE9 \x7F\x80\xFF.txt";
     std::vector<UCHAR> data = MakePatternData(100, 3);
@@ -317,7 +327,8 @@ TEST_F(HddfsFatx, NamesMayHoldEveryByteFrom0x7FUp) {
     EXPECT_EQ(DeleteFile(name), STATUS_SUCCESS);
 }
 
-TEST_F(HddfsFatx, NoRequestStaysCountedAsInProgress) {
+// No request stays counted as in progress.
+TEST_F(HddfsFatx, RequestCount) {
     // The power-off sequence waits for this count to reach 0 (spec/oxos_internal/58 §3): every way out of a request must give its count back.
     MakeFile(E + "\\a.bin", MakePatternData(2 * Cluster + 1000, 1));
     ExpectFileHolds(E + "\\a.bin", MakePatternData(2 * Cluster + 1000, 1));
@@ -328,7 +339,7 @@ TEST_F(HddfsFatx, NoRequestStaysCountedAsInProgress) {
 
 // NtFlushBuffersFile needs no write access (the stock kernel's answers to the conformance title's io.flush): on a handle opened for reading, a
 // folder's and the volume's it succeeds, and the status block is written.
-TEST_F(HddfsFatx, AFlushSucceedsOnAHandleOpenedForReadingAFolderAndTheVolume) {
+TEST_F(HddfsFatx, FlushAnyHandle) {
     MakeFile(E + "\\a.bin", MakePatternData(100, 1));
     MakeFolder(E + "\\folder");
     auto open = [&](const std::string &path, ULONG access, ULONG options) {
@@ -355,7 +366,7 @@ TEST_F(HddfsFatx, AFlushSucceedsOnAHandleOpenedForReadingAFolderAndTheVolume) {
 
 // A file that is open is not overwritten or superseded through a second open, whatever sharing both allow: STATUS_SHARING_VIOLATION, and the file
 // keeps its data (the stock kernel's answers to the conformance title's io.create.sharing). Once the first handle is closed, it is.
-TEST_F(HddfsFatx, AnOpenFileIsNotOverwrittenThroughASecondOpen) {
+TEST_F(HddfsFatx, OverwriteOpenFile) {
     const std::vector<UCHAR> data = MakePatternData(3000, 1);
     MakeFile(E + "\\a.bin", data);
     ULONG information = 0;
@@ -394,7 +405,8 @@ TEST_F(HddfsFatx, AnOpenFileIsNotOverwrittenThroughASecondOpen) {
 
 constexpr NTSTATUS VOLUME_DISMOUNTED = (NTSTATUS)0xC000026E, NAME_NOT_FOUND = (NTSTATUS)0xC0000034;
 
-TEST_F(HddfsFatx, AHandleThatOutlivesADismountServesNothingAndWritesNothing) {
+// A handle that outlives a dismount serves nothing and writes nothing.
+TEST_F(HddfsFatx, HandleAfterDismount) {
     // A title formats a partition through its volume handle and dismounts it. A file handle opened before that still names the old volume's clusters and
     // directory entry: every request on it is refused, and closing it writes nothing. (It used to be served from the old layout, and its close rewrote its
     // entry or deleted the file there, into whatever the format had put in those places.)
@@ -437,7 +449,8 @@ TEST_F(HddfsFatx, AHandleThatOutlivesADismountServesNothingAndWritesNothing) {
     ExpectFileHolds(E + "\\doomed.bin", data); // and the next open mounts the volume again, as the disk holds it
 }
 
-TEST_F(HddfsFatx, AWriteThroughTheVolumeHandleIsSeenAtOnce) {
+// A write through the volume handle is seen at once.
+TEST_F(HddfsFatx, VolumeHandleWrite) {
     // A format writes new metadata through the volume handle. What the driver had read of those places before must not be served from its block cache
     // afterwards: here the root directory is emptied on the disk, and the file it listed is gone at the next open.
     MakeFile(E + "\\a.bin", MakePatternData(Cluster, 1));
@@ -461,7 +474,8 @@ TEST_F(HddfsFatx, Delete) {
     EXPECT_EQ(Volume.Check(Disk).Files.count("\\a.bin"), 0u);
 }
 
-TEST_F(HddfsFatx, AppendGrowsTheFile) {
+// Append grows the file.
+TEST_F(HddfsFatx, Append) {
     std::vector<UCHAR> data = MakePatternData(4 * Cluster, 1);
     MakeFile(E + "\\a.bin", std::vector<UCHAR>(data.begin(), data.begin() + 2 * Cluster));
     MakeFile(E + "\\next.bin", MakePatternData(Cluster, 2)); // takes the cluster after a.bin's: the file grows somewhere else
@@ -475,7 +489,8 @@ TEST_F(HddfsFatx, AppendGrowsTheFile) {
     ExpectFileHolds(E + "\\a.bin", data);
 }
 
-TEST_F(HddfsFatx, CreateAFolder) {
+// Create a folder.
+TEST_F(HddfsFatx, CreateFolder) {
     PowerCutReport report = CutPower({}, [&] {
         MakeFolder(E + "\\folder");
     });
@@ -483,7 +498,8 @@ TEST_F(HddfsFatx, CreateAFolder) {
     MakeFile(E + "\\folder\\a.bin", MakePatternData(Cluster, 1)); // the new folder takes a file
 }
 
-TEST_F(HddfsFatx, RenameInItsFolder) {
+// Rename in its folder.
+TEST_F(HddfsFatx, Rename) {
     std::vector<UCHAR> data = MakePatternData(3 * Cluster, 1);
     MakeFile(E + "\\a.bin", data);
     PowerCutReport report = CutPower({.Renames = {{"\\a.bin", "\\a_longer_name.bin"}}}, [&] {
@@ -496,7 +512,8 @@ TEST_F(HddfsFatx, RenameInItsFolder) {
     ExpectFileHolds(E + "\\a_longer_name.bin", data);
 }
 
-TEST_F(HddfsFatx, RenameOntoAnExistingFileWithReplace) {
+// Rename onto an existing file with replace.
+TEST_F(HddfsFatx, RenameWithReplace) {
     std::vector<UCHAR> data = MakePatternData(3 * Cluster, 1);
     MakeFile(E + "\\a.bin", data);
     MakeFile(E + "\\b.bin", MakePatternData(2 * Cluster, 2));
@@ -511,7 +528,8 @@ TEST_F(HddfsFatx, RenameOntoAnExistingFileWithReplace) {
     ExpectFileHolds(E + "\\b.bin", data);
 }
 
-TEST_F(HddfsFatx, AFilesLifeWithThirtyTwoBitFatEntries) {
+// A file's life with 32-bit FAT entries.
+TEST_F(HddfsFatx, WideFATEntries) {
     EXPECT_EQ(host::EjectDisk(), 0u);
     Format(LARGE_VOLUME);
     ASSERT_EQ(Geometry.FatEntryBytes, 4u);
@@ -530,7 +548,8 @@ TEST_F(HddfsFatx, AFilesLifeWithThirtyTwoBitFatEntries) {
 
 // --- Operations that a power cut turns into damage today
 
-TEST_F(HddfsFatx, OverwriteIfAnExistingFile) {
+// Overwrite-if on an existing file.
+TEST_F(HddfsFatx, OverwriteIf) {
     std::vector<UCHAR> data = MakePatternData(Cluster, 3);
     MakeFile(E + "\\a.bin", MakePatternData(5 * Cluster, 1));
     PowerCutReport report = CutPower({.Changes = {"\\a.bin"}}, [&] {
@@ -543,7 +562,8 @@ TEST_F(HddfsFatx, OverwriteIfAnExistingFile) {
     ExpectFileHolds(E + "\\a.bin", data);
 }
 
-TEST_F(HddfsFatx, SupersedeAnExistingFile) {
+// Supersede an existing file.
+TEST_F(HddfsFatx, Supersede) {
     std::vector<UCHAR> data = MakePatternData(Cluster, 3);
     MakeFile(E + "\\a.bin", MakePatternData(5 * Cluster, 1));
     PowerCutReport report = CutPower({.Changes = {"\\a.bin"}}, [&] {
@@ -568,7 +588,8 @@ TEST_F(HddfsFatx, TruncateToNothing) {
     ExpectFileHolds(E + "\\a.bin", {});
 }
 
-TEST_F(HddfsFatx, TruncateToASmallerSize) {
+// Truncate to a smaller size.
+TEST_F(HddfsFatx, Truncate) {
     std::vector<UCHAR> data = MakePatternData(5 * Cluster, 1);
     MakeFile(E + "\\a.bin", data);
     PowerCutReport report = CutPower({.Changes = {"\\a.bin"}}, [&] {
@@ -581,7 +602,8 @@ TEST_F(HddfsFatx, TruncateToASmallerSize) {
     ExpectFileHolds(E + "\\a.bin", std::vector<UCHAR>(data.begin(), data.begin() + 2 * Cluster));
 }
 
-TEST_F(HddfsFatx, AFolderGrowsIntoAClusterThatHeldData) {
+// A folder grows into a cluster that held data.
+TEST_F(HddfsFatx, FolderIntoUsedCluster) {
     ULONG entriesPerCluster = Cluster / sizeof(filesystems::FATX_DIRENT);
     MakeFolder(E + "\\folder");
     // A deleted file's data stays in the clusters the folder will grow into. Its first byte, read as a directory entry's name length, is a live entry's.
@@ -597,7 +619,8 @@ TEST_F(HddfsFatx, AFolderGrowsIntoAClusterThatHeldData) {
     EXPECT_EQ(Volume.Check(Disk).Files["\\folder"].Clusters.size(), 2u);
 }
 
-TEST_F(HddfsFatx, MoveToAnotherFolder) {
+// Move to another folder.
+TEST_F(HddfsFatx, MoveToFolder) {
     std::vector<UCHAR> data = MakePatternData(3 * Cluster, 1);
     MakeFile(E + "\\a.bin", data);
     MakeFolder(E + "\\folder");
@@ -624,7 +647,8 @@ TEST_F(HddfsFatx, MoveToAnotherFolder) {
         EXPECT_EQ(host::EjectDisk(), 0u);                                                                                                                  \
     } while (0)
 
-TEST_F(HddfsFatx, TheDiskCheckFindsNothingOnACleanVolume) {
+// The disk check finds nothing on a clean volume.
+TEST_F(HddfsFatx, DiskCheckCleanVolume) {
     MakeFolder(E + "\\folder");
     MakeFile(E + "\\folder\\a.bin", MakePatternData(3 * Cluster + 5, 1));
     MakeFile(E + "\\empty.bin", {});
@@ -638,7 +662,8 @@ TEST_F(HddfsFatx, TheDiskCheckFindsNothingOnACleanVolume) {
     EXPECT_EQ(host::JudgeVolume(before, Volume.Check(Disk), {}).State, VolumeState::CLEAN);
 }
 
-TEST_F(HddfsFatx, TheDiskCheckFreesClustersNothingOwns) {
+// The disk check frees clusters nothing owns.
+TEST_F(HddfsFatx, DiskCheckLostClusters) {
     MakeFile(E + "\\a.bin", MakePatternData(3 * Cluster, 1));
     EXPECT_EQ(host::EjectDisk(), 0u);
     host::VolumeCheck clean = Volume.Check(Disk);
@@ -661,7 +686,8 @@ TEST_F(HddfsFatx, TheDiskCheckFreesClustersNothingOwns) {
     ExpectFileHolds(E + "\\a.bin", MakePatternData(3 * Cluster, 1));
 }
 
-TEST_F(HddfsFatx, TheDiskCheckRemovesTheSecondNameOfAFile) {
+// The disk check removes the second name of a file.
+TEST_F(HddfsFatx, DiskCheckSecondName) {
     MakeFolder(E + "\\folder");
     MakeFile(E + "\\folder\\a.bin", MakePatternData(2 * Cluster, 1));
     MakeFile(E + "\\b.bin", MakePatternData(2 * Cluster, 2));
@@ -683,7 +709,8 @@ TEST_F(HddfsFatx, TheDiskCheckRemovesTheSecondNameOfAFile) {
     ExpectFileHolds(E + (mended.Files.count("\\b.bin") ? "\\b.bin" : "\\folder\\a.bin"), MakePatternData(2 * Cluster, 1));
 }
 
-TEST_F(HddfsFatx, TheDiskCheckLeavesDamageItCannotMendAlone) {
+// The disk check leaves damage it cannot mend alone.
+TEST_F(HddfsFatx, DiskCheckDamage) {
     MakeFile(E + "\\a.bin", MakePatternData(3 * Cluster, 1));
     MakeFile(E + "\\b.bin", MakePatternData(Cluster, 2));
     EXPECT_EQ(host::EjectDisk(), 0u);
@@ -709,7 +736,8 @@ TEST_F(HddfsFatx, TheDiskCheckLeavesDamageItCannotMendAlone) {
     EXPECT_EQ(report.Repaired, 0u);
 }
 
-TEST_F(HddfsFatx, TheCheckFindsALeakAFreeClusterAndAShortChain) {
+// The harness's own volume check finds a leak, a free cluster and a short chain.
+TEST_F(HddfsFatx, VolumeCheckFindings) {
     MakeFile(E + "\\a.bin", MakePatternData(3 * Cluster, 1));
     EXPECT_EQ(host::EjectDisk(), 0u);
     host::VolumeCheck clean = Volume.Check(Disk);
@@ -737,7 +765,8 @@ TEST_F(HddfsFatx, TheCheckFindsALeakAFreeClusterAndAShortChain) {
     EXPECT_EQ(verdict.Findings[1].compare(0, 19, "leak only: clusters"), 0) << verdict.Findings[1];
 }
 
-TEST_F(HddfsFatx, TheCheckTellsAFileUnderTwoNamesFromTwoFilesInOneCluster) {
+// The harness's own volume check tells a file under two names from two files in one cluster.
+TEST_F(HddfsFatx, VolumeCheckTwoNames) {
     MakeFile(E + "\\a.bin", MakePatternData(2 * Cluster, 1));
     MakeFile(E + "\\b.bin", MakePatternData(2 * Cluster, 2));
     EXPECT_EQ(host::EjectDisk(), 0u);

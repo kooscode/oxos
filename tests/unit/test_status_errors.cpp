@@ -49,7 +49,8 @@ std::vector<std::string> StockLines() {
 }
 } // namespace
 
-TEST(StatusErrors, EveryStockAnswerIsGiven) {
+// Every stock answer is given.
+TEST(StatusErrors, StockAnswers) {
     ULONG pairs = 0;
     for (const std::string &line : StockLines()) {
         size_t equals = line.find('='), dots = line.find("..");
@@ -69,7 +70,8 @@ TEST(StatusErrors, EveryStockAnswerIsGiven) {
     EXPECT_EQ(Ask(0xC0FFEE00), UNKNOWN);
 }
 
-TEST(StatusErrors, TheStatusesOxosReturnsNeedNoModules) {
+// The statuses OXOS returns need no modules.
+TEST(StatusErrors, ResidentStatuses) {
     for (ULONG status : {0x00000000u, 0x00000103u, 0x80000005u, 0xC0000034u, 0xC000003Au, 0xC0000032u, 0xC00000A3u, 0xC0000185u, 0xD0000034u})
         EXPECT_EQ(LoadsFor(status), 0u) << std::hex << status;
     // Every status of the table the kernel had before the full one, the one that is its own error among them.
@@ -80,7 +82,8 @@ TEST(StatusErrors, TheStatusesOxosReturnsNeedNoModules) {
     EXPECT_EQ(LoadsFor(0xE0001234), 0u) << "answered by rule";
 }
 
-TEST(StatusErrors, TheLeastRecentlyUsedAnswerIsEvictedAndAUsedOneIsKept) {
+// The least recently used answer is evicted and a used one is kept.
+TEST(StatusErrors, CacheEviction) {
     // Eight answers are kept. Ask ten statuses that are not pinned: the first two are evicted.
     for (ULONG status : NOT_PINNED)
         Ask(status);
@@ -97,7 +100,8 @@ TEST(StatusErrors, TheLeastRecentlyUsedAnswerIsEvictedAndAUsedOneIsKept) {
         EXPECT_EQ(Ask(NOT_PINNED[i]), NOT_PINNED_ERRORS[i]) << i;
 }
 
-TEST(StatusErrors, AStatusTheStockKernelDoesNotKnowIsRememberedWithItsNeighbours) {
+// A status the stock kernel does not know is remembered with its neighbours.
+TEST(StatusErrors, UnknownStatus) {
     for (ULONG status : NOT_PINNED) // a known state of the cache
         Ask(status);
     EXPECT_EQ(Ask(0xC0FFEE00), UNKNOWN);
@@ -106,7 +110,8 @@ TEST(StatusErrors, AStatusTheStockKernelDoesNotKnowIsRememberedWithItsNeighbours
     EXPECT_EQ(Ask(0xC0FFEE01), UNKNOWN);
 }
 
-TEST(StatusErrors, NothingIsLoadedAtARaisedIrqlOrWithoutTheModules) {
+// Nothing is loaded at a raised IRQL or without the modules.
+TEST(StatusErrors, NoLoadRaisedIrql) {
     for (ULONG status : NOT_PINNED)
         Ask(status);
     ULONG evicted = NOT_PINNED[0], answer = 0;

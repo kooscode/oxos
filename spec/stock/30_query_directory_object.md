@@ -1,7 +1,7 @@
 # Spec 30 — NtQueryDirectoryObject (export 208): entry order, short buffers, end of the directory (xboxkrnl 1.0.5838.1; 4627 compared)
 
 Clean-room behavioural spec, from Ghidra 12.1.4 analysis (REA) of the shipped binaries. No code is reproduced. Addresses are 5838 unless marked.
-**Status: implemented** (kernel/src/objects/object_manager.cpp, unit test Ob.DirectoryQueriesAnswerAsTheStockKernel).
+**Status: implemented** (kernel/src/objects/object_manager.cpp, unit test Ob.DirectoryQueries).
 
 ## Sources
 | Binary | Version | sha256 |

@@ -234,7 +234,8 @@ TEST_F(HddfsExfat, Delete) {
     EXPECT_EQ(Volume.Check(Disk).Files.count("\\E\\a.bin"), 0u);
 }
 
-TEST_F(HddfsExfat, AppendGrowsTheFile) {
+// Append grows the file.
+TEST_F(HddfsExfat, Append) {
     std::vector<UCHAR> data = MakePatternData(4 * Cluster, 1);
     MakeFile(E + "\\a.bin", std::vector<UCHAR>(data.begin(), data.begin() + 2 * Cluster));
     MakeFile(E + "\\next.bin", MakePatternData(Cluster, 2)); // takes the cluster after a.bin's: the file grows somewhere else
@@ -248,7 +249,8 @@ TEST_F(HddfsExfat, AppendGrowsTheFile) {
     ExpectFileHolds(E + "\\a.bin", data);
 }
 
-TEST_F(HddfsExfat, CreateAFolder) {
+// Create a folder.
+TEST_F(HddfsExfat, CreateFolder) {
     PowerCutReport report = CutPower({}, [&] {
         MakeFolder(E + "\\folder");
     });
@@ -256,7 +258,8 @@ TEST_F(HddfsExfat, CreateAFolder) {
     MakeFile(E + "\\folder\\a.bin", MakePatternData(Cluster, 1)); // the new folder takes a file
 }
 
-TEST_F(HddfsExfat, AContiguousFileGrows) {
+// A contiguous file grows.
+TEST_F(HddfsExfat, GrowContiguousFile) {
     std::vector<UCHAR> data = MakePatternData(4 * Cluster, 1);
     MakeContiguousFile("a.bin", std::vector<UCHAR>(data.begin(), data.begin() + 2 * Cluster));
     MakeFile(E + "\\next.bin", MakePatternData(Cluster, 2)); // takes the cluster after a.bin's: the file grows somewhere else, and gets a chain
@@ -270,7 +273,8 @@ TEST_F(HddfsExfat, AContiguousFileGrows) {
     ExpectFileHolds(E + "\\a.bin", data);
 }
 
-TEST_F(HddfsExfat, AContiguousFileIsDeleted) {
+// A contiguous file is deleted.
+TEST_F(HddfsExfat, DeleteContiguousFile) {
     MakeContiguousFile("a.bin", MakePatternData(3 * Cluster, 1));
     PowerCutReport report = CutPower({.Deletes = {"\\E\\a.bin"}}, [&] {
         EXPECT_EQ(DeleteFile(E + "\\a.bin"), STATUS_SUCCESS);
@@ -278,7 +282,8 @@ TEST_F(HddfsExfat, AContiguousFileIsDeleted) {
     EXPECT_EQ(report.WorstState(), VolumeState::LEAK_ONLY) << report.Describe();
 }
 
-TEST_F(HddfsExfat, RenameToANameOfTheSameEntryCount) {
+// Rename to a name of the same entry count.
+TEST_F(HddfsExfat, RenameSameEntryCount) {
     std::vector<UCHAR> data = MakePatternData(3 * Cluster, 1);
     MakeFile(E + "\\a.bin", data);
     PowerCutReport report = CutPower({.Renames = {{"\\E\\a.bin", "\\E\\b.bin"}}}, [&] {
@@ -291,7 +296,8 @@ TEST_F(HddfsExfat, RenameToANameOfTheSameEntryCount) {
     ExpectFileHolds(E + "\\b.bin", data);
 }
 
-TEST_F(HddfsExfat, RenameOntoAnExistingFileWithReplace) {
+// Rename onto an existing file with replace.
+TEST_F(HddfsExfat, RenameWithReplace) {
     std::vector<UCHAR> data = MakePatternData(3 * Cluster, 1);
     MakeFile(E + "\\a.bin", data);
     MakeFile(E + "\\b.bin", MakePatternData(2 * Cluster, 2));
@@ -308,7 +314,8 @@ TEST_F(HddfsExfat, RenameOntoAnExistingFileWithReplace) {
 
 // --- Operations that a power cut turns into damage today
 
-TEST_F(HddfsExfat, OverwriteIfAnExistingFile) {
+// Overwrite-if on an existing file.
+TEST_F(HddfsExfat, OverwriteIf) {
     std::vector<UCHAR> data = MakePatternData(Cluster, 3);
     MakeFile(E + "\\a.bin", MakePatternData(5 * Cluster, 1));
     PowerCutReport report = CutPower({.Changes = {"\\E\\a.bin"}}, [&] {
@@ -321,7 +328,8 @@ TEST_F(HddfsExfat, OverwriteIfAnExistingFile) {
     ExpectFileHolds(E + "\\a.bin", data);
 }
 
-TEST_F(HddfsExfat, SupersedeAnExistingFile) {
+// Supersede an existing file.
+TEST_F(HddfsExfat, Supersede) {
     std::vector<UCHAR> data = MakePatternData(Cluster, 3);
     MakeFile(E + "\\a.bin", MakePatternData(5 * Cluster, 1));
     PowerCutReport report = CutPower({.Changes = {"\\E\\a.bin"}}, [&] {
@@ -346,7 +354,8 @@ TEST_F(HddfsExfat, TruncateToNothing) {
     ExpectFileHolds(E + "\\a.bin", {});
 }
 
-TEST_F(HddfsExfat, TruncateToASmallerSize) {
+// Truncate to a smaller size.
+TEST_F(HddfsExfat, Truncate) {
     std::vector<UCHAR> data = MakePatternData(5 * Cluster, 1);
     MakeFile(E + "\\a.bin", data);
     PowerCutReport report = CutPower({.Changes = {"\\E\\a.bin"}}, [&] {
@@ -359,7 +368,8 @@ TEST_F(HddfsExfat, TruncateToASmallerSize) {
     ExpectFileHolds(E + "\\a.bin", std::vector<UCHAR>(data.begin(), data.begin() + 2 * Cluster));
 }
 
-TEST_F(HddfsExfat, AContiguousFileIsTruncated) {
+// A contiguous file is truncated.
+TEST_F(HddfsExfat, TruncateContiguousFile) {
     std::vector<UCHAR> data = MakePatternData(5 * Cluster, 1);
     MakeContiguousFile("a.bin", data);
     PowerCutReport report = CutPower({.Changes = {"\\E\\a.bin"}}, [&] {
@@ -372,7 +382,8 @@ TEST_F(HddfsExfat, AContiguousFileIsTruncated) {
     ExpectFileHolds(E + "\\a.bin", std::vector<UCHAR>(data.begin(), data.begin() + 2 * Cluster));
 }
 
-TEST_F(HddfsExfat, RenameToANameNeedingMoreEntries) {
+// Rename to a name needing more entries.
+TEST_F(HddfsExfat, RenameMoreEntries) {
     const std::string longName = "a_name_of_forty_characters_in_length.bin"; // three name entries; a.bin has one
     std::vector<UCHAR> data = MakePatternData(3 * Cluster, 1);
     MakeFile(E + "\\a.bin", data);
@@ -387,7 +398,8 @@ TEST_F(HddfsExfat, RenameToANameNeedingMoreEntries) {
     ExpectFileHolds(E + "\\" + longName, data);
 }
 
-TEST_F(HddfsExfat, MoveToAnotherFolder) {
+// Move to another folder.
+TEST_F(HddfsExfat, MoveToFolder) {
     std::vector<UCHAR> data = MakePatternData(3 * Cluster, 1);
     MakeFile(E + "\\a.bin", data);
     MakeFolder(E + "\\folder");
@@ -418,7 +430,8 @@ static ULONG CountedFreeClusters(const std::string &anyFile, ULONG clusterBytes)
     return (ULONG)(size.Available.QuadPart * size.SectorsPerUnit * size.BytesPerSector / clusterBytes); // the units it reports are not always clusters
 }
 
-TEST_F(HddfsExfat, TheFirstOpenOfACacheFolderTakesLittleStackForADeepTree) {
+// The first open of a cache folder takes little stack for a deep tree.
+TEST_F(HddfsExfat, CacheFolderStackUse) {
     // The first open of X: counts what the folder holds, walking its whole tree, in the opening thread, whose stack may be 12 KB. Each folder level of
     // the tree may cost a quarter of a kilobyte of it at most (it was about a kilobyte: eight levels ran off such a stack), so the 32 levels the walk
     // allows stay within 8 KB.
@@ -478,7 +491,8 @@ static size_t CountClustersBelowX(const host::VolumeCheck &check) {
     return clusters;
 }
 
-TEST_F(HddfsExfat, TheFirstOpenOfACacheFolderCountsADeepTree) {
+// The first open of a cache folder counts a deep tree.
+TEST_F(HddfsExfat, CacheFolderDeepTree) {
     // The first open of X: counts the clusters its tree holds (the folder's 750 MB are measured against them), here 12 folders deep with files before and
     // after each sub-folder: every file's and sub-folder's clusters once.
     const std::string X = "\\Device\\Harddisk0\\Partition3";
@@ -497,7 +511,8 @@ TEST_F(HddfsExfat, TheFirstOpenOfACacheFolderCountsADeepTree) {
     NtClose(file);
 }
 
-TEST_F(HddfsExfat, ATitleFormatOfACacheFolderEmptiesADeepTree) {
+// A title format of a cache folder empties a deep tree.
+TEST_F(HddfsExfat, CacheFolderFormat) {
     // A title formats X: by writing a FATX header to the partition: everything in the folder is deleted, here a tree 12 folders deep with files before and
     // after each sub-folder. Nothing of it is left, and no cluster stays marked used.
     const std::string X = "\\Device\\Harddisk0\\Partition3";
@@ -521,7 +536,8 @@ TEST_F(HddfsExfat, ATitleFormatOfACacheFolderEmptiesADeepTree) {
 
 // --- The volume's dirty flag (VolumeDirty): set on the disk before the first change of the volume's metadata, cleared at an orderly end
 
-TEST_F(HddfsExfat, TheVolumeIsMarkedDirtyAtItsFirstChangeAndCleanAtAnOrderlyEnd) {
+// The volume is marked dirty at its first change and clean at an orderly end.
+TEST_F(HddfsExfat, DirtyFlag) {
     std::vector<UCHAR> data = MakePatternData(Cluster, 1);
     std::vector<uint8_t> before = ReadBootSector();
     ASSERT_FALSE(IsMarkedDirty()) << "a freshly formatted volume";
@@ -549,7 +565,8 @@ TEST_F(HddfsExfat, TheVolumeIsMarkedDirtyAtItsFirstChangeAndCleanAtAnOrderlyEnd)
     EndOrderly();
 }
 
-TEST_F(HddfsExfat, AVolumeFoundDirtyIsLeftDirty) {
+// A volume found dirty is left dirty.
+TEST_F(HddfsExfat, DirtyFlagFoundSet) {
     // The flag is set when the console starts: the volume was in use when the power went, here or in a PC. Only a check of the volume may clear that, so
     // the kernel neither clears it at its own orderly end nor writes the sector at all.
     ASSERT_EQ(host::EjectDisk(), 0u);
@@ -566,7 +583,8 @@ TEST_F(HddfsExfat, AVolumeFoundDirtyIsLeftDirty) {
     EXPECT_TRUE(IsMarkedDirty());
 }
 
-TEST_F(HddfsExfat, TheFlagThisConsoleSetIsClearedAfterAQuickReboot) {
+// The flag this console set is cleared after a quick reboot.
+TEST_F(HddfsExfat, DirtyFlagQuickReboot) {
     // A quick reboot starts the driver again, which finds the flag set on the disk: set by this console since its cold boot, so still cleared at the end.
     MakeFile(E + "\\a.bin", MakePatternData(Cluster, 1));
     ASSERT_TRUE(IsMarkedDirty());
@@ -578,7 +596,8 @@ TEST_F(HddfsExfat, TheFlagThisConsoleSetIsClearedAfterAQuickReboot) {
     EXPECT_FALSE(IsMarkedDirty());
 }
 
-TEST_F(HddfsExfat, TimeStampsAreMarkedAsUtc) {
+// Time stamps are marked as UTC.
+TEST_F(HddfsExfat, UTCTimeStamps) {
     // The kernel's clock is UTC and has no time zone. Each of an entry set's three stamps carries a UTC offset byte: 0x80 says "this stamp is UTC" (offset
     // valid, 0). Left 0, the byte says "local time of whoever reads this", and a PC showed a console's files shifted by its own zone.
     MakeFile(E + "\\a.bin", MakePatternData(100, 1));
@@ -603,7 +622,8 @@ static std::pair<uint64_t, uint64_t> Lengths(uint64_t written, uint64_t length) 
     return {written, length};
 }
 
-TEST_F(HddfsExfat, TheEndAPcNeverWroteReadsAsZeros) {
+// The end a PC never wrote reads as zeros.
+TEST_F(HddfsExfat, UnwrittenEndZeros) {
     // A PC program that sets a file's size and fills it later (a download, a copy that was interrupted) leaves clusters it never wrote, holding what was
     // there before. Every reader gets zeros for them. (Until 2026-12-11 the driver read only the length and returned the clusters' content.)
     std::vector<UCHAR> data = MakePatternData(3 * Cluster, 1);
@@ -623,7 +643,8 @@ TEST_F(HddfsExfat, TheEndAPcNeverWroteReadsAsZeros) {
     EXPECT_EQ(ReadLengths("\\E\\a.bin"), Lengths(written, 3 * Cluster)) << "reading changed the entry set";
 }
 
-TEST_F(HddfsExfat, ARenameKeepsWhereTheWrittenPartEnds) {
+// A rename keeps where the written part ends.
+TEST_F(HddfsExfat, RenameKeepsValidLength) {
     // Every entry set the driver wrote said that the file was written to its end: after a rename on the console the PC, too, showed the old content of
     // the clusters it had never written.
     const std::string longName = "a_name_of_forty_characters_in_length.bin"; // three name entries: the set moves
@@ -640,7 +661,8 @@ TEST_F(HddfsExfat, ARenameKeepsWhereTheWrittenPartEnds) {
     EXPECT_EQ(ReadLengths("\\E\\" + longName), Lengths(written, 3 * Cluster));
 }
 
-TEST_F(HddfsExfat, AWriteThroughTheConsoleMakesTheWholeFileCountAsWritten) {
+// A write through the console makes the whole file count as written.
+TEST_F(HddfsExfat, WriteSetsValidLength) {
     // The driver keeps no account of which part of such a file was written once the console writes to it, and it writes no zeros into the part that was
     // not (a write far into a large file would stall for as long as the zeros take): from the first write on, the whole length counts as written and reads
     // as its clusters hold, as a FATX file does. The entry set says so to a PC.
@@ -656,7 +678,8 @@ TEST_F(HddfsExfat, AWriteThroughTheConsoleMakesTheWholeFileCountAsWritten) {
     ExpectFileHolds(E + "\\a.bin", expected);
 }
 
-TEST_F(HddfsExfat, ASizeChangeThroughTheConsoleMakesTheWholeFileCountAsWritten) {
+// A size change through the console makes the whole file count as written.
+TEST_F(HddfsExfat, ResizeSetsValidLength) {
     std::vector<UCHAR> data = MakePatternData(4 * Cluster, 1);
     MakePartlyWrittenFile("longer.bin", data, Cluster + 100);
     MakePartlyWrittenFile("shorter.bin", data, Cluster + 100);
@@ -675,7 +698,8 @@ TEST_F(HddfsExfat, ASizeChangeThroughTheConsoleMakesTheWholeFileCountAsWritten) 
     ExpectFileHolds(E + "\\shorter.bin", std::vector<UCHAR>(data.begin(), data.begin() + 2 * Cluster));
 }
 
-TEST_F(HddfsExfat, WhatTheConsoleAddsToAFileCountsAsWrittenAtOnce) {
+// What the console adds to a file counts as written at once.
+TEST_F(HddfsExfat, ExtendSetsValidLength) {
     // A file that was written to its end stays so when the console makes it longer, with or without data: its entry set, which goes to the disk before
     // the data, already says so. A power cut then leaves the file with its length and with the data that reached the disk, as on FATX; counted as
     // written only once the data is there, everything a title appended since the entry set was last written would read as zeros after a cut.
@@ -694,7 +718,8 @@ TEST_F(HddfsExfat, WhatTheConsoleAddsToAFileCountsAsWrittenAtOnce) {
     NtClose(file);
 }
 
-TEST_F(HddfsExfat, AWriteSetsTheArchiveAttribute) {
+// A write sets the archive attribute.
+TEST_F(HddfsExfat, WriteSetsArchive) {
     // As a PC does on exFAT, whose backup tools go by it. (On FATX a write leaves the attributes alone, as the stock kernel does: test_hddfs_fatx.cpp.)
     MakeFile(E + "\\a.bin", MakePatternData(5, 1));
     host::VolumeCheck check = Volume.Check(Disk);
@@ -702,7 +727,8 @@ TEST_F(HddfsExfat, AWriteSetsTheArchiveAttribute) {
     EXPECT_EQ(Disk.Bytes(check.Files["\\E\\a.bin"].EntryOffset, 6)[4], 0x20) << "the attributes of its file entry";
 }
 
-TEST_F(HddfsExfat, AStaleChecksumIsPutRightWhenTheSetIsRead) {
+// A stale checksum is put right when the set is read.
+TEST_F(HddfsExfat, StaleChecksum) {
     // An entry set whose checksum is not the sum of its slots (a console that hung between the slots' writes left such sets) is read all the same. A PC's
     // check deletes it for the checksum, and with it a file the console shows: the first read of the set writes the checksum of what the set holds.
     std::vector<UCHAR> data = MakePatternData(2 * Cluster, 1);
@@ -718,7 +744,8 @@ TEST_F(HddfsExfat, AStaleChecksumIsPutRightWhenTheSetIsRead) {
     EXPECT_EQ(Volume.Check(Disk).Damage, std::vector<std::string>{});
 }
 
-TEST_F(HddfsExfat, AHandleThatOutlivesADismountServesNothingAndWritesNothing) {
+// A handle that outlives a dismount serves nothing and writes nothing.
+TEST_F(HddfsExfat, HandleAfterDismount) {
     // E: is dismounted with a file open and written to. The old handle is refused from then on and its close writes nothing, so the folder is never
     // worked on through two records of its length at once; the next open mounts the folder again, as the disk holds it.
     constexpr NTSTATUS VOLUME_DISMOUNTED = (NTSTATUS)0xC000026E;
@@ -745,7 +772,8 @@ TEST_F(HddfsExfat, AHandleThatOutlivesADismountServesNothingAndWritesNothing) {
     ExpectFileHolds(E + "\\kept.bin", both); // as the disk holds it: the growth's entry set and data were written before the dismount
 }
 
-TEST_F(HddfsExfat, AClusterTwoFilesShareIsCountedFreeOnce) {
+// A cluster two files share is counted free once.
+TEST_F(HddfsExfat, SharedClusterFreeCount) {
     // A damaged volume: two entry sets name the same cluster. Deleting both freed it twice in the count, which then promised a cluster the bitmap did not
     // have, and the next allocation looked for it for ever, holding the file system's lock.
     MakeFile(E + "\\keep.bin", MakePatternData(Cluster, 1));
@@ -758,10 +786,12 @@ TEST_F(HddfsExfat, AClusterTwoFilesShareIsCountedFreeOnce) {
     });
     EXPECT_EQ(DeleteFile(E + "\\a.bin"), STATUS_SUCCESS);
     EXPECT_EQ(DeleteFile(E + "\\b.bin"), STATUS_SUCCESS);
-    EXPECT_EQ(CountedFreeClusters(E + "\\keep.bin", Cluster), before - 1) << "the shared cluster is free once; b's own cluster stays marked used (lost, never promised)";
+    EXPECT_EQ(CountedFreeClusters(E + "\\keep.bin", Cluster), before - 1)
+        << "the shared cluster is free once; b's own cluster stays marked used (lost, never promised)";
 }
 
-TEST_F(HddfsExfat, ARootDirectoryWhoseChainLoopsStillMounts) {
+// A root directory whose chain loops still mounts.
+TEST_F(HddfsExfat, LoopingRootChain) {
     // A damaged volume: the root's FAT entry names the root's own cluster, and no slot of that cluster says "end of directory". The mount's scan of the
     // root went round for ever (the test did not return); it ends at the 256 MB a directory may be.
     EXPECT_EQ(host::EjectDisk(), 0u) << "a file was left open";
@@ -779,7 +809,8 @@ TEST_F(HddfsExfat, ARootDirectoryWhoseChainLoopsStillMounts) {
     EXPECT_EQ(CreateFile(E + "\\not_there.bin", FILE_OPEN, &file), STATUS_OBJECT_NAME_NOT_FOUND);
 }
 
-TEST_F(HddfsExfat, DeleteWithAFirstClusterOutsideTheHeap) {
+// Delete with a first cluster outside the heap.
+TEST_F(HddfsExfat, DeleteBadFirstCluster) {
     MakeFile(E + "\\bad.bin", MakePatternData(Cluster, 1));
     // The cluster whose "bitmap bit" is bit 0 of the root directory's first byte.
     uint32_t outside = 2 + 8 * (uint32_t)(Geometry.ClusterOffset(Geometry.RootCluster) - Geometry.BitmapOffset);
@@ -795,7 +826,8 @@ TEST_F(HddfsExfat, DeleteWithAFirstClusterOutsideTheHeap) {
     EXPECT_TRUE(host::ListRefusedDiskRequests().empty()) << "a request reached outside the volume";
 }
 
-TEST_F(HddfsExfat, OverwriteWithAFirstClusterOutsideTheHeap) {
+// Overwrite with a first cluster outside the heap.
+TEST_F(HddfsExfat, OverwriteBadFirstCluster) {
     std::vector<UCHAR> victim = MakePatternData(2 * Cluster, 2);
     MakeFile(E + "\\bad.bin", MakePatternData(Cluster, 1));
     MakeFile(E + "\\victim.bin", victim);
@@ -815,7 +847,8 @@ TEST_F(HddfsExfat, OverwriteWithAFirstClusterOutsideTheHeap) {
     EXPECT_TRUE(host::ListRefusedDiskRequests().empty()) << "a request reached outside the volume";
 }
 
-TEST_F(HddfsExfat, DeleteWithALengthOutsideTheHeap) {
+// Delete with a length outside the heap.
+TEST_F(HddfsExfat, DeleteBadLength) {
     MakeFile(E + "\\bad.bin", MakePatternData(Cluster, 1));
     MakeFile(E + "\\other.bin", MakePatternData(2 * Cluster, 2));
     uint32_t first = Volume.Check(Disk).Files["\\E\\bad.bin"].FirstCluster;
@@ -833,7 +866,8 @@ TEST_F(HddfsExfat, DeleteWithALengthOutsideTheHeap) {
     EXPECT_TRUE(host::ListRefusedDiskRequests().empty()) << "a request reached outside the volume";
 }
 
-TEST_F(HddfsExfat, OverwriteWithALengthOutsideTheHeap) {
+// Overwrite with a length outside the heap.
+TEST_F(HddfsExfat, OverwriteBadLength) {
     MakeFile(E + "\\bad.bin", MakePatternData(Cluster, 1));
     uint32_t first = Volume.Check(Disk).Files["\\E\\bad.bin"].FirstCluster;
     // As many clusters as take the "FAT entries" past the FAT's end, over the cluster after it (the allocation bitmap's) and 100 bytes into the next.
@@ -865,7 +899,8 @@ TEST_F(HddfsExfat, OverwriteWithALengthOutsideTheHeap) {
         EXPECT_EQ(host::EjectDisk(), 0u);                                                                                                                  \
     } while (0)
 
-TEST_F(HddfsExfat, TheDiskCheckFreesClustersNothingOwnsAndMarksTheOnesInUse) {
+// The disk check frees clusters nothing owns and marks the ones in use.
+TEST_F(HddfsExfat, DiskCheckLostClusters) {
     MakeFolder(E + "\\folder");
     MakeFile(E + "\\folder\\a.bin", MakePatternData(3 * Cluster, 1));
     MakeContiguousFile("b.bin", MakePatternData(2 * Cluster + 9, 2));
@@ -902,7 +937,8 @@ TEST_F(HddfsExfat, TheDiskCheckFreesClustersNothingOwnsAndMarksTheOnesInUse) {
     ExpectFileHolds(E + "\\b.bin", MakePatternData(2 * Cluster + 9, 2));
 }
 
-TEST_F(HddfsExfat, TheDiskCheckRemovesTheSecondNameOfAFile) {
+// The disk check removes the second name of a file.
+TEST_F(HddfsExfat, DiskCheckSecondName) {
     MakeFolder(E + "\\sub");
     MakeFile(E + "\\a.bin", MakePatternData(2 * Cluster, 1));
     EXPECT_EQ(host::EjectDisk(), 0u);
@@ -924,7 +960,8 @@ TEST_F(HddfsExfat, TheDiskCheckRemovesTheSecondNameOfAFile) {
     ExpectFileHolds(E + (mended.Files.count("\\E\\a.bin") ? "\\a.bin" : "\\sub\\a.bin"), MakePatternData(2 * Cluster, 1));
 }
 
-TEST_F(HddfsExfat, TheDiskCheckClearsTheDirtyFlagItFoundAndLeavesDamageAlone) {
+// The disk check clears the dirty flag it found and leaves damage alone.
+TEST_F(HddfsExfat, DiskCheckDirtyFlag) {
     MakeFile(E + "\\a.bin", MakePatternData(3 * Cluster, 1));
     MakeFile(E + "\\b.bin", MakePatternData(Cluster, 2));
     EXPECT_EQ(host::EjectDisk(), 0u);
@@ -967,7 +1004,8 @@ TEST_F(HddfsExfat, TheDiskCheckClearsTheDirtyFlagItFoundAndLeavesDamageAlone) {
     EXPECT_EQ(Volume.Check(Disk).Leaks, damaged.Leaks) << "nothing was freed";
 }
 
-TEST_F(HddfsExfat, TheCheckFindsALeak) {
+// The harness's own volume check finds a leak.
+TEST_F(HddfsExfat, VolumeCheckLeak) {
     MakeFile(E + "\\a.bin", MakePatternData(2 * Cluster, 1));
     EXPECT_EQ(host::EjectDisk(), 0u);
     host::VolumeCheck clean = Volume.Check(Disk);
@@ -982,7 +1020,8 @@ TEST_F(HddfsExfat, TheCheckFindsALeak) {
     EXPECT_NE(verdict.Findings[0].find("cluster " + std::to_string(free) + " is marked used"), std::string::npos) << verdict.Findings[0];
 }
 
-TEST_F(HddfsExfat, TheCheckFindsAFreeClusterInAFile) {
+// The harness's own volume check finds a free cluster in a file.
+TEST_F(HddfsExfat, VolumeCheckFreeCluster) {
     MakeFile(E + "\\a.bin", MakePatternData(2 * Cluster, 1));
     EXPECT_EQ(host::EjectDisk(), 0u);
     host::VolumeCheck clean = Volume.Check(Disk);
@@ -997,7 +1036,8 @@ TEST_F(HddfsExfat, TheCheckFindsAFreeClusterInAFile) {
         << verdict.Findings[0];
 }
 
-TEST_F(HddfsExfat, TheCheckFindsAClusterInTwoFilesAndAFileGone) {
+// The harness's own volume check finds a cluster in two files, and a file gone.
+TEST_F(HddfsExfat, VolumeCheckSharedCluster) {
     MakeFile(E + "\\a.bin", MakePatternData(2 * Cluster, 1));
     MakeFile(E + "\\b.bin", MakePatternData(2 * Cluster, 2));
     host::VolumeCheck clean = Volume.Check(Disk);
@@ -1026,7 +1066,8 @@ TEST_F(HddfsExfat, TheCheckFindsAClusterInTwoFilesAndAFileGone) {
     EXPECT_EQ(host::JudgeVolume(clean, Volume.Check(Disk), {.Deletes = {"\\E\\b.bin"}}).State, VolumeState::LEAK_ONLY) << "deleted, its clusters not yet freed";
 }
 
-TEST_F(HddfsExfat, TheCheckFindsAWrongChecksumAndAShortChain) {
+// The harness's own volume check finds a wrong checksum and a short chain.
+TEST_F(HddfsExfat, VolumeCheckChecksum) {
     MakeFile(E + "\\a.bin", MakePatternData(3 * Cluster, 1));
     host::VolumeCheck clean = Volume.Check(Disk);
     ChangeEntrySet(
@@ -1051,7 +1092,8 @@ TEST_F(HddfsExfat, TheCheckFindsAWrongChecksumAndAShortChain) {
     EXPECT_EQ(verdict.Findings[0], "damage: the entry set of \\E\\a.bin needs 3 clusters for its length, and its chain ends after 1");
 }
 
-TEST_F(HddfsExfat, TheCheckTellsAFileUnderTwoNamesFromTwoFilesInOneCluster) {
+// The harness's own volume check tells a file under two names from two files in one cluster.
+TEST_F(HddfsExfat, VolumeCheckTwoNames) {
     const std::string longName = "a_name_of_forty_characters_in_length.bin";
     MakeFile(E + "\\a.bin", MakePatternData(2 * Cluster, 1));
     MakeFile(E + "\\next.bin", MakePatternData(Cluster, 2)); // its entry set follows a.bin's: the renamed file's set goes after it
@@ -1072,7 +1114,8 @@ TEST_F(HddfsExfat, TheCheckTellsAFileUnderTwoNamesFromTwoFilesInOneCluster) {
     EXPECT_EQ(host::JudgeVolume(clean, both, {}).State, VolumeState::DAMAGE) << "no rename: two files in the same clusters";
 }
 
-TEST_F(HddfsExfat, FsckExfatIsInstalled) {
+// fsck.exfat is installed (skipped when it is not).
+TEST_F(HddfsExfat, FsckInstalled) {
     if (!IsFsckInstalled())
         GTEST_SKIP() << "fsck.exfat is not installed: the power-cut tests check each volume with their own check only";
 }

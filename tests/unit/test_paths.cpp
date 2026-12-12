@@ -11,7 +11,8 @@ using namespace xk; // the kernel's subsystems as storage::, memory::, ...
 
 // --- Scheduler
 
-TEST(Sched, AHigherPriorityThreadDisplacesTheStandbyThread) {
+// A higher-priority thread displaces the standby thread.
+TEST(Sched, StandbyDisplaced) {
     KEVENT e10, e12;
     KeInitializeEvent(&e10, SynchronizationEvent, FALSE);
     KeInitializeEvent(&e12, SynchronizationEvent, FALSE);
@@ -36,7 +37,8 @@ TEST(Sched, AHigherPriorityThreadDisplacesTheStandbyThread) {
     EXPECT_EQ(order, (std::vector<int>{12, 10}));
 }
 
-TEST(Sched, ABoostedBusyThreadDecaysAtItsQuantumEnd) {
+// A boosted busy thread decays at its quantum end.
+TEST(Sched, BoostDecay) {
     std::atomic<bool> stop{false};
     std::atomic<int> highest{0};
     PKTHREAD t = Spawn([&] {
@@ -56,7 +58,8 @@ TEST(Sched, ABoostedBusyThreadDecaysAtItsQuantumEnd) {
     EXPECT_GE(after, 6) << "never below its base";
 }
 
-TEST(Sched, DisableQuantumKeepsRealTimeThreadsRunning) {
+// A disabled quantum keeps real-time threads running.
+TEST(Sched, DisableQuantum) {
     core::SystemProcess.DisableQuantum = TRUE;
     std::atomic<bool> stop{false};
     std::atomic<LONG> quantum{0};
@@ -72,7 +75,8 @@ TEST(Sched, DisableQuantumKeepsRealTimeThreadsRunning) {
 
 // --- Waits
 
-TEST(WaitPaths, SetWithWaitTrueHandsTheDispatcherToTheNextWait) {
+// A set with Wait TRUE hands the dispatcher to the next wait.
+TEST(WaitPaths, SetWithWait) {
     KEVENT a, b;
     KeInitializeEvent(&a, NotificationEvent, FALSE);
     KeInitializeEvent(&b, NotificationEvent, FALSE);
@@ -107,7 +111,8 @@ void NTAPI HeldNormal(PVOID, PVOID, PVOID) {
 }
 } // namespace
 
-TEST(WaitPaths, ANormalApcHeldByACriticalRegionWaitsForItsEnd) {
+// A normal APC held by a critical region waits for its end.
+TEST(WaitPaths, ApcAfterCriticalRegion) {
     HeldApcRan = 0;
     KAPC apc;
     KeInitializeApc(&apc, KeGetCurrentThread(), HeldKernel, nullptr, HeldNormal, KernelMode, nullptr);
@@ -122,7 +127,8 @@ TEST(WaitPaths, ANormalApcHeldByACriticalRegionWaitsForItsEnd) {
     EXPECT_EQ(HeldApcRan, 1);
 }
 
-TEST(WaitPaths, UserApcPendingEndsAUserWaitAtOnce) {
+// A pending user APC ends a user wait at once.
+TEST(WaitPaths, UserApcPending) {
     PKTHREAD self = KeGetCurrentThread();
     self->ApcState.UserApcPending = TRUE;
     KEVENT e;
@@ -134,7 +140,8 @@ TEST(WaitPaths, UserApcPendingEndsAUserWaitAtOnce) {
     EXPECT_EQ(KeWaitForSingleObject(&e, Executive, UserMode, TRUE, nullptr), STATUS_ALERTED);
 }
 
-TEST(WaitPaths, MultipleWaitAlertAndAbsoluteTimeout) {
+// A wait on several objects: an alert, and an absolute timeout.
+TEST(WaitPaths, AlertAndAbsoluteTimeout) {
     KEVENT a, b;
     KeInitializeEvent(&a, NotificationEvent, FALSE);
     KeInitializeEvent(&b, NotificationEvent, FALSE);
@@ -152,7 +159,8 @@ TEST(WaitPaths, MultipleWaitAlertAndAbsoluteTimeout) {
 
 // --- Queues
 
-TEST(QueuePaths, ConcurrencyLimitAndThreadAssociation) {
+// The concurrency limit, and the queue a thread belongs to.
+TEST(QueuePaths, ConcurrencyLimit) {
     KQUEUE q1, q2;
     KeInitializeQueue(&q1, 1); // one active thread at a time
     KeInitializeQueue(&q2, 0);
@@ -249,7 +257,8 @@ TEST(VmPaths, ProtectionKindsAndRecommit) {
     EXPECT_EQ(Release(0x00900000, 0), STATUS_SUCCESS);
 }
 
-TEST(VmPaths, ReleasingTheStartOrEndOfAReservation) {
+// Releasing the start or end of a reservation.
+TEST(VmPaths, ReleaseStartOrEnd) {
     ULONG base = 0x00B00000;
     ASSERT_EQ(Alloc(&base, 0x30000, MEM_RESERVE, PAGE_READWRITE), STATUS_SUCCESS);
     EXPECT_EQ(Release(0x00B00000, 0x10000), STATUS_SUCCESS); // the start
@@ -269,7 +278,8 @@ TEST(VmPaths, ReleasingTheStartOrEndOfAReservation) {
     EXPECT_NE(NtQueryVirtualMemory((PVOID)0x80000000, &q), STATUS_SUCCESS);
 }
 
-TEST(VmPaths, CommitBeyondTheFreePagesFails) {
+// A commit beyond the free pages fails.
+TEST(VmPaths, CommitTooMuch) {
     ULONG base = 0x01000000;
     ULONG size = (memory::AvailablePages + 16) << 12;
     ASSERT_EQ(Alloc(&base, size, MEM_RESERVE, PAGE_READWRITE), STATUS_SUCCESS);
@@ -281,7 +291,8 @@ TEST(VmPaths, CommitBeyondTheFreePagesFails) {
     EXPECT_EQ(CheckPfnDatabase(), "");
 }
 
-TEST(VmPaths, TopDownSkipsAnOccupiedTop) {
+// A top-down allocation skips an occupied top.
+TEST(VmPaths, TopDownSkipsOccupied) {
     ULONG first = 0, second = 0;
     ASSERT_EQ(Alloc(&first, 0x1000, MEM_RESERVE | MEM_TOP_DOWN, PAGE_READWRITE), STATUS_SUCCESS);
     ASSERT_EQ(Alloc(&second, 0x1000, MEM_RESERVE | MEM_TOP_DOWN, PAGE_READWRITE), STATUS_SUCCESS);
@@ -290,7 +301,8 @@ TEST(VmPaths, TopDownSkipsAnOccupiedTop) {
     Release(second, 0);
 }
 
-TEST(QueuePaths, ATerminatedThreadLeavesItsQueueAndFreesItsSlot) {
+// A terminated thread leaves its queue and frees its slot.
+TEST(QueuePaths, TerminatedThread) {
     // Regression (2026-10-23): core::TerminateThread did not take the thread off its queue (spec/stock/07). Its slot stayed taken (a one-at-a-time queue never
     // served anyone again) and the freed thread stayed on the queue's list.
     KQUEUE q;
@@ -311,7 +323,8 @@ TEST(QueuePaths, ATerminatedThreadLeavesItsQueueAndFreesItsSlot) {
     EXPECT_EQ(got, &second);
 }
 
-TEST(VmPaths, APageTableIsReleasedWithItsLastPage) {
+// A page table is released with its last page.
+TEST(VmPaths, PageTableReleased) {
     // spec/stock/09 §6: "a page table is released when its last PTE goes".
     ULONG before = memory::AvailablePages;
     ULONG base = 0x02400000; // a 4 MB region no other test uses

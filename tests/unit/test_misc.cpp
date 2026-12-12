@@ -75,7 +75,8 @@ HANDLE TimerWithPendingApc(LONG period = 0) {
 }
 } // namespace
 
-TEST(Query, TimerApcRunsInTheSettingThread) {
+// A timer's APC runs in the thread that set the timer.
+TEST(Query, TimerApc) {
     HANDLE t;
     ASSERT_EQ(NtCreateTimer(&t, nullptr, NotificationTimer), STATUS_SUCCESS);
     LARGE_INTEGER due = RelativeMs(5);
@@ -90,7 +91,7 @@ TEST(Query, TimerApcRunsInTheSettingThread) {
 
 // A timer's APC belongs to the thread that set the timer until the timer is cancelled, set again, delivered (one-shot) or that thread ends; while it does,
 // the timer object stays, whatever happens to its handle.
-TEST(Query, TimerApcIsNotDeliveredAfterTheTimerIsCancelled) {
+TEST(Query, TimerApcCancelled) {
     HANDLE t = TimerWithPendingApc();
     EXPECT_EQ(NtCancelTimer(t, nullptr), STATUS_SUCCESS);
     EXPECT_NE(AlertableSleepMs(5), STATUS_USER_APC);
@@ -98,7 +99,8 @@ TEST(Query, TimerApcIsNotDeliveredAfterTheTimerIsCancelled) {
     NtClose(t);
 }
 
-TEST(Query, TimerClosedWithItsApcPendingStaysUntilTheApcIsDelivered) {
+// A timer closed with its APC pending stays until the APC is delivered.
+TEST(Query, TimerApcAfterClose) {
     NtClose(TimerWithPendingApc()); // the handle table and the pool as they stay
     AlertableSleepMs(1);
     ULONG blocks = memory::PoolBlocks;
@@ -112,7 +114,8 @@ TEST(Query, TimerClosedWithItsApcPendingStaysUntilTheApcIsDelivered) {
     EXPECT_EQ(memory::PoolBlocks, blocks) << "a one-shot timer's association ends with the delivery";
 }
 
-TEST(Query, TimerSetAgainWithItsApcPendingDeliversOnce) {
+// A timer set again with its APC pending delivers once.
+TEST(Query, TimerApcSetAgain) {
     HANDLE t = TimerWithPendingApc();
     LARGE_INTEGER due = RelativeMs(5);
     EXPECT_EQ(NtSetTimerEx(t, &due, OnTimerApc, UserMode, (PVOID)0x5678, FALSE, 0, nullptr), STATUS_SUCCESS);
@@ -124,7 +127,8 @@ TEST(Query, TimerSetAgainWithItsApcPendingDeliversOnce) {
     NtClose(t);
 }
 
-TEST(Query, PeriodicTimerApcKeepsComingUntilCancelled) {
+// A periodic timer's APC keeps coming until cancelled.
+TEST(Query, TimerApcPeriodic) {
     HANDLE t = TimerWithPendingApc(5);
     EXPECT_EQ(AlertableSleepMs(20), STATUS_USER_APC);
     EXPECT_EQ(TimerApcs, 1);
@@ -137,7 +141,8 @@ TEST(Query, PeriodicTimerApcKeepsComingUntilCancelled) {
     NtClose(t);
 }
 
-TEST(Query, AThreadThatEndsTakesItsTimerApcsAlong) {
+// A thread that ends takes its timer APCs along.
+TEST(Query, TimerApcThreadEnd) {
     HANDLE t = nullptr;
     ASSERT_EQ(NtCreateTimer(&t, nullptr, NotificationTimer), STATUS_SUCCESS);
     TimerApcs = 0;
@@ -171,7 +176,8 @@ NTSTATUS NTAPI RecordingParse(PVOID, POBJECT_TYPE, ULONG, POBJECT_STRING, POBJEC
 OBJECT_TYPE ParsingType = {ExAllocatePoolWithTag, ExFreePool, nullptr, nullptr, RecordingParse, nullptr, 'sraP'};
 } // namespace
 
-TEST(ObLinks, PathLinksReparseThroughTheParseProcedureAndLinksCanBeDeleted) {
+// Path links reparse through the parse procedure, and links can be deleted.
+TEST(ObLinks, PathLinks) {
     HANDLE ev;
     ASSERT_EQ(NtCreateEvent(&ev, nullptr, NotificationEvent, FALSE), STATUS_SUCCESS);
     ObReferenceObjectByHandle(ev, nullptr, &ParseResult);
@@ -233,7 +239,8 @@ TEST(ObLinks, PathLinksReparseThroughTheParseProcedureAndLinksCanBeDeleted) {
 
 // --- Run-time helpers
 
-TEST(RtlMore, InterlockedListsAndLargeIntegers) {
+// Interlocked lists and large integers.
+TEST(RtlMore, ListsAndLargeIntegers) {
     LIST_ENTRY head, a, b;
     InitializeListHead(&head);
     EXPECT_EQ(ExfInterlockedInsertHeadList(&head, &a), nullptr) << "was empty";
@@ -311,7 +318,8 @@ TEST(RtlMore, UnicodeLeftovers) {
     EXPECT_EQ(obuf[0], L'F');
 }
 
-TEST(Misc, ByKeyDeviceQueueRemovalAndClockInitialisation) {
+// Device queue removal by key, and the clock's initialisation.
+TEST(Misc, DeviceQueueAndClock) {
     KDEVICE_QUEUE dq;
     KeInitializeDeviceQueue(&dq);
     KDEVICE_QUEUE_ENTRY a, b, c;
@@ -331,7 +339,7 @@ TEST(Misc, ByKeyDeviceQueueRemovalAndClockInitialisation) {
 }
 
 // --- Launches away from the disc (spec/oxos_internal/16 §5): which launch paths unmount a disc image.
-TEST(Titles, OnlyALaunchOffTheDiscAndOutOfTDATALeavesTheDisc) {
+TEST(Titles, LaunchLeavesDisc) {
     EXPECT_TRUE(titles::IsLaunchAwayFromDisc("\\Device\\Harddisk0\\Partition6\\Games\\a\\default.xbe")) << "a dashboard starts another title";
     EXPECT_TRUE(titles::IsLaunchAwayFromDisc("\\Device\\Harddisk0\\Partition1\\Apps\\default.xbe")) << "E:, not TDATA";
     EXPECT_TRUE(titles::IsLaunchAwayFromDisc("\\Device\\CdRom01\\default.xbe")) << "not the disc's device";

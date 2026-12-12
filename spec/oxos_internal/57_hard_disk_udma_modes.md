@@ -128,7 +128,7 @@ channel). The controller's byte only paces transfers, which none is during the s
 ## 8. Tests
 | Where | What |
 |---|---|
-| Unit (`tests/unit/test_settings_ini.cpp`, `MasterUdmaIsOneNumberFromTwoToSix`) | `master_udma`: 2-6, quotes, another section, missing, not understood, a key given twice |
+| Unit (`tests/unit/test_settings_ini.cpp`, `SettingsIni.MasterUDMA`) | `master_udma`: 2-6, quotes, another section, missing, not understood, a key given twice |
 | xemu | the switch runs and logs (xemu takes SET FEATURES and the controller byte; its DMA finishes at once, so its rate means nothing); `master_udma = 2` changes nothing |
 | xemu, safe mode | `master_udma = 5` with B held from power-on: "B pressed: safe mode", no switch logged; the same disk without B switches to UDMA 5 |
 | The three consoles (80-wire cables, SATA SSDs on IDE adapters) | modes 2 to 6: step 9's log (the check read's rates, same data) and `tests/disk_speed_title` (§9) |

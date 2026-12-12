@@ -13,7 +13,8 @@ void NTAPI OwnSHAInit(PUCHAR) {
 }
 } // namespace
 
-TEST(CryptoVector, UpdateHandsBackTheKernelsOwnRoutinesNotZerosAndNotAReplacement) {
+// An update hands back the kernel's own routines: not zeros, and not a replacement.
+TEST(CryptoVector, UpdateReturnsOwnRoutines) {
     CRYPTO_VECTOR nothing = {}, defaults = {};
     XcUpdateCrypto(&nothing, (PUCHAR)&defaults);
     auto entries = (void **)&defaults;
@@ -36,7 +37,7 @@ TEST(CryptoVector, UpdateHandsBackTheKernelsOwnRoutinesNotZerosAndNotAReplacemen
 
 // XcHMAC (spec/stock/15): HMAC-SHA1, with a key longer than a 64-byte block cut to its first 64 bytes, as the stock kernel answered the conformance
 // title (xc.hmac.long_key); the published HMAC hashes such a key first.
-TEST(CryptoVector, HmacCutsAKeyLongerThanABlockToItsFirst64Bytes) {
+TEST(CryptoVector, HMACLongKey) {
     UCHAR key[80], digest[20], other[20];
     // RFC 2202's first case: a short key works as published.
     std::memset(key, 0x0B, 20);

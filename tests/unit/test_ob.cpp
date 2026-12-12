@@ -42,7 +42,8 @@ HANDLE MakeEvent(const char *path, ULONG attributes = OBJ_CASE_INSENSITIVE, NTST
 }
 } // namespace
 
-TEST(Ob, NamedObjectsAreFoundCaseInsensitivelyAndLeaveWithTheirLastHandle) {
+// Named objects are found in any case and leave with their last handle.
+TEST(Ob, NamedObjects) {
     HANDLE dir = MakeDirectory("\\ObTest1");
     HANDLE ev = MakeEvent("\\ObTest1\\Alpha");
     PVOID o = nullptr;
@@ -65,7 +66,8 @@ TEST(Ob, NamedObjectsAreFoundCaseInsensitivelyAndLeaveWithTheirLastHandle) {
     NtClose(dir);
 }
 
-TEST(Ob, CollisionsOpenIfAndBadPaths) {
+// Name collisions, open-if, and bad paths.
+TEST(Ob, CollisionsAndBadPaths) {
     HANDLE dir = MakeDirectory("\\ObTest2");
     HANDLE a = MakeEvent("\\ObTest2\\Same");
     MakeEvent("\\ObTest2\\Same", OBJ_CASE_INSENSITIVE, NAME_COLLISION);
@@ -83,7 +85,8 @@ TEST(Ob, CollisionsOpenIfAndBadPaths) {
     NtClose(dir);
 }
 
-TEST(Ob, DirectoriesListTheirEntries) {
+// Directories list their entries.
+TEST(Ob, DirectoryEntries) {
     HANDLE dir = MakeDirectory("\\ObTest3");
     std::vector<HANDLE> evs;
     for (const char *n : {"\\ObTest3\\one", "\\ObTest3\\two", "\\ObTest3\\three"})
@@ -113,7 +116,7 @@ TEST(Ob, DirectoriesListTheirEntries) {
 
 // The stock kernel's answers (spec/stock/30): the bucket order with the newest entry of a bucket first, the name without a terminating zero, a cut name
 // that still moves the index on, and nothing written past the end or for a buffer smaller than the structure.
-TEST(Ob, DirectoryQueriesAnswerAsTheStockKernel) {
+TEST(Ob, DirectoryQueries) {
     constexpr NTSTATUS INVALID_PARAMETER = (NTSTATUS)0xC000000D, BUFFER_TOO_SMALL = (NTSTATUS)0xC0000023, NO_MORE_ENTRIES = (NTSTATUS)0x8000001A;
     constexpr ULONG HEADER = sizeof(OBJECT_DIRECTORY_INFORMATION);
     constexpr UCHAR UNTOUCHED = 0xAA;
@@ -213,7 +216,8 @@ TEST(Ob, DirectoryQueriesAnswerAsTheStockKernel) {
     NtClose(dir);
 }
 
-TEST(Ob, PermanentObjectsStayUntilMadeTemporary) {
+// Permanent objects stay until made temporary.
+TEST(Ob, PermanentObjects) {
     HANDLE dir = MakeDirectory("\\ObTest4", OBJ_CASE_INSENSITIVE | OBJ_PERMANENT);
     HANDLE ev = MakeEvent("\\ObTest4\\Keep", OBJ_CASE_INSENSITIVE | OBJ_PERMANENT);
     PVOID o;
@@ -234,7 +238,8 @@ TEST(Ob, PermanentObjectsStayUntilMadeTemporary) {
     ObfDereferenceObject(d);
 }
 
-TEST(Ob, ObjectsAreFreedWithTheirLastReference) {
+// Objects are freed with their last reference.
+TEST(Ob, LastReference) {
     ULONG blocks = memory::PoolBlocks;
     HANDLE ev = MakeEvent(nullptr); // unnamed
     EXPECT_GT(memory::PoolBlocks, blocks);
@@ -246,7 +251,8 @@ TEST(Ob, ObjectsAreFreedWithTheirLastReference) {
     EXPECT_EQ(memory::PoolBlocks, blocks) << "freed with the last reference";
 }
 
-TEST(Ob, HandleTableGrowsAndHandlesAreReused) {
+// The handle table grows, and handles are reused.
+TEST(Ob, HandleTable) {
     HANDLE ev = MakeEvent(nullptr);
     std::vector<HANDLE> dups;
     for (int i = 0; i < 700; i++) { // past one sub-table (64) and the built-in root table (8 x 64)
@@ -276,7 +282,8 @@ TEST(Ob, HandleTableGrowsAndHandlesAreReused) {
     EXPECT_EQ(NtClose(nullptr), INVALID_HANDLE);
 }
 
-TEST(Ob, SymbolicLinksResolveAndReportTheirTarget) {
+// Symbolic links resolve and report their target.
+TEST(Ob, SymbolicLinks) {
     HANDLE dir = MakeDirectory("\\ObTest5", OBJ_CASE_INSENSITIVE | OBJ_PERMANENT);
     HANDLE ev = MakeEvent("\\ObTest5\\Target", OBJ_CASE_INSENSITIVE | OBJ_PERMANENT);
     Name link("\\??\\Q:"), target("\\ObTest5");
@@ -333,7 +340,7 @@ TEST(ExObjects, EventsThroughHandles) {
 // Asking for the object that has a name (OBJ_OPENIF) when that object is of another type is STATUS_OBJECT_TYPE_MISMATCH, not a name collision (the stock
 // kernel's answer to the conformance title's ob.named.create: the caller is not handed an object of a type it did not ask for). A name that is given
 // but empty makes an object without a name: the stock kernel refuses it (STATUS_OBJECT_NAME_INVALID), and OXOS refuses nothing that it can serve.
-TEST(ObNames, OpenIfOfAnotherTypeIsATypeMismatchAndAnEmptyNameIsNoName) {
+TEST(ObNames, MismatchAndEmptyName) {
     HANDLE dir = MakeDirectory("\\ObNamesTest");
     HANDLE event = MakeEvent("\\ObNamesTest\\Thing");
     HANDLE other = nullptr;
@@ -357,7 +364,7 @@ TEST(ObNames, OpenIfOfAnotherTypeIsATypeMismatchAndAnEmptyNameIsNoName) {
 
 // NtDuplicateObject that closes its source (option 1) hands back the source's own handle value, which goes on naming the object (the stock kernel's
 // answers to the conformance title's ob.handle.duplicate); without the option the copy is another handle.
-TEST(ObHandles, ADuplicateThatClosesItsSourceKeepsTheHandleValue) {
+TEST(ObHandles, DuplicateCloseSource) {
     HANDLE event = nullptr, copy = nullptr, moved = nullptr;
     ASSERT_EQ(NtCreateEvent(&event, nullptr, NotificationEvent, FALSE), STATUS_SUCCESS);
     ASSERT_EQ(NtDuplicateObject(event, &copy, 0), STATUS_SUCCESS);
@@ -373,7 +380,7 @@ TEST(ObHandles, ADuplicateThatClosesItsSourceKeepsTheHandleValue) {
 // A wait for all of several objects cannot name the same object twice (STATUS_INVALID_PARAMETER_MIX, as the stock kernel answers the conformance title's
 // ob.wait.multiple): served, the object would be taken twice, which drives a semaphore's count below zero. A wait for any may. The calling thread's own
 // pseudo handle is taken as any thread handle (the stock kernel refuses it in this call; OXOS refuses nothing that it can serve).
-TEST(ObWait, AllOfTheSameObjectTwiceIsRefusedAndTheOwnThreadsHandleIsTaken) {
+TEST(ObWait, SameObjectTwice) {
     HANDLE event = nullptr;
     ASSERT_EQ(NtCreateEvent(&event, nullptr, NotificationEvent, TRUE), STATUS_SUCCESS);
     LARGE_INTEGER noWait;
@@ -387,7 +394,8 @@ TEST(ObWait, AllOfTheSameObjectTwiceIsRefusedAndTheOwnThreadsHandleIsTaken) {
     EXPECT_EQ(NtClose(event), STATUS_SUCCESS) << "no reference was left on the event";
 }
 
-TEST(ExObjects, SemaphoresAndMutantsThroughHandles) {
+// Semaphores and mutants through handles.
+TEST(ExObjects, SemaphoresAndMutants) {
     HANDLE s, m;
     ASSERT_EQ(NtCreateSemaphore(&s, nullptr, 1, 2), STATUS_SUCCESS);
     LONG prev;
@@ -422,7 +430,8 @@ TEST(ExObjects, TimersThroughHandles) {
     NtClose(t);
 }
 
-TEST(ExObjects, SignalAndWaitAndYield) {
+// Signal-and-wait, and yield.
+TEST(ExObjects, SignalWaitYield) {
     HANDLE a = MakeEvent(nullptr), b = MakeEvent(nullptr);
     std::atomic<int> seen{0};
     PVOID ao;
@@ -443,7 +452,7 @@ TEST(ExObjects, SignalAndWaitAndYield) {
 }
 
 // A signal that cannot be made is a status for the caller, never a halt, and then nothing is waited for.
-TEST(ExObjects, SignalAndWaitWithASignalThatFailsReturnsItsStatus) {
+TEST(ExObjects, SignalAndWaitFails) {
     constexpr NTSTATUS LIMIT_EXCEEDED = (NTSTATUS)0xC0000047, NOT_OWNED = (NTSTATUS)0xC0000046;
     HANDLE full, taken, e;
     ASSERT_EQ(NtCreateSemaphore(&full, nullptr, 2, 2), STATUS_SUCCESS); // at its maximum
@@ -480,7 +489,8 @@ TEST(ExObjects, SignalAndWaitWithASignalThatFailsReturnsItsStatus) {
         NtClose(h);
 }
 
-TEST(ExObjects, YieldGivesTheCpuEvenToALowerPriorityThread) {
+// A yield gives the CPU even to a lower-priority thread.
+TEST(ExObjects, YieldToLowerPriority) {
     // A thread spinning on NtYieldExecution (SwitchToThread) while a lower-priority thread does the work must let it run (a zero-length delay would not: it
     // only yields to equal or higher priorities).
     std::atomic<int> done{0};

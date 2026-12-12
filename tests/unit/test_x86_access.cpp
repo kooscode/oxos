@@ -75,7 +75,8 @@ TEST(X86Access, LoadBasePlusDisplacement) {
     EXPECT_EQ(page.Log, (std::vector<std::string>{"R4 008"}));
 }
 
-TEST(X86Access, LoadBaseOnlyAndDisp32) {
+// A load through a base register alone, and through a 32-bit displacement.
+TEST(X86Access, LoadAddressForms) {
     FAKE_PAGE page;
     Store32(page, 0x00, 0x10);
     Store32(page, 0x54, 0x0103);
@@ -149,7 +150,8 @@ TEST(X86Access, ReadModifyWrite) {
     EXPECT_EQ(page.Log, (std::vector<std::string>{"R4 004", "W4 004 b0", "R4 010", "W4 010 fe", "R4 010", "W4 010 1fe"}));
 }
 
-TEST(X86Access, RegisterOpMemoryAndCompare) {
+// Register-with-memory operations, and compare.
+TEST(X86Access, RegisterOpMemory) {
     FAKE_PAGE page;
     Store32(page, 0x0C, 5);
     X86_REGISTERS r = Fresh();
@@ -183,7 +185,8 @@ TEST(X86Access, NarrowForms) {
     EXPECT_EQ(Load32(page, 0x00), 0x80915AB3u);
 }
 
-TEST(X86Access, FlagsOfLogicAndArithmetic) {
+// The flags of logic and arithmetic.
+TEST(X86Access, Flags) {
     FAKE_PAGE page;
     Store32(page, 0x00, 0x7FFFFFFF);
     X86_REGISTERS r = Fresh();

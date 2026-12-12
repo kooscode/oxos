@@ -14,14 +14,16 @@ using namespace xk; // the kernel's subsystems as storage::, memory::, ...
 
 // --- Alerts and boosts
 
-TEST(Alert, TestAlertConsumesAPendingAlert) {
+// KeTestAlertThread consumes a pending alert.
+TEST(Alert, TestAlert) {
     EXPECT_FALSE(KeTestAlertThread(KernelMode));
     KeAlertThread(KeGetCurrentThread(), KernelMode);
     EXPECT_TRUE(KeTestAlertThread(KernelMode));
     EXPECT_FALSE(KeTestAlertThread(KernelMode));
 }
 
-TEST(Alert, AlertResumeWakesASuspendedAlertableThread) {
+// Alert-and-resume wakes a suspended alertable thread.
+TEST(Alert, AlertResume) {
     KEVENT e;
     KeInitializeEvent(&e, NotificationEvent, FALSE);
     std::atomic<NTSTATUS> result{-1};
@@ -33,7 +35,8 @@ TEST(Alert, AlertResumeWakesASuspendedAlertableThread) {
     EXPECT_EQ(result, STATUS_ALERTED);
 }
 
-TEST(Boost, SetEventBoostPriorityWakesTheFirstWaiter) {
+// KeSetEventBoostPriority wakes the first waiter.
+TEST(Boost, SetEventBoostPriority) {
     KEVENT e;
     KeInitializeEvent(&e, SynchronizationEvent, FALSE);
     PKTHREAD woken = nullptr;
@@ -87,7 +90,7 @@ TEST(Priority, BasePriorityAndSaturation) {
 
 // A thread that carries a boost when its base goes to the top of its class stays in that class: priority 15, not above it (16 and more are the
 // real-time priorities, where no quantum end and no wake-up brings a thread back down).
-TEST(Priority, ABoostedThreadSetToTheTopOfItsClassStaysInIt) {
+TEST(Priority, BoostedStaysInClass) {
     std::atomic<bool> stop{false};
     PKTHREAD t = Spawn([&] {
         while (!stop)
@@ -104,7 +107,8 @@ TEST(Priority, ABoostedThreadSetToTheTopOfItsClassStaysInIt) {
     Join(t);
 }
 
-TEST(Priority, BoostRaisesAVariableThreadOnce) {
+// A boost raises a variable-priority thread once.
+TEST(Priority, BoostOnce) {
     std::atomic<bool> stop{false};
     PKTHREAD t = Spawn([&] {
         while (!stop)
@@ -120,7 +124,8 @@ TEST(Priority, BoostRaisesAVariableThreadOnce) {
     Join(t);
 }
 
-TEST(Priority, ProcessBasePriorityShiftsItsThreads) {
+// The process's base priority shifts its threads.
+TEST(Priority, ProcessBasePriority) {
     std::atomic<bool> stop{false};
     PKTHREAD t = Spawn([&] {
         while (!stop)
@@ -139,7 +144,8 @@ TEST(Priority, ProcessBasePriorityShiftsItsThreads) {
 
 // --- Time
 
-TEST(Time, InterruptAndSystemTimeAdvanceWithTheClock) {
+// Interrupt time and system time advance with the clock.
+TEST(Time, TimesAdvance) {
     ULONGLONG i0 = KeQueryInterruptTime();
     LARGE_INTEGER s0, s1;
     KeQuerySystemTime(&s0);
@@ -149,7 +155,8 @@ TEST(Time, InterruptAndSystemTimeAdvanceWithTheClock) {
     EXPECT_EQ(s1.QuadPart - s0.QuadPart, 25LL * 10000);
 }
 
-TEST(Time, PerformanceCounterFollowsThePmTimerAcrossBit31) {
+// The performance counter follows the PM timer across bit 31.
+TEST(Time, PerformanceCounter) {
     EXPECT_EQ(KeQueryPerformanceFrequency().QuadPart, 3375000);
     LARGE_INTEGER a = KeQueryPerformanceCounter();
     host::SkipTime(10);
@@ -171,7 +178,8 @@ TEST(Time, StallReturns) {
     KeStallExecutionProcessor(50);
 }
 
-TEST(Time, SetSystemTimeUpdatesTheRtcAndItsSignature) {
+// Setting the system time updates the RTC and its signature.
+TEST(Time, SetSystemTime) {
     hardware::chipset::InitRtc();
     TIME_FIELDS f = {2026, 10, 23, 13, 45, 30, 0, 5};
     LARGE_INTEGER t;
@@ -203,7 +211,8 @@ TEST(Time, SetSystemTimeUpdatesTheRtcAndItsSignature) {
 
 // --- FPU state
 
-TEST(Fpu, SaveGivesFreshStateAndRestoreBringsTheOldBack) {
+// A save gives fresh state, and a restore brings the old back.
+TEST(Fpu, SaveAndRestore) {
     KFLOATING_SAVE_ save = {};
     ASSERT_EQ(KeSaveFloatingPointState(&save), STATUS_SUCCESS);
     EXPECT_NE(save.Buffer, nullptr);
@@ -214,7 +223,8 @@ TEST(Fpu, SaveGivesFreshStateAndRestoreBringsTheOldBack) {
     EXPECT_EQ(KeRestoreFloatingPointState(&save), STATUS_SUCCESS) << "nothing to restore";
 }
 
-TEST(Fpu, DeviceNotAvailableSwitchesTheOwner) {
+// The device-not-available fault switches the FPU's owner.
+TEST(Fpu, OwnerSwitch) {
     // What the #NM handler does when another thread's FPU state is loaded: save it there, load ours.
     PKTHREAD self = KeGetCurrentThread();
     PKTHREAD other = Spawn([] { SleepMs(5); });
@@ -253,7 +263,8 @@ void NTAPI HandleThread(PVOID) {
 }
 } // namespace
 
-TEST(Ps, CreateSuspendResumeQueueApcAndStatistics) {
+// Create, suspend, resume, queue an APC, and the statistics.
+TEST(Ps, ThreadCalls) {
     PS_STATISTICS st = {sizeof(st)};
     ASSERT_EQ(PsQueryStatistics(&st), STATUS_SUCCESS);
     ULONG threads = st.ThreadCount;
@@ -293,7 +304,7 @@ TEST(Ps, CreateSuspendResumeQueueApcAndStatistics) {
 // NtSuspendThread answers with a status where the thread cannot be suspended: a thread already suspended 127 times is not suspended once more
 // (STATUS_SUSPEND_COUNT_EXCEEDED), and a thread that has ended is not suspended at all (STATUS_THREAD_IS_TERMINATING, the previous count left alone). The
 // kernel does not stop for either.
-TEST(Ps, SuspendingAtTheLimitOrAfterTheEndIsAStatus) {
+TEST(Ps, SuspendLimit) {
     constexpr NTSTATUS SUSPEND_COUNT_EXCEEDED = (NTSTATUS)0xC000004A, THREAD_IS_TERMINATING = (NTSTATUS)0xC000004B;
     HandleThreadStop = false;
     HANDLE h = nullptr;
@@ -335,7 +346,7 @@ void NTAPI FailedThreadSystemRoutine(PVOID routine, PVOID context) {
 
 // A thread marked as ended before it first ran (what a creation that fails after the thread was made leaves) never calls its routine: it ends with
 // STATUS_NO_MEMORY.
-TEST(Ps, AThreadWhoseCreationFailedNeverRunsItsRoutine) {
+TEST(Ps, FailedCreation) {
     HANDLE h = nullptr;
     FailedThreadRuns = 0;
     ASSERT_EQ(PsCreateSystemThreadEx(&h, 0, 0x3000, 0, nullptr, (PVOID)FailedThreadRoutine, nullptr, TRUE, FALSE, FailedThreadSystemRoutine), STATUS_SUCCESS);
@@ -350,13 +361,15 @@ TEST(Ps, AThreadWhoseCreationFailedNeverRunsItsRoutine) {
     NtClose(h);
 }
 
-TEST(Ps, ASystemRoutineThatReturnsIsABugCheck) {
+// A system routine that returns is a bug check.
+TEST(Ps, RoutineReturns) {
     EXPECT_BUGCHECK(0x0E, KiThreadReturned());
 }
 
 // --- Memory manager leftovers
 
-TEST(MmMore, PersistMarksAndClearsContiguousPages) {
+// MmPersistContiguousMemory marks contiguous pages and clears the mark.
+TEST(MmMore, PersistPages) {
     auto p = MmAllocateContiguousMemory(2 * 4096);
     ULONG pfn = MmGetPhysicalAddress(p) >> 12;
     MmPersistContiguousMemory(p, 2 * 4096, TRUE);
@@ -367,7 +380,8 @@ TEST(MmMore, PersistMarksAndClearsContiguousPages) {
     MmFreeContiguousMemory(p);
 }
 
-TEST(MmMore, GpuInstanceMemorySitsBelowThePageTables) {
+// The GPU's instance memory sits below the page tables.
+TEST(MmMore, GpuInstanceMemory) {
     ULONG padding = 0;
     EXPECT_EQ(MmClaimGpuInstanceMemory(0xFFFFFFFF, &padding), (PVOID)(0x84000000 - 0x10000));
     EXPECT_EQ(padding, 0x10000u);
@@ -377,7 +391,8 @@ TEST(MmMore, GpuInstanceMemorySitsBelowThePageTables) {
     EXPECT_EQ(CheckPfnDatabase(), "");
 }
 
-TEST(MmMore, ImageMemoryCommitsIntoAReservation) {
+// Image memory commits into a reservation.
+TEST(MmMore, ImageMemory) {
     PVOID base = (PVOID)0x00800000;
     SIZE_T size = 0x20000;
     ASSERT_EQ(NtAllocateVirtualMemory(&base, 0, &size, MEM_RESERVE, PAGE_READWRITE), STATUS_SUCCESS);
@@ -392,7 +407,8 @@ TEST(MmMore, ImageMemoryCommitsIntoAReservation) {
     EXPECT_EQ(NtFreeVirtualMemory(&base, &size, MEM_RELEASE), STATUS_SUCCESS);
 }
 
-TEST(MmMore, DamagedSystemPteListIsReportedNotFollowed) {
+// A damaged system PTE list is reported, not followed.
+TEST(MmMore, DamagedPteList) {
     // An isolated 8-PTE free run (the page after it stays allocated), its link corrupted, then a request for more than it holds: the search must stop at the
     // bad link, report it and fail, not follow it.
     auto a = (uint8_t *)MmAllocateSystemMemory(8 * 4096, PAGE_READWRITE);

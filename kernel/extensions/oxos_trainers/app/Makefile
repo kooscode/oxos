@@ -1,6 +1,6 @@
 # oxos_trainers.xbe, Universal Trainers' menu (XODK + SDL3, tools/xodk_app.mk; spec/oxos_internal/37 §5): builds
 # build/kernel/extensions/oxos_trainers/app/xbox/default.xbe, which make -C kernel extensions copies beside oxos_trainers.xos. Its logo header is generated from
-# oxos_trainers_logo.svg (tools/svg_splash.py).
+# assets/oxos_trainers_logo.svg (tools/svg_splash.py).
 OXOS_TRAINERS_GENERATED := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))../../../../build/kernel/extensions/oxos_trainers/app/generated)
 XODK_TITLE := OXOS Trainers
 XODK_TITLE_ID := FFFF0002
@@ -8,7 +8,7 @@ APP_SOURCES := oxos_trainers_app.cpp ../../../../shared/graphics/vector_renderer
 XODK_CXXFLAGS_EXTRA := -I$(OXOS_TRAINERS_GENERATED)
 include $(dir $(lastword $(MAKEFILE_LIST)))../../../../tools/xodk_app.mk
 
-$(OXOS_TRAINERS_GENERATED)/oxos_trainers_logo.h: $(OXOS_APP_DIR)/oxos_trainers_logo.svg $(OXOS_ROOT)/tools/svg_splash.py
+$(OXOS_TRAINERS_GENERATED)/oxos_trainers_logo.h: $(OXOS_APP_DIR)/assets/oxos_trainers_logo.svg $(OXOS_ROOT)/tools/svg_splash.py
 	mkdir -p $(dir $@)
 	python3 -I $(OXOS_ROOT)/tools/svg_splash.py $< $@
 $(TITLE_OBJECTS): $(OXOS_TRAINERS_GENERATED)/oxos_trainers_logo.h

@@ -262,7 +262,7 @@ overlay never goes off. After a toast, the service puts back every register it c
 ## 9. Tests
 - **Host unit tests** (`tests/unit/test_toasts.cpp`): the queue (order, a full queue, copies, refused texts, closed and switched off, events to the owner, a
   failed extension's toasts), the box and the anchors in 640x480, 720x480 and 1280x720, the YUY2 conversion; `[toasts] enabled` and `show_video_mode` in
-  `test_settings_ini.cpp`; the video mode's names and timing (`EachTitlesVideoModeNamed`); `toast_location` and the colours (§2.2): the six names, the
+  `test_settings_ini.cpp`; the video mode's names and timing (`Toasts.VideoModeNames`); `toast_location` and the colours (§2.2): the six names, the
   colour forms that are and are not understood, the usual place following the setting and another place not, and the shipped `oxos_settings.ini`
   giving the kernel's own defaults.
 - **xemu** (`make test_extensions`): extension_test queues a one-second toast at every launch and has a three-line one refused; its own toast must be shown

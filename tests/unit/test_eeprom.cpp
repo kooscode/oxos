@@ -48,7 +48,8 @@ ULONG SectionSum(const UCHAR *section, ULONG bytes) {
 }
 } // namespace
 
-TEST_F(Eeprom, ABlankChipIsNotReadAsSettings) {
+// A blank chip is not read as settings.
+TEST_F(Eeprom, BlankChip) {
     ULONG type, value = 0x12345678, length;
     EXPECT_EQ(ExQueryNonVolatileSetting(LANGUAGE, &type, &value, sizeof(value), &length), BLANK_EEPROM);
     EXPECT_EQ(value, 0x12345678u) << "the caller's buffer is left alone";
@@ -56,7 +57,8 @@ TEST_F(Eeprom, ABlankChipIsNotReadAsSettings) {
     EXPECT_EQ(ExQueryNonVolatileSetting(WHOLE_IMAGE, &type, all, sizeof(all), &length), BLANK_EEPROM);
 }
 
-TEST_F(Eeprom, AWholeImageIsWrittenToABlankChipAndToOneThatCannotBeRead) {
+// A whole image is written to a blank chip and to one that cannot be read.
+TEST_F(Eeprom, WriteWholeImage) {
     UCHAR image[256];
     for (ULONG i = 0; i < sizeof(image); i++)
         image[i] = (UCHAR)(i * 7 + 1);
@@ -70,7 +72,8 @@ TEST_F(Eeprom, AWholeImageIsWrittenToABlankChipAndToOneThatCannotBeRead) {
     EXPECT_EQ(host::FakeEepromWordsWritten, 128u);
 }
 
-TEST_F(Eeprom, ASettingSavedToABlankChipStartsItsSectionFromZeros) {
+// A setting saved to a blank chip starts its section from zeros.
+TEST_F(Eeprom, SaveToBlankChip) {
     ULONG language = 2;
     EXPECT_EQ(ExSaveNonVolatileSetting(LANGUAGE, 4, &language, sizeof(language)), STATUS_SUCCESS);
     const UCHAR *section = host::FakeEeprom + USER_SECTION;
@@ -85,7 +88,8 @@ TEST_F(Eeprom, ASettingSavedToABlankChipStartsItsSectionFromZeros) {
     EXPECT_EQ(host::FakeEeprom[0x10], 0xFF) << "nothing outside the user section is written";
 }
 
-TEST_F(Eeprom, ASettingIsNotSavedWhenTheChipCannotBeRead) {
+// A setting is not saved when the chip cannot be read.
+TEST_F(Eeprom, SaveToUnreadableChip) {
     // OXOS's own choice: the stock kernel writes the section from zeros here, which loses every other setting after one failed read.
     host::FakeEepromReadsFail = true;
     ULONG language = 2;

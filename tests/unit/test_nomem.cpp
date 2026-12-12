@@ -50,7 +50,8 @@ TEST(NoMemory, PagesAndPool) {
     EXPECT_EQ(CheckPfnDatabase(), "");
 }
 
-TEST(NoMemory, MappedPagesUndoWhenAPageTableTakesTheLastPage) {
+// Mapped pages are undone when a page table takes the last page.
+TEST(NoMemory, MapUndo) {
     // Exactly N free pages and a request for N mapped pages whose PTEs need a new page table: the table takes one page, the last data page cannot be had, and
     // everything taken so far is given back.
     std::vector<void *> fill;
@@ -118,7 +119,8 @@ ULONG PageState(ULONG address) {
 }
 } // namespace
 
-TEST(NoMemory, ReserveAndCommitThatRunsOutPartWayLeavesNothing) {
+// A reserve-and-commit that runs out part way leaves nothing.
+TEST(NoMemory, ReserveAndCommit) {
     // The count says the 16 pages can be had; then another thread takes all but 5, so the commit gets its page table and 4 pages and fails at the fifth.
     // Nothing of it may stay: no reservation, and no page mapped where there is none (a later reservation there would take such pages over, not zeroed).
     PVOID base = (PVOID)0x01400000;
@@ -135,7 +137,8 @@ TEST(NoMemory, ReserveAndCommitThatRunsOutPartWayLeavesNothing) {
     EXPECT_EQ(CheckPfnDatabase(), "");
 }
 
-TEST(NoMemory, CommitThatRunsOutPartWayKeepsWhatWasCommittedBeforeAndNothingElse) {
+// A commit that runs out part way keeps what was committed before, and nothing else.
+TEST(NoMemory, CommitPartWay) {
     // A reservation of 16 pages with pages 2 and 3 committed and written. A commit of all 16 runs out after 4 new pages: it gives those back, and pages 2 and
     // 3 stay as they were.
     PVOID base = (PVOID)0x01800000;
@@ -163,7 +166,8 @@ TEST(NoMemory, CommitThatRunsOutPartWayKeepsWhatWasCommittedBeforeAndNothingElse
     EXPECT_EQ(CheckPfnDatabase(), "");
 }
 
-TEST(NoMemory, CommitLeavesNoMarkOnItsPages) {
+// A commit leaves no mark on its pages.
+TEST(NoMemory, CommitLeavesNoMark) {
     // The mark a commit puts on the pages it adds is gone when it returns: the entries hold the page and its protection only.
     PVOID base = (PVOID)0x01C00000;
     SIZE_T size = 4 * 4096;
@@ -174,7 +178,8 @@ TEST(NoMemory, CommitLeavesNoMarkOnItsPages) {
     EXPECT_EQ(NtFreeVirtualMemory(&base, &all, MEM_RELEASE), STATUS_SUCCESS);
 }
 
-TEST(NoMemory, ReleaseOfTheMiddleThatCannotSplitTheReservationKeepsItWhole) {
+// A release of the middle that cannot split the reservation keeps it whole.
+TEST(NoMemory, ReleaseMiddleNoSplit) {
     // Releasing pages 4 to 7 of a 16-page reservation leaves two reservations, and the second needs a pool block. With none to be had (and no committed page
     // in the range whose release could give the pool one) the call fails: the reservation is still whole, and still counted whole.
     PVOID base = (PVOID)0x02000000;
@@ -195,7 +200,8 @@ TEST(NoMemory, ReleaseOfTheMiddleThatCannotSplitTheReservationKeepsItWhole) {
     EXPECT_EQ(BytesReserved(), reserved - 16 * 4096);
 }
 
-TEST(NoMemory, ReleaseOfACommittedMiddleWorksWithNoMemoryLeft) {
+// A release of a committed middle works with no memory left.
+TEST(NoMemory, ReleaseCommittedMiddle) {
     // The same release with the four pages committed: giving them back comes first, so the pool finds a page for the second reservation's block and the
     // release works with no other memory left.
     PVOID base = (PVOID)0x02400000;

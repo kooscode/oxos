@@ -146,7 +146,8 @@ struct Reader {
 };
 } // namespace
 
-TEST(Format, EightGigabyteDiskPassesFsck) {
+// An 8 GB disk passes fsck.
+TEST(Format, Fsck8GB) {
     Disk d(0x1000000); // 8 GiB
     DISK_FORMAT_RESULT r = {};
     ASSERT_EQ(storage::FormatDiskEXFAT(d.Sectors, 0x12345678, STAMP, nullptr, &d.Io, d.Scratch.data(), &r), STATUS_SUCCESS);
@@ -158,7 +159,8 @@ TEST(Format, EightGigabyteDiskPassesFsck) {
     EXPECT_EQ(rc, 0);
 }
 
-TEST(Format, TwoTerabyteDiskWithAFilePassesFsck) {
+// A 2 TB disk with a file passes fsck.
+TEST(Format, Fsck2TB) {
     Disk d(0xE8E088B0ull); // a 2 TB disk
     std::vector<UCHAR> data(586752 + 123);
     for (size_t i = 0; i < data.size(); i++)
@@ -173,7 +175,8 @@ TEST(Format, TwoTerabyteDiskWithAFilePassesFsck) {
     EXPECT_EQ(rc, 0);
 }
 
-TEST(Format, TheFoldersAndTheFileAreThere) {
+// The folders and the file are there.
+TEST(Format, FoldersAndFile) {
     Disk d(0x2000000); // 16 GiB
     std::vector<UCHAR> data(70000);
     for (size_t i = 0; i < data.size(); i++)
@@ -198,7 +201,8 @@ TEST(Format, TheFoldersAndTheFileAreThere) {
     EXPECT_EQ(got, data);
 }
 
-TEST(Format, TheGptChecksOut) {
+// The GPT checks out.
+TEST(Format, ValidGPT) {
     Disk d(0x1000000);
     ASSERT_EQ(storage::FormatDiskEXFAT(d.Sectors, 7, STAMP, nullptr, &d.Io, d.Scratch.data(), nullptr), STATUS_SUCCESS);
     auto mbr = d.Sector(0);
@@ -225,7 +229,8 @@ TEST(Format, TheGptChecksOut) {
     EXPECT_EQ(memcmp(boot.data() + 3, "EXFAT   ", 8), 0);
 }
 
-TEST(Format, ThePercentageInUseIsMarkedAsNotKept) {
+// The percentage in use is marked as not kept.
+TEST(Format, PercentInUse) {
     // Byte 112 of an exFAT boot sector is the share of the volume's clusters in use. Nothing in OXOS keeps it up to date, so the formatter writes 0xFF ("not
     // available") into both boot regions, where it wrote 0: a number that was wrong from the first file on.
     Disk d(0x1000000);
@@ -234,7 +239,8 @@ TEST(Format, ThePercentageInUseIsMarkedAsNotKept) {
     EXPECT_EQ(d.Sector(2048 + 12)[112], 0xFF) << "the backup boot region";
 }
 
-TEST(Format, BlankFormattedAndPartitionsDeleted) {
+// A disk is blank when new, not once formatted, and again after its partitions are deleted.
+TEST(Format, DiskStates) {
     Disk d(0x1000000);
     EXPECT_TRUE(storage::IsDiskBlank(d.Sectors, &d.Io, d.Scratch.data())) << "a new disk";
     ASSERT_EQ(storage::FormatDiskEXFAT(d.Sectors, 9, STAMP, nullptr, &d.Io, d.Scratch.data(), nullptr), STATUS_SUCCESS);
@@ -243,7 +249,8 @@ TEST(Format, BlankFormattedAndPartitionsDeleted) {
     EXPECT_TRUE(storage::IsDiskBlank(d.Sectors, &d.Io, d.Scratch.data())) << "partitions deleted";
 }
 
-TEST(Format, AFatxDiskIsNotBlankAndDeletingClearsIt) {
+// A FATX disk is not blank and deleting clears it.
+TEST(Format, FATXDiskNotBlank) {
     Disk d(0x1000000);
     std::vector<UCHAR> fatx(512);
     memcpy(fatx.data(), "FATX", 4);
@@ -259,13 +266,15 @@ TEST(Format, AFatxDiskIsNotBlankAndDeletingClearsIt) {
         EXPECT_EQ(d.Sector(lba)[0], 0) << std::hex << lba;
 }
 
-TEST(Format, AFailedReadIsNotBlank) {
+// A failed read is not blank.
+TEST(Format, FailedRead) {
     Disk d(0x1000000);
     d.FailReads = true;
     EXPECT_FALSE(storage::IsDiskBlank(d.Sectors, &d.Io, d.Scratch.data()));
 }
 
-TEST(Format, BadFilePathsAreRefused) {
+// Bad file paths are refused.
+TEST(Format, BadFilePaths) {
     Disk d(0x1000000);
     UCHAR byte = 1;
     for (const char *path : {"E\\a:b", "E\\", "C", "E\\ftp\\x.xbe\\"}) {
@@ -274,7 +283,8 @@ TEST(Format, BadFilePathsAreRefused) {
     }
 }
 
-TEST(Format, TheMarkerSetsTheCountdown) {
+// The marker sets the countdown.
+TEST(Format, MarkerCountdown) {
     Disk d(0x1000000);
     EXPECT_EQ(storage::BlankDiskCountdown(&d.Io, d.Scratch.data(), DISK_FORMAT_COUNTDOWN), DISK_FORMAT_COUNTDOWN) << "no marker: the default";
     for (ULONG seconds : {0u, 5u, 30u}) {
@@ -316,7 +326,8 @@ std::string Describe(Disk &d, ULONG *flags = nullptr) {
 }
 } // namespace
 
-TEST(Format, DescribeNamesWhatIsOnTheDisk) {
+// The description names what is on the disk.
+TEST(Format, Describe) {
     ULONG flags;
     {
         Disk d(0x1000000);

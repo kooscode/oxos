@@ -58,6 +58,8 @@ state and each constant where the rules say it is, and trust every comment to de
 - Constants and enumerators: `UPPER_SNAKE_CASE` (`SMB_STATUS_DONE`, `IDE_MAX_PARTITIONS`). A register block taken from a datasheet may keep the datasheet's
   names.
 - Types: the reference's `UPPER_SNAKE` structures for kernel and ABI types; PascalCase for small helper classes inside one file.
+- A unit test: one to four words naming what is tested (`Interrupt.UsbControlEndpoints`, `Vm.GuardPage`, `HddfsExfat.DirtyFlag`), never a sentence. What
+  the test shows is the comment above it.
 
 ### File and folder names
 
@@ -95,6 +97,34 @@ The folders and what each holds are listed in the kernel README (`kernel/README.
   `runtime/types.h`), or in a new folder with a descriptive name; there is no `common/` or `misc/` folder. The 2BL's own headers are in `kernel/boot/`.
 - Test and debug code is kept out of the release kernel by the build, not by comments: the boot self-tests are in `tests/kernel_self_tests/` (compiled into the
   kernel only with `SELFTEST=1`), debug-only code under `#if XK_...`.
+
+### Project structure
+
+For the whole repository, and for any title built here. These are the defaults, weighed in context, not hard rules: where the context decides otherwise,
+the reason is written down with the exception (the last point lists today's).
+
+- **Code by what it does:** one folder per functional area, its `.cpp` files and their headers together in it (`kernel/src/storage/`,
+  `apps/oxos_boot_manager/`). No separate `include/` tree for a project's own headers. What an SDK ships to its users is the one exception (`sdk/include/`).
+- **Build output only under `build/`** at the repository's root (`build/kernel/release/`, `build/apps/<name>/`, `build/tests/unit/`): never beside the
+  sources, never in a source folder. `build/` is ignored as a whole, nothing in it is committed, and deleting it is always safe.
+- **A title's assets are in its `assets/` folder** (`apps/oxos_boot_manager/assets/`): the pictures, sounds, fonts, videos and data files it loads or builds
+  in. Its source folder holds source. This is a rule for titles; the kernel keeps the few files it builds in beside the code that uses them
+  (`kernel/splash/`, `kernel/settings/`).
+- **Third-party code and data come in pinned, not as a copy in the repository,** in one of two ways, the first wherever it is possible:
+  1. A released version that the build fetches, pinned by its version and SHA-256 (XODK: `tools/xodk_version.mk`; xemu's test disk: `XDASH_VERSION` in
+     `kernel/Makefile`; `tools/fetch.py` checks the hash). The download lands in `third_party/`, which is ignored.
+  2. Where the project publishes no releases: a git submodule under `third_party/`, pinned to a commit.
+
+  `THIRD_PARTY_NOTICES.md` lists each one with its licence and where it comes from.
+- **Pins are checked for newer versions:** before a release, and whenever a pinned dependency is worked on, each pin is compared with its upstream's latest
+  release (or newest commit). The user is told what is newer, what changed and whether moving is advised; a pin moves only on the user's word, with the tests
+  of what uses it.
+- **Where the context decided otherwise:**
+  - Intel's microcode (`third_party/intel_ucode/`) and the trainer collection (`third_party/xbox_trainers/`) are kept in the repository: both ship in
+    OXOS's releases as they are, and a build of what ships does not depend on an outside download (their READMEs).
+  - Cromwell is cloned by `kernel/Makefile` at a pinned commit, not through a submodule: the same pin, and a source archive without `.git` still builds
+    the BIOS.
+  - The Boot Manager carries a copy of XODK Dash's drawing and controller code, so it looks and works as XODK Dash does (`THIRD_PARTY_NOTICES.md`).
 
 ## 4. File layout
 

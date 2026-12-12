@@ -24,7 +24,8 @@ TEST(Irql, RaiseAndLower) {
     EXPECT_EQ(KeGetCurrentIrql(), PASSIVE_LEVEL);
 }
 
-TEST(Irql, DevicesAboveTheCurrentLevelStayUnmaskedOthersMasked) {
+// Devices above the current level stay unmasked, the others are masked.
+TEST(Irql, DeviceMasks) {
     // At DISPATCH_LEVEL the clock (IRQ 0, level 28) is still taken; at 28 it is masked.
     KIRQL old = KeRaiseIrqlToDpcLevel();
     ULONG t0 = KeTickCount;
@@ -47,7 +48,8 @@ void NTAPI RecordDpc(PKDPC, PVOID ctx, PVOID a1, PVOID) {
 }
 } // namespace
 
-TEST(Dpc, RunsAtDispatchLevelOnceIrqlDrops) {
+// A DPC runs at dispatch level once the IRQL drops.
+TEST(Dpc, RunsAtDispatchLevel) {
     Events.clear();
     KeInitializeDpc(&DpcA, RecordDpc, (PVOID) "A");
     KeInitializeDpc(&DpcB, RecordDpc, (PVOID) "B");
@@ -71,7 +73,7 @@ void NTAPI AskInDpc(PKDPC, PVOID, PVOID, PVOID) {
 
 // The stock kernel's answers (the conformance title's ke.is_executing_dpc): 0 in all 32 bits at thread level; inside a DPC not zero, in the low byte
 // and in the bits above it. A caller compiled for a 32-bit answer tests all of EAX.
-TEST(Dpc, KeIsExecutingDpcAnswersInAllThirtyTwoBits) {
+TEST(Dpc, IsExecutingDpc) {
     EXPECT_EQ(sizeof(KeIsExecutingDpc()), sizeof(ULONG));
     EXPECT_EQ(KeIsExecutingDpc(), 0u);
     AnswerInDpc = 0;
@@ -82,7 +84,8 @@ TEST(Dpc, KeIsExecutingDpcAnswersInAllThirtyTwoBits) {
     EXPECT_EQ(KeIsExecutingDpc(), 0u) << "over again once the DPC has returned";
 }
 
-TEST(Dpc, RemovedDpcDoesNotRun) {
+// A removed DPC does not run.
+TEST(Dpc, Removed) {
     Events.clear();
     KeInitializeDpc(&DpcA, RecordDpc, (PVOID) "A");
     KIRQL old = KeRaiseIrqlToDpcLevel();
@@ -93,7 +96,8 @@ TEST(Dpc, RemovedDpcDoesNotRun) {
     EXPECT_TRUE(Events.empty());
 }
 
-TEST(Dpc, AfterARemovedDpcTheNextOneStillRequestsItsInterrupt) {
+// After a removed DPC, the next one still requests its interrupt.
+TEST(Dpc, NextAfterRemoved) {
     // Regression (2026-10-23): the DISPATCH interrupt of a DPC that was removed again found an empty list and left DpcInterruptRequested set, so the next DPC
     // never asked for its interrupt.
     Events.clear();
@@ -119,7 +123,8 @@ void NTAPI CountDpc(PKDPC, PVOID, PVOID, PVOID) {
 }
 } // namespace
 
-TEST(Timer, RelativeTimerSignalsAndQueuesItsDpcWhenDue) {
+// A relative timer signals and queues its DPC when due.
+TEST(Timer, RelativeTimer) {
     KTIMER t;
     KeInitializeTimerEx(&t, NotificationTimer);
     KeInitializeDpc(&TimerDpc, CountDpc, nullptr);
@@ -134,7 +139,8 @@ TEST(Timer, RelativeTimerSignalsAndQueuesItsDpcWhenDue) {
     EXPECT_FALSE(KeCancelTimer(&t)) << "already expired";
 }
 
-TEST(Timer, CancelledTimerNeverFires) {
+// A cancelled timer never fires.
+TEST(Timer, Cancelled) {
     KTIMER t;
     KeInitializeTimerEx(&t, NotificationTimer);
     KeInitializeDpc(&TimerDpc, CountDpc, nullptr);
@@ -147,7 +153,8 @@ TEST(Timer, CancelledTimerNeverFires) {
     EXPECT_EQ(t.Header.SignalState, 0);
 }
 
-TEST(Timer, PeriodicTimerKeepsFiring) {
+// A periodic timer keeps firing.
+TEST(Timer, Periodic) {
     KTIMER t;
     KeInitializeTimerEx(&t, SynchronizationTimer);
     KeInitializeDpc(&TimerDpc, CountDpc, nullptr);
@@ -163,7 +170,7 @@ TEST(Timer, PeriodicTimerKeepsFiring) {
 
 // A timer fires at the first clock tick after its due time (the stock kernel's timing, measured by the conformance title: a delay of 1 ms takes 2
 // ticks, of 10 ms 11; a wait with a 5 ms limit 6).
-TEST(Timer, FiresAtTheFirstTickAfterItsDueTime) {
+TEST(Timer, FiresAfterDueTime) {
     for (ULONG ms : {1u, 2u, 5u, 10u}) {
         KTIMER t;
         KeInitializeTimerEx(&t, NotificationTimer);
@@ -176,7 +183,8 @@ TEST(Timer, FiresAtTheFirstTickAfterItsDueTime) {
     }
 }
 
-TEST(Timer, TimersFireInDueOrderAndPastDueTimesFireAtOnce) {
+// Timers fire in due order, and past due times fire at once.
+TEST(Timer, DueOrder) {
     KTIMER a, b, c;
     KeInitializeTimerEx(&a, NotificationTimer);
     KeInitializeTimerEx(&b, NotificationTimer);
@@ -194,7 +202,8 @@ TEST(Timer, TimersFireInDueOrderAndPastDueTimesFireAtOnce) {
     EXPECT_EQ(a.Header.SignalState, 1);
 }
 
-TEST(Timer, MostNegativeRelativeTimeNeverFires) {
+// The most negative relative time never fires.
+TEST(Timer, NeverFires) {
     // 0x8000000000000000 is a relative time 2^63 ahead (the stock kernel's arithmetic wraps, spec/stock/06 §5.1): the timer stays inserted.
     KTIMER t;
     KeInitializeTimerEx(&t, NotificationTimer);
@@ -208,7 +217,8 @@ TEST(Timer, MostNegativeRelativeTimeNeverFires) {
 
 // --- Threads, priorities, waits
 
-TEST(Thread, RunsAndCanBeJoined) {
+// A thread runs and can be joined.
+TEST(Thread, RunAndJoin) {
     std::atomic<int> ran{0};
     PKTHREAD t = Spawn([&] { ran = KeGetCurrentIrql() == PASSIVE_LEVEL ? 1 : 2; });
     ASSERT_NE(t, nullptr);
@@ -216,7 +226,8 @@ TEST(Thread, RunsAndCanBeJoined) {
     EXPECT_EQ(ran, 1);
 }
 
-TEST(Thread, HigherPriorityThreadPreemptsAtOnce) {
+// A higher-priority thread preempts at once.
+TEST(Thread, HigherPriorityPreempts) {
     KEVENT go;
     KeInitializeEvent(&go, SynchronizationEvent, FALSE);
     std::vector<int> order;
@@ -232,7 +243,8 @@ TEST(Thread, HigherPriorityThreadPreemptsAtOnce) {
     EXPECT_EQ(order, (std::vector<int>{1, 2, 3}));
 }
 
-TEST(Thread, LowerPriorityThreadWaitsForTheCpu) {
+// A lower-priority thread waits for the CPU.
+TEST(Thread, LowerPriorityWaits) {
     std::vector<int> order;
     PKTHREAD low = Spawn([&] { order.push_back(2); }, 4);
     order.push_back(1); // we (priority 8) keep running until we wait
@@ -240,7 +252,8 @@ TEST(Thread, LowerPriorityThreadWaitsForTheCpu) {
     EXPECT_EQ(order, (std::vector<int>{1, 2}));
 }
 
-TEST(Thread, EqualPriorityThreadsShareTheCpuByQuantum) {
+// Equal-priority threads share the CPU by quantum.
+TEST(Thread, EqualPriorityQuantum) {
     std::atomic<bool> stop{false};
     std::atomic<int> otherRan{0};
     PKTHREAD other = Spawn([&] {
@@ -256,7 +269,8 @@ TEST(Thread, EqualPriorityThreadsShareTheCpuByQuantum) {
     Join(other);
 }
 
-TEST(Thread, PriorityChangesTakeEffect) {
+// Priority changes take effect.
+TEST(Thread, PriorityChanges) {
     PKTHREAD self = KeGetCurrentThread();
     LONG old = KeSetPriorityThread(self, 12);
     EXPECT_EQ(self->Priority, 12);
@@ -283,7 +297,8 @@ TEST(Wait, PollAndTimeout) {
     EXPECT_LE(host::NowMs() - t0, 22u);
 }
 
-TEST(Wait, MostNegativeTimeoutWaitsForEver) {
+// The most negative timeout waits for ever.
+TEST(Wait, InfiniteTimeout) {
     // Titles sleep for ever with the interval 0x8000000000000000 (spec/stock/06 §5.1): neither a wait nor a delay given it times out.
     LARGE_INTEGER forever;
     forever.QuadPart = INT64_MIN;
@@ -303,7 +318,8 @@ TEST(Wait, MostNegativeTimeoutWaitsForEver) {
     EXPECT_EQ(delayed, STATUS_ALERTED);
 }
 
-TEST(Wait, NotificationEventReleasesEveryWaiterAndStaysSignalled) {
+// A notification event releases every waiter and stays signalled.
+TEST(Wait, NotificationEvent) {
     KEVENT e;
     KeInitializeEvent(&e, NotificationEvent, FALSE);
     std::atomic<int> woke{0};
@@ -325,7 +341,8 @@ TEST(Wait, NotificationEventReleasesEveryWaiterAndStaysSignalled) {
     EXPECT_EQ(e.Header.SignalState, 0);
 }
 
-TEST(Wait, SynchronizationEventReleasesOneWaiterAtATime) {
+// A synchronization event releases one waiter at a time.
+TEST(Wait, SynchronizationEvent) {
     KEVENT e;
     KeInitializeEvent(&e, SynchronizationEvent, FALSE);
     std::atomic<int> woke{0};
@@ -348,7 +365,8 @@ TEST(Wait, SynchronizationEventReleasesOneWaiterAtATime) {
     EXPECT_EQ(woke, 3);
 }
 
-TEST(Wait, PulseWakesWaitersAndLeavesTheEventClear) {
+// A pulse wakes the waiters and leaves the event clear.
+TEST(Wait, PulseEvent) {
     KEVENT e;
     KeInitializeEvent(&e, NotificationEvent, FALSE);
     std::atomic<int> woke{0};
@@ -363,7 +381,8 @@ TEST(Wait, PulseWakesWaitersAndLeavesTheEventClear) {
     EXPECT_EQ(woke, 1);
 }
 
-TEST(Wait, WaitAnyReturnsTheIndexWaitAllNeedsEveryObject) {
+// A wait for any object returns its index; a wait for all needs every object.
+TEST(Wait, WaitAnyAndAll) {
     KEVENT a, b;
     KeInitializeEvent(&a, NotificationEvent, FALSE);
     KeInitializeEvent(&b, NotificationEvent, FALSE);
@@ -384,7 +403,8 @@ TEST(Wait, WaitAnyReturnsTheIndexWaitAllNeedsEveryObject) {
     EXPECT_EQ(result, STATUS_SUCCESS);
 }
 
-TEST(Wait, MultipleObjectsWithATimeout) {
+// A wait on several objects with a timeout.
+TEST(Wait, MultipleWithTimeout) {
     KEVENT a, b;
     KeInitializeEvent(&a, SynchronizationEvent, FALSE);
     KeInitializeEvent(&b, SynchronizationEvent, FALSE);
@@ -397,7 +417,8 @@ TEST(Wait, MultipleObjectsWithATimeout) {
     EXPECT_EQ(a.Header.SignalState, 0);
 }
 
-TEST(Wait, TooManyObjectsWithoutWaitBlocksIsABugCheck) {
+// Too many objects without wait blocks is a bug check.
+TEST(Wait, TooManyObjects) {
     KEVENT e[4];
     PVOID objs[4];
     for (int i = 0; i < 4; i++) {
@@ -442,7 +463,8 @@ TEST(Mutant, RecursiveOwnershipAndRelease) {
     EXPECT_EQ(m.Header.SignalState, 1);
 }
 
-TEST(Mutant, ReleaseByANonOwnerIsABugCheck) {
+// A release by a thread that does not own it is a bug check.
+TEST(Mutant, ReleaseByNonOwner) {
     KMUTANT m;
     KeInitializeMutant(&m, FALSE);
     PKTHREAD t = Spawn([&] { KeWaitForSingleObject(&m, Executive, KernelMode, FALSE, nullptr); });
@@ -450,7 +472,8 @@ TEST(Mutant, ReleaseByANonOwnerIsABugCheck) {
     EXPECT_BUGCHECK(0x1E, KeReleaseMutant(&m, 0, FALSE, FALSE));
 }
 
-TEST(Mutant, AbandonedMutantReportsItToTheNextOwner) {
+// An abandoned mutant reports it to the next owner.
+TEST(Mutant, Abandoned) {
     KMUTANT m;
     KeInitializeMutant(&m, TRUE);
     KeReleaseMutant(&m, 0, TRUE, FALSE); // abandoned
@@ -460,7 +483,7 @@ TEST(Mutant, AbandonedMutantReportsItToTheNextOwner) {
 
 // A thread that ends hands the mutants it owns on as abandoned: the next owner's wait returns STATUS_ABANDONED. They are not kept by a thread that is gone,
 // with every waiter blocked for ever and the mutant still linked into the freed thread's list.
-TEST(Mutant, AThreadThatEndsAbandonsTheMutantsItOwns) {
+TEST(Mutant, AbandonedAtThreadEnd) {
     KMUTANT once, twice;
     KeInitializeMutant(&once, FALSE);
     KeInitializeMutant(&twice, FALSE);
@@ -480,7 +503,8 @@ TEST(Mutant, AThreadThatEndsAbandonsTheMutantsItOwns) {
     KeReleaseMutant(&twice, 0, FALSE, FALSE);
 }
 
-TEST(Mutant, AWaiterGetsTheMutantOfAThreadThatEnds) {
+// A waiter gets the mutant of a thread that ends.
+TEST(Mutant, WaiterAfterThreadEnd) {
     KMUTANT m;
     KeInitializeMutant(&m, FALSE);
     KEVENT owned, release;
@@ -506,7 +530,8 @@ TEST(Mutant, AWaiterGetsTheMutantOfAThreadThatEnds) {
     EXPECT_EQ(got, STATUS_ABANDONED);
 }
 
-TEST(Thread, WaitingOnAThreadWaitsForItsEnd) {
+// Waiting on a thread waits for its end.
+TEST(Thread, WaitForEnd) {
     std::atomic<int> state{0};
     PKTHREAD t = Spawn([&] {
         SleepMs(30);
@@ -519,7 +544,8 @@ TEST(Thread, WaitingOnAThreadWaitsForItsEnd) {
     EXPECT_EQ(state, 1);
 }
 
-TEST(Thread, DelayOfZeroYieldsToAnEqualPriorityThread) {
+// A delay of zero yields to an equal-priority thread.
+TEST(Thread, ZeroDelayYields) {
     std::atomic<int> ran{0};
     PKTHREAD t = Spawn([&] { ran = 1; }, 8);
     EXPECT_EQ(ran, 0);
@@ -543,7 +569,8 @@ void NTAPI ApcNormal(PVOID ctx, PVOID, PVOID) {
 }
 } // namespace
 
-TEST(Apc, KernelApcToTheCurrentThreadRunsWhenIrqlDrops) {
+// A kernel APC to the current thread runs when the IRQL drops.
+TEST(Apc, KernelApcOwnThread) {
     ApcLog.clear();
     KAPC apc;
     KeInitializeApc(&apc, KeGetCurrentThread(), ApcKernel, nullptr, ApcNormal, KernelMode, (PVOID) "x");
@@ -555,7 +582,8 @@ TEST(Apc, KernelApcToTheCurrentThreadRunsWhenIrqlDrops) {
     EXPECT_EQ(ApcLog, (std::vector<std::string>{"kernel:x@1", "normal:x@0"}));
 }
 
-TEST(Apc, CriticalRegionHoldsNormalApcsButNotSpecialOnes) {
+// A critical region holds normal APCs but not special ones.
+TEST(Apc, CriticalRegion) {
     ApcLog.clear();
     KAPC normal, special;
     KeInitializeApc(&normal, KeGetCurrentThread(), ApcKernel, nullptr, ApcNormal, KernelMode, (PVOID) "n");
@@ -592,7 +620,7 @@ void NTAPI LogSecond(PVOID, PVOID, PVOID) {
 
 // Normal kernel APCs never nest (spec/stock/08, Delivery): a special APC delivered while a normal routine runs (an I/O completion, for one) does not
 // let the next normal APC start inside that routine.
-TEST(Apc, ASpecialApcDoesNotLetASecondNormalApcStartInsideTheFirst) {
+TEST(Apc, NoNestedNormalApc) {
     ApcLog.clear();
     KAPC first;
     KeInitializeApc(&first, KeGetCurrentThread(), KeepNormalRoutine, nullptr, QueueTwoMoreApcs, KernelMode, nullptr);
@@ -606,7 +634,8 @@ TEST(Apc, ASpecialApcDoesNotLetASecondNormalApcStartInsideTheFirst) {
     EXPECT_EQ(ApcLog[3], "second");
 }
 
-TEST(Apc, KernelApcInterruptsAWaitWhichThenContinues) {
+// A kernel APC interrupts a wait, which then continues.
+TEST(Apc, KernelApcDuringWait) {
     ApcLog.clear();
     KEVENT e;
     KeInitializeEvent(&e, NotificationEvent, FALSE);
@@ -624,7 +653,8 @@ TEST(Apc, KernelApcInterruptsAWaitWhichThenContinues) {
     EXPECT_EQ(result, STATUS_SUCCESS);
 }
 
-TEST(Apc, AlertableUserWaitRunsUserApcs) {
+// An alertable user wait runs user APCs.
+TEST(Apc, UserApcAlertableWait) {
     ApcLog.clear();
     std::atomic<NTSTATUS> result{-1};
     PKTHREAD t = Spawn([&] {
@@ -649,7 +679,7 @@ void NTAPI CountApcRundown(PKAPC) {
 
 // Once a thread has ended it takes no APC, and the user-mode APCs it never got to are run down (their rundown routine called) instead of staying linked
 // into the thread object.
-TEST(Apc, AThreadThatEndedTakesNoApcAndRunsDownItsUserApcs) {
+TEST(Apc, EndedThread) {
     KEVENT go;
     KeInitializeEvent(&go, NotificationEvent, FALSE);
     PKTHREAD t = Spawn([&] { KeWaitForSingleObject(&go, Executive, KernelMode, FALSE, nullptr); }); // not alertable: user APCs stay queued
@@ -670,7 +700,8 @@ TEST(Apc, AThreadThatEndedTakesNoApcAndRunsDownItsUserApcs) {
     Join(t);
 }
 
-TEST(Apc, AlertEndsAnAlertableWait) {
+// An alert ends an alertable wait.
+TEST(Apc, AlertEndsWait) {
     std::atomic<NTSTATUS> result{-1};
     KEVENT e;
     KeInitializeEvent(&e, NotificationEvent, FALSE);
@@ -684,7 +715,8 @@ TEST(Apc, AlertEndsAnAlertableWait) {
     EXPECT_EQ(KeWaitForSingleObject(&e, Executive, KernelMode, TRUE, nullptr), STATUS_ALERTED);
 }
 
-TEST(Suspend, SuspendedThreadDoesNotRunUntilResumed) {
+// A suspended thread does not run until resumed.
+TEST(Suspend, SuspendAndResume) {
     std::atomic<int> count{0};
     std::atomic<bool> stop{false};
     PKTHREAD t = Spawn([&] {
@@ -712,7 +744,8 @@ TEST(Suspend, SuspendedThreadDoesNotRunUntilResumed) {
 
 // --- Queues
 
-TEST(Queue, EntriesInOrderAndWaitersWoken) {
+// Entries come out in order, and waiters are woken.
+TEST(Queue, EntriesAndWaiters) {
     KQUEUE q;
     KeInitializeQueue(&q, 0);
     LIST_ENTRY e1, e2, e3;
@@ -733,7 +766,8 @@ TEST(Queue, EntriesInOrderAndWaitersWoken) {
     EXPECT_EQ(KeRundownQueue(&q), nullptr);
 }
 
-TEST(DeviceQueue, BusyQueueKeepsEntriesInKeyOrder) {
+// A busy queue keeps its entries in key order.
+TEST(DeviceQueue, KeyOrder) {
     KDEVICE_QUEUE dq;
     KeInitializeDeviceQueue(&dq);
     KDEVICE_QUEUE_ENTRY a, b, c;
@@ -817,7 +851,8 @@ TEST(Interrupt, UsbControlEndpoints) {
     MmFreeSystemMemory(record, RECORD_BYTES);
 }
 
-TEST(Interrupt, ConnectedServiceRoutineRunsAtItsLevel) {
+// A connected interrupt's service routine runs at the interrupt's level, and waits while the IRQL is at or above it.
+TEST(Interrupt, ServiceRoutine) {
     KINTERRUPT intr;
     KIRQL irql;
     ULONG vector = HalGetInterruptVector(6, &irql);

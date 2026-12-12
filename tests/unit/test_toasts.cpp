@@ -27,7 +27,8 @@ OXOS_TOAST MakeToast(const char *Text, ULONG Seconds = 0) {
 
 } // namespace
 
-TEST(Toasts, QueuedInOrderWithTheirOwnCopyOfTheText) {
+// Toasts are queued in order, with their own copy of the text.
+TEST(Toasts, QueueOrder) {
     toasts::OpenToasts();
     char text[] = "first";
     OXOS_TOAST first = MakeToast(text), second = MakeToast("second\nline two", 3);
@@ -49,7 +50,8 @@ TEST(Toasts, QueuedInOrderWithTheirOwnCopyOfTheText) {
     toasts::CloseToasts();
 }
 
-TEST(Toasts, AFullQueueSaysBusyAndAWaitTimesOut) {
+// A full queue says busy and a wait times out.
+TEST(Toasts, FullQueue) {
     toasts::OpenToasts();
     for (ULONG i = 0; i < toasts::TOAST_QUEUE_LENGTH; i++) {
         OXOS_TOAST toast = MakeToast("one of eight");
@@ -65,7 +67,8 @@ TEST(Toasts, AFullQueueSaysBusyAndAWaitTimesOut) {
     toasts::CloseToasts();
 }
 
-TEST(Toasts, WrongToastsAreRefused) {
+// Wrong toasts are refused.
+TEST(Toasts, WrongToasts) {
     toasts::OpenToasts();
     const std::string tooLong(OXOS_TOAST_LINE_MAX + 1, 'x'), longest(OXOS_TOAST_LINE_MAX, 'x');
     const char *bad[] = {"", "three\nlines\nhere", "\nleading", "trailing\n", "tab\there", tooLong.c_str()};
@@ -82,7 +85,8 @@ TEST(Toasts, WrongToastsAreRefused) {
     toasts::CloseToasts();
 }
 
-TEST(Toasts, NothingQueuesWhenClosedOrSwitchedOff) {
+// Nothing queues when closed or switched off.
+TEST(Toasts, ClosedOrOff) {
     toasts::OpenToasts();
     OXOS_TOAST toast = MakeToast("queued");
     ASSERT_EQ(toasts::EnqueueToast(toast), STATUS_SUCCESS);
@@ -98,7 +102,8 @@ TEST(Toasts, NothingQueuesWhenClosedOrSwitchedOff) {
     toasts::CloseToasts();
 }
 
-TEST(Toasts, EventsGoToTheToastsOwner) {
+// Events go to the toast's owner.
+TEST(Toasts, OwnerEvents) {
     toasts::OpenToasts();
     OXOS_TOAST toast = MakeToast("events");
     ASSERT_EQ(toasts::EnqueueToast(toast), STATUS_SUCCESS);
@@ -120,7 +125,8 @@ TEST(Toasts, EventsGoToTheToastsOwner) {
     toasts::CloseToasts();
 }
 
-TEST(Toasts, AFailedExtensionsToastsLoseTheirOwner) {
+// A failed extension's toasts lose their owner.
+TEST(Toasts, FailedExtension) {
     toasts::OpenToasts();
     OXOS_TOAST toast = MakeToast("orphan");
     ASSERT_EQ(toasts::EnqueueToast(toast), STATUS_SUCCESS);
@@ -131,7 +137,8 @@ TEST(Toasts, AFailedExtensionsToastsLoseTheirOwner) {
     toasts::CloseToasts();
 }
 
-TEST(Toasts, AllowedOnceTheTitleHasSetItsVideoMode) {
+// Toasts are allowed once the title has set its video mode.
+TEST(Toasts, AfterVideoMode) {
     toasts::OpenToasts();
     KeTickCount = 10000;
     toasts::NoteDisplayModeSet(0x88070701); // the kernel's own screen, before the title: does not count
@@ -181,7 +188,8 @@ static std::vector<std::string> ModeToasts(std::initializer_list<ULONG> Modes) {
     return texts;
 }
 
-TEST(Toasts, EachTitlesVideoModeNamed) {
+// Each title's video mode is named.
+TEST(Toasts, VideoModeNames) {
     using V = std::vector<std::string>;
     toasts::NoteDisplayModeSet(0x880B0A02); // the kernel's own screen, before the title: not named
     EXPECT_EQ(ModeToasts({0x880B0A02}), V{"Video Mode: 720p"}) << "a title's first mode, even the one on screen before";
@@ -198,7 +206,8 @@ TEST(Toasts, EachTitlesVideoModeNamed) {
     toasts::VideoModeToastOff = false;
 }
 
-TEST(ToastLayout, TheBoxFitsItsTextInWholeOverlayRows) {
+// The box fits its text in whole overlay rows.
+TEST(ToastLayout, BoxFitsText) {
     toasts::TOAST_BOX one = toasts::MeasureToast("Resetting to the dashboard"); // 26 characters
     EXPECT_EQ(one.Width, 352u);                                              // 26 * 12 + 32 = 344, rounded up to 32
     EXPECT_EQ(one.Height, 44u);
@@ -210,7 +219,8 @@ TEST(ToastLayout, TheBoxFitsItsTextInWholeOverlayRows) {
     EXPECT_LE(toasts::MeasureToast(longest.c_str()).Width, 640u - 2 * 640 * 6 / 100);
 }
 
-TEST(ToastLayout, PlacedTheSameInEveryMode) {
+// A toast is placed the same in every mode.
+TEST(ToastLayout, SamePlaceEveryMode) {
     toasts::TOAST_BOX box = {352, 44};
     toasts::TOAST_PLACEMENT sd = toasts::PlaceToast(box, OXOS_TOAST_BOTTOM_CENTRE, 640, 480);
     EXPECT_EQ(sd.Width, 352u);
@@ -229,7 +239,8 @@ TEST(ToastLayout, PlacedTheSameInEveryMode) {
     EXPECT_EQ(right.Y, (480u - 44) / 2);
 }
 
-TEST(ToastLayout, AToastAtTheUsualPlaceGoesWhereTheUserSays) {
+// A toast at the usual place goes where the user says.
+TEST(ToastLayout, UserPlace) {
     using namespace xk::toasts;
     // Nothing set: the look the kernel starts with is the bottom centre in the splash's colours.
     EXPECT_EQ(ToastLook.Place, OXOS_TOAST_BOTTOM_CENTRE);
@@ -252,7 +263,8 @@ TEST(ToastLayout, AToastAtTheUsualPlaceGoesWhereTheUserSays) {
     EXPECT_EQ(PlaceToast(box, OXOS_TOAST_BOTTOM_RIGHT, 640, 480).X, 640u - 38 - 320);
 }
 
-TEST(ToastLayout, TheShippedSettingsFileGivesTheKernelsOwnLook) {
+// The shipped settings file gives the kernel's own look.
+TEST(ToastLayout, ShippedSettings) {
     using namespace xk::toasts;
     // From the tests' folder (where make runs them) or from the repository's root.
     std::ifstream file;
@@ -274,7 +286,8 @@ TEST(ToastLayout, TheShippedSettingsFileGivesTheKernelsOwnLook) {
     EXPECT_EQ(look.BorderColor, TOAST_COLOR_FRAME);
 }
 
-TEST(ToastLayout, YUY2ColoursAreBT601) {
+// YUY2 colours are BT.601.
+TEST(ToastLayout, BT601Colours) {
     EXPECT_EQ(toasts::ConvertToYUY2(0x000000, 0x000000), 0x80108010u); // black: Y 16, U V 128
     EXPECT_EQ(toasts::ConvertToYUY2(0xFFFFFF, 0xFFFFFF), 0x80EB80EBu); // white: Y 235
     ULONG green = toasts::ConvertToYUY2(toasts::TOAST_COLOR_FRAME, toasts::TOAST_COLOR_FRAME);
@@ -283,7 +296,8 @@ TEST(ToastLayout, YUY2ColoursAreBT601) {
     EXPECT_LT(green >> 24, 0x80u);
 }
 
-TEST(InGameShortcuts, AShortcutActsItsLaunchDelayAfterItsToastShows) {
+// A shortcut acts its launch delay after its toast shows.
+TEST(InGameShortcuts, LaunchDelay) {
     oxos::igs::PENDING_SHORTCUT pending = {0, 7, 1000, false, 0, 1000};
     EXPECT_FALSE(oxos::igs::IsPendingShortcutDue(pending, 1999));
     EXPECT_TRUE(oxos::igs::IsPendingShortcutDue(pending, 2000)) << "no toast within a second: at once";

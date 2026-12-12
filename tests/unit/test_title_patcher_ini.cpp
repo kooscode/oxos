@@ -57,7 +57,8 @@ const char *const File = "; OXOS title patches\r\n"
                          "patch = 20A53E: 55 8B EC 83 > C3\n";
 } // namespace
 
-TEST(Patches, TitleWithoutVersionMatchesEveryVersion) {
+// A title's section without a version matches every version.
+TEST(Patches, NoVersion) {
     INI_PATCH_COUNTS c;
     auto r = Parse(File, 0x4D4A000C, 7, &c);
     ASSERT_EQ(r.size(), 2u);
@@ -72,7 +73,8 @@ TEST(Patches, TitleWithoutVersionMatchesEveryVersion) {
     EXPECT_EQ(c.Errors, 0u);
 }
 
-TEST(Patches, VersionedSectionsOnlyMatchTheirVersion) {
+// Versioned sections only match their version.
+TEST(Patches, VersionedSections) {
     auto v3 = Parse(File, 0x56550039, 3);
     ASSERT_EQ(v3.size(), 2u);
     EXPECT_EQ(v3[1].Address, 0x209A8Eu);
@@ -87,7 +89,8 @@ TEST(Patches, VersionedSectionsOnlyMatchTheirVersion) {
     EXPECT_TRUE(Parse(File, 0x12345678, 3).empty());
 }
 
-TEST(Patches, AnyTitleSectionsMatchEveryTitleAndVersion) {
+// Sections for any title match every title and version.
+TEST(Patches, AnyTitleSections) {
     const std::string text = "[*]\nname = any title\npatch = 11F40: 66 81 79 04 48 1F > 66 81 79 04 00 00\n[12345678]\npatch = 1000: 55 8B EC 83 > C3\n";
     INI_PATCH_COUNTS c;
     auto any = Parse(text, 0x454C0001, 1, &c);
@@ -102,7 +105,8 @@ TEST(Patches, AnyTitleSectionsMatchEveryTitleAndVersion) {
     EXPECT_EQ(bad.Errors, 2u) << "no version on [*], and nothing else is a wildcard";
 }
 
-TEST(Patches, BadLinesAreCountedAndSkipped) {
+// Bad lines are counted and skipped.
+TEST(Patches, BadLines) {
     INI_PATCH_COUNTS c;
     auto r = Parse("[ABC]\n"
                    "patch = 1000: E > 90\n"     // odd digit count
@@ -125,7 +129,8 @@ TEST(Patches, BadLinesAreCountedAndSkipped) {
     EXPECT_EQ(c.Sections, 2u);
 }
 
-TEST(Patches, OutputThatDoesNotFitIsAnError) {
+// Output that does not fit is an error.
+TEST(Patches, OutputTooSmall) {
     INI_PATCH_COUNTS c;
     auto r = Parse("[1]\npatch=10:00>01\npatch=20:00>02\n", 1, 0, &c, 16); // room for one 16-byte record
     ASSERT_EQ(r.size(), 1u);
@@ -144,7 +149,8 @@ TEST(Patches, LongestPatchAndName) {
     EXPECT_EQ(r[1].Data.size(), INI_PATCH_MAX_BYTES) << "one byte too many, on either side, is an error";
 }
 
-TEST(Patches, SpacesAndTabsBetweenBytesDoNotMatter) {
+// Spaces and tabs between bytes do not matter.
+TEST(Patches, SpacesAndTabs) {
     auto want = B({0xF0, 0xF4, 0xB7, 0xC9});
     for (const char *line : {"patch = 10: F0 F4 B7 C9 > F0F4B7C9", "patch = 10: F0F4B7C9>F0 F4 B7 C9",
                              "patch\t=\t10:\tF0\tF4  \t B7C9   >   F0F4 B7\t\tC9\t; comment", "patch=0x10:f0f4b7c9>f0f4b7c9\r"}) {
@@ -161,7 +167,8 @@ TEST(Patches, SpacesAndTabsBetweenBytesDoNotMatter) {
     EXPECT_EQ(c.Errors, 1u);
 }
 
-TEST(Patches, MatchLineChecksPatchesWithoutOriginalBytes) {
+// A match line checks patches that have no original bytes.
+TEST(Patches, MatchLine) {
     INI_PATCH_COUNTS c;
     auto r = Parse("[1]\n"
                    "match = 1000: 8B F0 56 E8\n"
@@ -189,7 +196,8 @@ TEST(Patches, MatchLineChecksPatchesWithoutOriginalBytes) {
     EXPECT_EQ(c.Errors, 3u) << "no bytes, address 0, no '='";
 }
 
-TEST(Patches, NoNewlineAtTheEnd) {
+// No newline at the end.
+TEST(Patches, NoFinalNewline) {
     auto r = Parse("[1]\npatch = 10: CC > 90", 1, 0);
     ASSERT_EQ(r.size(), 1u);
     EXPECT_EQ(r[0].Data, B({0x90}));

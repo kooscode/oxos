@@ -9,6 +9,10 @@ tools in [`tools/README.md`](tools/README.md); the specifications in [`spec/`](s
   on every piece of state, lines within 160 characters, format names in capitals (`FATXLookup`), `OXOS` or `oxos`, never `Oxos`. The only `.c` file is
   `tests/extensions/plain_c.c`.
 - **Plain GNU make**, no CMake. All build output goes under `build/`.
+- **Project structure** ([`docs/cpp_style.md`](docs/cpp_style.md) §3): code by functional area with its headers beside it; a title's assets in its
+  `assets/` folder; third-party code and data pinned, not copied into the repo: a release the build fetches, else a submodule under `third_party/`.
+  Defaults weighed in context, not hard rules (the microcode and trainers that ship stay in the repo; Cromwell stays a pinned clone). Before a release,
+  and when working on a pinned dependency, check its upstream for a newer version and tell the user whether to move.
 - **Clean room:** behaviour comes from the specifications in `spec/` and from observing hardware. OXOS contains no Microsoft code, in any form.
 - **Open-source code** under a licence compatible with OXOS's GPL-2.0 (GPL-2.0, MIT, BSD, zlib, ...) may be used directly, **with attribution**: keep its
   copyright lines and licence text, list it in `THIRD_PARTY_NOTICES.md` and credit it in the README (e.g. Cromwell; OGX-Mini's wired pad drivers, MIT).

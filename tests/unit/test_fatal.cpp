@@ -23,7 +23,8 @@ void CheckText(const char *text) {
 }
 } // namespace
 
-TEST(FatalHelp, EveryCodeTheKernelRaisesHasItsOwnScreen) {
+// Every code the kernel raises has its own screen.
+TEST(FatalHelp, OwnScreenPerCode) {
     struct {
         ULONG Code;
         const char *Title;
@@ -36,12 +37,14 @@ TEST(FatalHelp, EveryCodeTheKernelRaisesHasItsOwnScreen) {
         EXPECT_STREQ(user_interface::FatalHelp(e.Code)->Title, e.Title) << "code " << e.Code;
 }
 
-TEST(FatalHelp, OtherCodesGetTheGeneralScreen) {
+// Other codes get the general screen.
+TEST(FatalHelp, GeneralScreen) {
     for (ULONG code : {0ul, 5ul, 10ul, 12ul, 22ul, 0x10E5Ful})
         EXPECT_STREQ(user_interface::FatalHelp(code)->Title, "Fatal Error") << "code " << code;
 }
 
-TEST(FatalHelp, EveryLineFitsTheScreen) {
+// Every line fits the screen.
+TEST(FatalHelp, LinesFit) {
     for (ULONG code = 0; code < 32; code++) {
         const XK_FATAL_HELP *h = user_interface::FatalHelp(code);
         CheckText(h->Title);
