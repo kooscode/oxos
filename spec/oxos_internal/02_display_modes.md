@@ -77,8 +77,16 @@ The option behaviour of stock spec 17 §5a and the encoder specs, except Macrovi
   since the 5838 set is the later revision.
 - **Xcalibur:** the driver keeps the last value written to each register and uses it for a read-modify-write when the 4-byte read fails (xemu models the
   Xcalibur as byte registers, so reads cannot return data there).
-- **AV pack events** (stock spec 12 §4): the 0xBA writes on Conexant and Focus as the reference; the Xcalibur is left alone (the 4627 rule does not apply to it
-  and no 5838 behaviour is documented).
+- **AV pack events** (stock spec 12 §4, stock spec 35): the pack pulled switches the encoder's outputs off, the same pack put back switches them on with the
+  DAC bits of the mode word the kernel holds (bits 24-27), which a quick reboot and a kernel handed the display keep. With no mode word the bits count as
+  all set: the outputs stay off. Each encoder through its own register, as the 5838 kernel does (since 2026-12-11):
+  - Conexant: byte register 0xBA: 0x3F off, 0x20 | bits on.
+  - Focus: word register 0xA0: 0x020F off or when all four bits are set, 0x0200 on. Until 2026-12-11 the Focus got the Conexant's 0xBA write, as in the
+    4627 kernel.
+  - Xcalibur: register 4: 0x0F off, the bits on. Until 2026-12-11 the Xcalibur was left alone.
+  - Where OXOS differs from the stock kernels (no gate on the AV capabilities query) is in stock spec 35 §11.
+  - Checked by a boot self-test on all three encoders in xemu, and with a cable on a Conexant and an Xcalibur console (2026-12-11: the picture came back
+    each time, on the Xcalibur at 720p and 1080i); a Focus console was not tried.
 - **Checks** (`make test_encoders`): every encoder write of a mode set must complete on the bus. The self-test kernel also reads the Conexant's and the
   Focus's registers back after each mode set and compares them with the tables (since 2026-12-10 in self-test kernels only: the reference does not read its
   writes back, stock spec 18 §1, and a release kernel does not either); on the Xcalibur the test compares the values written with spec 20.
@@ -122,6 +130,10 @@ two encoders are freed before the first title (spec 18 §3): a quick-reboot prob
   2026-11-17: "add 480p boot". 720p at boot is not done: the splash is drawn at 640x480, and the boot video is 480 lines (spec 38 §3).
 - **Why:** a mode set with the mode word already set only changes the frame buffer, pitch and format (spec/stock/22 §2.2); one with another word sets the
   encoder up again, and an HDMI adapter or a TV loses the signal for one to two seconds. Booting in the mode the next title chooses avoids that.
+- **A VGA pack on a PAL console** (2026-12-11): the same `0x88070701` an NTSC console gets on that pack, since a VGA monitor shows 640x480 at 60 Hz
+  whatever the console's TV standard is. The reference has no word for a VGA pack on a 50 Hz PAL console (spec/stock/22 §8.3: its VGA entries are 60 Hz)
+  and its boot animation shows nothing there; following it, OXOS's splash, File Manager and error screens had no picture either. Host test:
+  `tests/unit/test_boot_mode_word.cpp`.
 - **The splash kept for the boot video player:** when the player starts next, the kernel does not blank the screen or free the splash's frame buffer at the
   splash's end (`boot_splash::EndSplash(true)`); `hardware::video::KeepScreenUntilNextMode` frees it at the next `AvSetDisplayMode` that scans out another
   frame buffer. Every other title starts as before (the screen blanked, the splash's memory freed before it runs).

@@ -2,6 +2,7 @@
 // standard (spec/stock/22 §8.3; 4:3), so the encoder sends what the cable expects (component YPbPr on the HDTV pack, not composite). Deviation
 // (spec/oxos_internal/02_display_modes.md §7): on the HDTV pack the reference starts in 480i; OXOS uses 480p when the user's video flags allow it, the mode
 // titles and dashboards then choose, so the next 640x480 mode set (the boot video player, spec/oxos_internal/38 §4) keeps the signal (user, 2026-11-17).
+// And on a VGA pack a PAL console gets the word an NTSC one gets, where the reference's boot animation shows nothing (since 2026-12-11).
 // Shared by the kernel (hardware/video/video.cpp) and oxos_loader.xbe, which shows the same picture in the same mode before it hands the console to OXOS
 // (spec/oxos_internal/55 §3): the kernel then continues on the same signal. Header-only, no kernel calls: the caller reads the settings.
 #pragma once
@@ -23,8 +24,8 @@ template <typename READ_VIDEO_FLAGS> inline uint32_t BootModeWord(uint32_t AvPac
         if (!pal && (ReadVideoFlags() & VIDEO_FLAG_480P))
             return 0x88070701;
         return pal ? 0x48030314 : 0x0801010D;
-    case 2: // VGA
-        return pal ? 0 : 0x88070701;
+    case 2: // VGA: 640x480 at 60 Hz, which a VGA monitor shows whatever the console's TV standard is (the reference has no word for a 50 Hz PAL console)
+        return 0x88070701;
     default: // composite, S-video, RF
         return pal ? 0x44030307 : japan ? 0x04010103 : 0x04010101;
     }

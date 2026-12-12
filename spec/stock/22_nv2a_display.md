@@ -869,9 +869,11 @@ Registers the reference writes on every full mode change and xemu does not need 
 - Picture on (option 9 with 0, after the first frame): Conexant — nothing beyond the shared SR01 / port 0x80D3 writes (its DACs are on since #20); Xcalibur —
   register 4 ← mode bits 24–27 again; Focus (5838) — PWR_MGNT DACs on (spec 17 §5a, specs 18–20) (4627 kernel) (5838 kernel).
 - The kernel's graphics-library set-up (§7) has no encoder-dependent step.
-- AV pack events (spec 12 §4), 5838: removal → Conexant 0xBA ← 0x3F and port 0x80D3 ← 5; Focus word 0xA0 ← 0x020F; Xcalibur register 4 ← 0x0F. Re-insertion of
-  the same pack → Conexant 0xBA ← 0x20 | (mode bits 24–27); Focus word 0xA0 ← 0x0200 | (0x0F if the bits are 0x0F, else 0); Xcalibur register 4 ← mode bits
-  24–27; with no mode set yet the bits are taken as 0x0F (all DACs off) (5838 kernel). 4627: Conexant / Focus 0xBA writes only, as spec 12 §4 (4627 kernel).
+- AV pack events (spec 12 §4, spec 35), 5838: removal → Conexant 0xBA ← 0x3F; Focus word 0xA0 ← 0x020F; Xcalibur register 4 ← 0x0F (port 0x80D3 is not
+  written at a removal: corrected 2026-12-11; 5838 writes it, on the Conexant only, in the reset for a different pack). Re-insertion of the same pack, once
+  the AV capabilities were queried since the boot → Conexant 0xBA ← 0x20 | (mode bits 24–27); Focus word 0xA0 ← 0x0200 | (0x0F if the bits are 0x0F, else
+  0); Xcalibur register 4 ← mode bits 24–27; with no mode set yet the bits are taken as 0x0F (all DACs off) (5838 kernel). 4627: Conexant / Focus 0xBA writes
+  only, as spec 12 §4 (4627 kernel).
 
 ## 15. Cromwell with a Conexant or an Xcalibur (cross-check)
 - **Cromwell, Conexant** (shows a picture on 1.0–1.3): computes its own encoder timing from overscan ratios and sets the NV2A raster to its H_CLKI × V_LINESI

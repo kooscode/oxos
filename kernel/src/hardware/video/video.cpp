@@ -31,9 +31,8 @@ namespace xk::hardware::video {
 
 constexpr UCHAR AV_ENCODER_CONEXANT = 0x8A, AV_ENCODER_FOCUS = 0xD4, AV_ENCODER_XCALIBUR = 0xE0; // SMBus addresses
 
-XK_PERSIST static ULONG CurrentMode;   // the mode word of the last full mode change (0: none, or the null mode)
-// The encoder's output control register 0xBA as the last mode change set it: the low four bits are the DAC enables of the mode word (bits 24-27).
-static UCHAR OutputControl = 0x0F;
+// The mode word of the last full mode change (0: none, or the null mode). Its bits 24-27 are the DAC bits of the encoder's output control register.
+XK_PERSIST static ULONG CurrentMode;
 
 // --- Encoder detection and the AV pack (spec/stock/17 §1.2, spec/stock/12 §4)
 // The video encoder, found by probing the bus at the cold boot (spec/stock/17 §1.2): 0x8A Conexant, 0xD4 Focus, 0xE0 Xcalibur (1.6 consoles), 0 = none found.
@@ -90,14 +89,6 @@ void VideoTablesInUse(ULONG_PTR *Start, ULONG_PTR *End) {
     }
     *Start = (ULONG_PTR)start;
     *End = (ULONG_PTR)end;
-}
-
-// AV pack unplugged / plugged back (SMC events): the encoder's outputs off, or back on with the current mode's DACs.
-void SmcSetOutputs(bool Enable) {
-    // As the reference (spec/stock/12 §4) on Conexant and Focus; for the Xcalibur (32-bit registers) the 4627 rule does not apply and no 5838 behaviour is
-    // documented, so it is left alone.
-    if (EncoderAddress && EncoderAddress != AV_ENCODER_XCALIBUR && (!Enable || CurrentMode))
-        HalWriteSMBusValue(EncoderAddress, 0xBA, FALSE, Enable ? (OutputControl & 0x0F) | 0x20 : 0x3F);
 }
 
 XBAPI PVOID NTAPI AvGetSavedDataAddress() {
@@ -248,6 +239,30 @@ static void WriteXcalibur(UCHAR Register, ULONG Value) {
 
 static ULONG ReadXcalibur(UCHAR Register) {
     return ReadEncoder(Register, TRUE);
+}
+
+// AV pack unplugged / plugged back (the SMC's events, spec/stock/12 §4): the encoder's outputs off, or back on with the current mode's DACs. The DAC bits
+// come from the mode word itself, which a quick reboot and a kernel handed the display keep: a copy of them made at the mode change was lost there, and a
+// pack put back then switched all four DACs off. With no mode set the bits count as all set, so a pack put back leaves the outputs off. Each encoder
+// through its own register, as the 5838 kernel does (spec/stock/35 §4, §5; §11 for the one difference, no wait for the AV capabilities query):
+// - Xcalibur: register 4: the bits themselves, all four set when the pack goes.
+// - Focus: word register 0xA0: 0x020F when the pack goes or all four bits are set, 0x0200 otherwise.
+// - Conexant: byte register 0xBA: 0x3F when the pack goes, 0x20 | bits when it is back.
+void SmcSetOutputs(bool Enable) {
+    ULONG value = 0x0F; // the DAC bits: a set bit keeps its DAC off
+    if (Enable && CurrentMode)
+        value = CurrentMode >> 24 & 0x0F;
+    UCHAR at = 0x04;
+    if (EncoderAddress == AV_ENCODER_FOCUS) {
+        at = 0xA0;
+        value = value == 0x0F ? 0x020F : 0x0200;
+    } else if (EncoderAddress != AV_ENCODER_XCALIBUR) {
+        if (!EncoderAddress)
+            return;
+        at = 0xBA;
+        value |= Enable ? 0x20 : 0x30;
+    }
+    WriteEncoder(at, at != 0xBA, value);
 }
 
 static void XcSub(UCHAR Address, ULONG Value) { // the indirect port: 0x0C address, 0x0D value, 0x0E commit
@@ -772,12 +787,12 @@ static void EncoderRows(ULONG Mode) {
 
 // spec/stock/17 §5 step 12: the DACs of the mode word (bits 24-27).
 static void EncoderStart(ULONG Mode) {
-    OutputControl = (UCHAR)((Mode >> 24) & 0x0F);
+    ULONG dacs = Mode >> 24 & 0x0F;
     if (EncoderAddress == AV_ENCODER_CONEXANT) {
         WriteEncoder(0x6C, FALSE, ReadEncoder(0x6C, FALSE) | 0x80);
-        WriteEncoder(0xBA, FALSE, OutputControl | 0x20);
+        WriteEncoder(0xBA, FALSE, dacs | 0x20);
     } else if (EncoderAddress == AV_ENCODER_XCALIBUR) {
-        WriteXcalibur(0x04, OutputControl);
+        WriteXcalibur(0x04, dacs);
     }
 }
 

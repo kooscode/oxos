@@ -13,6 +13,7 @@ using namespace xk; // the kernel's subsystems as storage::, hardware::, ...
 
 volatile ULONG KiTestAvModesTried, KiTestAvModesOk; // TV encoder modes set / programmed and read back correctly
 volatile ULONG KiTestAvOptionsOk; // encoder options (spec/stock/17 §5a): bit per check, 0x1F = all passed
+volatile ULONG KiTestAvPackOk; // an AV pack pulled and put back: bit per check, 0xF = all passed
 
 static ULONG KiAvRead(UCHAR Register, BOOLEAN Word) {
     ULONG v = 0;
@@ -84,6 +85,46 @@ static ULONG KiTestAvOptions(ULONG fb) {
     AvSendTVEncoderOption(nullptr, 0x0E, 1, &dummy); // luma filter on
     if (focus ? KiAvRead(0xC2, TRUE) == 0x52 : (KiAvRead(0x96, FALSE) & 0x30) == 0x10)
         ok |= 16;
+    return ok;
+}
+
+// An AV pack pulled and put back (the SMC's two events, spec/stock/12 §4): the encoder's outputs go off, then on with the DAC bits of the mode word the
+// kernel holds (bits 24-27). Also when that word was handed over by the kernel before this one (Kernel From Disk gives it through SetDisplayState) and no
+// mode was set since: the DACs of that word, not all four off. And with no mode set a pack put back leaves them off.
+// - Conexant: register 0xBA read back: 0x3F off, 0x20 | bits on (0x2F with no mode: all four bits set).
+// - Focus: word register 0xA0 read back: 0x020F off, 0x0200 on, and 0x020F again for a mode word whose four bits are all set.
+// - Xcalibur (spec/stock/20 §3): register 4 as the driver last wrote it (xemu cannot read its registers back): 0x0F off, the bits on.
+static ULONG KiTestAvPack(ULONG fb) {
+    UCHAR encoder = hardware::video::EncoderAddress;
+    bool focus = encoder == 0xD4, xcalibur = encoder == 0xE0;
+    auto readDacs = [&]() -> ULONG {
+        return xcalibur ? hardware::video::XcShadow[0x04] : focus ? KiAvRead(0xA0, TRUE) : KiAvRead(0xBA, FALSE);
+    };
+    // What the register holds with the outputs off, and with them on for a mode word whose DAC bits are 4 or 8.
+    ULONG off = xcalibur ? 0x0F : focus ? 0x020F : 0x3F, on4 = xcalibur ? 4 : focus ? 0x0200 : 0x24, on8 = xcalibur ? 8 : focus ? 0x0200 : 0x28;
+    ULONG ok = 0, dummy = 0;
+    AvSetDisplayMode((PVOID)0xFD000000, 0, 0x04010101, 0x12, 640 * 4, fb);
+    hardware::video::SmcSetOutputs(false);
+    if (readDacs() == off)
+        ok |= 1;
+    hardware::video::SmcSetOutputs(true);
+    if (readDacs() == on4)
+        ok |= 2;
+    UCHAR cr25;
+    ULONG mode = hardware::video::GetDisplayState(&cr25);
+    hardware::video::SetDisplayState(0x0F010101, cr25); // handed over: a word with all four DAC bits set, and no mode set here
+    hardware::video::SmcSetOutputs(true);
+    bool handedOver = readDacs() == (xcalibur || focus ? off : 0x2F);
+    hardware::video::SetDisplayState(0x08010101, cr25); // and one with another DAC
+    hardware::video::SmcSetOutputs(true);
+    if (handedOver && readDacs() == on8)
+        ok |= 4;
+    AvSendTVEncoderOption(nullptr, 0x0C, 0, &dummy); // the null mode: no mode is set
+    hardware::video::SmcSetOutputs(true);
+    if (readDacs() == (xcalibur || focus ? off : 0x2F))
+        ok |= 8;
+    hardware::video::SetDisplayState(mode, cr25);
+    hardware::video::SmcSetOutputs(true);
     return ok;
 }
 
@@ -244,6 +285,7 @@ static void NTAPI MiscControllerThread(PVOID) {
         KiTestAvModesTried = (ULONG)(modesEnd - modesBegin);
         KiTestAvModesOk = ok;
         KiTestAvOptionsOk = KiTestAvOptions(fb);
+        KiTestAvPackOk = KiTestAvPack(fb);
         if (previous)
             AvSetDisplayMode((PVOID)0xFD000000, 0, previous, 0x12, 640 * 4, fb);
     }

@@ -1022,6 +1022,8 @@ def misc_checks(mon):
         "TV encoder: every SD and HD mode word programs the Conexant registers (read back)": mon.read("KiTestAvModesTried") == 15 and
             mon.read("KiTestAvModesOk") == 15,
         "TV encoder options: WSS/CGMS, flicker filter, captions, luma filter (Conexant registers)": mon.read("KiTestAvOptionsOk") == 0x1F,
+        f"AV pack pulled and put back: outputs off, then on with the DACs of the mode word, also of a word handed over by another kernel "
+        f"({mon.read('KiTestAvPackOk'):#x}, 0xf = all)": mon.read("KiTestAvPackOk") == 0xF,
         "misc suite finished": mon.read("KiTestMiscDone") == 1,
     }
 
@@ -1603,6 +1605,8 @@ def encoder_checks(mon, name, self_test=False):
         opts = mon.read("KiTestAvOptionsOk")
         print(f"  self-test: encoder options {opts:#x} (0x1f = WSS/CGMS, flicker, captions on/off, caption data, luma)")
         checks[f"{name}: encoder options program the encoder (self-test)"] = opts == 0x1F
+        pack = mon.read("KiTestAvPackOk")
+        checks[f"{name}: an AV pack pulled and put back switches the outputs off, then on with the mode word's DACs ({pack:#x}, 0xf = all)"] = pack == 0xF
     if name == "xcalibur":
         # xemu models the Xcalibur as byte registers, so a 4-byte block read returns its register 0 as the byte count and the kernel rejects it, as it would a
         # short reply on hardware (spec/stock/20 §1); the block writes themselves complete on the bus.

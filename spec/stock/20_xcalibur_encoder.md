@@ -21,7 +21,7 @@ low byte first. The rest (lock, retries, completion event) is as in stock spec 1
 - Detection: no bus probe. The kernel takes the Xcalibur when byte 0x78 of the flash image is 0x90 (XboxHardwareInfo flags 0x10 and 0x400; spec 17 §1.2, spec 24
   §6.1).
 - Nothing reaches the Xcalibur before the boot animation's first `AvSetDisplayMode`: the 5838 X-codes, the FBL and the 2BL send it nothing, and the kernel has
-  no reset, power-up or probe step. The first accesses are step 0 of §3 (registers 4 and 0); an AV-pack event before that writes register 4 ← 0x0F. Details:
+  no reset, power-up or probe step. The first accesses are step 0 of §3 (registers 4 and 0); an AV pack removed before that writes register 4 ← 0x0F. Details:
   spec 24 §6.3.
 
 ## 2. Tables and the register writer
@@ -73,8 +73,8 @@ byte** per register. The writer `write(register, index)` turns it into one or mo
   input (1080i only); it equals the NV2A row's 0x680824 + 1 and 0x680804 + 1 in every row. Register 0x50 has the same layout for the output raster (bit 15 =
   interlaced output); 0x55 / 0x56 (input) and 0x51 / 0x52 (output) hold the active lines / width in bits 20–31 and the sync-to-active distances in their low
   bits (spec 22 §5.2 gives the relation to the NV2A sync positions).
-- **AV pack events** (spec 12 §4, 5838): removal → register 4 ← 0x0F; re-insertion of the same pack → register 4 ← mode bits 24–27, or 0x0F if no mode has been
-  set yet (5838 kernel).
+- **AV pack events** (spec 12 §4, spec 35; 5838): removal → register 4 ← 0x0F; re-insertion of the same pack, once the AV capabilities were queried since
+  the boot → register 4 ← mode bits 24–27, or 0x0F if no mode has been set yet; before that query, nothing (5838 kernel).
 
 ## 4. Options (the [E] options of spec 17 §5a)
 | Option | Xcalibur |

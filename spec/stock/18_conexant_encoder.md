@@ -33,8 +33,9 @@ Register names: the CX25870/871 datasheet (Conexant 100381B), Table 2-1.
   EN_XCLK set**: the encoder takes the clock from CLKI and three-states CLKO (datasheet); the source of that clock on the console is not determined (§3b). Table
   and sync positions: spec 22 §5.1.
 - **HD rows** do not write 0x30, 0x38, 0x3A or 0x6E–0x74: those keep their SRESET defaults in HD modes (the SD common block writes them for SD).
-- **AV pack events** (spec 12 §4): removal → 0xBA ← 0x3F (5838: also port 0x80D3 ← 5); re-insertion of the same pack → 0xBA ← 0x20 | (mode bits 24–27) (4627:
-  only once a mode is set; 5838: 0x2F, all DACs off, if no mode has been set yet) (4627 kernel) (5838 kernel).
+- **AV pack events** (spec 12 §4, spec 35): removal → 0xBA ← 0x3F, and nothing else (port 0x80D3 is not written there in either kernel; 5838 writes it in
+  the reset for a different pack); re-insertion of the same pack, once the AV capabilities were queried since the boot → 0xBA ← 0x20 | (mode bits 24–27)
+  (with no mode set: 4627 writes 0x20, all DACs on; 5838 0x2F, all off) (4627 kernel) (5838 kernel). Corrected 2026-12-11.
 
 ## 2. What the rows program (decoded with the datasheet)
 - **SD common block (22 registers, every SD mode):** WSS / caption control, pad drive and input-format bits (0x32), EN_OUT (0xC4), input format (0xC6), flicker

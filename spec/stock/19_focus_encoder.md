@@ -21,15 +21,21 @@ spec gives the Focus steps and the Focus tables. Register names: the GPL `fs453.
   soft reset held (CR = 0x2001, bit 13 = CR_GCC_CK_LVL) before the NCO / PLL values and write CR again at their end to latch them and release the reset (§4)
   (4627 kernel) (5838 kernel).
 - **Power management (PWR_MGNT 0xA0):** 4627 writes it only through the rows (SD common block: HD clock off; HD rows: SD clock off). 5838 adds the word
-  read-modify-write at the start of every full mode change (DACs off: value | 0x000F) and at option 9 off (value & 0xFFF0).
+  read-modify-write at the start of every full mode change (DACs off: value | 0x000F) and at option 9 off (value & 0xFFF0), and writes the word as a
+  constant, without reading it, at the AV pack events and in the reset for a different pack (below; spec 35).
 - **Delays:** none between Focus writes beyond the SMBus transactions themselves; the shared steps add the 1 µs stall (step 3), the 3-retrace wait and the 1 µs
   stall of step 12 (spec 17 §5).
 - **Before the kernel:** neither the X-codes nor the 2BL address 0xD4. The Complex 4627 X-codes send Conexant set-up writes to 0x8A unconditionally (no device
   answers on a Focus console); the 5838 X-codes do not (flash header) (Complex 4627 2BL) (5838 2BL). The Focus is therefore in its power-on state when the
   kernel first programs it.
-- **AV pack events** (spec 12 §4) write register **0xBA** (Conexant DAC control) also on the Focus, where 0xBA is the low byte of HACT_WD (HD active width):
-  0x3F on removal, 0x20 | DAC bits on re-insertion. Harmless in SD modes (the SD rows do not use the HD timing block); in an HD mode the next full mode change
-  restores it (4627 kernel) (5838 kernel).
+- **AV pack events** (spec 12 §4, spec 35):
+  - **4627** has no Focus case: it writes byte register **0xBA** (the Conexant's DAC control) to the Focus too, where 0xBA is the low byte of HACT_WD (HD
+    active width): 0x3F on removal, 0x20 | DAC bits on re-insertion. Harmless in SD modes (the SD rows do not use the HD timing block); in an HD mode the
+    next full mode change restores it (4627 kernel).
+  - **5838** writes word register **0xA0** instead, a constant each time: 0x020F on removal; on re-insertion 0x0200, or 0x020F when mode bits 24–27 are
+    all set or no mode is set (5838 kernel). The constants hold the SD common block's value of bits 4–15; the HD rows have 0x0400 there, and nothing
+    writes that back before the next full mode change (inferred: spec 35 §12; not seen on hardware).
+  - Corrected 2026-12-11: this said that both kernels write 0xBA.
 - **Clocking (pseudo-master):** the Focus generates the pixel clock (CLKOUT) from its 27 MHz crystal with the row's NCO (NCON / NCOD) and PLL (M = field + 17, N
   = field + 1, P = field + 1); the NV2A takes it as its pixel clock (0x68050C, spec 22 §5) and returns HSYNC / VSYNC and data; CR bit 7 (SYNC_MS) is clear in
   every row. Clocks: 29.4545 MHz (525-line SD rows and 480-line rows), 22.68 MHz (625-line rows with 480-line input), 27 MHz (625-line rows with 576-line input;

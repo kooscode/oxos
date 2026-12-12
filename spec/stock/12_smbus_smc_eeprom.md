@@ -104,9 +104,12 @@ reset-on-eject control (1 = the SMC does not reset on eject), **0x1B scratch** (
 status bit 0 (PM-timer overflow, I/O 0x8000) and folds it into the performance counter. GPE bit 1 → acknowledge (write 2) and queue the SMC DPC, which reads
 register 0x11 (deferred if the SMBus is busy) and handles the bits one at a time, in this order:
 - **0x01 power button**: 0x0D ← 2, then the shutdown sequence ending in 0x0D ← 1.
-- **0x10 AV pack removed** (not on manufacturing units): encoder register 0xBA ← 0x3F (outputs off).
-- **0x08 AV pack inserted** (not manufacturing): read 0x04; none → ignore; a different pack than at boot → reset (0x02 ← 1); else, once a mode is set, encoder
-  0xBA ← 0x20 | (saved & 0xF).
+- **0x10 AV pack removed** (not on manufacturing units): the encoder's outputs off, one write: encoder register 0xBA ← 0x3F (4627, whichever encoder; 5838 on
+  the Conexant). 5838 on the Focus: word 0xA0 ← 0x020F; on the Xcalibur: register 4 ← 0x0F (spec 35 §4).
+- **0x08 AV pack inserted** (not manufacturing): read 0x04; none → ignore; a different pack than at boot → reset (the shutdown sequence below ending in
+  0x02 ← 1); else, **if the AV capabilities (option 6 of `AvSendTVEncoderOption`) were queried since this boot** and the answer was not 0, encoder 0xBA ←
+  0x20 | (mode word bits 24–27). 5838 writes each encoder's own register and takes the bits as 0x0F while no mode is set (spec 35 §5). Corrected 2026-12-11:
+  this said "once a mode is set"; no mode is needed, the query is.
 - **0x20 eject button**: tray change count++, cached tray state = 0x20, 0x0D ← 4 (retried). Then: boot flag 8 set → open the tray (0x0C ← 0); otherwise, before
   the first image load → flags |= 0x48, 0x19 ← 1, remember "ejected before launch", open the tray; otherwise (a title is running) → scratch ← scratch | 1 and
   reset.
@@ -127,7 +130,8 @@ in different ways; not measured on a 1.6):
 | 0x1A ← 1 | 0x0D ← 2, then nothing | about 5.4 s |
 | 0x1A ← 1 | 0x0D ← 2, then 0x0D ← 1 | at once |
 
-**Shutdown sequence** (0x80014867): 0x0B ← 1; port 0x80D3 ← 5; then it waits, keeping the SMBus, until the count of must-complete requests (spec 11 §3,
+**Shutdown sequence** (0x80014867): 0x0B ← 1; port 0x80D3 ← 5 (4627; 5838 switches the encoder's outputs off there instead, with the port write on the
+Conexant only: spec 35 §6); then it waits, keeping the SMBus, until the count of must-complete requests (spec 11 §3,
 0x80036834) is 0, resumed from `IofCompleteRequest`; for power-off (0x0D ← 1 or 0x02 ← 0x80): IDE FLUSH CACHE + STANDBY IMMEDIATE, wait 125 ms; then
 the final register write, retried until it succeeds; halt. Once a reset or shutdown is pending the hard disk's start routine completes new requests
 with STATUS_REQUEST_ABORTED. **Ours:** spec/oxos_internal/58. `HalInitiateShutdown` = this sequence with 0x02 ← 0x80 (deferred to the DPC if the SMBus is busy);

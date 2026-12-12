@@ -329,6 +329,8 @@ All 364 exports of the 4627 retail kernel are implemented.
 - Power-off: the file system's requests in progress are waited for instead of the stock kernel's must-complete count, and `IoMarkIrpMustComplete`
   does nothing (spec oxos/58).
 - A setting is not saved to the EEPROM after a failed SMBus read: the stock kernel then rewrites the user section from zeros (spec stock/12 §3).
+- An AV pack put back gets its picture whenever the kernel holds a display mode, also right after a quick reboot; the stock kernels wait until the
+  title has asked for the AV capabilities (spec stock/35 §11).
 - `RtlNtStatusToDosError` above PASSIVE_LEVEL gives 317 for a status OXOS's kernel does not use itself and that was not asked lately: the full table is
   on the disk, not in memory (spec oxos/59 §5).
 - `XeLoadSection`: a failed read returns its status to the title, where the stock kernel halts or restarts the dashboard (spec stock/05 §7).
