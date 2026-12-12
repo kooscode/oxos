@@ -484,6 +484,8 @@ typedef void(NTAPI *PKSYSTEM_ROUTINE)(PVOID StartRoutine, PVOID StartContext);
 namespace xk::core {
 PKTHREAD CreateSystemThread(void(NTAPI *StartRoutine)(PVOID), PVOID Context, ULONG StackSize, LONG Priority);
 void TerminateThread() __attribute__((noreturn));
+// The calling thread sleeps for Milliseconds (a wait in kernel mode that nothing alerts; 0 yields): the kernel's own pauses, in one place.
+void SleepMilliseconds(ULONG Milliseconds);
 } // namespace xk::core
 extern "C" void KiThreadReturned(); // a system thread's routine returned instead of terminating the thread
 

@@ -80,7 +80,11 @@ void CreateOXOSFolders();
 #define XK_MARK(Label) ::xk::diagnostics::BootMark(Label)
 // A line of the kernel's own in the debug log (LogLine).
 #define XK_SERIAL(...) ::xk::diagnostics::LogLine(__VA_ARGS__)
+// The same from code that only runs once a title has started (toasts, the power-off sequence): the marks have stopped by then, so it leaves none, and a
+// release build has nothing in its place (a mark's call is about 11 bytes of resident memory).
+#define XK_SERIAL_NO_MARK(...) ::xk::diagnostics::LogLine(__VA_ARGS__)
 #else
 #define XK_MARK(Label) ::xk::diagnostics::BootMark(XK_MARK_ID())
 #define XK_SERIAL(Format, ...) ::xk::diagnostics::BootMark(XK_MARK_ID())
+#define XK_SERIAL_NO_MARK(Format, ...) ((void)0)
 #endif

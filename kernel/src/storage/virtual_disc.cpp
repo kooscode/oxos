@@ -321,9 +321,7 @@ void Unmount(ULONG n) {
     if (s->Device && s->Device->MountedOrSelfDevice != s->Device)
         IoDismountVolume(s->Device);
     while (s->Busy) { // requests that started before the unmount
-        LARGE_INTEGER t;
-        t.QuadPart = -10000;
-        KeDelayExecutionThread(KernelMode, FALSE, &t);
+        core::SleepMilliseconds(1);
     }
     if (s->LinkMade) {
         io::DeleteLink(SavedVirtualDiscs[n - 1].Link);

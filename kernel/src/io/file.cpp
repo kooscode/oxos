@@ -43,9 +43,7 @@ static PIRP AllocateIrpMustSucceed(CCHAR StackSize) {
         PIRP irp = IoAllocateIrp(StackSize);
         if (irp)
             return irp;
-        LARGE_INTEGER wait;
-        wait.QuadPart = -10 * 10000;
-        KeDelayExecutionThread(KernelMode, FALSE, &wait);
+        core::SleepMilliseconds(10);
     }
 }
 

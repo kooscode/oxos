@@ -343,6 +343,12 @@ XBAPI NTSTATUS NTAPI KeDelayExecutionThread(KPROCESSOR_MODE WaitMode, BOOLEAN Al
     }
 }
 
+void SleepMilliseconds(ULONG Milliseconds) {
+    LARGE_INTEGER interval;
+    interval.QuadPart = -10000LL * Milliseconds;
+    KeDelayExecutionThread(KernelMode, FALSE, &interval);
+}
+
 // --- Queue removal (a wait with queue concurrency control)
 
 XBAPI PLIST_ENTRY NTAPI KeRemoveQueue(PKQUEUE Queue, KPROCESSOR_MODE WaitMode, PLARGE_INTEGER Timeout) {

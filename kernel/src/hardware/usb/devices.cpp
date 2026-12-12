@@ -24,12 +24,6 @@ constexpr ULONG MAX_HUB_DEPTH = 3;
 static UCHAR LastAddress;         // the last address given
 static DEVICE_FOUND DeviceFound;  // SetUpDevices's caller
 
-static void SleepMs(ULONG Ms) {
-    LARGE_INTEGER wait;
-    wait.QuadPart = -10000LL * Ms;
-    KeDelayExecutionThread(KernelMode, FALSE, &wait);
-}
-
 static void SetUpDevice(bool LowSpeed, ULONG Depth);
 
 // A hub's ports: powered, then each connected one reset and its device set up.
@@ -40,14 +34,14 @@ static void SetUpHub(const USB_DEVICE &Hub, ULONG Depth) {
     ULONG ports = descriptor[2] < 8 ? descriptor[2] : 7;
     for (USHORT p = 1; p <= ports; p++)
         ControlTransfer(Hub, TO_HUB_PORT, REQUEST_SET_FEATURE, HUB_PORT_POWER, p, 0, nullptr);
-    SleepMs(descriptor[5] * 2 + 100); // the hub's power-good time (2 ms units), then 100 ms for its devices to settle
+    core::SleepMilliseconds(descriptor[5] * 2 + 100); // the hub's power-good time (2 ms units), then 100 ms for its devices to settle
     for (USHORT p = 1; p <= ports; p++) {
         UCHAR status[4];
         if (ControlTransfer(Hub, FROM_HUB_PORT, REQUEST_GET_STATUS, 0, p, 4, status) != 4 || !(status[0] & 1))
             continue; // nothing connected
         ControlTransfer(Hub, TO_HUB_PORT, REQUEST_SET_FEATURE, HUB_PORT_RESET, p, 0, nullptr);
         for (ULONG ms = 0; ms < 100; ms += 10) {
-            SleepMs(10);
+            core::SleepMilliseconds(10);
             if (ControlTransfer(Hub, FROM_HUB_PORT, REQUEST_GET_STATUS, 0, p, 4, status) == 4 && (status[2] & 0x10))
                 break; // the reset has ended
         }
@@ -55,7 +49,7 @@ static void SetUpHub(const USB_DEVICE &Hub, ULONG Depth) {
         ControlTransfer(Hub, TO_HUB_PORT, REQUEST_CLEAR_FEATURE, HUB_C_PORT_CONNECTION, p, 0, nullptr);
         if (!(status[0] & 2)) // not enabled
             continue;
-        SleepMs(10); // reset recovery
+        core::SleepMilliseconds(10); // reset recovery
         SetUpDevice(status[1] & 0x02, Depth + 1);
     }
 }
@@ -72,7 +66,7 @@ static void SetUpDevice(bool LowSpeed, ULONG Depth) {
     if (address > 127 || ControlTransfer(device, TO_DEVICE, REQUEST_SET_ADDRESS, address, 0, 0, nullptr) < 0)
         return;
     device.Address = address;
-    SleepMs(2); // the device takes its address
+    core::SleepMilliseconds(2); // the device takes its address
     UCHAR config[256];
     if (ControlTransfer(device, FROM_DEVICE, REQUEST_GET_DESCRIPTOR, DESCRIPTOR_CONFIGURATION, 0, 9, config) < 9)
         return;

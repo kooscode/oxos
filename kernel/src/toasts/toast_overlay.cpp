@@ -138,7 +138,7 @@ static bool ShowToast() {
     HeldScaleX = Register(PVIDEO_DS_DX);
     HeldScaleY = Register(PVIDEO_DT_DY);
     Showing = true;
-    XK_SERIAL("toasts: %lu shown at %lu,%lu (%lux%lu in %lux%lu): %s\n", Current.ToastId, place.X, place.Y, place.Width, place.Height, modeWidth,
+    XK_SERIAL_NO_MARK("toasts: %lu shown at %lu,%lu (%lux%lu in %lux%lu): %s\n", Current.ToastId, place.X, place.Y, place.Width, place.Height, modeWidth,
               modeHeight, Current.Text);
     return true;
 }
@@ -157,7 +157,7 @@ static void KeepToastScale() {
     SetBuffers(PVIDEO_DS_DX, ShownScaleX);
     SetBuffers(PVIDEO_DT_DY, ShownScaleY);
     Register(PVIDEO_BUFFER) = 1;
-    XK_SERIAL("toasts: %lu: its scale put back (the title reset the overlay)\n", Current.ToastId);
+    XK_SERIAL_NO_MARK("toasts: %lu: its scale put back (the title reset the overlay)\n", Current.ToastId);
 }
 
 bool ShowNotice(const char *Text) {
@@ -208,7 +208,7 @@ void RunToasts() {
         KeepToastScale();
         if (now - ShownAt < Current.Seconds * 1000)
             return;
-        XK_SERIAL("toasts: %lu hidden\n", Current.ToastId);
+        XK_SERIAL_NO_MARK("toasts: %lu hidden\n", Current.ToastId);
         HideToast();
         NoteToastEvent(Current, OXOS_TOAST_HIDDEN);
         return;
@@ -224,13 +224,13 @@ void RunToasts() {
         if (now - TakenAt < Current.Seconds * 1000)
             return;
         Taken = false;
-        XK_SERIAL("toasts: %lu dropped: the title has the overlay\n", Current.ToastId);
+        XK_SERIAL_NO_MARK("toasts: %lu dropped: the title has the overlay\n", Current.ToastId);
         NoteToastEvent(Current, OXOS_TOAST_DROPPED);
         return;
     }
     if (!ShowToast()) {
         Taken = false;
-        XK_SERIAL("toasts: %lu dropped: no memory for its picture\n", Current.ToastId);
+        XK_SERIAL_NO_MARK("toasts: %lu dropped: no memory for its picture\n", Current.ToastId);
 #if XK_DEBUG_SERIAL
         memory::LogKeptPages("a toast found no room");
 #endif

@@ -1002,9 +1002,7 @@ bool LockDisplay(LONG User) {
     while (InterlockedCompareExchange(&DisplayUser, User, DISPLAY_FREE) != DISPLAY_FREE) {
         if (KeGetCurrentIrql() != PASSIVE_LEVEL)
             return false;
-        LARGE_INTEGER wait;
-        wait.QuadPart = -10000; // 1 ms
-        KeDelayExecutionThread(KernelMode, FALSE, &wait);
+        core::SleepMilliseconds(1);
     }
     return true;
 }

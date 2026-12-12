@@ -193,9 +193,7 @@ static void NTAPI SplashThread(PVOID) {
         for (ULONG left = ms; left;) {
             gamepad::PollControllers();
             ULONG step = left < 10 ? left : 10;
-            LARGE_INTEGER t;
-            t.QuadPart = -10000LL * step;
-            KeDelayExecutionThread(KernelMode, FALSE, &t);
+            core::SleepMilliseconds(step);
             left -= step;
         }
     };

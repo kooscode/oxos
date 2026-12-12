@@ -852,9 +852,7 @@ static void SuspendTitleThreads() {
     ULONG count = ListTitleThreads(threads, 64);
     for (ULONG i = 0; i < count; i++)
         KeSuspendThread(threads[i]);
-    LARGE_INTEGER wait;
-    wait.QuadPart = -50 * 10000;
-    KeDelayExecutionThread(KernelMode, FALSE, &wait);
+    core::SleepMilliseconds(50);
     XK_SERIAL("title: %lu title threads suspended\n", count);
 }
 
@@ -971,9 +969,7 @@ static void WaitForTray() {
         state &= 0x70;
         if (state != 0x50 && state != 0)
             break;
-        LARGE_INTEGER t;
-        t.QuadPart = -250 * 10000LL;
-        KeDelayExecutionThread(KernelMode, FALSE, &t);
+        core::SleepMilliseconds(250);
     }
     if (state == 0x60) {
         if (hardware::ide::DvdDeviceObject)
@@ -1017,9 +1013,7 @@ static void ReadColdBootSwitches() {
             boot_splash::ShowSplashLine("Loading Disc");
             lineShown = true;
         }
-        LARGE_INTEGER pause;
-        pause.QuadPart = -10000LL * 200;
-        KeDelayExecutionThread(KernelMode, FALSE, &pause);
+        core::SleepMilliseconds(200);
     }
     XK_SERIAL("launch: the disc settled after %lu ms: %#lx\n", KeTickCount - start, status);
 }
@@ -1123,9 +1117,7 @@ void LaunchAtColdBoot() {
 static void NTAPI TitleThread(PVOID, PVOID) {
 #if XK_BOOT_SELFTEST
     while (!KiQuickRebootFlag && !KiTestDvdDone) {
-        LARGE_INTEGER t;
-        t.QuadPart = -20 * 10000;
-        KeDelayExecutionThread(KernelMode, FALSE, &t);
+        core::SleepMilliseconds(20);
     }
 #endif
     storage::RestoreVirtualDiscMounts();

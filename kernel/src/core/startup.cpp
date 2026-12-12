@@ -172,9 +172,7 @@ extern "C" void KiSystemStartup(ULONG arg0, const UCHAR *bootKeys, ULONG handOve
     { // debug (make REBOOT_TEST=N): a reboot N seconds into every boot (also inside a title), through the power cycle
         struct R {
             static void NTAPI Run(PVOID) {
-                LARGE_INTEGER t;
-                t.QuadPart = -10000000LL * XK_REBOOT_TEST;
-                KeDelayExecutionThread(KernelMode, FALSE, &t);
+                core::SleepMilliseconds(1000 * XK_REBOOT_TEST);
                 XK_SERIAL("reboot test: the power cycle\n");
                 hardware::chipset::PowerCycle();
             }

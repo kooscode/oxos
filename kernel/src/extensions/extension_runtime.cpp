@@ -118,7 +118,7 @@ namespace {
 constexpr ULONG LOOP_DELAY_WARNING_MS = 500; // a RunLoop call that takes longer is logged
 
 void LogLoopDelay(const XK_EXTENSION &Extension, ULONG Milliseconds) {
-    XK_SERIAL("extensions: extension %s delayed extension loop by %lu ms\n", Extension.Context.SectionName, Milliseconds);
+    XK_SERIAL_NO_MARK("extensions: extension %s delayed extension loop by %lu ms\n", Extension.Context.SectionName, Milliseconds);
     diagnostics::AppendLogLine("extensions", "extension %s delayed extension loop by %lu ms", Extension.Context.SectionName, Milliseconds);
 }
 

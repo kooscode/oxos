@@ -76,12 +76,6 @@ static ULONG PhysicalAddress(const void *p) {
     return MmGetPhysicalAddress((PVOID)p);
 }
 
-static void SleepMs(ULONG Ms) {
-    LARGE_INTEGER t;
-    t.QuadPart = -10000LL * Ms;
-    KeDelayExecutionThread(KernelMode, FALSE, &t);
-}
-
 // --- The controller and its root hub
 
 bool Start() {
@@ -118,7 +112,7 @@ bool Start() {
     for (ULONG p = 0; p < RootPortCount; p++)
         Register(HC_RH_PORT_STATUS + 4 * p) = PORT_SET_POWER;
     // Power good (the root hub's own time, 2 ms units), then 100 ms for a device to settle after it is connected.
-    SleepMs((Register(HC_RH_DESCRIPTOR_A) >> 24) * 2 + 100);
+    core::SleepMilliseconds((Register(HC_RH_DESCRIPTOR_A) >> 24) * 2 + 100);
     return true;
 }
 
@@ -147,9 +141,9 @@ bool ResetPort(ULONG Port, bool *LowSpeed) {
         return false;
     port = PORT_SET_RESET;
     for (ULONG ms = 0; ms < 100 && !(port & PORT_RESET_DONE); ms += 5)
-        SleepMs(5);
+        core::SleepMilliseconds(5);
     port = PORT_CLEAR_CHANGES;
-    SleepMs(10); // reset recovery
+    core::SleepMilliseconds(10); // reset recovery
     *LowSpeed = port & PORT_LOW_SPEED;
     return port & PORT_ENABLED;
 }
@@ -195,7 +189,7 @@ LONG ControlTransfer(const USB_DEVICE &Device, UCHAR RequestType, UCHAR Request,
     bool done = TdCondition(*statusTd) == 0;
     // Idle again: skipped while its queue is emptied (after an error or a timeout the TDs are still on it).
     page.Control.Info |= ED_SKIP;
-    SleepMs(1);
+    core::SleepMilliseconds(1);
     page.Control.HeadP = page.Control.TailP;
     if (!done)
         return -1;

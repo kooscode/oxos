@@ -643,9 +643,7 @@ bool Start(NTSTATUS LastLaunch, char *LaunchPath, ULONG Size) {
         }
         if (busy) // frames are arriving: straight on, a pause would hold the sender back
             continue;
-        LARGE_INTEGER pause;
-        pause.QuadPart = -10000; // 1 ms
-        KeDelayExecutionThread(KernelMode, FALSE, &pause);
+        core::SleepMilliseconds(1);
     }
 }
 

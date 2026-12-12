@@ -274,9 +274,7 @@ void ShowBugCheck(ULONG Code, const ULONG_PTR *Parameters) {
         if (idle) { // halt, but keep the clock and DPCs running
             __asm__ volatile("sti; hlt");
         } else {
-            LARGE_INTEGER forever;
-            forever.QuadPart = -36000000000LL; // an hour at a time
-            KeDelayExecutionThread(KernelMode, FALSE, &forever);
+            core::SleepMilliseconds(3600000); // an hour at a time
         }
     }
 }

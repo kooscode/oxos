@@ -229,9 +229,7 @@ void WaitForThreadRequests() {
         CONTAINING_RECORD(e, IRP, ThreadListEntry)->Cancel = TRUE;
     for (ULONG waits = 0; !IsListEmpty(&thread->IrpList); waits++) { // looked at at a raised level: the completion APCs stay out meanwhile
         KfLowerIrql(passive);
-        LARGE_INTEGER interval;
-        interval.QuadPart = -10000LL * 100;
-        KeDelayExecutionThread(KernelMode, FALSE, &interval);
+        core::SleepMilliseconds(100);
         if (waits > 3000) {
             KIRQL level = KeRaiseIrqlToDpcLevel();
             PIRP head = CONTAINING_RECORD(thread->IrpList.Flink, IRP, ThreadListEntry);

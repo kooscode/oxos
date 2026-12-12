@@ -174,7 +174,7 @@ void CheckPadLastResort() {
         held |= slot.Combo.Held && KeTickCount - slot.Combo.Since >= LAST_RESORT_MS;
     if (!held)
         return;
-    XK_SERIAL("pads: LT RT BACK BLACK held 3 s: power cycle\n");
+    XK_SERIAL_NO_MARK("pads: LT RT BACK BLACK held 3 s: power cycle\n");
     chipset::PowerCycle();
 }
 

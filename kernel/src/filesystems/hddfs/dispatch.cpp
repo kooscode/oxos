@@ -1098,9 +1098,7 @@ static const PDRIVER_DISPATCH HDDFSDispatch[14] = {
 
 static NTSTATUS NTAPI HDDFSFsd(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
     while (hardware::chipset::IsPoweringOff() && KeGetCurrentIrql() == PASSIVE_LEVEL) {
-        LARGE_INTEGER second;
-        second.QuadPart = -10000LL * 1000;
-        KeDelayExecutionThread(KernelMode, FALSE, &second);
+        core::SleepMilliseconds(1000);
     }
     InterlockedIncrement(&HDDFSCallsInProgress);
     NTSTATUS status = HDDFSDispatch[IoGetCurrentIrpStackLocation(Irp)->MajorFunction](DeviceObject, Irp);

@@ -95,9 +95,7 @@ void WaitForXButton() {
         StartWatchingControllers();
         for (ULONG ms = 0; !XButtonPressed && (ControllersFound || ms < 3000); ms += 10) {
             PollControllers();
-            LARGE_INTEGER t;
-            t.QuadPart = -10000LL * 10;
-            KeDelayExecutionThread(KernelMode, FALSE, &t);
+            core::SleepMilliseconds(10);
         }
         StopWatchingControllers();
     }

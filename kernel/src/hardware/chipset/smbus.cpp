@@ -257,12 +257,10 @@ static void FlushDiskBeforeRestart() {
     if (!disk || KeGetCurrentIrql() != PASSIVE_LEVEL)
         return;
     for (ULONG ms = 0; filesystems::HDDFSCallsInProgress && ms < 1000; ms += 10) {
-        LARGE_INTEGER pause;
-        pause.QuadPart = -10000LL * 10;
-        KeDelayExecutionThread(KernelMode, FALSE, &pause);
+        core::SleepMilliseconds(10);
     }
     [[maybe_unused]] NTSTATUS status = IoSynchronousFsdRequest(IRP_MJ_FLUSH_BUFFERS, disk, nullptr, 0, nullptr);
-    XK_SERIAL("restart: disk flushed (%#lx), %ld file-system requests in progress\n", status, filesystems::HDDFSCallsInProgress);
+    XK_SERIAL_NO_MARK("restart: disk flushed (%#lx), %ld file-system requests in progress\n", status, filesystems::HDDFSCallsInProgress);
 }
 
 void PowerCycle() {
@@ -281,7 +279,7 @@ NTSTATUS ResetConsole(ULONG Kind) {
         return (NTSTATUS)0xC000000D; // STATUS_INVALID_PARAMETER
     if (InterlockedExchange(&ConsoleStopping, 1))
         return (NTSTATUS)0x80000011; // STATUS_DEVICE_BUSY
-    XK_SERIAL("reset: an extension asks for a %s\n", Kind == 1 ? "power cycle" : "reset");
+    XK_SERIAL_NO_MARK("reset: an extension asks for a %s\n", Kind == 1 ? "power cycle" : "reset");
     if (Kind == 1)
         PowerCycle();
     HalReturnToFirmware(1);
@@ -433,12 +431,12 @@ static void TellSmcPowerOff() {
     if (PowerOffAt == 3)
         return;
     PowerOffAt = 3;
-    XK_SERIAL("power: off after %lu ms\n", KeTickCount - PowerOffStarted);
+    XK_SERIAL_NO_MARK("power: off after %lu ms\n", KeTickCount - PowerOffStarted);
     RequestSmc(PowerOffRegister, PowerOffValue);
 }
 
 static NTSTATUS NTAPI PowerOffFlushed(PDEVICE_OBJECT, PIRP Irp, PVOID) {
-    XK_SERIAL("power: disk flushed (%#lx) after %lu ms\n", Irp->IoStatus.Status, KeTickCount - PowerOffStarted);
+    XK_SERIAL_NO_MARK("power: disk flushed (%#lx) after %lu ms\n", Irp->IoStatus.Status, KeTickCount - PowerOffStarted);
     IoFreeIrp(Irp);
     TellSmcPowerOff();
     return STATUS_MORE_PROCESSING_REQUIRED; // the request is freed
@@ -447,7 +445,7 @@ static NTSTATUS NTAPI PowerOffFlushed(PDEVICE_OBJECT, PIRP Irp, PVOID) {
 static void NTAPI PowerOffStep(PKDPC, PVOID, PVOID, PVOID) {
     ULONG waited = KeTickCount - PowerOffStarted;
     if (PowerOffAt == 1 && (!filesystems::HDDFSCallsInProgress || waited >= POWER_OFF_FILE_SYSTEM_MS)) {
-        XK_SERIAL("power: file system idle after %lu ms (%ld in progress)\n", waited, filesystems::HDDFSCallsInProgress);
+        XK_SERIAL_NO_MARK("power: file system idle after %lu ms (%ld in progress)\n", waited, filesystems::HDDFSCallsInProgress);
         PowerOffAt = 2;
         PDEVICE_OBJECT disk = hardware::ide::WholeDiskDevice();
         PIRP irp = disk ? IoAllocateIrp(disk->StackSize) : nullptr;

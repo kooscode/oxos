@@ -113,6 +113,9 @@ regression. Where a piece of kernel code goes decides what it costs:
   region does), inline functions and constants a boot-only file shares with resident ones (`tools/check_kernel_layout.py` catches those), `.data` (it is
   also copied for quick reboots: `KI_DATA_COPY_SIZE` in `kernel/src/arch/entry.S`, which the layout check enforces), and `XK_PERSIST` variables (kept across
   quick reboots).
+- **A log line is not free in a release build:** `XK_SERIAL(...)` leaves a start-up mark there, a call of about 11 resident bytes (the marks name
+  where a release console froze during start-up). In code that only runs once a title has started, use `XK_SERIAL_NO_MARK(...)`: nothing in a
+  release build.
 - **The kernel is built `-Oz` on purpose** (free pages for titles); do not switch it to `-O2`.
 - **Finding what cost a page:** build the last good commit in a `git worktree` and compare `test_memory` and the section sizes, then move code boot-only or
   into a module.

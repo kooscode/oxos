@@ -233,9 +233,7 @@ static void DiskCountdown(const char *Title, const char *What, ULONG Seconds, UL
     for (ULONG left = Seconds; left; left--) {
         XK_SERIAL("disk: %s (%s): formatting it as exFAT in %lu s\n", Title, What, left);
         user_interface::ShowFormatCountdown(Title, What, left);
-        LARGE_INTEGER second;
-        second.QuadPart = -10000000;
-        KeDelayExecutionThread(KernelMode, FALSE, &second);
+        core::SleepMilliseconds(1000);
     }
     user_interface::ShowFormatCountdown(nullptr, nullptr, 0);
 }
