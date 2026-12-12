@@ -4,8 +4,9 @@
 // Kernel From Disk (shared/kernel_handover, spec/oxos_internal/54), stops the devices that write into memory and gives the console to that kernel with the
 // picture still on screen. The kernel then takes the place of a kernel in flash: its splash continues from the picture, reads X (File Manager) and B (safe
 // mode, the Boot Manager), it boots the image [kernel_from_disk] names (so Live Update's releases run on such a console too) and writes the boot record.
-// Nothing waits on the way and nothing else is shown; only a problem opens a text screen. Started while OXOS already runs, it starts XODK Dash instead: a
-// dashboard that starts the loader would otherwise start it again for ever.
+// Nothing waits on the way and nothing else is shown; only a problem opens a text screen. Started while OXOS already runs it does the same: its image's
+// kernel takes the console, so a newer loader starts a newer OXOS, and that kernel chooses the dashboard. OXOS never takes a loader's XBE as a dashboard
+// (spec/oxos_internal/55 §4), so a loader that a softmod starts at every boot is not started again by the kernel it loads.
 #include <oxos_kernel.h>
 
 #include <boot_display/boot_mode_word.h>
@@ -32,9 +33,6 @@ namespace handover = oxos::kernel_handover;
 alignas(4) constexpr uint8_t OXOS_IMAGE[] = {
 #embed "oxos_image.bin"
 };
-
-constexpr char XODK_DASH[] = "C:\\OXOS\\apps\\xodk_dash.xbe"; // started when OXOS runs already
-constexpr uint32_t OXOS_VERSION_ORDINAL = 445;                 // export 445 oxos_version_text: only an OXOS kernel has it
 
 // The splash frame, as the kernel's (boot_splash/splash.cpp, graphics/screen.cpp): 640x480 X8R8G8B8, the scene after its 20-byte "XKSPLASH" header.
 constexpr uint32_t SPLASH_WIDTH = 640, SPLASH_HEIGHT = 480, SPLASH_PITCH = SPLASH_WIDTH * 4, SPLASH_BYTES = SPLASH_PITCH * SPLASH_HEIGHT;
@@ -136,10 +134,6 @@ SPLASH ShowSplash(const handover::IMAGE &image) {
 } // namespace
 
 int main() {
-    if (xodk::console::system::FindKernelExport(OXOS_VERSION_ORDINAL)) {
-        static_cast<void>(xodk::title::LaunchTitle(XODK_DASH, nullptr));
-        Fail("XODK Dash didn't start", XODK_DASH);
-    }
     handover::IMAGE image;
     if (handover::ReadImage(OXOS_IMAGE, sizeof(OXOS_IMAGE), image) != handover::Problem::NONE)
         Fail("Not an OXOS BIOS image", "The one built into this XBE");

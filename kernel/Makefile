@@ -542,19 +542,27 @@ test_mcpx: $(HDD_FETCH)
 	    --map $(RELEASE_BUILD)/oxoskrnl.map --hdd $(HDD_IMAGE) --no-disc --dash
 
 # Kernel From Disk (spec/oxos_internal/54): the release kernel in flash hands the console to another OXOS image on the disk (a build of its own with another
-# version, so the two kernels differ), which starts the dashboard; the boot record names both.
+# version, so the two kernels differ), which starts the dashboard; the boot record names both. Then the OXOS Loader started while OXOS runs (spec 55 §3):
+# the release kernel in flash finds it as C:\xboxdash.xbe and starts it; its image's kernel takes the console, as it does under another BIOS, and starts
+# the OXOS Boot Manager; and with [dashboard] listing the loader, the loader is passed over and the Boot Manager starts all the same.
 HANDOVER_TEST_BUILD := $(OUT)/handover_test
-test_kernel_from_disk: $(HDD_FETCH)
+test_kernel_from_disk: $(HDD_FETCH) $(XODK_READY)
 	$(MAKE) BUILD=$(RELEASE_BUILD) SELFTEST=0 $(RELEASE_BUILD)/bios.bin
 	$(MAKE) BUILD=$(HANDOVER_TEST_BUILD) SELFTEST=0 VERSION=0.0.1 $(HANDOVER_TEST_BUILD)/bios_256k.bin
 	python3 -I $(ROOT)/tests/boot_test.py --bios $(RELEASE_BUILD)/bios.bin $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) \
 	    --map $(HANDOVER_TEST_BUILD)/oxoskrnl.map --hdd $(HDD_IMAGE) --no-disc --kfd $(HANDOVER_TEST_BUILD)/bios_256k.bin
+	$(MAKE) oxos_loader oxos_boot_manager
+	python3 -I $(ROOT)/tests/boot_test.py --bios $(RELEASE_BUILD)/bios.bin $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) --map $(RELEASE_BUILD)/oxoskrnl.map \
+	    --hdd $(HDD_IMAGE) --no-disc --loader $(OXOS_LOADER_XBE) --loader-dash $(XODK_DASH_SDK)/xodk_dash.xbe --loader-boot-manager $(OXOS_BOOT_MANAGER_XBE)
+	python3 -I $(ROOT)/tests/boot_test.py --bios $(RELEASE_BUILD)/bios.bin $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) --map $(RELEASE_BUILD)/oxoskrnl.map \
+	    --hdd $(HDD_IMAGE) --no-disc --loader $(OXOS_LOADER_XBE) --loader-dash $(XODK_DASH_SDK)/xodk_dash.xbe --loader-boot-manager $(OXOS_BOOT_MANAGER_XBE) \
+	    --dash-order 'C:\xboxdash.xbe'
 
 # The OXOS Loader (apps/oxos_loader, spec/oxos_internal/55) under a kernel that is not OXOS: STOCK_BIOS, a BIOS that starts unsigned XBEs (your own, never in
 # the repo; a modified 4627 BIOS), with the MCPX boot ROM it needs (STOCK_MCPX_ROM), starts the loader (the release image built in) as C:\xboxdash.xbe; its
 # kernel takes the console and, never starting the Xbox dashboard after the loader, starts the OXOS Boot Manager. Then the same with Kernel From Disk turned on
 # and no Boot Manager on the disk: the loader's kernel boots the other build's image as a kernel in flash would, which starts XODK Dash. Then [dashboard]
-# listing the Xbox dashboard (followed: the loader again, whose loop guard starts XODK Dash), and listing only a missing one (No Dashboard Found).
+# listing the loader itself (passed over: XODK Dash starts first), and listing only a missing one (No Dashboard Found).
 test_oxos_loader: $(HDD_FETCH) $(XODK_READY)
 	$(if $(and $(STOCK_BIOS),$(STOCK_MCPX_ROM)),,$(error test_oxos_loader needs STOCK_BIOS=... and STOCK_MCPX_ROM=...))
 	$(MAKE) oxos_loader oxos_boot_manager

@@ -11,8 +11,9 @@ APP_SOURCES := main.cpp ../../shared/kernel_handover/handover_trampoline.S ../..
 # image into oxos_image.bin there (main.cpp's #embed), each written only when it changes, so a new version or image rebuilds main.cpp.
 LOADER_VERSION ?= $(if $(VERSION),$(VERSION),DEV)
 XODK_TITLE := OXOS $(LOADER_VERSION)
-# The dashboard's ID, as OXOS's other apps: the kernel's title patches and saves see no new title.
-XODK_TITLE_ID := FFFF0002
+# The loader's own title ID ("OXLD"): OXOS knows a loader's XBE by it and never starts one as its dashboard (kernel/modules/dashboard_resolver.cpp,
+# spec/oxos_internal/55 §4). The loader keeps no saves.
+XODK_TITLE_ID := 4F584C44
 LOADER_GENERATED := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))../../build/apps/oxos_loader/generated)
 $(shell mkdir -p '$(LOADER_GENERATED)' \
     && printf '#define OXOS_LOADER_VERSION "%s"\n' '$(LOADER_VERSION)' > '$(LOADER_GENERATED)/version.new' \

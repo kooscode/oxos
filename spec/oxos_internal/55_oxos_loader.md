@@ -31,7 +31,7 @@ OXOS in its flash (user, 2026-12-08):
 ## 3. Steps
 | Step | What | Outcome when it fails |
 |---|---|---|
-| 1 | the running kernel has export 445 (`oxos_version_text`): OXOS runs already | XODK Dash (`C:\OXOS\apps\xodk_dash.xbe`) starts at once: a second hand-over would gain nothing, and a dashboard that starts the loader would then start it again for ever |
+| 1 | no check of the running kernel: under OXOS the loader hands over as under any other kernel, so a newer loader starts a newer OXOS, and its kernel chooses the dashboard (user, 2026-12-11; until then the loader started XODK Dash when OXOS ran already) | - |
 | 2 | the built-in image checked as Kernel From Disk checks an image (spec 54 §3 step 4): the payload header, the version record | "Not an OXOS BIOS image" |
 | 3 | the splash: the image's scene (its splash after the 20-byte `XKSPLASH` header, spec 54 §4) drawn as the kernel draws it (its end picture, `shared/graphics/vector_renderer.cpp`), without the X and B hint, into a 640x480 X8R8G8B8 frame (contiguous, 16-64 MB, write-combined); shown as the kernel shows its splash: `AvSetDisplayMode` with OXOS's boot mode word (`shared/boot_display`: the AV pack from the SMC's register 4, the standard from setting 0x103, the video flags from setting 8), pitch 2560, then encoder option 9 (screen on); CR25's timing bits read back (CR1F unlocked for the read) | the image has no scene, or no memory: nothing is shown and no frame is handed over |
 | 4 | the staging memory: contiguous, 16-64 MB (`MmAllocateContiguousMemoryEx`, the running kernel's) | "Not enough memory" |
@@ -52,6 +52,7 @@ The kernel takes the record as after Kernel From Disk (spec 54 §4 step 5); the 
 | splash | the kernel continues from the loader's frame, as from a flashed kernel's (spec 54 §7): its first mode set has the record's mode word and takes the same-mode path (spec/stock/22 §2.2, no loss of signal), no fade, its own picture with the X and B hint over the handed one; the picture stays the full 4 s to hold X or B (`boot_splash/splash.cpp`: no fade over a handed frame, the short hold only when bit 0 is set) |
 | Kernel From Disk | as from flash: the image `[kernel_from_disk]` names, handed the console with bit 0 set, bit 2 passed on and the splash on screen; not when it is the loader's own kernel (the same kernel stamp), when X or B is held, or when it cannot be used |
 | the dashboard | bit 2 (`RECORD_STARTED_BY_LOADER`, kept across quick reboots, passed on by Kernel From Disk): `[dashboard]` is followed as it is, the stock dashboard included when it is listed, but the stock dashboard `C:\xboxdash.xbe` is never the fallback, because a softmod's exploit sits in its start and would run under OXOS (a BIOS loader in it would replace OXOS; a kernel patcher would write into OXOS's memory). Nothing listed (no file, no `[dashboard]`, or safe mode): the OXOS Boot Manager, then XODK Dash (`kernel/modules/dashboard_resolver.cpp`); listed but none on the disk: the No Dashboard Found screen, X for the File Manager. A kernel in flash never sets the bit, so on a modchip, with or without Kernel From Disk, the stock dashboard stays the fallback (user, 2026-12-09) |
+| a loader as the dashboard | never: a file `[dashboard]` lists that is an OXOS Loader (its XBE's certificate has the loader's title ID 0x4F584C44, "OXLD", `apps/oxos_loader/Makefile`) is passed over as if it were not listed (`kernel/modules/dashboard_resolver.cpp`), by a kernel in flash and by a loader's alike. Started as the dashboard it would load its OXOS, which would start it again: the usual softmod install puts the loader where the softmod starts its dashboard, `C:\evoxdash.xbe`, which is also the first dashboard OXOS's shipped list names. A loader of a release before this rule has the old title ID and its own guard. A loop that arises some other way is left with X held at the splash (the File Manager) or B (safe mode) |
 | version | `+kfd`, as any kernel from disk (spec 54 §7) |
 | keys | the image's key block, as at a modchip boot (spec/stock/01 §5): the EEPROM key found among the known ones, the retail certificate key |
 What the running kernel left running is stopped before the hand-over (§3 step 7) and again at OXOS's entry (spec 10).
@@ -67,7 +68,6 @@ None when all goes well: the splash only (§3 step 3). A problem: `OXOS LOADER` 
 `A: back to the dashboard`:
 | Line | Detail |
 |---|---|
-| XODK Dash didn't start | its path |
 | Not an OXOS BIOS image | The one built into this XBE |
 | Not enough memory | |
 | OXOS image damaged | Its kernel doesn't unpack |
@@ -90,6 +90,8 @@ footer naming a stub that does §3 steps 7-8) is possible for the Metoo Edition;
 | `make test_kernel_from_disk` (spec 54 §10): Kernel From Disk on the shared code | pass |
 | `make test_oxos_loader` (xemu, 2026-12-08), first run: a modified 4627 BIOS that starts unsigned XBEs (with the MCPX 1.0 boot ROM) starts the loader (the release image built in) as `C:\xboxdash.xbe`, no `[dashboard]`, the Boot Manager on the disk | the record's flags 0x80000006, the kernel `DEV+kfd`, its splash continued from the loader's frame (1 frame, no fade), the Boot Manager the first title (no quick reboot: `C:\xboxdash.xbe`, the loader, skipped), no exception; boot record `[flash] loader = yes`, `[booted] from = loader` |
 | second run: Kernel From Disk turned on with another build's image (`0.0.1`), no Boot Manager | the loader's kernel hands over (record flags 0x80000005), `0.0.1+kfd`, its splash continued from the loader's kernel's frame, XODK Dash the first title; `[flash] loader = yes`, `[booted] from = disk` with the image |
+| `make test_oxos_loader`, 2026-12-11, with the loader listed in `[dashboard]` (as `C:\xboxdash.xbe`): | passed over; XODK Dash the first title, no quick reboot before it |
+| `make test_kernel_from_disk`, 2026-12-11: OXOS's release kernel in flash starts the loader (its fallback `C:\xboxdash.xbe`) | the loader hands over under OXOS as under another kernel: record flags 0x80000006, `DEV+kfd`, the splash continued in one frame, the Boot Manager the first title; the same with the loader listed in `[dashboard]` |
 | xemu's window, captured every 0.2 s (2026-12-08) | the stock boot's logo, the loader's picture (OXOS's splash without the hint), the kernel's with the hint; no black frame between them |
 Not run yet: a console (a 1.4 or a 1.6 under a stock-style BIOS: the rig's consoles have exFAT disks, which no stock-style kernel reads), a real
 softmod's exploit, the 1.6's 5838 kernel, a 128 MB console, X and B held after the loader.

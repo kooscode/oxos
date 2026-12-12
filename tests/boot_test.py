@@ -1109,8 +1109,9 @@ def handover_checks(mon, loader, kfd, boot_manager, dash_order=""):
     """Kernel From Disk (spec/oxos_internal/54) or the OXOS Loader (spec/oxos_internal/55), or both: the loader starts its kernel, which takes the place of
     the kernel in flash and boots the disk image as one would. The last kernel (the map is its own) was handed the console, then the dashboard ran: xemu's
     after Kernel From Disk alone. After the loader never the Xbox dashboard (here the loader itself as C:\\xboxdash.xbe) as the fallback: with no [dashboard]
-    the OXOS Boot Manager when it is on the disk, else XODK Dash, each the first title (no quick reboot before it); a [dashboard] listing it is followed (the
-    loader then starts again and its loop guard starts XODK Dash); one listing only a missing dashboard gives the No Dashboard Found screen (code 13)."""
+    the OXOS Boot Manager when it is on the disk, else XODK Dash, each the first title (no quick reboot before it); a [dashboard] listing the loader passes
+    it over as if nothing were listed (a loader is no dashboard: started, it would load its OXOS again); one listing only a missing dashboard gives the No
+    Dashboard Found screen (code 13). The kernel that starts the loader may be OXOS itself: the loader hands over all the same."""
     booted_from, want_flags = (3, 0x80000001) if kfd else (4, 0x80000006)
     if loader and kfd:
         want_flags = 0x80000005  # X and B checked, and the loader's start passed on
@@ -1140,10 +1141,8 @@ def handover_checks(mon, loader, kfd, boot_manager, dash_order=""):
         time.sleep(0.1)
     want = "\\Device\\Harddisk0\\Partition2\\" + (("OXOS\\apps\\oxos_boot_manager.xbe" if boot_manager else "OXOS\\apps\\xodk_dash.xbe") if loader
                                                     else "xboxdash.xbe")
-    listed_stock = loader and "xboxdash" in dash_order.lower()
-    no_dashboard = loader and dash_order and not listed_stock  # only missing dashboards listed
-    if listed_stock:
-        want = "\\Device\\Harddisk0\\Partition2\\OXOS\\apps\\xodk_dash.xbe"
+    listed_loader = loader and "xboxdash" in dash_order.lower()  # the loader itself, as C:\xboxdash.xbe: passed over
+    no_dashboard = loader and dash_order and not listed_loader    # only missing dashboards listed
     dash = ""
     for _ in range(240):
         dash = image_file_name(mon) if mon.read("titles::TitleLaunched") else ""
@@ -1156,7 +1155,7 @@ def handover_checks(mon, loader, kfd, boot_manager, dash_order=""):
     # The splash (spec/oxos_internal/54 §7, 55 §4): both hand over the picture on screen, the flashed kernel's or the loader's, and the kernel continues from
     # it without a fade (one frame: its own picture, with the X and B hint, over the handed one).
     continued = frames == 1 and full_ms < 100
-    who = ("the OXOS Loader's kernel, as the kernel in flash" if kfd else "the OXOS Loader under a stock kernel") if loader else "the OXOS in flash"
+    who = ("the OXOS Loader's kernel, as the kernel in flash" if kfd else "the OXOS Loader under the kernel in flash") if loader else "the OXOS in flash"
     giver = "loader's kernel" if loader and kfd else "loader" if loader else "flashed kernel"
     return {
         f"the image's kernel was handed the console by {who} (record flags {flags:#x})": bool(handed) and flags == want_flags,
@@ -1165,7 +1164,8 @@ def handover_checks(mon, loader, kfd, boot_manager, dash_order=""):
         "after the screen came on)": continued,
         **({f"[dashboard] lists only a missing dashboard: the No Dashboard Found screen (code {error}), not the Xbox dashboard": error == 13 and not dash}
            if no_dashboard else
-           {f"the Xbox dashboard listed: it ran, then XODK Dash ({dash}, {reboots} quick reboots)": dash == want and reboots >= 1} if listed_stock else
+           {f"the loader listed as a dashboard is passed over: {dash or 'nothing'} ran first ({reboots} quick reboots before it)": dash == want
+            and reboots == 0} if listed_loader else
            {f"then {dash or 'nothing'} ran" + (f" first, the Xbox dashboard skipped ({reboots} quick reboots before it)" if loader else ""): dash == want
             and (reboots == 0 or not loader)}),
         "no exception": mon.read("core::LastExceptionVector") == 0xFFFFFFFF,
