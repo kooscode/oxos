@@ -1,7 +1,7 @@
 // The upload server's page (spec/oxos_internal/31_upload_server.md §4): the disk (file system and size), its drives (FATX) or top-level folders (exFAT) and the
 // current folder, uploads of files and whole folders (one PUT per file, with its path inside the folder), a Launch button for each .xbe, and a Rename and
-// Delete button for each file and folder (Delete: a folder only when it is empty, the server refuses the others), and a Create Folder button in the ".." row.
-// Boot-only data.
+// Delete button for each file and folder (Delete: a folder only when it is empty, the server refuses the others), a Create Folder button in the ".." row, and
+// Format Disk (exFAT, after the disk's size is typed back). Boot-only data.
 #include <webserver/webserver.h>
 
 namespace xk::webserver {
@@ -43,6 +43,7 @@ a{color:#5b3;cursor:pointer}
 <input type="file" id="files" multiple hidden onchange="upload(this.files)">
 <input type="file" id="folder" webkitdirectory hidden onchange="upload(this.files)">
 </div>
+<span class="label">Disk:</span><div class="bar"><button onclick="format()">Format Disk</button></div>
 <span class="label">Current Path:</span><span id="path"></span>
 </div>
 <div id="msg"></div>
@@ -175,6 +176,16 @@ async function launch(path) {
   say(r.ok ? 'Launching ' + show(path) + ': [ Starting XBE ]' : '[ Launch failed: ' + await r.text() + ' ]' );
   }
 
+// Formats the whole disk as exFAT; the console then reboots. Typing the disk's size back stands for "yes, this disk".
+let diskBytes = 0;
+async function format() {
+  const answer = prompt('Erase EVERYTHING on the ' + diskSize(diskBytes) + ' disk and format it as exFAT?\nType ' + diskSize(diskBytes) + ' to go ahead:');
+  if (answer !== diskSize(diskBytes)) { say('Not formatted'); return; }
+  say('Formatting ...');
+  const r = await fetch('/api/format?confirm=yes', {method: 'POST'});
+  say(r.ok ? 'Formatted as exFAT: the console reboots. Press X during the splash to come back here.' : 'Format failed: ' + await r.text());
+}
+
 // The header and the drive (FATX) or folder (exFAT) buttons: the file system and size, then one button for each
 // top-level drive or folder that exists.
 async function start() {
@@ -182,6 +193,7 @@ async function start() {
   if (r.ok) {
     const disk = await r.json();
     exfat = disk.fs === 'exFAT';
+    diskBytes = disk.bytes;
     $('title').textContent = 'OXOS File Manager [' + disk.fs + ', ' + diskSize(disk.bytes) + ']';
     $('drivesLabel').textContent = exfat ? 'Folders:' : 'Drives:';
   }
