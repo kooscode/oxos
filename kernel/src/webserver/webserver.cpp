@@ -1,6 +1,6 @@
 // The upload server (spec/oxos_internal/31_upload_server.md §3): HTTP/1.1 on the kernel's network stack, one request per connection: the page, folder listings,
-// uploads written to the disk as they arrive, creating a folder, renaming and deleting a file or folder (a folder only when empty), and launching an XBE.
-// Boot-only.
+// uploads written to the disk as they arrive, creating a folder, renaming and deleting a file or folder (a folder only when empty), launching an XBE, and
+// formatting the disk as exFAT (then a reboot). Boot-only.
 //
 // Each connection's request moves through phases: its head (request line and headers), then an upload's body, then the reply, queued to the connection as its
 // send buffer has room. Everything the server keeps is in one block, allocated when it starts and freed by Stop.
@@ -15,6 +15,7 @@
 #include <runtime/runtime.h>
 #include <diagnostics/diagnostics.h>
 #include <storage/storage.h>
+#include <hardware/chipset/chipset.h>
 
 namespace xk::webserver {
 
@@ -48,6 +49,7 @@ struct UPLOADP_REQUEST {
     ULONG ChunkUsed;
     NTSTATUS Error;
     bool Launch; // the server returns the path once this reply has gone out
+    bool Reboot; // the console reboots once this reply has gone out (the disk was formatted)
     // The reply: its header, then its body (the page, or Json), each queued as far as the connection takes it.
     char Header[256];
     ULONG HeaderLength, HeaderSent;
@@ -342,6 +344,25 @@ static void HandleDiskInfo(UPLOADP_REQUEST *r) {
     Reply(r, 200, "application/json", r->Json, n);
 }
 
+// Formats the whole disk as exFAT (spec/oxos_internal/30 §2), whatever it holds now: for a disk the boot did not take for blank or foreign, which the page
+// shows as FATX without the partitions to write to. The old layout refuses writes until the next boot, so the console reboots once the reply is out.
+static void HandleFormat(UPLOADP_REQUEST *r, const char *Target) {
+    char confirm[8];
+    if (!QueryValue(Target, "confirm=", confirm, sizeof(confirm)) || strcmp(confirm, "yes"))
+        return ReplyText(r, 400, "Format needs confirm=yes");
+    ShowStatus("Formatting the disk as exFAT ...");
+    UpdateScreen();
+    XK_SERIAL("upload: formatting the disk as exFAT\n");
+    NTSTATUS status = storage::FormatHardDisk(nullptr);
+    if (!NT_SUCCESS(status)) {
+        ShowStatus("Format failed (%08lx)", status);
+        return ReplyText(r, 500, "Format failed (%08lx)", status);
+    }
+    ShowStatus("Formatted as exFAT: rebooting");
+    r->Reboot = true;
+    return ReplyText(r, 200, "Formatted as exFAT: the console reboots");
+}
+
 // What a top-level folder is, for a refusal: a drive on a FATX disk, a folder of the volume on an exFAT one.
 static const char *TopName() {
     return storage::DiskHasEXFATLayout ? "a top-level folder" : "a drive";
@@ -487,6 +508,8 @@ static void DispatchRequest(UPLOADP_REQUEST *r, const char *Body, ULONG BodyLeng
     }
     if (get && IsWord(target, "/api/disk "))
         return HandleDiskInfo(r);
+    if (IsWord(target, "/api/format?"))
+        return post ? HandleFormat(r, target) : ReplyText(r, 405, "Wrong method");
     bool list = IsWord(target, "/api/list?"), file = IsWord(target, "/api/file?"), folder = IsWord(target, "/api/folder?"), rename = IsWord(target,
          "/api/rename?"), launch = IsWord(target, "/api/launch?");
     if (!list && !file && !folder && !rename && !launch)
@@ -541,6 +564,8 @@ static void StepRequest(UPLOADP_REQUEST *r) {
     if (!network::IsTcpOpen(r->Connection)) { // closed or reset
         if (r->Launch && r->Phase == Closing)
             LaunchNow(r);
+        if (r->Reboot)
+            HalReturnToFirmware(1);
         if (r->File)
             NtClose(r->File);
         r->File = nullptr;
@@ -591,6 +616,8 @@ static void StepRequest(UPLOADP_REQUEST *r) {
     }
     if (r->Phase == Closing && r->Launch && network::TcpAllSent(r->Connection))
         LaunchNow(r);
+    if (r->Phase == Closing && r->Reboot && network::TcpAllSent(r->Connection))
+        HalReturnToFirmware(1);
 }
 
 // --- Entry points
@@ -629,6 +656,7 @@ bool Start(NTSTATUS LastLaunch, char *LaunchPath, ULONG Size) {
             free->Connection = id;
             free->HeadLength = 0;
             free->Launch = false;
+            free->Reboot = false;
         }
         for (ULONG i = 0; i < NET_TCP_CONNECTIONS; i++) {
             if (Server->Requests[i].Phase != Idle)
