@@ -63,7 +63,7 @@ allocation and instruction order (same stack handling, same frame pointer use). 
 | 0x200–0x20F | 0x80000000–0x83FFFFFF | 0x03FF0067 + i·0x1000 | the 16 page tables at physical 0x3FF0000 (spec 09 §2) |
 | 0x210–0x23F | 0x84000000–0x8FFFFFFF | 0 | **not mapped** (64 MB kernel) |
 | 0x3C0–0x3DF | 0xF0000000–0xF7FFFFFF | 0xF00000EB + i·0x400000 | 4 MB pages, VA = PA, flags present, writable, PWT, accessed, dirty, large |
-| 0x3E0–0x3FE | 0xF8000000–0xFF7FFFFF | 0xF8000000 + i·0x400000, flags with PCD and PWT | uncached 4 MB pages, VA = PA |
+| 0x3E0–0x3FE | 0xF8000000–0xFFBFFFFF | 0xF80000FB + i·0x400000 (PCD and PWT) | uncached 4 MB pages, VA = PA |
 | 0x3FF | 0xFFC00000– | 0 | cleared |
 
 So a write-combined alias is the **physical** address 0xF0000000 + RAM offset used as a virtual address: 0xF3FAE000 is RAM page 0x3FAE seen through the

@@ -110,8 +110,9 @@ Readers in the I/O path (all abort with **STATUS_REQUEST_ABORTED 0xC0000240** th
   the shutdown (0x80014814).
 - SMC shutdown sequence (0x800148F0): SMC 0x0B ← 1 → AV outputs off (Xcalibur 0xE0 reg 4 ← 0x0F; Focus 0xD4 reg 0xA0 ← 0x020F; Conexant: port 0x80D3 ← 5,
   0x8A reg 0xBA ← 0x3F) → **if the must-complete count is 0, continue, otherwise wait for the last must-complete IRP to complete** (no time limit of its own;
-  each disk command is bounded by its 10 s timeout and the retries of §4) → for power-off (0x0D ← 1 or 0x02 ← 0x80) only: FLUSH CACHE 0xE7 then STANDBY
-  IMMEDIATE 0xE0 to the master by polled command (0x80024862; select 0xA0, BSY clear ≤ 10000 × 100 µs before and after the command), then wait until
+  each disk command is bounded by its timeout (10 s, a flush 30 s) and the retries of §4 (none for a flush: its retry limit is 0)) → for power-off
+  (0x0D ← 1 or 0x02 ← 0x80) only: FLUSH CACHE 0xE7 then STANDBY IMMEDIATE 0xE0 to the master by polled command (0x80024862; select 0xA0, BSY clear
+  ≤ 10000 × 100 µs before and after the command), then wait until
   `KeTickCount` has advanced 125 (ms) → the final SMC write, retried until it succeeds → `cli; hlt`. A reset (0x02 ← 1) skips the flush/standby. The
   sequence starts by jumping into the idle loop (0x8001B25C), so the rest runs from DPCs.
 
@@ -168,7 +169,7 @@ channel init.
 When it is used (callers):
 | Condition | Site |
 |---|---|
-| A disk read / write / verify / flush ends with STATUS_IO_TIMEOUT (0xC00000B5): the 100 ms ready wait before the command failed, or no interrupt within the 10 s timeout (timer DPC 0x800250A6: InterruptRoutine cleared, **0xFF60 ← 0, 0xFF62 ← 0x04**, IRP status IO_TIMEOUT, FinishIo) | disk error handler 0x80024360 → 0x8002437A |
+| A disk read / write / verify / flush ends with STATUS_IO_TIMEOUT (0xC00000B5): the 100 ms ready wait before the command failed, or no interrupt within the command's timeout (10 s; FLUSH CACHE 30 s, 5838 0x800246B3, 4627 0x80024444) (timer DPC 0x800250A6: InterruptRoutine cleared, **0xFF60 ← 0, 0xFF62 ← 0x04**, IRP status IO_TIMEOUT, FinishIo) | disk error handler 0x80024360 → 0x8002437A |
 | Disk IDE pass-through (IOCTL 0x4D028): after selecting the drive, BSY does not clear within 10000 × 100 µs (1 s), or DRQ does not come within 1 s when the host sends data | pass-through 0x80024F0D, reset routine passed as its argument (0x80024835) |
 | Any other disk error (device error, overrun) | **no reset, no retry**: completed with the error |
 

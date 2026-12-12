@@ -406,7 +406,7 @@ XBAPI void NTAPI NtUserIoApcDispatcher(PVOID ApcContext, PIO_STATUS_BLOCK IoStat
 typedef NTSTATUS (*IO_MOUNT_ROUTINE)(PDEVICE_OBJECT TargetDevice);
 struct IO_FILE_SYSTEM {
     IO_MOUNT_ROUTINE Disk;  // FATX
-    IO_MOUNT_ROUTINE CdRom; // XDVDFS (UDF is not in the stock retail path)
+    IO_MOUNT_ROUTINE CdRom; // XDVDFS, then UDF when XDVDFS does not recognise the volume (spec/stock/11 §4)
     IO_MOUNT_ROUTINE Raw;   // raw volume access when opening the device itself
 };
 XBAPI NTSTATUS NTAPI IoDismountVolume(PDEVICE_OBJECT DeviceObject);

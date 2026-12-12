@@ -51,7 +51,7 @@ Issued by the XDVDFS mount before mounting (result ignored). Synchronous in the 
    MODE SENSE back; byte 12 non-zero and the response must match. The last valid entry is sent again with "last" set.
 6. Success: title-disc flag = 1 (XBE media type 2), the dword at +0x4AB kept for the loader's disc check (spec 05 step 10); to titles it is their
    certificate timestamp (cert +4, the titles' own check below). On quick reboot the flag is re-checked with MODE SENSE (up
-   to 5 tries); a tray event clears it.
+   to 5 tries); a tray event clears it and the pin (0x8003B344).
 xemu 0.8.136 rejects page 0x3E (sense 5/24), so authentication fails there; see spec 05 §4 for the media policy. **Titles' own check** (XDK startup code in
 later titles, e.g. Brute Force; enabled by certificate +0x1D8 bit 0 when the certificate is larger than 0x1D8): MODE SENSE page 0x3E (5 tries) must have bytes
 10, 11 and 12 set; then the security sector is read (5 tries) and must carry the certificate's **timestamp** (cert +4) at +0x4AB, at +0x4CF the SHA-1 of the
@@ -95,8 +95,12 @@ already filled, the new device is deleted and the existing one is used.
 - StartIo runs at DISPATCH_LEVEL and queues on the channel device queue. If the queue is idle it records the current IRP and calls the device's start routine.
 - **Per command at most 0x20000 bytes (128 KB = 256 sectors)**. Bigger requests are split. After each chunk: length -= 128 KB, buffer += 128 KB, LBA += 0x100,
   then the next chunk is started. A pending reset/shutdown (`HalIsResetOrShutdownPending`) aborts the chain.
-- DMA set-up: if the device is scatter/gather capable (device flags bit 2) and the IRP isn't flagged 0x80 → build PRD entries from the IRP's MDL/page list;
-  otherwise from a contiguous buffer.
+- DMA set-up (4627 0x8002426C, 5838 0x800244DB; the DVD READ the same, 4627 0x80025D22): when the IRP is a scatter/gather request (IRP Flags bit
+  0x400, which only NtReadFileScatter / NtWriteFileGather set) and its stack location is not a cache request (stack Flags bit 0x80 clear), the PRD
+  entries are built from the IRP's segment array (IRP +0x34: one 4-byte element per page, from element buffer offset >> 12, each page's physical
+  address); otherwise from the contiguous buffer (UserBuffer + buffer offset, or the cache request's own address). Physically consecutive pages
+  inside one 64 KB share an entry; the last entry has bit 31 set; then 0xFF64 ← the PRD table's physical address, 0xFF62 ← 0x06. The device's
+  own scatter/gather flag (Flags bit 2) is not looked at.
 - Registers: `0x1F6 = 0xE0 | LBA[27:24]`; `0x1F3/4/5 = LBA[7:0]/[15:8]/[23:16]`; `0x1F2 = bytes >> 9` (0 means 256); command **0xC8 READ DMA** for IRP major 2
   (read), otherwise **0xCA WRITE DMA**; then **bus-master command 0xFF60 = 0x09 (read) / 0x01 (write)**. Set the ISR/timeout handlers, set the timeout counter
   to 10, and lower IRQL back to DISPATCH.

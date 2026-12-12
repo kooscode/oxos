@@ -72,7 +72,7 @@ Encoder register names and meanings are those of specs 18–20 and were not re-d
 | chain pointer | 0x80037810 | 0x80036818 | .data | the routine the SMBus DPC calls when the running transaction ends (§2.2); 0 = none |
 | bus event | 0x80036968 (signal state at 0x8003696C) | 0x80035988 (0x8003598C) | .data | synchronization event, signalled = the SMBus is free. `HalReadSMBusValue` / `HalWriteSMBusValue` wait on it |
 | deferred-read flag | 0x80037808 (byte) | 0x80036810 | .data | "read SMC 0x11 when the bus is next released". Set by the SMC event DPC, cleared by the bus release routine. (4627: a fourth stored copy of this address, at 0x80012ECA, is the end bound of a table that stops just before the flag, not an access) |
-| pending power-off flag | 0x80037830 (byte) | 0x8003682C | .data | set by `HalInitiateShutdown` when the bus is taken; not used by the AV branches |
+| pending power-off flag | 0x80037830 (byte) | 0x8003682C | .data | set by `HalInitiateShutdown` when the bus is busy; not used by the AV branches |
 | final register, final value | 0x80037820 (byte), 0x8003780C (dword) | 0x80036820, 0x80036814 | .data | the SMC register and value the shutdown sequence writes last (§6) |
 | must-complete count | 0x80037838 | 0x80036834 | .data | disk requests that must finish before the final write (spec 34 §1.7) |
 | SMC event DPC object | 0x800369D8 (routine 0x80014E3B) | 0x800359F8 (routine 0x80014CA8) | .data | queued by the SCI handler only (one reference in each kernel) |

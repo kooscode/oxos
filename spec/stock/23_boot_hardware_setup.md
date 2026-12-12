@@ -72,9 +72,10 @@ Pulses between every step. (4627: 0x8006281F, PCI 0x80063908, ACPI 0x80054EB0.)
 ### 2.2 MmInitSystem (0x8001EA91; 4627 0x8001E88A, identical values) — details in §5
 1. PDE 0x000–0x1FF ← 0; PDE 0x3FF ← 0.
 2. PDE 0x3C0–0x3DF ← 0xF00000EB + n × 4 MB (0xF0000000–0xF7FFFFFF, 4 MB, PWT).
-3. PDE 0x3E0–0x3FE ← 0xF80000FB + n × 4 MB (0xF8000000–**0xFFBFFFFF**, 31 entries, PCD|PWT). Specs 02 §4 and 09 say 30 entries ending at 0xFF7FFFFF; both
-   kernels include PDE 0x3FE (loop bound 0xC0300FF8 inclusive).
-4. PCI read 0:0 reg 0x87 (byte). **Note:** `HalReadWritePCISpace` brackets every call with `cli` … `sti`, so it always returns with interrupts enabled.
+3. PDE 0x3E0–0x3FE ← 0xF80000FB + n × 4 MB (0xF8000000–**0xFFBFFFFF**, 31 entries, PCD|PWT). Both kernels include
+   PDE 0x3FE (loop bound 0xC0300FF8 inclusive), as specs 02 §4 and 09 say.
+4. PCI write 0:0 reg 0x87 (byte) ← 0x03, every boot (5838 0x8001EAE6, 4627 0x8001E8DF). **Note:** `HalReadWritePCISpace` brackets every call with
+   `cli` … `sti`, so it always returns with interrupts enabled.
 5. Cold: page database / kernel-image PTEs (0x800550B5, §5.2). Quick: re-adopt persisted pages (0x8001FCAB).
 6. PDE 0x200–0x20F ← 0x03FF0067 + n × 0x1000 (page tables at physical 0x03FF0000); PDE 0x210–0x23F ← 0.
 7. CR3 reload (0x80018FA8) — the only TLB flush of the cold page-directory switch; no `invlpg`, no `wbinvd`.
@@ -117,7 +118,7 @@ Interrupts off, ESP 0x8003A5F0, then 0x8001ECFB: PTEs of pages 0x3FE0–0x3FEF �
 0x28–0x34) and start-up resumes at the IDT step (spec 02 §1). The 4 KB tables are rebuilt by §2.2.
 
 ## 3. PCI configuration (item 2)
-### 3.1 Every PCI write (only `HalReadWritePCISpace`; callers 0x80062E24 ×29, MmInit ×1 read, detection ×1 read)
+### 3.1 Every PCI write (only `HalReadWritePCISpace`; callers 0x80062E24 ×29, MmInit ×1 write (0:0 0x87 byte ← 0x03, §2.2 step 4), detection ×1 read)
 All configuration accesses go through `HalReadWritePCISpace` (ordinal 46, 0x8001530C); no other code uses ports 0xCF8 / 0xCFC. "Full" = the whole 256-byte space
 read, edited, written back as 64 dword cycles (every register rewritten with its current value; write-one-to-clear status bits get cleared).
 | # | Dev | Access | Value |
@@ -139,6 +140,7 @@ read, edited, written back as 64 dword cycles (every register rewritten with its
 | 14 | 0:0 | 0x48 | 0x00000114 |
 | 15 | 1:0 (NV2A) | full | command \|= 7; 0x3C ← 3; 0x3D ← 1 |
 | 16 | 1:0 | 0x4C | 0x00000114 |
+| — | 0:0 | 0x87 byte | 0x03 (MmInit, every boot, §2.2 step 4) |
 
 ### 3.2 Answers
 - **Cache-line size (0x0C) and latency timer (0x0D):** no configuration-cycle write sets them for any device; the "full" write-backs (rows 5–10, 13, 15) rewrite

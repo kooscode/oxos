@@ -556,7 +556,7 @@ void HandleSmcEvents(ULONG reason) {
         }
         WriteSmc(SMC_TRAY_EJECT, 0);
     }
-    if (reason & 0x04) { // tray closed (new media; on a console, 2026-12-10, it came when the tray had opened after an eject)
+    if (reason & 0x04) { // tray opened, the disc is gone (spec/stock/12 §4; seen on a console when the tray had opened after an eject)
         hardware::ide::DvdMediaChanged = true; // the disc mounted until now may be gone: the next open mounts what is there
         CurrentTrayState = 0xFFFFFFFF;
         TrayStateChanges = TrayStateChanges + 1;
@@ -570,7 +570,7 @@ void HandleSmcEvents(ULONG reason) {
             WriteSmc(SMC_RESET_ON_EJECT, 1);
         }
     }
-    if (reason & 0x40) { // tray opening (on a console, 2026-12-10, it came as the tray was being closed)
+    if (reason & 0x40) { // tray closing (spec/stock/12 §4; seen on a console as the tray was being closed)
         TrayStateChanges = TrayStateChanges + 1;
         CurrentTrayState = 0;
         // The front LED flashes green fast until the drive has looked at what is in the tray (spec/oxos_internal/36 §2). Not on a console without a DVD
@@ -580,7 +580,7 @@ void HandleSmcEvents(ULONG reason) {
             SetBootLed(LED_GREEN_FLASHING);
         }
     }
-    if (reason & 0x02) { // tray state changed: read it from the SMC again
+    if (reason & 0x02) { // the drive has settled: read the tray state from the SMC again
         TrayStateChanges = TrayStateChanges + 1;
         CurrentTrayState = 0xFFFFFFFF;
         if (TrayClosing) { // the drive has looked at the disc, or found none: solid green again

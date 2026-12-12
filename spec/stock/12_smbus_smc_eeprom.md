@@ -19,32 +19,48 @@ setting tables at 0x80010918 / 0x80010930. **Status: implemented (milestones 4b-
 - Ours polls the status register instead of using the interrupt (same retry policy).
 
 ## 2. SMC (slave 0x20)
-- Register 0x03 tray state: `HalReadSMCTrayState(&state, &changeCount)`. A cached value is used if the SMC interrupt path has one. Otherwise read 0x03: state =
-  value & 0x70, kept only if 0x40 (no media) or 0x60 (media), else 0x10.
-- `HalReturnToFirmware(routine)`:
-  - routine 2 (quick reboot): re-enter the kernel image after the shutdown notifications
-  - routine 4 (fatal error): first SMC 0x1B ← 2
-  - otherwise: run the shutdown notification list, then reset through the SMC
-  - ours: SMC 0x02 ← 0x01 (reset) or 0x80 (halt = power off); quick reboot is not done yet
-- `HalReturnToFirmware` (0x80015299, confirmed): routine 2 runs the shutdown-notification list and quick-reboots; **every other routine resets at once** without
-  notifications: routine 4 first writes scratch (0x1B) ← 2, then (below DISPATCH_LEVEL) SMC 0x02 ← 1, then port **0xCF9 ← 0x0E**, then spins. Routine 0 is not
-  "power off".
+- Register 0x03 tray state: `HalReadSMCTrayState(&state, &changeCount)` (4627 0x80014D86, 5838 0x80014F17). At DISPATCH_LEVEL it samples the cached state
+  and the tray change count. A cached value other than −1 is returned as is. Otherwise it reads 0x03: on failure the SMBus status is returned (`state`
+  gets the raw byte read); on success state = value & 0x70, kept only if 0x40 (no media) or 0x60 (media), else 0x10, and **it becomes the cached state**
+  when the change count has not moved since the sample. `changeCount` (optional) gets the sampled count. After one good read the SMC is not read again
+  until a tray event sets the cache to −1 (0x04, 0x02) or a value (0x20, 0x40) (§4). Cache (−1 in the image) and count (0) are `.data`: a quick reboot
+  resets them; the cold boot sets the cache to 0x20 when it opens the tray for an eject.
+- `HalReturnToFirmware(routine)` (ordinal 49; 4627 0x80015299, 5838 0x8001542D):
+  - routine 2 (quick reboot): the shutdown-notification list is emptied from its head, one registration at a time: unlinked at DISPATCH_LEVEL, then its
+    routine called with the registration at the caller's IRQL, until the list is empty (the list is in descending priority, so the highest goes first);
+    then the kernel image is re-entered (4627 0x8001AF9C)
+  - **every other routine** (0, 1, 3, 4, …) **resets at once, without notifications**: routine 4 (fatal error) first writes scratch (0x1B) ← 2; then,
+    below DISPATCH_LEVEL only, SMC 0x02 ← 1 (one attempt, status ignored); then port **0xCF9 ← 0x0E**; then interrupts off and halt. Routine 0 is not
+    "power off". No reset is marked pending (`HalIsResetOrShutdownPending` stays FALSE, spec 29 §2.1).
+  - **Ours:** routine 2: the kernel extensions' exit (spec/oxos_internal/34 §4.3), the notifications, the quick reboot. Every other routine: routine 4
+    writes scratch ← 2, the others flush the hard disk first (at passive level); then SMC 0x02 ← 1 at any IRQL (up to five tries), a 2 s wait, and only
+    then port 0xCF9 ← 0x0E (spec/oxos_internal/22 §7).
 - See §4 for SMC events, boot flags and the shutdown sequence.
 
 ## 3. EEPROM (slave 0xA8, 256 bytes)
-- Read once into a 256-byte shadow (byte reads). Writes go word by word for the changed words, and update the shadow.
+- The 256 bytes are kept in a shadow (4627 0x8003AEE8, valid flag 0x8003AEE0; 5838 0x8003BEE8, 0x8003BEE0), both in **STICKY**, so a quick reboot keeps
+  them. The shadow is filled by **128 word reads** (read address 0xA9, command = offset 0, 2, … 0xFE) whenever the flag is clear: the first failing read
+  ends the fill with its status, a chip reading 0xFFFF in every word gives 0xC0000184, and both leave the flag clear (the next access reads again).
+  After a good fill the chip is not read again until a write fails.
+- Writes copy the new bytes into the shadow first (only while it is valid), then write 16-bit words (address 0xA8, command = offset); the first failing
+  word clears the valid flag and its status is returned. A save writes only the words that changed (below).
 - **Sections:**
   - security 0x00–0x2F, encrypted
   - factory 0x30–0x5F: checksum, serial[12], MAC[6], online key[16], video standard
   - user 0x60–0xBF: checksum, time zone, language, video/audio flags, …
-- **Checksum:** 32-bit sum of the section's dwords with end-around carry. A section is valid when the sum is 0xFFFFFFFF; the first dword stores ~sum of the
-  rest.
+- **Checksum:** the section's dwords added with end-around carry (32-bit sum, the carries added back). A section is valid when the result is 0xFFFFFFFF.
+  A save zeroes the first dword, sums the section, and stores the complement there.
 - **ExQueryNonVolatileSetting(index, &type, buffer, length, &resultLength):**
   - 0x104 → game region (REG_DWORD)
   - 0xFFFF → the whole EEPROM; 0xFFFE → the security section (REG_BINARY)
   - 0x100 + n → factory descriptor n; n < 0x100 → user descriptor n. Descriptors are {type, index, size, offset}; the full tables are in
     `src/hardware/chipset/eeprom.cpp`.
-  - unknown index → OBJECT_NAME_NOT_FOUND; short buffer → BUFFER_TOO_SMALL; bad section checksum → STATUS_DEVICE_DATA_ERROR
+  - unknown index (0x200–0xFFFD other than 0x104, or no descriptor with that index) → STATUS_OBJECT_NAME_NOT_FOUND. Index 0xFF and 0x1FF are the whole
+    user and factory sections (type 3).
+  - **short buffer → STATUS_BUFFER_TOO_SMALL:** for 0x104, 0xFFFF and 0xFFFE `*ResultLength` (if given) is written first (4, 0x100, 0x30); for a
+    descriptor setting nothing is written, and its section is read and checksum-checked before the length test, so a read error comes first.
+  - bad section checksum → STATUS_DEVICE_DATA_ERROR (0xC000009C). On success the caller's whole buffer (`ValueLength` bytes) is zeroed and the setting
+    copied to its start; `*Type` = the descriptor's type, `*ResultLength` = its size. 0xFFFF and 0xFFFE give type REG_BINARY, 0x104 REG_DWORD.
 - **ExSaveNonVolatileSetting** (0x80013750; under the EEPROM critical section 0x80035900, in its critical region; the Type argument is not read):
   - index 0xFFFF: the length must be exactly 0x100 (else STATUS_INVALID_PARAMETER, before the lock); the caller's 256 bytes are the new image
   - index 0x100 and above (other than 0xFFFF), or an unknown one: STATUS_OBJECT_NAME_NOT_FOUND: only user settings and the whole image can be saved
@@ -60,9 +76,17 @@ setting tables at 0x80010918 / 0x80010930. **Status: implemented (milestones 4b-
   - no retry at this level: each SMBus transaction is retried by the HAL (20 retries, 2 ms apart)
 - **ExQueryNonVolatileSetting** on a chip that cannot be read returns the SMBus status (0xC0000185 or 0xC00000B5), 0xC0000184 for a chip that reads 0xFF
   throughout, or 0xC000009C for a wrong section checksum, the caller's buffers untouched; a whole-image query is not checksum-checked; index 0x104
-  never reads the EEPROM. The shadow (0x8003AEE8, valid flag 0x8003AEE0) is filled by 128 word reads.
-- **Security section:** {HMAC-SHA1[20], confounder[8], HD key[16], game region[4]}. RC4 key = HMAC-SHA1(XboxEEPROMKey, digest); plaintext authenticated by
-  HMAC-SHA1(XboxEEPROMKey, plaintext) == digest. This gives XboxHDKey and the console game region used by the XBE loader.
+  never reads the EEPROM.
+- **Security section** (0x00–0x2F): {HMAC-SHA1 digest[20], confounder[8], HD key[16], game region[4]}, the last 28 bytes RC4-encrypted. RC4 key =
+  HMAC-SHA1(XboxEEPROMKey, digest); the confounder and then the 20 bytes of key and region are decrypted with one key stream; the section is authentic
+  when HMAC-SHA1(XboxEEPROMKey, confounder ‖ HD key ‖ region) equals the digest.
+- **The check at a cold boot** (4627 0x8005510C, 5838 0x800549C8; phase 1, before the no-AV-pack check of §4; never at a quick reboot): the section is
+  queried (index 0xFFFE) and authenticated. Then the HD key → `XboxHDKey` and the region → the game region (4627 0x8003B158, 5838 0x8003C158; the value
+  of `ExQueryNonVolatileSetting(0x104)` and of the XBE loader's region test). A failed query, a wrong digest, or a region that with bit 31 cleared has
+  more than one bit set (0 passes) → SMC LED 0x08 ← 0xA0, 0x07 ← 1, and the phase-1 thread ends: no boot animation, no title, the console stays on.
+- `XboxEEPROMKey`, `XboxHDKey` and the region are in STICKY (kept at a quick reboot). The region is 0x80000000 in the image until the check sets it.
+  Region bit 31 marks a manufacturing console (name inferred): no AV-pack events or no-AV-pack power-off (§4), SMC 0x0E ← EEPROM byte 0xFA at the end of
+  the cold boot (the byte is then cleared and the image saved), the fatal-error power cycle (SMC 0x02 ← 0x40).
 
 ## 4. AV (milestone 4b-2: partial)
 Evidence: `ev_179f3a58…` (AV capabilities 0x8002fc8f, AvSetSavedDataAddress, encoder option write-back 0x8002fdd2), `ev_e1e1a834…` (AV pack mapping 0x8002fc57,
@@ -96,9 +120,11 @@ macrovision table writer 0x8002fa11), `ev_82a2118e…` (AvSetDisplayMode).
 ## 4. SMC events, boot flags, shutdown (milestone 6b; 0x80014800–0x80014e9b, 0x80054f2d, 0x80030c14)
 Evidence: disassembly of the SMBus completion chain (Ghidra does not see these as functions).
 
-**SMC registers used** (slave 0x20): 0x02 power/reset (1 reset, 0x80 power off), 0x03 tray, 0x04 AV pack (& 7, 7 = none), 0x0B ← 1 "shutting down", 0x0C tray (0
-= open), **0x0D OS response** (1 ready to power off, 2 power button seen, 4 tray event seen, 8 reset for a new disc), **0x11 interrupt reason**, 0x19
-reset-on-eject control (1 = the SMC does not reset on eject), **0x1B scratch** (survives the reset).
+**SMC registers used** (slave 0x20; every call site, 4627 and 5838): 0x02 power/reset (1 reset, 0x40 power cycle, 0x80 power off), 0x03 tray, 0x04 AV pack
+(& 7, 7 = none), 0x07 ← 1 after 0x08 ← an LED pattern (the error paths: 0xE1, 0xA0, 0x1E; spec 03 §2), 0x0B ← 1 "shutting down" (also ← 1 then ← 0 around
+the boot animation's sound start), 0x0C tray (0 = open), **0x0D OS response** (1 ready to power off, 2 power button seen, 4 tray event seen, 8 reset for a
+new disc), 0x0E ← EEPROM byte 0xFA (manufacturing consoles, end of the cold boot), **0x11 interrupt reason**, 0x19 reset-on-eject control (1 = the SMC
+does not reset on eject), **0x1A ← 1 "the OS is ready"**, **0x1B scratch** (survives the reset).
 
 **Interrupt path.** The SMC pulls EXTSMI#: ACPI GPE0 status (I/O 0x8020) bit 1, on the SCI = **IRQ 12**, level-triggered. The SCI handler also acknowledges PM1
 status bit 0 (PM-timer overflow, I/O 0x8000) and folds it into the performance counter. GPE bit 1 → acknowledge (write 2) and queue the SMC DPC, which reads
@@ -113,11 +139,12 @@ register 0x11 (deferred if the SMBus is busy) and handles the bits one at a time
 - **0x20 eject button**: tray change count++, cached tray state = 0x20, 0x0D ← 4 (retried). Then: boot flag 8 set → open the tray (0x0C ← 0); otherwise, before
   the first image load → flags |= 0x48, 0x19 ← 1, remember "ejected before launch", open the tray; otherwise (a title is running) → scratch ← scratch | 1 and
   reset.
-- **0x04 tray closed / new media**: cached tray state = unknown (−1), count++, the CD-ROM driver forgets the title-disc state (0x8002643e), the pinned disc
-  title ID is cleared; if flag 8 is clear and a title runs → reset with 0x0D ← 8; else 0x0D ← 4 and, if flag 8 is clear, flags |= 8 and 0x19 ← 1.
-- **0x40**: count++, cached tray state = 0. **0x02**: count++, cached tray state = −1.
+- **0x04 tray opened (the disc is gone)**: cached tray state = unknown (−1), count++, the CD-ROM driver forgets the title-disc state (0x8002643e), the
+  pinned disc title ID is cleared; if flag 8 is clear and an image has been loaded → reset with 0x0D ← 8; else 0x0D ← 4 (retried) and, if flag 8 is
+  clear, flags |= 8, "ejected before launch" is remembered and 0x19 ← 1.
+- **0x40 tray closing**: count++, cached tray state = 0. **0x02 drive settled**: count++, cached tray state = −1.
 - **When the bits come** (a debug kit, 2026-12-10, the eject button pressed and the tray pushed shut with a title running): 0x20 at the press; 0x04
-  about 1.3 s later, when the tray has opened (not when it closes: the name above is the reference's handling, "the disc is going"); 0x40 as the tray
+  about 1.3 s later, when the tray has opened; 0x40 as the tray
   starts to close; 0x02 when the drive has looked at what is in it, 9 to 20 s later, register 0x03 then reading 0x6x for a disc or 0x4x for none (and
   0x4x too for a disc the drive could not make out). At power-on with a disc in the tray one 0x02 comes once the drive has settled.
 
@@ -130,12 +157,19 @@ in different ways; not measured on a 1.6):
 | 0x1A ← 1 | 0x0D ← 2, then nothing | about 5.4 s |
 | 0x1A ← 1 | 0x0D ← 2, then 0x0D ← 1 | at once |
 
+The kernel writes 0x1A ← 1 once, at the end of a cold boot (4627 0x800158B9, 5838 0x80015A49): after the first title's image is loaded, before it waits
+for the boot animation to end and enters the title (spec 03 §5). A quick reboot does not write it again.
+
 **Shutdown sequence** (0x80014867): 0x0B ← 1; port 0x80D3 ← 5 (4627; 5838 switches the encoder's outputs off there instead, with the port write on the
 Conexant only: spec 35 §6); then it waits, keeping the SMBus, until the count of must-complete requests (spec 11 §3,
 0x80036834) is 0, resumed from `IofCompleteRequest`; for power-off (0x0D ← 1 or 0x02 ← 0x80): IDE FLUSH CACHE + STANDBY IMMEDIATE, wait 125 ms; then
 the final register write, retried until it succeeds; halt. Once a reset or shutdown is pending the hard disk's start routine completes new requests
-with STATUS_REQUEST_ABORTED. **Ours:** spec/oxos_internal/58. `HalInitiateShutdown` = this sequence with 0x02 ← 0x80 (deferred to the DPC if the SMBus is busy);
-`HalIsResetOrShutdownPending` = a sequence has started.
+with STATUS_REQUEST_ABORTED.
+
+`HalInitiateShutdown` (4627 0x80014E34, 5838 0x80014FC5): with the SMBus free it takes the bus, sets the final write 0x02 ← 0x80 and starts this sequence
+in the caller's context: **it does not return** (only DPCs run from then on). With the SMBus busy it sets a "power-off wanted" byte (4627 0x8003682C) and
+**returns**; the release of the transaction in flight starts the sequence (after a pending SMC interrupt read). `HalIsResetOrShutdownPending` = the
+final-write register byte is set: FALSE until the sequence is chosen. **Ours:** spec/oxos_internal/58.
 
 **Cold-boot SMC init → boot flags** (0x80054f2d; the flags at 0x8003B138 live next to the sticky keys):
 - save the AV pack (0x04 & 7); read 0x11: bit 0x20 → "eject"; 0x04 or 0x20 → 0x0D ← 4
@@ -145,6 +179,11 @@ with STATUS_REQUEST_ABORTED. **Ours:** spec/oxos_internal/58. `HalInitiateShutdo
 - "eject" → flags |= **0x48**, 0x19 ← 1, open the tray, cached tray state 0x20. Flag **0x40** makes title selection wait for the tray (spec 05 §3), flag
   **0x08** = reset-on-eject off.
 - `HalEnableSecureTrayEject` clears flag 8 and writes 0x19 ← 0 (retried).
+
+**No AV pack at a cold boot** (4627 0x80054EE1, 5838 0x80054781; phase 1, cold boot only, after the EEPROM check of §3): the boot AV pack is mapped as in
+the AV section (codes 5 and 7 map to none). None, on a console whose game region has bit 31 clear: SMC 0x1B ← 0, then for ever: wait 300 s
+(`KeDelayExecutionThread`, kernel mode, not alertable), SMC 0x02 ← 0x80 (power off). The boot goes no further; a pack put in meanwhile differs from the
+boot pack and resets the console (spec 35 §6).
 
 **Arming** (0x80014cc9, called by the XBE loader after the preload sections, spec 05 §4): marks "a title is loaded"; on cold boot for the dashboard with flag 8
 clear → flags |= 8, 0x19 ← 1; returns "ejected before launch", which makes a non-dashboard load fail with 0xC000003A (→ plain dashboard).

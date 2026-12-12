@@ -332,8 +332,8 @@ Lane n (bit n of the masks) uses address A = 0x00555548, 0x00555558, 0x00555568,
 | 0xFF | 0x03070103 | 0x11448000 (kept) | 0x07FFFFFF | 128 MB |
 | anything else | 0x03070003 (kept) | 0x11448000 (kept) | 0x03FFFFFF | 64 MB |
 - The faulty mask does not take part in the decision; it is only reported.
-- The kernel takes its memory size from PCI 0:0:0 register 0x87 (the top byte of 0x84) (spec 23 §2.2 step 4); its graphics library reads 0x100200 / 0x100204
-  (spec 22 §6.3a).
+- The retail kernel does not take its memory size from the host bridge: at every boot it writes 0x03 to PCI 0:0:0 register 0x87 (the top byte of 0x84;
+  spec 23 §2.2 step 4), so 0x07FFFFFF becomes 0x03FFFFFF. Its graphics library reads 0x100200 / 0x100204 (spec 22 §6.3a).
 - On the 1.0-1.5 consoles the result is the third row (large 0x0F, faulty 0xF0; spec 22 §6.3). Which row a 1.6 console takes depends on its chips; it is not
   shown by the code (§8). (OXOS's earlier note of 0x11338000 for the 1.6 is the first row.)
 
@@ -386,7 +386,7 @@ Lane n (bit n of the masks) uses address A = 0x00555548, 0x00555558, 0x00555568,
 
 ### 5.4 What the 2BL passes to the kernel
 - The same as on 1.0-1.5 (spec 21, spec 01): the kernel is entered with the key block and the 2BL parameter area (0x80400004); nothing depends on the revision.
-  The memory size is not passed: the kernel reads PCI 0:0:0 0x87 itself.
+  The memory size is not passed, and the retail kernel does not read it: it writes 0x03 to PCI 0:0:0 0x87 itself (64 MB).
 
 ## 6. The kernel on a 1.6 (C)
 

@@ -9,8 +9,15 @@ PhyInitialize) and `ev_45147092…` (MII read/write, link state, link wait). **S
   - the volume driver has no DriverDismountVolume → STATUS_INVALID_DEVICE_REQUEST
   - otherwise reference the volume device, call DriverDismountVolume(volume), dereference it
 - IoDismountVolumeByName opens the device object by name, then dismounts.
-- **Ours:** FATX, XDVDFS and RAW mark the volume dismounted and detach it from the target (MountedOrSelfDevice = NULL, so the next open mounts again), then
-  delete the volume device. Its DriverDeleteDevice frees the volume state and drops the target reference when the last file object goes.
+- **Reference:** the file systems' DriverDismountVolume (4627 FATX 0x800283DD, XDVDFS 0x8002AEA1, UDF 0x8002C6CF, RAW 0x800267D8) answer
+  STATUS_VOLUME_DISMOUNTED for a volume already dismounted; otherwise they mark it dismounted and detach it (MountedOrSelfDevice = NULL; RAW also drops
+  its device reference), and when no file of the volume is open they free its state, drop its blocks from the cache and its target reference and
+  delete the volume device (IoDeleteDevice) at once; else the close of its last file does that. A marked volume answers STATUS_VOLUME_DISMOUNTED to
+  create and read (XDVDFS, UDF, and their device controls) and to create, read, write, flush, device control and volume queries (RAW); the disc file
+  systems' information, volume and directory queries still answer. None of the kernel's driver objects has a DriverDeleteDevice: the volume device
+  object goes with the I/O manager's plain dereference (spec 11 §2).
+- **Ours:** FATX marks the volume dismounted (below); XDVDFS, UDF and RAW only detach the volume and delete its device, with no mark. Its
+  DriverDeleteDevice frees the volume state and drops the target reference when the last file object goes.
   - A hard disk volume (FATX, and an exFAT disk's folders) that is dismounted serves nothing more to the handles still open on it: every request but
     their cleanup and close is refused with STATUS_VOLUME_DISMOUNTED (spec 04b's read/write checks have that status), a second dismount through the
     same handle too, and the cleanup writes nothing: no directory entry, and no deletion of a file marked for it. Until 2026-12-11 such a handle was

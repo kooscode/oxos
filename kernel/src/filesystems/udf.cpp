@@ -1,4 +1,5 @@
-// UDF 1.0x (ECMA-167, OSTA UDF 1.02/1.50), read-only, for DVD-video discs (spec/stock/04d). The CD-ROM mount tries this file system before XDVDFS.
+// UDF 1.0x (ECMA-167, OSTA UDF 1.02/1.50), read-only, for DVD-video discs (spec/stock/04d). The CD-ROM mount tries it when XDVDFS does not recognise
+// the volume, as the stock kernel does (spec/stock/11 §4).
 #include <filesystems/filesystems.h>
 #include <storage/storage.h>
 #include <runtime/runtime.h>
@@ -608,9 +609,9 @@ static NTSTATUS NTAPI UdfFsdQueryVolume(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
     case FileFsAttributeInformation:
         if (len < 15)
             return UdfComplete(Irp, STATUS_INFO_LENGTH_MISMATCH);
-        out[0] = 0x80000;
-        out[1] = 255;
-        out[2] = 3; // FILE_READ_ONLY_VOLUME
+        out[0] = 0x80000; // FILE_READ_ONLY_VOLUME
+        out[1] = 255;     // the longest name
+        out[2] = 3;       // the file system name's length
         memcpy(out + 3, "UDF", 3);
         return UdfComplete(Irp, STATUS_SUCCESS, 15);
     case FileFsVolumeInformation:

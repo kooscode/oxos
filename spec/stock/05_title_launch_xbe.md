@@ -65,8 +65,10 @@ B. Otherwise:
 10. (Ours, milestone 9: region and media checks are enforced only with `RETAIL_MEDIA_POLICY=1`; by default they
    behave like a modded BIOS — a modded BIOS's 2BL patches the stock kernel to OR the certificate's media types with 0x00FFFFFF and relax the region — so
    unauthenticated discs (backups, XISOs in emulators) start.) **Media**: get the launch device's media flags (0x8002ec30). Certificate AllowedMediaTypes
-   (+0x9C) & flags must be non-zero, otherwise **0xC0050002**. For media flag 2 (game disc) the title ID is pinned: the first title ID launched from the disc is
-   remembered (0x8003B344), and a different one → 0xC0050002.
+   (+0x9C) & flags must be non-zero, otherwise **0xC0050002**. For media flag 2 (an authenticated game disc) the disc is pinned to a time stamp
+   (0x8003B344): the authentication sets it to the security sector's dword at +0x4AB (spec 04 §3a); the loader refuses an XBE whose certificate time
+   stamp (+4) differs from a non-zero pin with 0xC0050002 and otherwise stores the certificate's time stamp as the pin. A tray event clears it. The
+   title ID is not compared.
 11. Cold boot: show the title logo bitmap (LogoBitmapAddress +0x170, size +0x174) using 0x800565f3.
 12. Load every section with flag PRELOAD (0x2) (0x8002ea65).
 13. **Resolve kernel imports** (0x8002ecee): walk the thunk table, replacing each `0x80000000 | ordinal` entry with the kernel export address. Details to
@@ -171,7 +173,7 @@ Evidence: batch_decompile `ev_38839e94…` (thunk resolver 0x8002ecee, section l
   (§5, LDP only).
 - Details confirmed in the reference: a nonzero reason still tries the disc first (and passes the reason to the loader); only a failure goes to LDP(type 3,
   reason). Path A failures skip the tray checks and go straight to the code mapping. The `;` split uses the first `;`.
-- The title-disc flag (0x8003B338) is set by DVD authentication, which is not implemented: it stays 0, so media flag 2 and fatal error 20 never occur.
+- The title-disc flag is set by the DVD authentication of spec 04 §3a (milestone 9); media flag 2 then applies as in §4 step 10.
 - Not yet: the boot-flags paths (0x04/0x08/0x40/0x80), the AV saved-data move of §5, the logo, the fatal-error reporter's EEPROM history and on-screen digits
   (ours bug-checks with the code).
 - Tests: the relaunch phase ends with a launch of a missing image → dashboard with LDP {1, 1, 1}; the dashboard phase checks the no-disc reason path; the misc

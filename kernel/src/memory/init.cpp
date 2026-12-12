@@ -584,9 +584,10 @@ static inline void ReloadCr3() {
 // How much RAM answers (cold boot, before the page directory switch: the 2BL's large pages map 0-256 MB at 0 and at 0x80000000): a marker written at 64 MB + x
 // either appears at x (only 64 MB, the address wraps) or not.
 static void ProbeRamSize() {
-    // The boot code's memory test left the size in the host bridge's top of memory (0:0:0 0x84). 64 MB is taken as it is, as the retail kernel takes the size
-    // from there: on a 64 MB console the marker below would leave the RAM (nothing wraps on a 1.6, the write goes out on the LPC bus to the modchip). Only a
-    // 128 MB setting is checked, since an older 2BL could leave it on a 64 MB console.
+    // The boot code's memory test left the size in the host bridge's top of memory (0:0:0 0x84). 64 MB is taken as it is (the retail kernel does not read
+    // the size: it writes 0x03 to the dword's top byte, 0x87, at every boot, so it always runs in 64 MB; spec/stock/23 §2.2 step 4): on a 64 MB console the
+    // marker below would leave the RAM (nothing wraps on a 1.6, the write goes out on the LPC bus to the modchip). Only a 128 MB setting is checked, since
+    // an older 2BL could leave it on a 64 MB console.
     outl(0xCF8, 0x80000084);
     if (inl(0xCFC) == 0x03FFFFFF) {
         RamProbe = 1;

@@ -7,13 +7,15 @@ Evidence: batch_decompile `ev_484d7415…` (FatxMountVolume, RAW mount), `ev_059
 ## 1. On-disk format
 - **Superblock** (partition offset 0, 4 KB reserved): 'FATX', serial number, sectors per cluster, root directory cluster (1). Layout and cluster arithmetic:
   spec/stock/04 §6. Data cluster N (N ≥ 1) sits at data start + (N−1) × cluster size.
-- **FAT:**
-  - entries are 16-bit (FATX16, fewer than 0xFFF0 clusters) or 32-bit
-  - 0 = free; ≥ 0xFFF8 (sign-extended for 16-bit entries) = end of chain; 0xFFF7 = bad
+- **FAT:** entries are 16-bit (FATX16, fewer than 0xFFF0 clusters) or 32-bit. The kernel (chain walk 4627 0x800270DB, 5838 0x80027599) knows two
+  values only: 0 = free, and 0xFFFFFFFF (16-bit 0xFFFF; 16-bit entries of 0xFFF0 and above are sign-extended) = end of chain, which it also writes.
+  A link is a cluster number 1 … cluster count; anything else (0xFFF7, 0xFFF8–0xFFFE, …) in a chain is STATUS_FILE_CORRUPT_ERROR. (The public
+  format notes call 0xFFF8 and above end of chain and 0xFFF7 bad.)
 - **Directory entry** (64 bytes):
   - FileNameLength — 0x00 or 0xFF ends the directory; 0xE5 marks a deleted entry
   - Attributes (READONLY 1, HIDDEN 2, SYSTEM 4, DIRECTORY 0x10, ARCHIVE 0x20)
-  - Name[42], with unused bytes 0xFF
+  - Name[42]: the kernel writes 0x00 in the unused bytes (the entry is zeroed first, 4627 0x8002A0F9) and reads only FileNameLength bytes; the public
+    format notes and other tools use 0xFF
   - FirstCluster, FileSize (0 for directories)
   - Creation/LastWrite/LastAccess timestamps
 - **Directories** are cluster chains of entries, at most 4096 per directory. A new directory gets one cluster filled with 0xFF.
@@ -21,8 +23,11 @@ Evidence: batch_decompile `ev_484d7415…` (FatxMountVolume, RAW mount), `ev_059
 - **Names:**
   - 1–42 bytes; "." and ".." are invalid; an illegal name is STATUS_OBJECT_NAME_INVALID on open, create and rename (test 0x8002A8F0)
   - refused in 0x00–0x7F: the control characters and `" * + , / : ; < = > ? \ |`; 0x7F is taken
-  - 0x80–0xFF: a set that differs by build (the test reads the memory in front of its table for them: 88 are taken in 4627, 82 in 5838); OXOS takes
-    them all, and `+ , ; =` too (`HDDFSIsValidName`)
+  - 0x80–0xFF: 4627 reads the byte as signed, so these index the four dwords in front of its table (the FATX driver object's last dispatch pointers):
+    88 are taken, these 40 refused: 84 86 87 89 8B 8F 91 9F A0 A1 A2 A5 A6 A9 AA AD AE B0 BF C0 C1 C2 C5 C6 C9 CA CD CE D0 DF E0 E1 E4 E5 E6 E7 E9 EF
+    F1 FF. 5838 reads it unsigned and finds zeros after its table: all 128 are taken. OXOS takes them all, and `+ , ; =` too (`HDDFSIsValidName`)
+  - an entry already on the disk whose name fails the test (or whose attributes have a bit of 0xC8, or whose name would make the path longer than 250)
+    is passed over by listings and by the empty-folder test of a delete or rename (scan 4627 0x800285F2)
   - case-insensitive compare, case preserved
   - whole path ≤ 250 characters
 
@@ -68,9 +73,13 @@ Evidence: batch_decompile `ev_484d7415…` (FatxMountVolume, RAW mount), `ev_059
   - unbuffered handles need sector-aligned offsets and lengths
   - volume handles pass reads and writes to the partition
 - **Information:**
-  - Query: Basic, Standard, Internal, Ea, Position, Name, NetworkOpen, All
-  - Set: Basic, Disposition (directories must be empty → DIRECTORY_NOT_EMPTY; read-only → CANNOT_DELETE), Position, EndOfFile, Allocation, Rename
-    (ReplaceIfExists; no directory targets)
+  - Query (4627 0x80028BDE): Internal ({FCB address, volume extension address}), Position, NetworkOpen; any other class STATUS_INVALID_PARAMETER;
+    on the volume handle only Position. Ours also answers Basic, Standard, Ea, Name and All.
+  - Set: Basic, Disposition (directories must be empty → DIRECTORY_NOT_EMPTY; read-only → CANNOT_DELETE), Position, EndOfFile, Allocation,
+    Rename (4627 0x80028E0A): the new name is the last element of the name given (a trailing `\` dropped) and must pass the name test
+    (OBJECT_NAME_INVALID), as must the target path (≤ 250); the root → FILE_CORRUPT_ERROR; a folder with anything open below it → ACCESS_DENIED; an
+    existing target needs ReplaceIfExists and must not be read-only or a folder (else OBJECT_NAME_COLLISION) and must not be open (else
+    ACCESS_DENIED); it is then deleted and its entry slot reused
   - **Answers observed on the 4627 kernel** with OXOS's conformance title (2026-12-10; its checks `io.attributes`, `io.directory.record`,
     `io.set_information.sizes`, `io.times`, `io.volume.values`), on a volume with 16 KB clusters:
 
@@ -104,14 +113,15 @@ Evidence: batch_decompile `ev_484d7415…` (FatxMountVolume, RAW mount), `ev_059
       `?` takes exactly one byte, a `.` too, never the end; any other byte must equal the name's (its `a`-`z` read as `A`-`Z`). The whole name must be
       taken. An empty name never matches.
     - so `*.*` and `*.*.*` list every name, `*.` the names without a dot, `*.txt` not `a.b.txt`, `beta.` not `beta`.
-- **Volume information:** Volume (serial number), Size / FullSize (clusters, sectors per cluster, bytes per sector), Device, Attribute ("FATX", 42-character
-  components).
+- **Volume information** (4627 0x800289DA): Volume (serial number; Information 17), Size (clusters, free clusters, sectors per cluster, bytes per
+  sector), Device (the partition's device type), Attribute ("FATX", 42-character components; below 16 bytes STATUS_BUFFER_OVERFLOW with 12); any
+  other class, FullSize included, STATUS_INVALID_PARAMETER. Ours also answers FullSize.
 - **Delete:** at the last cleanup of a delete-pending file, the entry is marked 0xE5 and the chain is freed.
 
 ## Implementation notes
 - Our driver uses a 32 × 4 KB write-through block cache for the FAT and directories. Sector-aligned data runs go straight to the disk, except a cached read
-  of a file opened for random access, which is copied through the block cache as the reference copies it out of cache buffers (spec 16, reads). One lock per
-  volume.
+  of a file opened for random access, which is copied through the block cache as the reference copies it out of cache buffers (spec 16, reads). One lock for
+  all hard-disk volumes (volume.cpp), held inside a critical region.
   Allocating or freeing clusters writes each changed block once at the end (spec/oxos_internal/07_exfat_driver.md §2.0b).
 - Scatter/gather (`NtReadFileScatter` / `NtWriteFileGather`): each FILE_SEGMENT_ELEMENT is one page of the transfer; offset and length must be sector multiples.
   Ours since milestone 6e (volume handles still reject segment arrays). The Fsc exports, dismount and RAW are covered by specs 16 and 04c.
@@ -199,7 +209,6 @@ asynchronous file object STATUS_PENDING goes back to the caller, and the result 
 Titles depend on it (observed 2026-11-07: an overlapped no-buffering streaming loop advances only when ReadFile reports the read pending; XMV playback requires
 ERROR_IO_PENDING).
 
-Ours: transfers synchronously, then completes the IRP as a pended one when the status is a success, the transfer moved bytes, the file object lacks
-FO_SYNCHRONOUS_IO, and the IRP is non-cached or has a segment array.
-Differences from the reference: a non-cached write that extends the file is pended by ours but completed synchronously by the reference; a disk error on the
-pending path is reported synchronously by ours, as a pending request by the reference.
+Ours: transfers synchronously, then completes the IRP as a pended one in the reference's case (asynchronous file object, IRP_NOCACHE, length > 0,
+aligned, a read inside the file or a write not past its end), whatever the transfer returned. Difference from the reference: the transfer is done
+before the dispatch returns.

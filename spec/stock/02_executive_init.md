@@ -75,11 +75,12 @@ Classic NT x86 self-mapped paging: **page tables at 0xC0000000, page directory a
 - User half (PDE 0–0x1FF, 0–2 GB): cleared.
 - **0xF0000000–0xF7FFFFFF**: 32 × 4 MB large pages identity-mapped to physical 0xF0000000.
   Flags: present, write, PWT, accessed, dirty, PS (GPU/AGP area).
-- **0xF8000000–0xFF7FFFFF**: 30 × 4 MB large pages identity-mapped, **uncached** (PCD|PWT). This covers the MMIO: NV2A at 0xFD000000, MCPX/USB/NIC, flash at
-  0xFF000000.
+- **0xF8000000–0xFFBFFFFF**: 31 × 4 MB large pages (PDEs 0x3E0–0x3FE) identity-mapped, **uncached** (PCD|PWT). This covers the MMIO: NV2A at
+  0xFD000000, MCPX/USB/NIC, flash mirrors from 0xFF000000.
 - PDE for 0xFFC00000: cleared.
-- Reads PCI bus 0, device 0, config byte 0x87 (host bridge): the top of RAM in 16 MB units (0x03 = 64 MB, 0x07 = 128 MB); the debug kernel sizes its memory from
-  it (spec 09 §10).
+- Writes PCI bus 0, device 0, config byte 0x87 (host bridge) ← **0x03**, at every boot, cold and quick (4627 0x8001E8DF, 5838 0x8001EAE6): the top byte of
+  the top-of-memory dword 0x84 (0x03FFFFFF = 64 MB, 0x07FFFFFF = 128 MB, spec 24 §4.3), so a dword the X-codes set to 128 MB becomes 64 MB. Nothing reads
+  it back. The debug kernel sizes its memory from it (spec 09 §10).
 - Physical memory init: cold → full init (0x800557f4); quick → **re-adopt persisted memory** (0x8001fa6c).
 - **0x80000000–0x83FFFFFF (64 MB)**: 16 PDEs pointing at page tables in physical memory starting at 0x03FF0000, so all of RAM is visible at 0x80000000. PDEs for
   0x84000000–0x8FFFFFFF are cleared. **128 MB consoles** (devkits, RAM-upgraded retail units): the retail kernel ignores the upper half; the debug kernel's
