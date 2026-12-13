@@ -220,11 +220,14 @@ static void NTAPI FATXControllerThread(PVOID) {
     memset(tooLong + 29, 'a', tooLongLength);
     tooLong[29 + tooLongLength] = 0;
     ok &= Open(&hx, tooLong, GENERIC_READ, FILE_OPEN_IF, 0) == STATUS_OBJECT_NAME_INVALID;
-    // One doubled separator is accepted (as the reference); a tripled one is not.
+    // Doubled and tripled separators are taken as one (the reference accepts one doubled separator, while the folders before it are open).
     bool doubled = Open(&hx, "\\Device\\Harddisk0\\Partition1\\XkTest\\\\keep.bin", GENERIC_READ, FILE_OPEN, 0) == STATUS_SUCCESS;
     if (doubled)
         NtClose(hx);
-    ok &= doubled && Open(&hx, "\\Device\\Harddisk0\\Partition1\\XkTest\\\\\\keep.bin", GENERIC_READ, FILE_OPEN, 0) == STATUS_OBJECT_NAME_INVALID;
+    bool tripled = Open(&hx, "\\Device\\Harddisk0\\Partition1\\XkTest\\\\\\keep.bin", GENERIC_READ, FILE_OPEN, 0) == STATUS_SUCCESS;
+    if (tripled)
+        NtClose(hx);
+    ok &= doubled && tripled;
     KiTestFATXErrorsOk = ok;
 
     // Volume information; every cluster used above came back except keep.bin's one.

@@ -547,6 +547,18 @@ TEST_F(HddfsFatx, MoveWithReplace) {
     ExpectFileHolds(E + "\\folder\\b.bin", data);
 }
 
+// A doubled separator is taken as one, also after a folder that is not open: a title saves its profile as "U:\<save>\\Profiles".
+TEST_F(HddfsFatx, DoubledSeparator) {
+    MakeFolder(E + "\\save");
+    std::vector<UCHAR> data = MakePatternData(100, 1);
+    HANDLE file;
+    ASSERT_EQ(CreateFile(E + "\\save\\\\Profiles", FILE_OPEN_IF, &file), STATUS_SUCCESS);
+    EXPECT_EQ(WriteFile(file, 0, data), STATUS_SUCCESS);
+    NtClose(file);
+    ExpectFileHolds(E + "\\save\\Profiles", data);
+    ExpectFileHolds(E + "\\save\\\\\\Profiles", data); // three in a row too
+}
+
 // Rename to an empty name: refused, the file as it was.
 TEST_F(HddfsFatx, RenameEmptyName) {
     std::vector<UCHAR> data = MakePatternData(Cluster, 1);

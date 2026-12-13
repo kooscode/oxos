@@ -47,7 +47,9 @@ Evidence: batch_decompile `ev_484d7415…` (FatxMountVolume, RAW mount), `ev_059
   - a doubled separator (`dir\\name`) is accepted **once** (reference create 0x8002a37a, name splitter 0x80021709, which drops one leading `\`): the walk
     through already-open directory FCBs stops at the first `\\` or at the first directory not open; the slower walk that continues splits the rest again
     (dropping the extra `\`) and from then on rejects a rest that starts with `\` (OBJECT_NAME_INVALID). Brute Force opens
-    `z:\splash_screen\\textures-splash_screen.tex`; rejecting it left its menu textures unloaded (garbage).
+    `z:\splash_screen\\textures-splash_screen.tex`; rejecting it left its menu textures unloaded (garbage). Ours (2026-12-12): every doubled (or
+    longer) run of separators is taken as one, whatever is open: a title that saves its profile as `U:\<save folder>\\Profiles` found the profile
+    "damaged" when its save folder was not open (seen on a debug kit).
   - a missing or non-directory intermediate → OBJECT_PATH_NOT_FOUND
   - a missing final element:
     - DELETE_PENDING if the parent is being deleted

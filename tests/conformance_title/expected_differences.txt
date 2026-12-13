@@ -10,7 +10,7 @@ io.device_paths: a path that starts with two separators is OBJECT_PATH_NOT_FOUND
 io.directory.enumeration: told of a buffer of 8 or 0 bytes stock returns success and a 73-byte entry, OXOS BUFFER_TOO_SMALL; with room for one character of the name Information is 0x40 on stock, 0x41 on OXOS
 io.directory.patterns: the templates `a*c`, `*a*` and `*x` are INVALID_PARAMETER on stock; on OXOS such a `*` takes any run of bytes and the names that fit are listed
 io.flush: NtFlushBuffersFile on a disc file's handle is INVALID_DEVICE_REQUEST on stock, success on OXOS
-io.names.forms: the name `a+b,c;d=e` is OBJECT_NAME_INVALID on stock, accepted on OXOS
+io.names.forms: the name `a+b,c;d=e` is OBJECT_NAME_INVALID on stock, accepted on OXOS; so is a path with a doubled separator after a folder that is not open (`folder\\name`)
 io.names.one_byte: of the 254 one-byte names stock accepts 170 (88 of the bytes 0x80-0xFF, and 0x7F), OXOS more: every byte from 0x7F up (the 40 that 4627 refuses too; the later stock kernels take them), and `+ , ; =`, which stock refuses
 io.query_information.classes: the classes basic (4), standard (5), extended attributes (7), name (9) and all (18) are INVALID_PARAMETER on stock, answered on OXOS
 io.rename: a rename to the same name in other letter case and one onto a read-only file with replace are OBJECT_NAME_COLLISION on stock, done on OXOS; onto an open file is ACCESS_DENIED on stock, OBJECT_NAME_COLLISION on OXOS; a folder into itself ACCESS_DENIED on stock, INVALID_PARAMETER on OXOS; an empty name INVALID_PARAMETER on stock, OBJECT_NAME_INVALID on OXOS

@@ -138,15 +138,12 @@ static NTSTATUS HDDFSCommonCreate(HDDFS_VOLUME *v, PIRP Irp, ULONG_PTR *Informat
     parent->ReferenceCount++; // held while walking
     OBJECT_STRING element;
     NTSTATUS status = STATUS_SUCCESS;
-    // A doubled separator ("dir\\name") is accepted once, as the reference does: its walk through already-open directories stops at the first "\\" or at the
-    // first directory it must look up on disk, and the slower walk that takes over drops one leading '\' of the rest; after that a doubled separator is
-    // invalid. Brute Force opens its textures as "z:\splash_screen\\textures-splash_screen.tex".
-    // Also at the start ("\Device\Harddisk0\Partition1\\name").
-    bool slow = false;
-    if (rest.Length >= 2 && rest.Buffer[0] == '\\' && rest.Buffer[1] == '\\') {
+    // Doubled separators ("dir\\name", also at the start) are taken as one, wherever they are. The reference accepts one only while the folders before it
+    // are open (spec/stock/04b), which depends on what else is open: Brute Force opens its textures as "z:\splash_screen\\textures-splash_screen.tex", and
+    // a title that saves its profile as "U:\<save>\\Profiles" found the profile "damaged" when its save folder was not open.
+    while (rest.Length >= 2 && rest.Buffer[0] == '\\' && rest.Buffer[1] == '\\') {
         rest.Buffer++;
         rest.Length--;
-        slow = true;
     }
     for (;;) {
         HDDFSSplitElement(&rest, &element);
@@ -154,20 +151,14 @@ static NTSTATUS HDDFSCommonCreate(HDDFS_VOLUME *v, PIRP Irp, ULONG_PTR *Informat
             status = STATUS_OBJECT_NAME_INVALID;
             break;
         }
-        if (rest.Length >= 2 && rest.Buffer[1] == '\\') {
-            if (slow) {
-                status = STATUS_OBJECT_NAME_INVALID;
-                break;
-            }
+        while (rest.Length >= 2 && rest.Buffer[1] == '\\') {
             rest.Buffer++;
             rest.Length--;
-            slow = true;
         }
         if (!rest.Length)
             break;
         HDDFS_FCB *child = HDDFSFindOpenFcb(parent, element.Buffer, element.Length);
         if (!child) {
-            slow = true;
             HDDFS_ENTRY e;
             ULONG index;
             status = HDDFSLookup(v, parent, &element, &e, &index);

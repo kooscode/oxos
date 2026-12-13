@@ -74,6 +74,7 @@ User, 2026-12-11: OXOS is its own kernel, not a copy of the stock one.
 | Query classes basic, standard, extended attributes, name and all are answered for a file | OXOS's own code uses them, and nothing is refused that can be served | the conformance list, `io.query_information.classes` |
 | File times outside 2000 to 2127 are stored as the first or the last time an entry holds; names with `+ , ; =` and every byte from 0x7F up are legal | nothing is refused that can be served | spec/stock/04b §1, §2 |
 | A search template with a `*` in its middle (`*abc*`) lists the names that fit | nothing is refused that can be served | spec/stock/04b §2 |
+| FATX and exFAT: a doubled or longer run of separators inside a path is taken as one, whatever is open, where the reference accepts one doubled separator while the folders before it are open | a title's save path depends on it; nothing is refused that can be served | spec/stock/04b §1 |
 | UDF: deleted and parent entries are not listed | hidden on purpose | spec/stock/04d §2 |
 | Packet commands to the DVD drive are polled; sector reads go by DMA | bulk data goes by DMA already | spec/stock/04c §1 |
 | SCSI pass-through: only an input shorter than the structure and an output buffer of 1 to 17 bytes are refused; an odd length or buffer, a Length field other than 0x2C, more than 128 KB and a short transfer are served | nothing is refused that can be served | spec/stock/04c §1.1 |
