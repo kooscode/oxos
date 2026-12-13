@@ -116,7 +116,7 @@ void SetSwitches(screen::SwitchList &list, std::vector<boot_data::Switch> rows)
     list.rows = std::move(rows);
     list.wanted.clear();
     for (const boot_data::Switch &row : list.rows)
-        list.wanted.push_back(row.on);
+        list.wanted.push_back(row.value);
     list.selected = std::clamp(list.selected, 0, std::max(0, static_cast<int>(list.rows.size()) - 1));
     list.column = list.rows.empty() || list.wanted[static_cast<size_t>(list.selected)] ? screen::FIRST_COLUMN : screen::SECOND_COLUMN;
 }
@@ -322,6 +322,12 @@ void PressOnSwitches(screen::View &view, screen::SwitchList &list, Button button
         SelectSwitch(list, std::max(0, row - 1));
     } else if (direction == Direction::DOWN) {
         SelectSwitch(list, std::min(last, row + 1));
+    } else if ((direction == Direction::LEFT || direction == Direction::RIGHT) && !onButtons && screen::IsUsable(list, row) &&
+               !list.rows[static_cast<size_t>(row)].choices.empty()) {
+        // A selector: LEFT and RIGHT step through its choices, stopping at either end.
+        int &choice = list.wanted[static_cast<size_t>(row)];
+        int last = static_cast<int>(list.rows[static_cast<size_t>(row)].choices.size()) - 1;
+        choice = std::clamp(choice + (direction == Direction::LEFT ? -1 : 1), 0, last);
     } else if (direction == Direction::LEFT && (onButtons || screen::IsUsable(list, row))) {
         list.column = screen::FIRST_COLUMN;
     } else if (direction == Direction::RIGHT && (onButtons || screen::IsUsable(list, row))) {
@@ -336,10 +342,10 @@ void PressOnSwitches(screen::View &view, screen::SwitchList &list, Button button
         Notify(view, "Saved", takesEffect);
     } else if (button == Button::A && onButtons) {
         for (size_t index = 0; index < list.rows.size(); index++)
-            list.wanted[index] = list.rows[index].on;
+            list.wanted[index] = list.rows[index].value;
         SelectSwitch(list, std::min(row, count - 1));
-    } else if (button == Button::A && screen::IsUsable(list, row)) {
-        list.wanted[static_cast<size_t>(row)] = list.column == screen::FIRST_COLUMN;
+    } else if (button == Button::A && screen::IsUsable(list, row) && list.rows[static_cast<size_t>(row)].choices.empty()) {
+        list.wanted[static_cast<size_t>(row)] = list.column == screen::FIRST_COLUMN ? 1 : 0;
     }
 }
 

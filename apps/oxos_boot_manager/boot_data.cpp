@@ -83,9 +83,29 @@ void FindImagesIn(const std::string &folder, const std::string &subfolder, int d
 // A switch's value, or fallback when its line is missing.
 Switch MakeSwitch(const ini::Document &file, bool loaded, const char *label, const char *detail, const char *path, const char *section, const char *key,
                   bool fallback, int needs = -1) {
-    Switch row{label, detail, path, section, key, fallback, needs};
+    Switch row{label, detail, path, section, key, fallback ? 1 : 0, needs};
     if (loaded)
-        row.on = file.GetBoolValue(section, key, fallback);
+        row.value = file.GetBoolValue(section, key, fallback) ? 1 : 0;
+    return row;
+}
+
+// A selector over choices (as the file writes them) shown as shown; the file's value picks the choice (letter case aside), the fallback's index when the
+// line is missing. A value the file has that is not a choice is kept as the first one, so applying another row never changes it.
+Switch MakeSelector(const ini::Document &file, bool loaded, const char *label, const char *detail, const char *path, const char *section, const char *key,
+                    std::vector<std::string> choices, std::vector<std::string> shown, int fallback, int needs = -1) {
+    Switch row{label, detail, path, section, key, fallback, needs, std::move(choices), std::move(shown)};
+    std::string current = loaded ? file.GetStringValue(section, key, "") : "";
+    if (current.empty())
+        return row;
+    for (size_t index = 0; index < row.choices.size(); index++) {
+        if (UpperCase(row.choices[index]) == UpperCase(current)) {
+            row.value = static_cast<int>(index);
+            return row;
+        }
+    }
+    row.choices.insert(row.choices.begin(), current);
+    row.shown.insert(row.shown.begin(), UpperCase(current));
+    row.value = 0;
     return row;
 }
 
@@ -228,7 +248,14 @@ std::vector<Switch> ReadSettingSwitches() {
         MakeSwitch(file, loaded, "TOASTS (ALL)", "globally enable toast messages", SETTINGS_INI, "toasts", "enabled", true),
         MakeSwitch(file, loaded, "TOASTS (VIDEO MODE)", "show a toast when the video mode changes", SETTINGS_INI, "toasts", "show_video_mode", true,
                    TOASTS_ROW),
+        MakeSelector(file, loaded, "TOASTS (LOCATION)", "where toasts show", SETTINGS_INI, "toasts", "toast_location",
+                     {"TopLeft", "TopCenter", "TopRight", "BottomLeft", "BottomCenter", "BottomRight"},
+                     {"TOP LEFT", "TOP CENTER", "TOP RIGHT", "BOTTOM LEFT", "BOTTOM CENTER", "BOTTOM RIGHT"}, 4, TOASTS_ROW),
         MakeSwitch(file, loaded, "EXFAT SHOWN AS FATX", "for games that need FATX", SETTINGS_INI, "compatibility", "show_exfat_as_fatx", false),
+        MakeSwitch(file, loaded, "LAUNCH DVD AT BOOT", "start a disc in the tray at power on", SETTINGS_INI, "compatibility", "launch_dvd_at_boot", false),
+        MakeSwitch(file, loaded, "ALLOW BROKEN XBE", "start an XBE whose file is cut short", SETTINGS_INI, "compatibility", "allow_broken_xbe", false),
+        MakeSelector(file, loaded, "KERNEL VERSION", "the kernel version titles see", SETTINGS_INI, "compatibility", "reported_kernel_version",
+                     {"1.0.9000.0", "1.0.5838.1", "1.0.4627.1"}, {"1.0.9000.0", "1.0.5838.1", "1.0.4627.1"}, 0),
     };
 }
 
@@ -246,7 +273,7 @@ std::vector<Switch> ReadExtensionSwitches() {
     return rows;
 }
 
-bool WriteSwitches(const std::vector<Switch> &switches, const std::vector<bool> &wanted) {
+bool WriteSwitches(const std::vector<Switch> &switches, const std::vector<int> &wanted) {
     if (switches.empty())
         return true;
     ini::Document file;
@@ -254,7 +281,12 @@ bool WriteSwitches(const std::vector<Switch> &switches, const std::vector<bool> 
     if (loaded != ini::Result::SUCCESS && loaded != ini::Result::FILE_NOT_FOUND)
         return false;
     for (size_t i = 0; i < switches.size() && i < wanted.size(); i++) {
-        if (wanted[i] != switches[i].on && file.SetBoolValue(switches[i].section, switches[i].key, wanted[i]) != ini::Result::SUCCESS)
+        const Switch &row = switches[i];
+        if (wanted[i] == row.value)
+            continue;
+        ini::Result written = row.choices.empty() ? file.SetBoolValue(row.section, row.key, wanted[i] != 0)
+                                                  : file.SetValue(row.section, row.key, row.choices[static_cast<size_t>(wanted[i])]);
+        if (written != ini::Result::SUCCESS)
             return false;
     }
     return file.SaveFile(switches[0].file) == ini::Result::SUCCESS;

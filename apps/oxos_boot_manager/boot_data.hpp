@@ -73,16 +73,19 @@ struct Console {
 [[nodiscard]] Console ReadConsole();
 void ReadTemperatures(Console &console);
 
-// --- Switches: OXOS's settings and its extensions
+// --- Switches and selectors: OXOS's settings and its extensions
 
+// A row of the SETTINGS or EXTENSIONS tab: an ON / OFF switch, or a selector (a value chosen with LEFT and RIGHT) when it has choices.
 struct Switch {
     std::string label;   // what the row says
     std::string detail;  // the line under it
     const char *file;    // the ini file
     std::string section;
     std::string key;
-    bool on = false;     // as the file has it
+    int value = 0;       // as the file has it: 1 or 0 for a switch (ON, OFF), the index of the file's choice for a selector
     int needs = -1;      // the row (in the same list) that must be on for this one to work, -1 for none: greyed out and shown OFF while it is off
+    std::vector<std::string> choices; // a selector's values as the file writes them; empty for a switch
+    std::vector<std::string> shown;   // a selector's values as the row shows them, one for each choice
 };
 
 [[nodiscard]] std::vector<Switch> ReadSettingSwitches();
@@ -90,7 +93,7 @@ struct Switch {
 [[nodiscard]] std::vector<Switch> ReadExtensionSwitches();
 
 // Writes the switches whose wanted value differs from the file (all in one file). False when it cannot be written.
-[[nodiscard]] bool WriteSwitches(const std::vector<Switch> &switches, const std::vector<bool> &wanted);
+[[nodiscard]] bool WriteSwitches(const std::vector<Switch> &switches, const std::vector<int> &wanted);
 
 // Every extension switched off (the kernel chosen is older than this release: the extensions in C:\OXOS may need what it lacks). The number switched off,
 // or -1 when oxos_extensions.ini cannot be written.

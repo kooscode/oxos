@@ -56,7 +56,7 @@ inline constexpr int SECOND_COLUMN = 1;
 // A tab of switches (SETTINGS, EXTENSIONS): the rows as the file has them, the radio buttons as set, the selection.
 struct SwitchList {
     std::vector<boot_data::Switch> rows;
-    std::vector<bool> wanted;     // each row's radio buttons
+    std::vector<int> wanted;      // each row's choice: 1 or 0 for a switch's radio buttons (ON, OFF), a selector's index
     int selected = 0;             // the selected row; one past the rows: the buttons (while a change is pending)
     int column = FIRST_COLUMN;    // ON or OFF on a row, APPLY or RESET on the buttons
 };

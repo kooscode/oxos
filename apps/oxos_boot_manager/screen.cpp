@@ -386,19 +386,34 @@ void DrawSwitchTab(Tab tab, const SwitchList &list, const char *heading, const c
         Rect place = ui::ListRow(rows, row);
         float y = place.y;
         float radiosX = place.x + place.w - radiosWidth + 10;
-        // A switch whose row it needs is off: greyed out and shown OFF (the file keeps its value for when that row is on again).
+        // A switch whose row it needs is off: greyed out and shown OFF (the file keeps its value for when that row is on again). A selector's lamp is lit
+        // while it is usable: it always has a value.
         bool usable = IsUsable(list, row);
-        bool lit = item.on && usable;
-        bool on = list.wanted[static_cast<size_t>(row)] && usable;
+        bool selector = !item.choices.empty();
+        int wanted = list.wanted[static_cast<size_t>(row)];
+        bool lit = (selector || item.value != 0) && usable;
+        bool on = wanted != 0 && usable;
         ui::DrawLamp(inner + 16, y + ITEM_H / 2 - 1, lit ? Lamp::ON : Lamp::OFF);
-        float nameRoom = radiosX - (inner + 28) - 8;
+        // A selector at the row's right: its value between arrows, placed by its widest choice so the name's room does not change as it steps.
+        float selectorWidth = 0;
+        for (const std::string &text : item.shown)
+            selectorWidth = std::max(selectorWidth, ui::MeasureSelector(text));
+        float controlsX = selector ? place.x + place.w - selectorWidth : radiosX;
+        float nameRoom = controlsX - (inner + 28) - 8;
         float nameY = item.detail.empty() ? y + ITEM_H / 2 - 5 : y + 4;
         size_t nameChars = static_cast<size_t>(std::max(1.0f, nameRoom / 8));
         Colour greyed = ui::FadeColour(theme.dimText, 0.5f);
         ui::DrawShadowedText(inner + 28, nameY, ui::ShortenText(item.label, nameChars), usable ? (lit ? theme.text : theme.dimText) : greyed);
-        int highlighted = row == selected && usable ? list.column : -1;
-        float radioX = ui::DrawRadio(radiosX, y + 9, "ON", on, highlighted == FIRST_COLUMN, usable, true);
-        ui::DrawRadio(radioX, y + 9, "OFF", !on, highlighted == SECOND_COLUMN, usable, false);
+        if (selector) {
+            const std::string &text = item.shown[static_cast<size_t>(wanted)];
+            int last = static_cast<int>(item.shown.size()) - 1;
+            ui::DrawSelector(place.x + place.w - ui::MeasureSelector(text), ui::CentreIn(Rect{place.x, y, place.w, ITEM_H}, ui::GetSelectorHeight()), text,
+                             usable && wanted > 0, usable && wanted < last, usable ? std::nullopt : std::optional<Colour>(greyed));
+        } else {
+            int highlighted = row == selected && usable ? list.column : -1;
+            float radioX = ui::DrawRadio(radiosX, y + 9, "ON", on, highlighted == FIRST_COLUMN, usable, true);
+            ui::DrawRadio(radioX, y + 9, "OFF", !on, highlighted == SECOND_COLUMN, usable, false);
+        }
         ui::DrawTextAsWritten(inner + 28, y + 15, ui::ShortenText(item.detail, nameChars), usable ? (lit ? theme.accentLight : theme.dimText) : greyed);
     }
     ui::EndList(rows);
@@ -636,13 +651,13 @@ bool IsUsable(const SwitchList &list, int row)
     if (row < 0 || row >= static_cast<int>(list.rows.size()))
         return false;
     int needs = list.rows[static_cast<size_t>(row)].needs;
-    return needs < 0 || needs >= static_cast<int>(list.wanted.size()) || list.wanted[static_cast<size_t>(needs)];
+    return needs < 0 || needs >= static_cast<int>(list.wanted.size()) || list.wanted[static_cast<size_t>(needs)] != 0;
 }
 
 bool HasChanges(const SwitchList &list)
 {
     for (size_t index = 0; index < list.rows.size() && index < list.wanted.size(); index++) {
-        if (list.wanted[index] != list.rows[index].on)
+        if (list.wanted[index] != list.rows[index].value)
             return true;
     }
     return false;
