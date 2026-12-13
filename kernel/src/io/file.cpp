@@ -410,14 +410,18 @@ static PIRP AllocateRequestIrp(IOP_REQUEST *r, PIO_STATUS_BLOCK iosb, PIO_APC_RO
     return irp;
 }
 
+// A deferred request that its driver did not leave pending is completed here; any other is completed by the driver's IofCompleteRequest, through the APC.
+// Whether it is deferred is read before the driver gets it: afterwards the request may be gone. The wait is never alertable, whatever ALERTABLE_IO says
+// (spec/stock/11 §5).
 static NTSTATUS SynchronousServiceTail(IOP_REQUEST *r, PIRP irp) {
     QueueThreadIrp(irp);
+    bool deferred = irp->Flags & IRP_DEFER_IO_COMPLETION;
     NTSTATUS status = IofCallDriver(r->Device, irp);
-    if (status != STATUS_PENDING)
+    if (deferred && status != STATUS_PENDING)
         CompleteRequestInline(irp, r->File);
     if (r->Synchronous) {
         if (status == STATUS_PENDING) {
-            KeWaitForSingleObject(&r->File->Event, Executive, KernelMode, (r->File->Flags & FO_ALERTABLE_IO) != 0, nullptr);
+            KeWaitForSingleObject(&r->File->Event, Executive, KernelMode, FALSE, nullptr);
             status = r->File->FinalStatus;
         }
         ReleaseFileObjectLock(r->File);
@@ -523,6 +527,8 @@ static NTSTATUS ControlFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE Apc
     stack->Parameters.DeviceIoControl.InputBufferLength = InputBufferLength;
     stack->Parameters.DeviceIoControl.IoControlCode = Code;
     irp->UserBuffer = OutputBuffer;
+    if (major == IRP_MJ_DEVICE_CONTROL)
+        irp->Flags &= ~IRP_DEFER_IO_COMPLETION; // only NtFsControlFile defers (spec/stock/11 §5)
     ULONG method = Code & 3;
     if ((method == 1 || method == 2) && OutputBuffer && OutputBufferLength)
         LockUserBuffer(irp, OutputBufferLength);

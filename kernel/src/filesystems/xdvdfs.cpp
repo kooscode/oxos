@@ -548,6 +548,7 @@ static void NTAPI XdvdfsDeleteVolume(PDEVICE_OBJECT DeviceObject) {
     InvalidateCacheDevice(&v->CacheExtension);
     ExFreePool(v->Bounce);
     ObfDereferenceObject(v->TargetDevice);
+    ObfDereferenceObject(DeviceObject); // the creation's reference: a delete routine drops it (spec/stock/11 §2)
 }
 
 DRIVER_OBJECT XdvdfsDriverObject = {

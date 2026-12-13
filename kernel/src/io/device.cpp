@@ -58,11 +58,13 @@ XBAPI NTSTATUS NTAPI IoCreateDevice(PDRIVER_OBJECT DriverObject, ULONG DeviceExt
     return STATUS_SUCCESS;
 }
 
-// Last reference to a deleted device: let the driver tear down, then drop the creation reference.
+// Last reference to a deleted device: the driver's DriverDeleteDevice when it has one, and it drops the creation reference itself; otherwise the I/O
+// manager drops it (spec/stock/11 §2).
 static void CompleteUnload(PDEVICE_OBJECT DeviceObject) {
     if (DeviceObject->DriverObject && DeviceObject->DriverObject->DriverDeleteDevice)
         DeviceObject->DriverObject->DriverDeleteDevice(DeviceObject);
-    ObfDereferenceObject(DeviceObject);
+    else
+        ObfDereferenceObject(DeviceObject);
 }
 
 void DereferenceDevice(PDEVICE_OBJECT DeviceObject) {

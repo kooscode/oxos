@@ -1105,6 +1105,7 @@ static void NTAPI HDDFSDeleteVolume(PDEVICE_OBJECT DeviceObject) {
     HDDFS_VOLUME *v = HDDFSVolume(DeviceObject);
     HDDFSForgetVolume(v);
     ObfDereferenceObject(v->MountTarget);
+    ObfDereferenceObject(DeviceObject); // the creation's reference: a delete routine drops it (spec/stock/11 §2)
 }
 
 // Every request enters through HDDFSFsd: the requests in progress are counted, so a power-off can wait for the one that is half-way through a change

@@ -156,30 +156,32 @@ void CompleteRequestInline(PIRP Irp, PFILE_OBJECT FileObject) {
     KfLowerIrql(old);
 }
 
+// The stack is walked upwards; while a location is handled the request already names the one above it. A location keeps its MajorFunction, DeviceObject,
+// routine and context (a routine may send the request down again as it is); the rest is cleared before its routine runs, which happens on success or on
+// an error as the location asks (the "on cancel" bit plays no part). After the walk CurrentLocation is StackCount + 2, so a second completion, or anything
+// that is not a request, stops the kernel (spec/stock/11 §3).
 XBAPI void FASTCALL IofCompleteRequest(PIRP Irp, CCHAR PriorityBoost) {
-    if (Irp->CurrentLocation > Irp->StackCount + 1)
-        KeBugCheckEx(0x44 /*MULTIPLE_IRP_COMPLETE_REQUESTS*/, (ULONG_PTR)Irp, 0, 0, 0);
+    if (Irp->CurrentLocation > Irp->StackCount + 1 || Irp->Type != 6)
+        KeBugCheckEx(0x44 /*MULTIPLE_IRP_COMPLETE_REQUESTS*/, (ULONG_PTR)Irp, 0x330, 0, 0);
 
-    for (PIO_STACK_LOCATION stack = IoGetCurrentIrpStackLocation(Irp); Irp->CurrentLocation <= Irp->StackCount;
-         stack++) {
+    for (PIO_STACK_LOCATION stack = IoGetCurrentIrpStackLocation(Irp); Irp->CurrentLocation <= Irp->StackCount; stack++) {
         Irp->CurrentLocation++;
         Irp->Tail.Overlay.CurrentStackLocation++;
-        Irp->PendingReturned = stack->Control & SL_PENDING_RETURNED;
-        bool ok = NT_SUCCESS(Irp->IoStatus.Status);
-        if ((ok && (stack->Control & SL_INVOKE_ON_SUCCESS)) || (!ok && (stack->Control & SL_INVOKE_ON_ERROR)) || (Irp->Cancel &&
-            (stack->Control & SL_INVOKE_ON_CANCEL))) {
+        UCHAR control = stack->Control;
+        Irp->PendingReturned = control & SL_PENDING_RETURNED;
+        stack->MinorFunction = stack->Flags = stack->Control = 0;
+        memset(&stack->Parameters, 0, sizeof(stack->Parameters));
+        stack->FileObject = nullptr;
+        if (control & (NT_SUCCESS(Irp->IoStatus.Status) ? SL_INVOKE_ON_SUCCESS : SL_INVOKE_ON_ERROR)) {
             PDEVICE_OBJECT upper = Irp->CurrentLocation == Irp->StackCount + 1 ? nullptr : (stack + 1)->DeviceObject;
-            PIO_COMPLETION_ROUTINE routine = stack->CompletionRoutine;
-            PVOID context = stack->Context;
-            memset(stack, 0, sizeof(*stack));
-            if (CallTitleRoutine<NTSTATUS>((PVOID)routine, upper, Irp, context) == STATUS_MORE_PROCESSING_REQUIRED)
+            if (CallTitleRoutine<NTSTATUS>((PVOID)stack->CompletionRoutine, upper, Irp, stack->Context) == STATUS_MORE_PROCESSING_REQUIRED)
                 return;
-        } else {
-            if (Irp->PendingReturned && Irp->CurrentLocation <= Irp->StackCount)
-                IoMarkIrpPending(Irp);
-            memset(stack, 0, sizeof(*stack));
+        } else if (Irp->PendingReturned && Irp->CurrentLocation <= Irp->StackCount) {
+            IoMarkIrpPending(Irp);
         }
     }
+    Irp->CurrentLocation++;
+    Irp->Tail.Overlay.CurrentStackLocation++;
 
     if (Irp->Flags & (IRP_CLOSE_OPERATION | IRP_PAGING_IO)) {
         if (Irp->UserIosb)

@@ -648,6 +648,7 @@ static void NTAPI UdfDeleteVolume(PDEVICE_OBJECT DeviceObject) {
     InvalidateCacheDevice(&v->CacheExtension);
     ExFreePool(v->Block);
     ObfDereferenceObject(v->TargetDevice);
+    ObfDereferenceObject(DeviceObject); // the creation's reference: a delete routine drops it (spec/stock/11 §2)
 }
 
 DRIVER_OBJECT UdfDriverObject = {

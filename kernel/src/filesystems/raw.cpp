@@ -71,6 +71,7 @@ static NTSTATUS NTAPI RawDismountVolume(PDEVICE_OBJECT DeviceObject) {
 
 static void NTAPI RawDeleteVolume(PDEVICE_OBJECT DeviceObject) {
     ObfDereferenceObject(((RAW_VOLUME *)DeviceObject->DeviceExtension)->TargetDevice);
+    ObfDereferenceObject(DeviceObject); // the creation's reference: a delete routine drops it (spec/stock/11 §2)
 }
 
 static DRIVER_OBJECT RawDriverObject = {
