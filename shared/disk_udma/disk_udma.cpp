@@ -144,12 +144,14 @@ bool SelectUdmaMode(ULONG Mode) {
     return SetDiskFeature(FEATURE_TRANSFER_MODE, (UCHAR)(TRANSFER_MODE_UDMA | Mode)) && IdentifyDisk(words) && (words[88] & (0x100u << Mode));
 }
 
-// An IDENTIFY string (bytes swapped in each word) into Out, trailing spaces removed.
+// An IDENTIFY string (bytes swapped in each word) into Out, the padding spaces at both ends removed: disks often right-justify the serial number
+// ("     WD-WMC1T0123456"), and the Boot Manager keeps it in an ini file, which takes no value with spaces at its ends.
 void CopyIdentifyString(const USHORT *Words, ULONG WordCount, char *Out) {
     ULONG length = 0;
-    for (ULONG i = 0; i < WordCount; i++) {
-        Out[length++] = (char)(Words[i] >> 8);
-        Out[length++] = (char)(Words[i] & 0xFF);
+    for (ULONG i = 0; i < WordCount * 2; i++) {
+        char c = (char)(i % 2 ? Words[i / 2] & 0xFF : Words[i / 2] >> 8);
+        if (length || (c != ' ' && c != 0))
+            Out[length++] = c;
     }
     while (length && (Out[length - 1] == ' ' || Out[length - 1] == 0))
         length--;

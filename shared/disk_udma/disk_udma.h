@@ -12,8 +12,8 @@ constexpr uint32_t HIGHEST_MODE = 6; // the highest master_udma offers (user, 20
 
 // What IDENTIFY DEVICE says about the disk.
 struct DISK_IDENTITY {
-    char Model[41];        // words 27-46, trailing spaces removed
-    char Serial[21];       // words 10-19, trailing spaces removed
+    char Model[41];        // words 27-46, the padding spaces at both ends removed
+    char Serial[21];       // words 10-19, the padding spaces at both ends removed
     uint32_t OfferedModes; // word 88 bits 0-6: bit n set, UDMA n offered (0 when word 53 says word 88 is not valid)
     uint32_t SelectedMode; // word 88 bits 8-14: the UDMA mode in use; 0xFF for none
 };

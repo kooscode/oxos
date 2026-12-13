@@ -42,6 +42,7 @@ struct Status {
     std::string step;            // what the test is doing: "CHECK READ 2 OF 3", "WRITING 128 MB", "READING 1 OF 2"
     float progress = -1;         // the mode's test done, 0..1
     std::string message;         // what a finished test found, or why it failed
+    bool notSaved = false;       // a finished test's results could not be written to C:\OXOS\cache\oxos_udma_tests.ini
 };
 
 // Reads the disk, its results and the setting; a marker left by a test that never ended first turns its mode into FROZE. At the start and after a test.
