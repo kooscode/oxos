@@ -193,6 +193,18 @@ Start a game that has a trainer, from any dashboard, launcher or disc: the train
 
 OXOS includes no games: make the images from discs you own.
 
+**Disk check:** after an unsafe power-off, the next power-on checks the exFAT disk and repairs it before anything starts.
+<table>
+<tr>
+<td width="50%"><img width="100%" src="docs/oxos_disk_check_required.png" alt="DISK CHECK REQUIRED: the console was not safely powered off, a disk check is required"></td>
+<td width="50%"><img width="100%" src="docs/oxos_disk_check_repaired.png" alt="DISK REPAIRED"></td>
+</tr>
+<tr>
+<td align="center"><em>After an unsafe power-off</em></td>
+<td align="center"><em>The disk check repaired the disk</em></td>
+</tr>
+</table>
+
 ## Developers
 - Build, test, debug, source layout: [`kernel/README.md`](kernel/README.md).
 - **Remote debugging** (`oxos_gdb`): breakpoints, steps, threads and memory in any title (retail ones too) and in the kernel, from gdb or VS Code
