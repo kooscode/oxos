@@ -359,7 +359,7 @@ void SelectUdmaDefault(screen::View &view)
     view.udmaSelected = row >= 0 && row < static_cast<int>(rows.size()) && rows[static_cast<size_t>(row)] ? row : screen::UDMA_START_ROW;
 }
 
-// A test that ended: what it found, then the tab read again.
+// A test that ended: what it found (or that its results could not be saved, as the tab read again then shows none), then the tab read again.
 void ShowUdmaTestOutcome(screen::View &view)
 {
     udma::Status outcome = udma::GetStatus();
@@ -371,6 +371,8 @@ void ShowUdmaTestOutcome(screen::View &view)
     SelectUdmaDefault(view);
     if (outcome.test == udma::TestStage::FAILED)
         Notify(view, "The test couldn't run", outcome.message);
+    else if (outcome.notSaved)
+        Notify(view, "Couldn't save the results", "Couldn't write oxos_udma_tests.ini.");
     else
         Notify(view, "Tested", outcome.message, "A supported mode can be enabled");
 }

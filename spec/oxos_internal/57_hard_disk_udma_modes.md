@@ -177,7 +177,7 @@ with the kernel module (`shared/disk_udma/disk_udma.cpp`), the judgement in `sha
 | Supported | UDMA 2 always; another once its test PASSED (`IsChoosable`) |
 | A on a supported mode | ENABLE: asks "Enable UDMA N?" (its test's rates, "It's used from the next power up"), then writes `[compatibility] master_udma`: the lamp and ENABLED move there (ENABLED grey until a power up makes it the active mode) |
 | Check box | above START TEST, always there and unticked at the start (user, 2026-12-10): ALSO TEST UDMA 6 (MAY HANG THE CONSOLE). Ticked, UDMA 6 is tested last even when the disk does not list it or refused it before (an IDE adapter may list less than it takes: the debug kit's lists 0-5); refused again, it shows UNSUPPORTED BY THE DISK |
-| START TEST | asks first ("It writes a 128 MB file on E: and reads it back, about 15 seconds a mode"; with UDMA 6 ticked the amber line "UDMA 6 is last and may hang the console: then turn it off and on, holding B"), then tests UDMA 2 to 5, and 6 last when ticked, on its own thread. A box shows the mode, the step and a bar, and "DON'T TURN THE CONSOLE OFF"; tabs, BACK and every button wait until it ends. Then one line: PASSED: 2, 3, 4   SLOWER: 5 |
+| START TEST | asks first ("It writes a 128 MB file on E: and reads it back, about 15 seconds a mode"; with UDMA 6 ticked the amber line "UDMA 6 is last and may hang the console: then turn it off and on, holding B"), then tests UDMA 2 to 5, and 6 last when ticked, on its own thread. A box shows the mode, the step and a bar, and "DON'T TURN THE CONSOLE OFF"; tabs, BACK and every button wait until it ends. Then one line: PASSED: 2, 3, 4   SLOWER: 5; or, when the results file could not be written, "Couldn't save the results" |
 | Safe mode | B at power up starts the Boot Manager at UDMA 2 (§3): where a console that froze at a mode comes back to |
 
 **A mode's test:**
@@ -198,8 +198,9 @@ When the tests end, the disk goes back to the mode it ran at before them.
 or slowest read under 95 % of the best write or read of a lower mode tested (UDMA 2's included) SLOWER; else PASSED. The debug kit's UDMA 5 (§9, reads of
 21 MB/s after UDMA 4's 63) comes out SLOWER.
 
-**The results**: `C:\OXOS\cache\oxos_udma_tests.ini`, `[disk]` with the model and serial number IDENTIFY gives (shown only for that disk: another disk
-starts untested), and `[udma_N]` with `status` (passed, slower, failed, froze, not_offered), `check_mb_s`, `write_mb_s`, `read_mb_s`. The marker found at
+**The results**: `C:\OXOS\cache\oxos_udma_tests.ini`, `[disk]` with the model and serial number IDENTIFY gives, without their padding spaces (disks often
+right-justify the serial number; shown only for that disk: another disk starts untested), and `[udma_N]` with `status` (passed, slower, failed, froze,
+not_offered), `check_mb_s`, `write_mb_s`, `read_mb_s`. The marker found at
 the next start with a mode in it: that mode FROZE (saved), the tab opened on UDMA with "UDMA N froze the console" (key presses from before it dropped, so
 B held for safe mode does not close it).
 

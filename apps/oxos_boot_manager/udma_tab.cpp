@@ -394,6 +394,7 @@ void RunTests(std::vector<uint32_t> modes)
     CHECK_MEMORY memory{};
     std::string failure;
     std::vector<uint32_t> tested;
+    bool saved = true;
     if (!ReadDiskIdentity(&identity))
         failure = "The disk didn't answer";
     else if (!AllocateCheckMemory(&memory))
@@ -431,7 +432,7 @@ void RunTests(std::vector<uint32_t> modes)
         result.CheckTenths = run.CheckTenths;
         result.WriteTenths = run.WriteTenths;
         result.ReadTenths = run.ReadTenths;
-        static_cast<void>(SaveResults(identity.Model, identity.Serial, results));
+        saved = SaveResults(identity.Model, identity.Serial, results) && saved;
         tested.push_back(mode);
         std::lock_guard<std::mutex> guard(lock);
         std::copy(std::begin(results), std::end(results), std::begin(status.results));
@@ -442,6 +443,7 @@ void RunTests(std::vector<uint32_t> modes)
     std::lock_guard<std::mutex> guard(lock);
     status.test = failure.empty() ? TestStage::DONE : TestStage::FAILED;
     status.message = failure.empty() ? Summarize(tested, results) : failure;
+    status.notSaved = !saved;
     status.step.clear();
     status.progress = -1;
     busy = false;
@@ -490,6 +492,7 @@ void StartTests(const std::vector<uint32_t> &Modes)
         status.step = "STARTING";
         status.progress = 0;
         status.message.clear();
+        status.notSaved = false;
     }
     std::thread(RunTests, modes).detach();
 }
