@@ -1,8 +1,5 @@
 # OXOS = Open Xbox Operating System
 
-> [!WARNING]
-> **BETA.** A pre-release of v0.6.10 from the development branch, for trying new features early; it can change before the release.
-
 OXOS is an open-source replacement for the original Xbox's kernel and BIOS. It runs retail games and dashboards in [xemu](https://xemu.app) and on real
 consoles, from a **fully open BIOS image**: no Microsoft code or boot-ROM dump is needed to build or run it.
 
