@@ -129,10 +129,20 @@ Each step is a line on the debug log (`disk check app: required` or `asking`, `c
 set, and the next power-on shows the notice again.
 
 ## 4c. At a cold boot
-`LaunchAtColdBoot` (`kernel/src/titles/title_loader.cpp`, boot-only code: no cost to titles), just before the boot video's player: when the exFAT disk's
-boot sector as the kernel read it has the dirty flag and the flag is not this console's own (`EXFATDirtyIsOurs` is false: it was found set, not set by
-this power-on's first write), the app is loaded in place of the title, as the boot video's player is (spec 38 §2), with the place "the cold boot's
-title". Its quick reboot then starts the title that cold boot chooses: the dashboard, or the disc.
+`LaunchAtColdBoot` (`kernel/src/titles/title_loader.cpp`, boot-only code: no cost to titles), before anything the power-on would start (user,
+2026-12-12: the check comes first, whatever the clock, the region or the settings say): when the exFAT disk's boot sector as the kernel read it has the
+dirty flag and the flag is not this console's own (`EXFATDirtyIsOurs` is false: it was found set, not set by this power-on's first write), the app is
+loaded in place of the title, as the boot video's player is (spec 38 §2), with the place of what the power-on chose. Its quick reboot then starts that:
+
+| The power-on chose | After the app |
+|---|---|
+| any title (boot flag 4, a manufacturing unit) or, with no first-boot reason, a tray opened at power-on (boot flag 0x40) | the disc, else the dashboard (`LaunchTitle(0)`) |
+| a first-boot reason (the clock not set, as after the power was gone long enough; no language; no time zone) | the dashboard with that reason (`LaunchTitle(reason)`) |
+| the dashboard with reason 5 (boot flag 0x80) | the same |
+| none of these | the cold boot's title: the dashboard (boot flag 0x08), or the disc, else the dashboard |
+
+Until 2026-12-12 the app was loaded only in the last case, so a console whose clock went with the power (a first-boot reason) skipped the check and went
+straight to the dashboard (found on a debug kit).
 - Not in safe mode (B at power-on), not on the File Manager's or a netboot title's power-on, and not when the app is not on the disk: the boot goes on
   as before, and the flag stays. These are the ways past a required check: for a console whose app or disk is in a state the check cannot run on.
 - Such a power-on plays no boot video.
@@ -161,7 +171,8 @@ result.
 - From a power-on (`make -C kernel test_disk_check`, `tests/disk_check_test.py`; a phase of the regression): an exFAT disk made from xemu's dashboard
   disk, with the app on it, one free cluster's bit set in the allocation bitmap and the dirty flag set, on the serial-log kernel with a virtual
   controller. First round: the kernel's line and the app's notice appear, A is pressed, the app reports the disk repaired, A again, the app ends;
-  the disk then has no lost cluster and nothing else wrong, and the app was started once. Second round: B is pressed at the notice and nothing after
+  the disk then has no lost cluster and nothing else wrong, and the app was started once. A round with an EEPROM that holds no language (a first-boot
+  reason): the app still starts first, mends the disk, and the dashboard follows. Second round: B is pressed at the notice and nothing after
   it: the app does not take it as a refusal, starts the check by itself, reports the disk repaired and ends by itself; the disk is mended and its
   flag clear. Third and fourth round, on a disk that also holds a file of three clusters whose chain ends after one: the app names it and asks; A
   has it cut (the file one cluster long afterwards, nothing lost, the flag clear), B leaves it (the file and the lost cluster as they were, the notice

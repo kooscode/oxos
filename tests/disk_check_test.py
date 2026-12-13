@@ -2,11 +2,13 @@
 """The disk check from a power-on (spec/oxos_internal/61): an exFAT disk as a power cut during a write leaves it (its dirty flag set, a cluster marked
 used that nothing owns) with the disk check's app on C:, booted in xemu with a serial-log kernel and a virtual controller.
 
-Four rounds, each on a fresh copy of a disk:
+Five rounds, each on a fresh copy of a disk:
   A        the kernel starts the app before the dashboard; A at its notice that a check is required; the check mends the disk; A again; the dashboard
            starts. The disk then has no lost cluster, and nothing else wrong.
   B, then  B at the notice does nothing: a required check cannot be declined. With no further press the check starts by itself, mends the disk, and
   nothing  the app ends by itself: a console with no controller gets through its power-on.
+  reason   the same, on a console whose EEPROM holds no language (a first-boot reason, as a clock lost with the power is): the check still comes
+           first, and the dashboard after it.
   cut      a disk that also holds a file whose chain ends after its first cluster: the app names it and asks; A has it cut at the break, and the disk
            is whole afterwards, the file one cluster long.
   leave    the same disk; B at the question leaves the file as it is: nothing is freed, the file keeps its length, and the disk's flag is cleared all
@@ -15,7 +17,7 @@ The app says what it does on the debug log (the serial port of a SERIAL=1 kernel
 
 usage: disk_check_test.py --bios SERIAL_BIOS --app oxos_disk_check.xbe [--hdd FATX_DISK.qcow2] [--keep DIR] [--xemu PATH]
 """
-import argparse, os, shutil, signal, subprocess, sys, tempfile, time
+import argparse, os, shutil, signal, struct, subprocess, sys, tempfile, time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
@@ -32,6 +34,7 @@ REPAIRED = b"disk check app: disk repaired"
 DAMAGED, TRUNCATING, LEAVING, LEFT = (b"disk check app: 1 damaged files", b"disk check app: truncating \\E\\oxos_broken.frag",
                                       b"disk check app: leaving \\E\\oxos_broken.frag", b"disk check app: not repaired")
 ENDED = b"disk check app: ended"
+DASHBOARD = b"xboxdash.xbe: 0"  # the kernel's line as the dashboard loads (\Device\Harddisk0\Partition2\xboxdash.xbe)
 CLUSTER = 16 << 10  # the test disk's cluster size
 BROKEN = "/E/oxos_broken.frag"  # the file whose chain the test breaks (.frag: tests/exfat.py gives it a FAT chain over every other cluster)
 
@@ -86,16 +89,34 @@ def lost_clusters(disk):
     return volume.unowned, [p for p in problems if not p.startswith("bitmap:")]
 
 
-def run_round(args, work, base, steps):
+def eeprom_without_language(work):
+    """A copy of the rounds' EEPROM (xemu made it at the first round) with no language in its user settings (0x90), the section's sum made right again
+    (spec stock/12): the kernel then has a first-boot reason, as a console whose clock was lost with the power has. Returns its path."""
+    data = bytearray(open(os.path.join(work, "eeprom.bin"), "rb").read())
+    struct.pack_into("<I", data, 0x90, 0)
+    struct.pack_into("<I", data, 0x60, 0)
+    total = 0
+    for i in range(0x60, 0xC0, 4):
+        total += struct.unpack_from("<I", data, i)[0]
+        total = (total & 0xFFFFFFFF) + (total >> 32)
+    struct.pack_into("<I", data, 0x60, ~total & 0xFFFFFFFF)
+    path = os.path.join(work, "eeprom_no_language.bin")
+    with open(path, "wb") as f:
+        f.write(data)
+    return path
+
+
+def run_round(args, work, base, steps, eeprom=None):
     """Boots a copy of base and follows steps: each a line of the serial log to wait for and the button to press once it is there (None for none). Stops
-    xemu once the last has come and the kernel has gone on. Returns the disk and the serial log's lines seen, or the step that did not come."""
+    xemu once the last has come and the kernel has gone on. Returns the disk and the serial log's lines seen, or the step that did not come. eeprom: the
+    EEPROM to boot with (default the rounds' own, which xemu makes at the first)."""
     disk, serial, config = (os.path.join(work, n) for n in ("disk.raw", "serial.log", "xemu.toml"))
     copy_disk(base, disk)
     if os.path.exists(serial):
         os.remove(serial)
     with open(config, "w") as f:
         f.write(f"[general]\nshow_welcome = false\nskip_boot_anim = true\n\n[sys]\nmem_limit = '64'\n\n[sys.files]\nbootrom_path = ''\n"
-                f"flashrom_path = '{os.path.abspath(args.bios)}'\neeprom_path = '{os.path.join(work, 'eeprom.bin')}'\nhdd_path = '{disk}'\n"
+                f"flashrom_path = '{os.path.abspath(args.bios)}'\neeprom_path = '{eeprom or os.path.join(work, 'eeprom.bin')}'\nhdd_path = '{disk}'\n"
                 + XEMU_PORT1_BINDING)
     pad = VirtualPad()  # before xemu starts, so xemu binds it to controller port 1
 
@@ -172,6 +193,16 @@ def main():
     after, other = lost_clusters(disk)
     report("the disk afterwards: no lost cluster, nothing else wrong, the flag clear", after == [] and not other and not is_marked_dirty(disk),
            f"lost {after}, {other}, dirty {is_marked_dirty(disk)}")
+
+    # A first-boot reason (no language in the EEPROM): the check still comes first, then the dashboard.
+    disk, log, missing = run_round(args, work, base, [(STARTED, None), (REQUIRED, "A"), (CHECKING, None), (REPAIRED, "A"), (ENDED, None)],
+                                   eeprom_without_language(work))
+    report("a first-boot reason (no language): the kernel still starts the app first, the app checks and mends the disk", missing is None,
+           f"not seen: {missing}")
+    after, other = lost_clusters(disk)
+    report("the disk afterwards: no lost cluster, nothing else wrong, the flag clear; the dashboard started after the app",
+           after == [] and not other and not is_marked_dirty(disk) and DASHBOARD in log[log.rfind(ENDED):],
+           f"lost {after}, {other}, dirty {is_marked_dirty(disk)}, dashboard {DASHBOARD in log[log.rfind(ENDED):]}")
 
     # A file whose chain is broken: cut on A, left on B.
     base, lost = make_disk(args, work, broken=True)
