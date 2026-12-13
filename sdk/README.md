@@ -108,10 +108,11 @@ Each part is explained where `include/oxos_sdk.h` declares it.
 | Files and folders | `oxos_file_read`, `oxos_file_write`, `oxos_file_open`, `oxos_file_create`, `oxos_file_delete`, `oxos_file_rename`, `oxos_file_exists`, `oxos_file_list`; `oxos_directory_create`, `oxos_directory_delete`, `oxos_directory_rename`, `oxos_directory_exists`, `oxos_directory_list`; `oxos_list_free` |
 | Hooks | `oxos_hook(NtOpenFile, My_NtOpenFile)`, `oxos_next(NtOpenFile)(...)` (in `ExtensionStart`) |
 | Title events | `oxos_on_title_loading`, `oxos_on_title_loaded`, `oxos_on_title_exiting` (in `ExtensionStart`); `oxos_title_redirect` starts another XBE instead |
-| Toasts | `oxos_toast_enqueue` (any IRQL, hooks too; never waits), `oxos_toast_enqueue_wait`, `oxos_toast("...")`, `oxos_on_toast` (C++; `examples/example_toast`) |
-| Pads, launches, resets | `oxos_on_pad_changed`, `oxos_pad_state`; `oxos_title_launch` (an XBE or the dashboard), `oxos_console_reset`, `oxos_title_pause` (hold the title still a moment) (C++; used by `oxos_igs`) |
-| Debuggers | `oxos_debug_port()`: attach a debugger to the kernel's traps, or register a debug transport for `oxos_gdb.xos`; polled, interrupts off (`oxos_sdk.h` §9); for a crash dump, `oxos_bug_check_status` (the bug-check screen's status lines) and `oxos_file_sectors` (a file's sectors on the disk) |
-| Extension list | `oxos_extension_count()`, `oxos_extension_info()`: every extension of this launch with its state bits; `oxos_extension_set_state()` sets your own (high 16) bits |
+| Toasts | `oxos_toast_enqueue` (any IRQL, hooks too; never waits), `oxos_toast_enqueue_wait`, `oxos_toast("...")`, `oxos_on_toast` (C++; `examples/example_toast`); the default place and colours follow the user's `[toasts]` settings |
+| Pads, launches, resets | `oxos_on_pad_changed`, `oxos_pad_state`, `oxos_pad_report` (a virtual USB controller's report); `oxos_title_launch` (an XBE or the dashboard), `oxos_console_reset`, `oxos_title_pause` (hold the title still a moment) (C++; used by `oxos_igs` and `oxos_usb`) |
+| Debuggers | `oxos_debug_port()`: attach a debugger to the kernel's traps, or register a debug transport for `oxos_gdb.xos`; polled, interrupts off (`oxos_sdk.h` §9); `oxos_trap_handler` (sees page faults and debug traps first); for a crash dump, `oxos_bug_check_status` (the bug-check screen's status lines) and `oxos_file_sectors` (a file's sectors on the disk) |
+| Disk check | `oxos_disk_check(Volume, Options, Report)`: checks a hard disk volume after a power cut, repairs it with `OXOS_DISK_CHECK_REPAIR` (API 1.4; spec/oxos_internal/61) |
+| Extension list | `oxos_extension_count()`, `oxos_extension_info()`: every extension of this launch with its state bits; `oxos_extension_set_state()` sets your own (high 16) bits, `oxos_extension_set_status()` your status line |
 | The C library | `strlen`, `strcmp`, `strcasecmp`, `strchr`, `strstr`, `strlcpy`, `snprintf`, `strtoul`, `memcpy`, `memset`, `toupper`, `isdigit`, ... |
 | The kernel | every Xbox kernel function by name, as `include/oxos_kernel.h` declares it (`NtReadFile`, `KeTickCount`, `HalWriteSMBusValue`, ...) |
 

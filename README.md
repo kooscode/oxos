@@ -21,7 +21,7 @@ consoles, from a **fully open BIOS image**: no Microsoft code or boot-ROM dump i
 4. Launch `oxos_vX.Y.Z.xbe` from `C:\OXOS\bios` (or copy and launch it from anywhere)
 
 **Updating**
-- **Live Update:** hold **B** while booting for SAFE MODE and use the OXOS Boot Manager's LIVE UPDATE.
+- **Live Update:** hold **B** while booting for SAFE MODE and use the OXOS Boot Manager's UPDATE tab.
 - **By hand:** copy the `OXOS` folder to `C:\`, keeping your own settings where needed, then flash the new BIOS image or launch the new
   `oxos_vX.Y.Z.xbe`.
 
@@ -67,10 +67,11 @@ Flash OXOS **0.6.7 or newer once**: later releases boot from the hard disk and i
 
 - **Kernel From Disk:** the OXOS in flash boots an OXOS image from `C:\OXOS\bios\`.
 - **OXOS Boot Manager** (`C:\OXOS\apps\oxos_boot_manager.xbe`; hold **B** at power-on for safe mode):
-  - **LIVE UPDATE:** Install latest OXOS's releases directly from GitHub 
+  - **UPDATE:** Install latest OXOS's releases directly from GitHub 
   - **BOOT:** Choose any OXOS kernel to boot at power up from HDD.
   - **SETTINGS** and **EXTENSIONS:** turn OXOS's features and extensions on and off.
-  - **FTP:** starts XODK Dash for Fast FTP Server.
+  - **UDMA:** test faster hard disk modes (UDMA 3 to 6, needs an 80-wire cable) and pick one.
+  - **TOOLS:** XODK Dash (FTP server) and the disk check.
 - **No modchip:** run OXOS as an XBE ([Try it](#try-it)): `C:\OXOS\bios\oxos_vX.Y.Z.xbe` takes the place of the OXOS in flash, so Kernel From Disk and Live Update work there too.
 - **Forks:** If forked OXOS, you can edit `C:\OXOS\oxos_settings.ini` and set `live_update_repo` to point to your own repo
 
@@ -81,6 +82,8 @@ Flash OXOS **0.6.7 or newer once**: later releases boot from the hard disk and i
 - **Complete kernel:** every function and variable of the retail kernel, written [clean-room](dmca_compliance.md).
 - **Open source BIOS:** OXOS's own code from the first instruction at boot to running any Xbox title.
 - **Big disks:** exFAT (no size limits) and LBA48; FATX disks with extra F:/G: partitions keep working.
+- **Power cuts:** a power cut loses at worst some space or leaves a file under two names; the power button finishes disk writes first.
+- **Disk check:** runs at the next power-on after an unsafe shutdown (exFAT) and repairs the disk; also in the Boot Manager's TOOLS tab.
 - **Blank disk to dashboard without a PC:** a new disk is formatted as exFAT at boot; press X for the [OXOS File Manager](#oxos-file-manager).
 - **Titles from disc images:** your own discs dumped to the hard disk, XISO or CCI.
 - **[Universal Trainers](#universal-trainers):** a trainer menu for games matching any of the 1,000 trainers included (off as shipped).
@@ -96,6 +99,7 @@ Flash OXOS **0.6.7 or newer once**: later releases boot from the hard disk and i
 - **Video mode toast:** each title's video mode shows briefly ("Video Mode: 720p"; `show_video_mode = no` under `[toasts]` turns it off).
 - **Toasts where and how you like them:** `toast_location` (`TopLeft`, `TopRight`, `BottomLeft`, `BottomRight`, `TopCenter`, `BottomCenter`) and
   `text_color`, `bg_color`, `border_color` (red,green,blue) under `[toasts]`.
+- **Compatibility settings:** `[compatibility]` in `C:\OXOS\oxos_settings.ini`: reported kernel version, disc at power-on, cut-short XBEs, UDMA mode.
 - **Saves, System Link, Xbox Live:** compatible with stock consoles and XB Live / Insignia.
 - **Error screens that explain themselves:** what happened and what to try; a kernel crash shows its code for a bug report.
 - **Crash dumps:** a kernel crash saves the console's memory for a bug report, read back to the exact line of code ([how](kernel/README.md#crash-dumps-the-consoles-memory-at-a-crash)).
@@ -103,24 +107,24 @@ Flash OXOS **0.6.7 or newer once**: later releases boot from the hard disk and i
 - **GDB debugger:** Remotely debug homebrew, any running title or even the kernel on a real console from gdb or VS Code via LAN or Serial, and take screenshots from XODK's tools. ([how](kernel/README.md#debugging-with-gdb-or-vs-code)).
   - **Remote pads:** a PC presses a pad's buttons over the network, in any title, with no controller plugged in (with modern controllers on).
   - **Debug text from a PC:** a title's debug output read over the network without stopping the console.
-- **Release testing:** 1,080 automated tests (host + xemu) plus hardware boots.
+- **Release testing:** about 2,200 automated tests (host + xemu) plus hardware boots.
 
 ## OXOS File Manager
 <table>
 <tr>
-<td width="50%"><img width="100%" src="docs/oxos_format_drive.png" alt="Blank Hard Disk Found: a countdown before OXOS formats the disk as exFAT"></td>
 <td width="50%"><img width="100%" src="docs/oxos_no_dashboard.png" alt="No Dashboard Found: no dashboard could be loaded, check C:\OXOS\oxos_settings.ini or add the default C:\\xboxdash.xbe; Press X to launch Web File Manager"></td>
-</tr>
-<tr>
-<td align="center"><em>1. A blank disk is formatted as exFAT</em></td>
-<td align="center"><em>2. No dashboard yet: press X</em></td>
-</tr>
-<tr>
 <td width="50%"><img width="100%" src="docs/oxos_file_manager_xbox.png" alt="The OXOS File Manager screen on the Xbox, with its web address"></td>
-<td width="50%"><img width="100%" src="docs/oxos_file_manager_browser.jpg" alt="The OXOS File Manager in a browser"></td>
 </tr>
 <tr>
-<td align="center"><em>3. The File Manager on the Xbox</em></td>
+<td align="center"><em>1. No dashboard yet: press X</em></td>
+<td align="center"><em>2. The File Manager on the Xbox</em></td>
+</tr>
+<tr>
+<td width="50%"><img width="100%" src="docs/oxos_file_manager_format_disk.png" alt="Format Disk: the warning dialog asks for the disk's size before it erases the disk"></td>
+<td width="50%"><img width="100%" src="docs/oxos_file_manager_browser.png" alt="The OXOS File Manager in a browser: REBOOT and Format Disk on the orange bar, the folders of an exFAT disk, and C:\OXOS listed"></td>
+</tr>
+<tr>
+<td align="center"><em>3. Format Disk</em></td>
 <td align="center"><em>4. The File Manager in the browser</em></td>
 </tr>
 </table>
@@ -128,10 +132,11 @@ Flash OXOS **0.6.7 or newer once**: later releases boot from the hard disk and i
 Press **X** at the boot logo or on "No Dashboard Found", then open the web address shown in any browser on the same network:
 - browse the drives; upload files or whole folders (about 11 MB/s);
 - create, rename and delete files and folders;
-- launch any `.xbe`.
+- launch any `.xbe`;
+- **REBOOT**, or **Format Disk** to exFAT (type the disk's size to confirm; erases everything).
 
 No log-in: anyone on the network can use it while it is on screen. Built into the kernel, freed when a title starts
-([details](spec/oxos_internal/32_file_manager_button.md)).
+([details](spec/oxos_internal/32_file_manager_button.md), [the page](spec/oxos_internal/31_upload_server.md)).
 
 **Whole disks:** XODK Dash, `OXOS/apps/xodk_dash.xbe` (the FTP server and debug dashboard from [XODK](https://github.com/kooscode/xodk)): start it, then any
 FTP client (FileZilla, WinSCP, lftp), several at once.
@@ -180,8 +185,8 @@ Start a game that has a trainer, from any dashboard, launcher or disc: the train
 </table>
 
 ## Games and disks
-- **exFAT:** format the disk on a PC, or let OXOS: a blank or non-Xbox disk is formatted at boot after a 30 s countdown (power off to keep it). The drives
-  are folders at its root: `/C`, `/E`, `/F`, ... ([details](spec/oxos_internal/30_disk_format.md)).
+- **exFAT:** format the disk on a PC, or let OXOS: a blank or non-Xbox disk is formatted at boot after a 30 s countdown (power off to keep it), or use
+  the File Manager's Format Disk. The drives are folders at its root: `/C`, `/E`, `/F`, ... ([details](spec/oxos_internal/30_disk_format.md)).
 - **Game folders:** XODK's isonator (`xodk isonator` in the [XODK](https://github.com/kooscode/xodk) SDK) turns a disc image into a folder dashboards list as the game.
 - **Trainers:** [Universal Trainers](#universal-trainers); XBMC4Gamers trainers (.etm, .xbtf) work as on a modded stock BIOS
   ([the pack](third_party/xbox_trainers/README.md)).
@@ -216,7 +221,7 @@ Both from [XODK](https://github.com/kooscode/xodk)'s VS Code extension, which li
 
 ## Not yet
 - Retail 1.0 – 1.3 consoles are untested (the Conexant encoder is tested on a 1.0 debug kit).
-- Titles do not start from original discs in the console's DVD drive; disc images on the hard disk do.
+- Original discs authenticate, but running a title from one is untested on a console; disc images on the hard disk work.
 
 ## Credits and license
 OXOS is GPL-2.0 ([`LICENSE`](LICENSE)). It uses [XboxDev/cromwell](https://github.com/XboxDev/cromwell) (GPL-2.0), rmenhal's in-game reset and virtual DVD

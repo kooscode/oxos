@@ -1,6 +1,7 @@
 # Core runtime unit tests
 GoogleTest tests of the kernel's core (memory manager, dispatcher, objects, RTL), its I/O manager and the hard disk's file system driver (FATX and exFAT, over
-a disk held in memory), built from the kernel's own sources as a 32-bit Linux program (spec oxos_internal/11).
+a disk held in memory, with the disk check), and of the shared code ([`../../shared/`](../../shared/README.md)), built from those very sources as a
+32-bit Linux program (spec oxos_internal/11).
 
 ## Run
     tools/unit_tests.sh                          # build and run every test
@@ -16,12 +17,14 @@ With `fsck.exfat` (exfatprogs) installed, the exFAT tests also give it every vol
 ## Layout
 | File | |
 |---|---|
+| `host/host.h` | the harness's API: the fake CPU, MMU and devices |
 | `host/hostcpu.cpp` | fake CPU and MMU |
 | `host/host_asm.S` | context switch and thread start-up |
 | `host/boot.cpp` | kernel start-up, GoogleTest on a kernel thread |
 | `host/stubs.cpp` | the few symbols outside the files under test |
 | `host/checks.cpp` | page-database checker, thread helpers |
 | `host/fake_disk.h`, `.cpp` | the fake hard disk: `\Device\Harddisk0` over a disk image in memory, with a log of every write |
+| `host/fake_eeprom.cpp` | the console's EEPROM: 256 bytes behind the SMBus calls, with reads and writes that can be made to fail |
 | `host/volume_check.h`, `.cpp` | what is on an exFAT or FATX volume of a disk image: files, leaks, damage (`CheckEXFATVolume`, `JudgeVolume`, ...) |
 | `kernel_test.h` | `CheckPfnDatabase`, `EXPECT_BUGCHECK`, `Spawn`/`Join`, `SleepMs` |
 | `hddfs_test.h`, `host/hddfs_test.cpp` | for the file system tests: files by path through the kernel's own calls, `CutPowerAtEveryWrite` |

@@ -13,9 +13,9 @@ make -C kernel xodk_dash         # XODK Dash from the pinned XODK download, as a
 | Folder | On the console | What it is |
 |---|---|---|
 | [`oxos_boot_video/`](oxos_boot_video/) | `C:\OXOS\apps\oxos_boot_video.xbe` | the boot video player, started by the kernel before the first title ([spec 38](../spec/oxos_internal/38_boot_video.md)); `make -C kernel oxos_intro_video` makes OXOS's boot video |
-| [`oxos_boot_manager/`](oxos_boot_manager/) | `C:\OXOS\apps\oxos_boot_manager.xbe` | the OXOS Boot Manager: the kernel that boots (Kernel From Disk), OXOS's settings and extensions, in XODK Dash's look; safe mode (B at power-on) starts it ([spec 54 §12](../spec/oxos_internal/54_kernel_from_disk.md)). |
-| [`oxos_disk_check/`](oxos_disk_check/) | `C:\OXOS\apps\oxos_disk_check.xbe` | the disk check: started by the kernel before the dashboard at a power-on that finds the exFAT disk was in use when the power went, or by hand; a dialog of XODK's widgets in OXOS's look says that a check is required (or, by hand, asks), has the kernel check and mend the disk's volumes, and goes on ([spec 61](../spec/oxos_internal/61_disk_check.md)); `make -C kernel oxos_disk_check` |
-| [`oxos_loader/`](oxos_loader/) | `C:\OXOS\bios\oxos_vX.Y.Z.xbe` (a copy anywhere works too) | the OXOS Loader: OXOS on a console without OXOS in its flash (a softmodded one, or to try it without flashing), the release's image built in, with Kernel From Disk's code (`shared/kernel_handover`); its kernel then acts as a kernel in flash ([spec 55](../spec/oxos_internal/55_oxos_loader.md)) |
+| [`oxos_boot_manager/`](oxos_boot_manager/) | `C:\OXOS\apps\oxos_boot_manager.xbe` | the OXOS Boot Manager, in XODK Dash's layout: BOOT (Kernel From Disk), UPDATE (Live Update), SETTINGS, UDMA, EXTENSIONS and TOOLS (XODK Dash, the disk check); safe mode (B at power-on) starts it ([spec 54 §12](../spec/oxos_internal/54_kernel_from_disk.md)). |
+| [`oxos_disk_check/`](oxos_disk_check/) | `C:\OXOS\apps\oxos_disk_check.xbe` | the disk check: started by the kernel first after an unsafe shutdown (exFAT), or from the Boot Manager's TOOLS tab (any disk); has the kernel check and repair the disk's volumes, then goes on ([spec 61](../spec/oxos_internal/61_disk_check.md)); `make -C kernel oxos_disk_check` |
+| [`oxos_loader/`](oxos_loader/) | `C:\OXOS\bios\oxos_vX.Y.Z.xbe` (a copy anywhere works too) | the OXOS Loader: OXOS on a console without OXOS in its flash (a softmodded one, or to try it without flashing), the release's image built in, with Kernel From Disk's code (`shared/kernel_handover`); its kernel then acts as a kernel in flash. It hands over under OXOS too: a newer loader starts a newer OXOS ([spec 55](../spec/oxos_internal/55_oxos_loader.md)) |
 | (XODK's) | `C:\OXOS\apps\xodk_dash.xbe` | XODK Dash: the FTP server (`SITE LAUNCH`, `SITE REBOOT`, on OXOS `SITE FORMAT-EXFAT`) and debug dashboard, XODK's own program, shipped unchanged; `netboot.py IMAGE --title build/apps/xodk_dash --title-name xodk_dash` runs it |
 
 ## Title IDs
@@ -33,10 +33,12 @@ debugger or a tool reports. They are `OX-NNN` (0x4F58 and the number: `OX-001` i
 | OX-101, OX-102 | the title launcher and the XBE launcher (`tools/`) |
 | OX-201 to OX-207 | the test titles: conformance, controller, disk speed, gdb, image, memory, partition probe (`tests/`) |
 
-A new XBE takes the next free number of its group. The XBE is not rebuilt when only its title ID changes: delete its build folder.
+A new XBE takes the next free number of its group. The XBE is not rebuilt when only its title ID changes: delete its build folder. The kernel test title
+(`tests/kernel_test_title`, not built with XODK) has 0x584B0001.
 
 
 The Boot Manager is spec 39's OXOS Setup ([spec 39](../spec/oxos_internal/39_oxos_setup.md)), grown.
 
 [`oxos_theme/`](oxos_theme/) is not an app: it is OXOS's theme for XODK's widgets (OXOS's colours, the grid behind every screen, the scanlines over it,
-labels in capitals), a header the apps drawn with them pass to the widgets (the Boot Manager, the disk check).
+labels in capitals), a header the apps drawn with them pass to the widgets (the Boot Manager, the disk check, the Loader's problem screen, Universal
+Trainers' menu).

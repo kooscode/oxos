@@ -46,6 +46,7 @@ trainer_enabled = yes
 ## Good to know
 - **XBMC4Gamers:** a game started there with its own trainer installed gets that trainer, not this one.
 - **nxdk programs** (ISO launchers, homebrew) never get the menu; the game a launcher starts does.
-- **A disc the console starts by itself** (in the drive at power-on, or xemu's "Load Disc") gets the menu too.
+- **A disc the console starts by itself** (in the drive at power-on, or xemu's "Load Disc", with `launch_dvd_at_boot = yes` under `[compatibility]`
+  in `C:\OXOS\oxos_settings.ini`) gets the menu too.
 - Trainers that need a dashboard's helper routines (none in the pack) are not run.
 - How it loads and calls a trainer: spec oxos/37 and [oxos/23 §1](../../../spec/oxos_internal/23_trainer_hook.md).

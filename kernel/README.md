@@ -43,7 +43,7 @@ Microsoft dashboard as `xbox_files/hdd/msdash.qcow2` is what `make run` then use
 | `make bios` | its BIOS image, `../build/kernel/self_tests/bios.bin` |
 | `make SELFTEST=0` | without the boot self-tests |
 | `make release SKIP_TESTS=1` | the release images (1 MB, 256 KB), quickly |
-| `make release VERSION=X.Y.Z` | unit tests and `test_dash`, then `../build/kernel/release/dist/oxos_vX.Y.Z.zip` (`C:\OXOS` as it goes on a console) and the SDK zip |
+| `make release VERSION=X.Y.Z` | unit tests and `test_dash`, then `../build/kernel/release/dist/oxos_vX.Y.Z.zip` (`C:\OXOS` as it goes on a console), the SDK zip, the debug symbols zip and the xemu disk zip |
 | `make extensions` | the kernel extensions OXOS ships |
 | `make apps` | OXOS's console apps (`../apps/`) |
 | `make -C ../sdk` | the kernel extension SDK, `../build/sdk/oxos_sdk/` |
@@ -57,7 +57,7 @@ All build output goes to `../build/` (the kinds of build: the Makefile's header)
 | `make test` | the self-test kernel's boot in xemu |
 | `make test_dash`, `test_relaunch`, `test_iso`, ... | one xemu phase (the list: [`../tests/README.md`](../tests/README.md)) |
 | `make test_memory` | memory given to a title: at least 16 212 pages on 64 MB (stock: 16 216) |
-| `make regression [MCPX_ROM=...] [ONLY=a,b]` | everything, one summary in `../build/regression/` (about 20 minutes) |
+| `make regression [MCPX_ROM=...] [ONLY=a,b]` | everything, one summary in `../build/regression/` (about 35 minutes) |
 
 ## Run in xemu
 | Command | Runs |
@@ -96,6 +96,17 @@ Options:
 Breakpoints, steps, watchpoints, threads, memory and memory search in any title (retail ones too) and the kernel. You need `gdb-multiarch` (and GNU
 `objcopy` to build); for VS Code, the C/C++ extension (`ms-vscode.cpptools`).
 
+<table>
+<tr>
+<td width="50%"><img width="100%" src="../docs/xodk_vscode_remote_debugging.png" alt="VS Code stopped at a breakpoint in a title running on a console, debugged over the network, with the title's debug output below"></td>
+<td width="50%"><img width="100%" src="../docs/kernel_debugging.jpg" alt="Kernel debugging in VS Code: stopped in titles::LoadImageFile, with the loaded title's name in a watch"></td>
+</tr>
+<tr>
+<td align="center"><em>A title on a console, over the network</em></td>
+<td align="center"><em>The kernel: stopped in the title loader</em></td>
+</tr>
+</table>
+
 ### Any title on a console, over the LAN (any modchip)
 1. Copy the release zip's `OXOS` folder to `C:\` (it has `extensions/oxos_gdb.xos`).
 2. In `C:\OXOS\oxos_extensions.ini`, under `[oxos_gdb]`: `enabled = yes`.
@@ -123,8 +134,6 @@ scripts, and on the Modxo rig:
   ../build/kernel/debug/oxoskrnl.elf -ex 'target remote localhost:1234'`.
 - A console from its boot: F5 on "OXOS kernel: Console (Run, Modxo)" (a `GDB=1` kernel by netboot over the Modxo rig).
 
-![Kernel debugging in VS Code: stopped in titles::LoadImageFile, with the loaded title's name in a watch](../docs/kernel_debugging.jpg)
-
 ### Handy commands (VS Code's Debug Console: put `-exec` in front)
 | Command | Does |
 |---|---|
@@ -138,6 +147,7 @@ scripts, and on the Modxo rig:
 | `monitor info` | the debugger's name, address, transport, gdb's address (`peer=`), the wait setting (`waiting=`), a title held for gdb now (`held=`), the running title |
 | `monitor wait on` / `off` | each title waits for gdb at its start, or not, until a cold boot (over `wait_for_gdb` in `oxos_gdb.ini`) |
 | `monitor display` | the frame buffer on screen: its physical address, size, pitch and pixel format |
+| `monitor firstchance on` / `off` | an exception stops in gdb before the title's handlers see it, or not (off at the start and after a detach) |
 
 To find a value (the ammo in a game): `find` the number on screen, change it in the game, search the hits again, until one is left; then `watch` it.
 
@@ -147,6 +157,8 @@ To find a value (the ammo in a game): `find` the number on screen, change it in 
 - The debugger ships off.
 - Pausing stops the whole console; Ctrl-C (F6) breaks into a running title.
 - A gdb that quits or is killed without detaching detaches anyway: its breakpoints come out and the title runs on.
+- With gdb attached, a title's `DbgBreakPoint`, `RtlAssert` and `RtlRip` stop in gdb (without gdb they return and the title goes on), and a
+  breakpoint in a section the title loads later goes in when it loads (spec/oxos_internal/51 §6.5).
 - The title's debug text without stopping it: `OXOS-LOG? N` on UDP 2161 (XODK's `xodk log`; spec/oxos_internal/52 §4.6).
 - How it works: spec/oxos_internal/51 (the debugger) and 52 (the network).
 
@@ -211,7 +223,7 @@ Everything OXOS adds to a stock kernel: [`../spec/oxos_features.md`](../spec/oxo
 | `src/diagnostics/` | boot marks and last words in CMOS, start-up reports, the serial log (`SERIAL=1`), log files |
 | `src/extensions/` | kernel extensions while a title runs (spec oxos/34) |
 | `src/kernel_modules/` | the kernel module loader (spec oxos/43) |
-| `modules/` | the kernel modules: extension loader, settings, launch redirects, dashboard order, title patches, sound recovery |
+| `modules/` | the kernel modules: extension loader, settings, launch redirects, dashboard order, title patches, sound recovery, the boot record, the UDMA mode, the disk formatter, the disk check, the full status-to-error table |
 | `src/filesystems/` | FATX and exFAT (`hddfs/`), XDVDFS, UDF, RAW, the file cache |
 | `src/gamepad/` | the pads read at boot, for X and B (boot-only) |
 | `src/graphics/` | the font, text and screen drawing; the splash's vector renderer |
@@ -221,19 +233,19 @@ Everything OXOS adds to a stock kernel: [`../spec/oxos_features.md`](../spec/oxo
 | `src/network/` | the kernel's network stack (`../shared/network/`), for the File Manager (boot-only) |
 | `src/objects/` | the object manager, events, mutants, semaphores, timers |
 | `src/runtime/` | the C library, the `Rtl*` exports, interlocked operations, time; `types.h` |
-| `src/storage/` | the disk layout, formatting, virtual discs |
+| `src/storage/` | the disk layout, formatting, virtual discs, the disk check's export (`oxos_disk_check`) |
 | `src/toasts/` | toasts over a running title (spec oxos/36) |
 | `src/titles/` | the XBE loader and launcher, netboot titles, the call tracer |
 | `src/user_interface/` | the kernel's screens: errors, the format countdown, the File Manager |
 | `src/webserver/` | the File Manager's web page (boot-only) |
-| `extensions/` | the extensions OXOS ships: `oxos_trainers/`, `oxos_igs/`, `oxos_gdb/` |
+| `extensions/` | the extensions OXOS ships: `oxos_trainers/`, `oxos_igs/`, `oxos_gdb/`, `oxos_usb/` |
 | `boot/` | the reset code, 2BL, X-code wrapper and netboot |
 | `Makefile` | the build |
 | `exports.txt` | the export table (`../tools/gen_def.py` makes the `.def`) |
 | `splash/oxos_splash.svg` | the boot splash picture |
 | `settings/` | the `.ini` files the release puts in `C:\OXOS\` |
-| `../shared/` | code shared with apps, extensions and tools: ini files, network, GDB stub, vector renderer, video player |
-| `../apps/` | OXOS's console apps: `oxos_boot_video/` (XODK Dash, the FTP server, comes from the XODK download) |
+| `../shared/` | code shared with apps, extensions and tools: ini files, network, GDB stub, vector renderer, screen capture, the kernel hand-over, UDMA modes ([`../shared/README.md`](../shared/README.md)) |
+| `../apps/` | OXOS's console apps: the boot video player, the Boot Manager, the disk check, the Loader, and their theme ([`../apps/README.md`](../apps/README.md); XODK Dash, the FTP server, comes from the XODK download) |
 | `../sdk/` | the kernel extension SDK |
 | `../tests/` | the tests; `kernel_self_tests/`, the boot self-tests |
 | `../tools/` | host tools ([`../tools/README.md`](../tools/README.md)) |
@@ -255,7 +267,7 @@ Specs: `stock/NN` and `oxos/NN` in `../spec/stock/` and `../spec/oxos_internal/`
 | 6 | Real-hardware readiness: ATA unlock, SMC events, scatter/gather I/O | stock/04, 06, 12 | ✅ xemu |
 | 8 | UDF (DVD-video) | stock/04d | ✅ xemu |
 | – | Boot splash | oxos/00 | ✅ xemu, console |
-| 9 | Retail discs: region policy (DVD authentication does not work on a real drive yet) | stock/04 | ✅ xemu |
+| 9 | Retail discs: DVD authentication, region policy | stock/04 | ✅ xemu, console (authentication) |
 | 10 | Volume dismount; the kernel call tracer | oxos/01 | ✅ xemu |
 | 11 | XDVDFS tail reads, one file cache, release builds | stock/04c | ✅ xemu |
 | 12 | Fully open BIOS image: own reset code and 2BL | stock/01 | ✅ xemu, real MCPX ROM |
@@ -311,10 +323,19 @@ Specs: `stock/NN` and `oxos/NN` in `../spec/stock/` and `../spec/oxos_internal/`
 | 62 | GDB debugger over the serial port (`oxos_gdb.xos`) | oxos/51 | ✅ xemu, console |
 | 63 | GDB debugger over the network; titles keep the network | oxos/52, stock/31 | ✅ xemu, console (1.4, 1.6) |
 | 64 | Kernel version 1.0.9000.0 (`reported_kernel_version`): disc image launchers mount CCI images unpatched | oxos/56, oxos/16 | ✅ xemu |
+| 65 | The hard disk at UDMA 3 to 6 (`master_udma`, the Boot Manager's UDMA tab) | oxos/57 | ✅ console (pilot) |
+| 66 | Kernel calls compared with the stock kernel's answers (`test_conformance`) | oxos/60 | ✅ xemu |
+| 67 | Writes ordered so a power cut leaves at worst lost clusters or a file under two names | oxos/07, stock/04b | ✅ xemu (`test_power_cut`) |
+| 68 | A disc in the tray starts at power-on only with `launch_dvd_at_boot = yes` | oxos/36 §2 | ✅ xemu |
+| 69 | Power-off and restart with the disk flushed ("Powering Off - Please Wait") | oxos/58 | ✅ xemu |
+| 70 | The stock kernel's whole status-to-error table, outside the resident kernel | oxos/59 | ✅ xemu |
+| 71 | The disk check, first at a power-on after an unsafe shutdown (`oxos_disk_check`) | oxos/61 | ✅ xemu |
+| 72 | exFAT volumes over 16 TiB | oxos/07 | ✅ xemu (`test_exfat_large`) |
 
 All 364 exports of the 4627 retail kernel are implemented.
 
 ## Known deviations from the stock kernel
+Every deliberate difference and why: [spec oxos/60](../spec/oxos_internal/60_deliberate_differences.md).
 - IRQL masks the PIC at once, not lazily; the IDT keeps fixed per-IRQ stubs (spec stock/06 §1).
 - 128 MB consoles: the upper 64 MB as the development-kit kernel uses it; titles flagged "limit to 64 MB" get the low 64 MB (spec stock/09 §10).
 - The disk's start-up waits run at the caller's IRQL, so the splash shows while a disk spins up.
@@ -335,6 +356,7 @@ All 364 exports of the 4627 retail kernel are implemented.
   on the disk, not in memory (spec oxos/59 §5).
 - `XeLoadSection`: a failed read returns its status to the title, where the stock kernel halts or restarts the dashboard (spec stock/05 §7).
 - FATX names: every byte from 0x7F up is legal, and `+ , ; =` too (spec stock/04b §1).
+- Paths: a doubled separator (`U:\save\\Profiles`) counts as one anywhere; the stock kernel accepts it only while the folders before it are open.
 - FATX and exFAT: a rename with replace writes the renamed file over the replaced one before freeing it, where the stock kernel deletes the replaced
   file first; a power cut in between leaves the file under both names, never the name without a file (spec oxos/07 §2.0d).
 - Known limitation: a named object (an event, a mutant, a semaphore, a timer) whose name ends in a separator (`Name\`) is refused with
