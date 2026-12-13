@@ -173,7 +173,9 @@ deleted, a page is marked and its physical address logged, and the run loop cras
 2. the next boot: `oxos_crash_dump_001.crash` with that dump, a new reserved file;
 3. an exception (a write to address 0): bug check 0x1E, the exception's frame as the context (its eip in `crash_now`), CR2 0; `report` with the build's
    symbols names the write at `crash_now.cpp` and the kernel's `RunLoopThread` in `extension_runtime.cpp` that called it;
-4. the next boot with `crash_dumps_kept = 1`: `_002` kept, `_001` deleted.
+4. a page fault at DISPATCH_LEVEL (`crash_kind = dispatch`, a write to address 0): bug check 0x0A with the address, the IRQL (2), the write bit and the
+   instruction in `crash_now`, as on the stock kernel (spec/stock/14);
+5. the next boot after 3 with `crash_dumps_kept = 1`: `_002` kept, `_001` deleted.
 
 `crash_now`'s third kind, `crash_kind = kernel`, gives the kernel's `memset` the address 0x10: the fault in kernel code (the crash repro for a release).
 

@@ -572,6 +572,7 @@ namespace xk::core {
 // Diagnostics: the last fatal exception (core/startup.cpp), interrupt counts (core/interrupts.cpp), a title's debug output (core/debug.cpp). The debug log
 // itself, the start-up marks and the last-words records are in diagnostics/diagnostics.h.
 extern volatile ULONG LastExceptionVector, LastExceptionCode, LastExceptionEip;
+extern volatile bool BugCheckInProgress; // KeBugCheckEx has begun: a page fault from then on is dispatched as an exception, never a second bug check
 extern volatile ULONG IrqCounts[16];
 void PrintDebugString(const char *Text, ULONG Length);
 // The exported debugger flags (core/debug.cpp): no debugger there, until a GDB=1 kernel's own stub or a debugger extension has gdb attached.

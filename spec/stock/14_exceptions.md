@@ -84,7 +84,9 @@ frame, reads CR2 and enables interrupts. Then:
 
 ## Implementation notes
 - OXOS has no MmAccessFault of that form: a page fault with interrupts on and the IRQL below DISPATCH_LEVEL first offers the address to the guard-page
-  check (`kernel/src/core/exceptions.cpp`), then the S-list check (step 3), before the exception is dispatched. Neither 0x0A bug check exists in OXOS.
+  check (`kernel/src/core/exceptions.cpp`), then the S-list check (step 3), before the exception is dispatched. Both 0x0A bug checks are OXOS's too
+  (2026-12-12): after an extension's trap handler, the S-list restart and the debugger, a page fault with interrupts off (0xFF) or at DISPATCH_LEVEL and
+  above (the IRQL) is bug check 0x0A, except while a bug check is in progress; until then such a fault was an access violation a handler could catch.
   OXOS's pop is written with the same two instruction places, exported as labels (KiSListPopRestart, KiSListPopRead), because the restart depends on them.
 - A context with a different stack pointer is resumed by building {eax, ebx, eip, cs, eflags} below the target ESP and executing `iret` (ring 0, no stack
   switch).

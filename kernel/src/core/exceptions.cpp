@@ -169,6 +169,16 @@ extern "C" void KiDispatchTrap(KTRAP_FRAME_XK *Frame) {
         return;
     if (debugger::HandleTrap(Frame))
         return; // the debugger's: a breakpoint, a single step, a break-in, a fault in its own memory access, an exception it stops on first
+    // A page fault with interrupts off or at DISPATCH_LEVEL and above is no exception a handler may catch: bug check 0x0A (IRQL_NOT_LESS_OR_EQUAL) with the
+    // address, 0xFF or the IRQL, the write bit and the instruction, as on the stock kernel (spec/stock/14, "Page faults"). Not during a bug check.
+    if (Frame->Vector == 14 && !BugCheckInProgress) {
+        KIRQL irql = KeGetCurrentIrql();
+        if (!(Frame->EFlags & 0x200) || irql >= DISPATCH_LEVEL) {
+            ULONG cr2;
+            __asm__ volatile("mov %%cr2, %0" : "=r"(cr2));
+            KeBugCheckEx(0x0A, cr2, Frame->EFlags & 0x200 ? irql : 0xFF, (Frame->ErrorCode >> 1) & 1, Frame->Eip);
+        }
+    }
     EXCEPTION_RECORD record = {};
     record.ExceptionAddress = (PVOID)Frame->Eip;
     ULONG vector = Frame->Vector;

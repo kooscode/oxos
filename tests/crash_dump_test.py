@@ -7,7 +7,9 @@ crash_now (tests/extensions/crash_now.cpp), and checks on the serial port (a SER
      (oxos_next_crash_dump.reserved, never named as a dump);
   3. an exception (a write to address 0): bug check 0x1E, the exception's frame as the crashing context (its eip in crash_now, cr2 0); oxos_crash_dump.py
      report with the build's debug symbols names the write's source line and the kernel function that called it;
-  4. the next boot with crash_dumps_kept = 1: that dump kept under its own date, the older one deleted.
+  4. a page fault at DISPATCH_LEVEL (a write to address 0): bug check 0x0A with the address, the IRQL, the write bit and the instruction, as on the
+     stock kernel, never an exception a handler could catch;
+  5. the next boot after 3 with crash_dumps_kept = 1: that dump kept under its own date, the older one deleted.
 
 usage: crash_dump_test.py --bios SERIAL_BIOS --gdb oxos_gdb.xos --crash crash_now.xos --kernel-elf oxoskrnl.elf [--symbols FOLDER ...] [--xemu PATH]
 """
@@ -179,7 +181,17 @@ def main():
             check(ok, "report: the write in crash_now.cpp, called by the kernel's RunLoopThread (extension_runtime.cpp), with the source lines",
                   (made.stderr or text)[-400:])
 
-    print("4. the next boot with crash_dumps_kept = 1")
+    print("4. a page fault at DISPATCH_LEVEL")
+    lines, disk_raised = boot(args, work, "dispatch", [(crash_ini("dispatch"), r"C:\OXOS\extensions\crash_now.ini"),
+                                                       (trigger, r"C:\OXOS\crash\crash_now")], steps_crash, hdd=disk3)
+    raised = crash_files(disk_raised).get(RESERVED) or b""
+    h = header(raised) if len(raised) > 0x4000 else None
+    base_, size = h["image_list"].get("crash_now", (0, 0)) if h else (0, 0)
+    check(h is not None and h["code"] == 0x0A and h["parameters"][:3] == [0, 2, 1] and base_ <= h["parameters"][3] < base_ + size,
+          "the dump: bug check 0x0A (IRQL_NOT_LESS_OR_EQUAL) with the address 0, IRQL 2, a write and the instruction in crash_now, as on the stock kernel",
+          h and f"{h['code']:#x} {[hex(p) for p in h['parameters']]}")
+
+    print("5. the next boot with crash_dumps_kept = 1")
     lines, disk4 = boot(args, work, "rotate", [(gdb_ini(1), r"C:\OXOS\extensions\oxos_gdb.ini")], steps_start, hdd=disk3)
     files = crash_files(disk4)
     dated = [n for n in files if KEPT.match(n)]

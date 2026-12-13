@@ -12,6 +12,7 @@ XBAPI ULONG KiBugCheckData[5] = {}; // exported: code and the four parameters
 namespace xk::core {
 
 volatile ULONG LastBugCheckCode;           // the last bug check, for the boot tests and a debugger
+volatile bool BugCheckInProgress;
 volatile ULONG BugCheckParameters[4];
 
 #ifdef XK_HOST_TEST
@@ -24,6 +25,7 @@ XBAPI void NTAPI KeBugCheckEx(ULONG BugCheckCode, ULONG_PTR P1, ULONG_PTR P2, UL
     HostBugCheck(BugCheckCode, P1, P2, P3, P4);
 #endif
     cli();
+    BugCheckInProgress = true;
     // CMOS first (needs no log; reported at the next boot): a release build otherwise halts without a trace. An unhandled exception (0x1E) is always raised
     // from the dispatcher: record where it happened instead, the faulting instruction (P2) and, for an access violation, the address it touched (P4).
     if (BugCheckCode == 0x1E)
