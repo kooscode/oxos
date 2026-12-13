@@ -76,6 +76,7 @@ User, 2026-12-11: OXOS is its own kernel, not a copy of the stock one.
 | A search template with a `*` in its middle (`*abc*`) lists the names that fit | nothing is refused that can be served | spec/stock/04b §2 |
 | UDF: deleted and parent entries are not listed | hidden on purpose | spec/stock/04d §2 |
 | Packet commands to the DVD drive are polled; sector reads go by DMA | bulk data goes by DMA already | spec/stock/04c §1 |
+| SCSI pass-through: only an input shorter than the structure and an output buffer of 1 to 17 bytes are refused; an odd length or buffer, a Length field other than 0x2C, more than 128 KB and a short transfer are served | nothing is refused that can be served | spec/stock/04c §1.1 |
 | A disc in the tray starts at power-on only when the setting asks for it | a setting, off as shipped | spec 36 §2 |
 | Power-off waits for the file system's requests in progress | in place of the stock kernel's must-complete count | spec 58 |
 | FATX and exFAT order their writes so that a power cut leaves at worst unowned clusters or a file under two names; a rename with replace writes the renamed file's entry over the replaced one before that file's clusters are freed, where the stock kernel deletes the replaced file first | keeps data safe: the name never names nothing | spec 07 §2.0d |

@@ -7,7 +7,7 @@
 using namespace xk; // the kernel's subsystems as storage::, core::, ...
 
 volatile ULONG KiTestDvdDeviceOk, KiTestDvdBigSum, KiTestDvdBigLength, KiTestDvdReadOk, KiTestDvdDirOk, KiTestDvdErrorsOk, KiTestDvdRawOk, KiTestDvdSortKeyOk,
-    KiTestDvdScatterOk, KiTestDvdAttributesOk, KiTestDvdDone;
+    KiTestDvdScatterOk, KiTestDvdAttributesOk, KiTestDvdPassThroughOk, KiTestDvdDone;
 volatile char KiTestDvdDirNames[64];
 volatile NTSTATUS KiTestDvdStatus[8];
 
@@ -117,9 +117,39 @@ static void NTAPI DvdControllerThread(PVOID) {
     PVOID dev = nullptr;
     bool ok = ObReferenceObjectByName(&name, 0, nullptr, nullptr, &dev) == 0;
     ok &= ok && IoSynchronousDeviceIoControlRequest(IOCTL_CDROM_CHECK_VERIFY, (PDEVICE_OBJECT)dev, nullptr, 0, nullptr, 0, nullptr, FALSE) == 0;
+    KiTestDvdDeviceOk = ok;
+    // SCSI pass-through as the stock kernel answers it (spec/stock/04c §1.1): a command the drive refuses gives its 18 sense bytes in the output buffer and
+    // succeeds with 18; one that works gives Information 0; the caller's structure is never written; an output buffer of 1 to 17 bytes is refused.
+    if (ok) {
+        struct {
+            USHORT Length;
+            UCHAR ScsiStatus, PathId, TargetId, Lun, CdbLength, SenseInfoLength, DataIn, Pad[3];
+            ULONG DataTransferLength, TimeOutValue;
+            PVOID DataBuffer;
+            ULONG SenseInfoOffset;
+            UCHAR Cdb[16];
+        } p = {};
+        alignas(4) UCHAR data[36], sense[18] = {};
+        ULONG returned = 0x5555;
+        p.Length = sizeof(p);
+        p.ScsiStatus = 0x77; // never written: still 0x77 afterwards
+        p.DataIn = 1;
+        p.DataTransferLength = 8;
+        p.DataBuffer = data;
+        p.Cdb[0] = 0xFF; // no such command: ILLEGAL REQUEST
+        bool pass = IoSynchronousDeviceIoControlRequest(0x4D014, (PDEVICE_OBJECT)dev, &p, sizeof(p), sense, sizeof(sense), &returned, FALSE) == 0 &&
+                    returned == 18 && (sense[2] & 0x0F) == 5 && p.ScsiStatus == 0x77 && p.DataTransferLength == 8;
+        p.Cdb[0] = 0x12; // INQUIRY, 36 bytes
+        p.Cdb[4] = 36;
+        p.DataTransferLength = 36;
+        returned = 0x5555;
+        pass &= IoSynchronousDeviceIoControlRequest(0x4D014, (PDEVICE_OBJECT)dev, &p, sizeof(p), sense, sizeof(sense), &returned, FALSE) == 0 &&
+                returned == 0 && p.ScsiStatus == 0x77 && p.DataTransferLength == 36;
+        pass &= IoSynchronousDeviceIoControlRequest(0x4D014, (PDEVICE_OBJECT)dev, &p, sizeof(p), sense, 10, &returned, FALSE) == STATUS_INVALID_PARAMETER;
+        KiTestDvdPassThroughOk = pass;
+    }
     if (dev)
         ObfDereferenceObject(dev);
-    KiTestDvdDeviceOk = ok;
 
     // A 300 KB file: three DMA chunks of 128 KB and a partial last sector.
     auto buf = (PUCHAR)ExAllocatePoolWithTag(0x50000, 'tsvD');

@@ -269,7 +269,8 @@ NTSTATUS ImageControl(VD_SLOT *s, PIRP Irp) {
         return Complete(Irp, STATUS_SUCCESS);
     case IOCTL_SCSI_PASS_THROUGH_DIRECT: {
         // The Xbox security commands get the drive emulation's answers (titles that check the disc themselves); TEST UNIT READY succeeds; anything else is not
-        // supported.
+        // supported, answered as a drive answers it: with an output buffer, its sense bytes (ILLEGAL REQUEST, invalid command) and success with Information
+        // 18. Nothing is written into the caller's structure, and Information is 0 on success (spec/stock/04c §1.1).
         struct PASS { // SCSI_PASS_THROUGH_DIRECT, Xbox layout (hardware/ide/dvd_drive.cpp)
             USHORT Length;
             UCHAR ScsiStatus, PathId, TargetId, Lun, CdbLength, SenseInfoLength, DataIn, Pad[3];
@@ -279,7 +280,8 @@ NTSTATUS ImageControl(VD_SLOT *s, PIRP Irp) {
             UCHAR Cdb[16];
         };
         auto p = (PASS *)st->Parameters.DeviceIoControl.InputBuffer;
-        if (st->Parameters.DeviceIoControl.InputBufferLength < sizeof(PASS))
+        ULONG outLen = st->Parameters.DeviceIoControl.OutputBufferLength;
+        if (st->Parameters.DeviceIoControl.InputBufferLength < sizeof(PASS) || (outLen && outLen < 18))
             return Complete(Irp, STATUS_INVALID_PARAMETER);
         NTSTATUS status = STATUS_SUCCESS;
         ULONG got = 0;
@@ -292,9 +294,12 @@ NTSTATUS ImageControl(VD_SLOT *s, PIRP Irp) {
             hardware::ide::EmulatedDvdSecurityReply(cdb, data, p->DataTransferLength, &status, &got);
         else if (cdb[0] != 0x00) // TEST UNIT READY
             status = STATUS_INVALID_DEVICE_REQUEST;
-        p->ScsiStatus = NT_SUCCESS(status) ? 0 : 2;
-        p->DataTransferLength = got;
-        return Complete(Irp, status, got);
+        if (!NT_SUCCESS(status) && outLen) {
+            static constexpr UCHAR INVALID_COMMAND[18] = {0x70, 0, 5, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0x20}; // fixed format: key 5, ASC 0x20
+            memcpy(Irp->UserBuffer, INVALID_COMMAND, sizeof(INVALID_COMMAND));
+            return Complete(Irp, STATUS_SUCCESS, sizeof(INVALID_COMMAND));
+        }
+        return Complete(Irp, status);
     }
     default:
         XK_SERIAL("vd:   not supported\n");

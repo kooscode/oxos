@@ -19,6 +19,8 @@ PDEVICE_OBJECT DvdDeviceObject;
 volatile bool DvdMediaChanged; // ide.h
 static LONGLONG DvdLength;      // media size in bytes (READ CAPACITY), 0 = unknown
 volatile UCHAR DvdLastSense[3]; // key, ASC, ASCQ of the last failed command
+static UCHAR DvdSense[18];      // the last REQUEST SENSE's answer, for a pass-through that ends after it (DvdSenseValid)
+static bool DvdSenseValid;      // DvdSense holds the answer to a REQUEST SENSE made for the command now ending
 static bool DiscReadErrorShown; // "Disc Read Error" was queued since the disc was last mounted (DvdReadFailed)
 
 constexpr ULONG IOCTL_CDROM_READ_TOC = 0x24000, IOCTL_CDROM_GET_DRIVE_GEOMETRY = 0x2404C, IOCTL_SCSI_PASS_THROUGH_DIRECT = 0x4D014,
@@ -80,10 +82,12 @@ static void AtapiRequestSense() {
     DvdLastSense[0] = 0;
     DvdLastSense[1] = 0;
     DvdLastSense[2] = 0;
-    if (AtapiPio(cdb, sense, sizeof(sense), false, &got) == STATUS_SUCCESS && got >= 14) {
+    DvdSenseValid = AtapiPio(cdb, sense, sizeof(sense), false, &got) == STATUS_SUCCESS && got >= 14;
+    if (DvdSenseValid) {
         DvdLastSense[0] = sense[2];
         DvdLastSense[1] = sense[12];
         DvdLastSense[2] = sense[13];
+        memcpy(DvdSense, sense, sizeof(sense));
     }
 }
 
@@ -405,22 +409,29 @@ static void DvdControl(PIRP Irp) {
         return;
     }
     case IOCTL_SCSI_PASS_THROUGH_DIRECT: {
+        // As the stock kernel's (spec/stock/04c §1.1): nothing is written into the caller's structure, Information is 0 on success, and a command that
+        // fails after a REQUEST SENSE puts the 18 sense bytes in the output buffer, when there is one, and succeeds with Information 18. Refused: an input
+        // shorter than the structure, and an output buffer too short for the sense bytes.
         auto p = (SCSI_PASS_THROUGH_DIRECT_ *)s->Parameters.DeviceIoControl.InputBuffer;
-        if (s->Parameters.DeviceIoControl.InputBufferLength < sizeof(*p)) {
+        if (s->Parameters.DeviceIoControl.InputBufferLength < sizeof(*p) || (outLen && outLen < sizeof(DvdSense))) {
             DvdFinish(Irp, STATUS_INVALID_PARAMETER, 0);
             return;
         }
         // Always the 12-byte ATAPI packet: CdbLength is ignored, as the reference does (callers commonly leave it 0).
         memcpy(cdb, p->Cdb, 12);
+        DvdSenseValid = false;
         if (!DvdEmulateSecurity(cdb, (PUCHAR)p->DataBuffer, p->DataTransferLength, &status, &got)) {
             status = AtapiPio(cdb, (PUCHAR)p->DataBuffer, p->DataTransferLength,
                               p->DataIn == 0 /*SCSI_IOCTL_DATA_OUT*/, &got);
         }
         if (NT_SUCCESS(status) && got >= 0x4E3 + 256 && DvdIsSecurityRead(cdb))
             DvdSignSecuritySector((PUCHAR)p->DataBuffer);
-        p->ScsiStatus = NT_SUCCESS(status) ? 0 : 2; // CHECK CONDITION
-        p->DataTransferLength = got;
-        DvdFinish(Irp, status, got);
+        if (!NT_SUCCESS(status) && outLen && DvdSenseValid) {
+            memcpy(Irp->UserBuffer, DvdSense, sizeof(DvdSense));
+            DvdFinish(Irp, STATUS_SUCCESS, sizeof(DvdSense));
+            return;
+        }
+        DvdFinish(Irp, status, 0);
         return;
     }
     }

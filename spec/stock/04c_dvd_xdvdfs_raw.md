@@ -68,6 +68,34 @@ dispatch (0x80025d9a) and the DEVICE_CONTROL code list (objdump at 0x80026289). 
   unrecognised until a reset.
 - Our transfers: packet commands are polled PIO; READ(10) uses bus-master DMA in 128 KB chunks.
 
+### 1.1 SCSI pass-through direct (IOCTL 0x4D014)
+Studied 2026-12-12 (4627 handler 0x80025BDB, completion 0x80025BB9, sense 0x800254C1 / 0x8002530B; 5838 0x80025EA0). The input is the 0x2C-byte
+SCSI_PASS_THROUGH_DIRECT (Length +0, ScsiStatus +2, CdbLength +6, DataIn +8, DataTransferLength +0xC, TimeOutValue +0x10, DataBuffer +0x14,
+SenseInfoOffset +0x18, Cdb +0x1C). The dispatch only marks the request pending; the handler checks at the start of every attempt:
+
+| # | Check | Refused (STATUS_INVALID_PARAMETER, nothing sent, Information 0) when |
+|---|---|---|
+| 1 | the output buffer's length | not 0 and below 18 |
+| 2 | the input buffer's length | below 0x2C |
+| 3 | Length | not 0x2C |
+| 4 | DataTransferLength | above 0x20000 |
+| 5 | DataBuffer | odd (also with no data) |
+| 6 | DataTransferLength | odd |
+
+- Not read: CdbLength (12 CDB bytes are always sent), TimeOutValue (the channel's time-out, §1 and spec 29 §4), SenseInfoLength, SenseInfoOffset,
+  PathId, TargetId, Lun. DataIn 0 is data out, any other value data in.
+- **Nothing is written into the caller's structure**, on success or failure: ScsiStatus and DataTransferLength stay as the caller set them.
+- Success: Information 0, never the byte count.
+- A command that fails and gets a REQUEST SENSE (the sense handling above; retries as for most requests, limit 4): with an output buffer, its 18 sense
+  bytes go there and the request succeeds with Information 18, whatever the sense maps to; without one, the mapped status. No sense copy after a
+  time-out (the DVD reset, then STATUS_DISK_RESET_FAILED 0xC000016B when the retries are used up), a failed REQUEST SENSE (0xC0000185) or a short
+  transfer, which ends with STATUS_DATA_OVERRUN 0xC000003C.
+- **Ours** (2026-12-12): the same answers (no stores, Information 0, the 18 sense bytes and success); refused only what OXOS must refuse, an input
+  shorter than the structure and an output buffer of 1 to 17 bytes (the sense would not fit); the other checks of the table and the short-transfer
+  failure are not taken: OXOS's polled transfer serves those requests. A disc image answers a command it does not support with the sense a drive gives
+  (ILLEGAL REQUEST, ASC 0x20) when there is an output buffer. Until 2026-12-12 OXOS wrote ScsiStatus and DataTransferLength back (a caller resending the
+  same structure after a failure then asked for nothing) and never returned the sense bytes.
+
 ## 2. XDVDFS
 - Volume descriptor at sector 32: "MICROSOFT*XBOX*MEDIA" at +0 and +0x7EC, root directory sector +20 and size +24, creation time +28.
 - Directory = a binary search tree of entries: {u16 left, u16 right (dword offsets, 0 = none), u32 start sector, u32 size, u8 attributes, u8 name length, name},

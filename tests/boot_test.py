@@ -431,6 +431,8 @@ def dvd_checks(mon):
     names = "".join(n + "|" for n in mkxiso.listing_order(mkxiso.TREE))
     return {
         "\\Device\\CdRom0 + CHECK_VERIFY with a disc": mon.read("KiTestDvdDeviceOk") == 1,
+        "SCSI pass-through as the stock kernel's: sense bytes and success on a refused command, Information 0 otherwise, the structure untouched, "
+        "a short output buffer refused": mon.read("KiTestDvdPassThroughOk") == 1,
         "XDVDFS: 300 KB file (DMA chunks) matches the image": mon.read("KiTestDvdBigLength") == len(big) and
             mon.read("KiTestDvdBigSum") == mkxiso.checksum(big),
         "XDVDFS: \\??\\CdRom0: link, nested dirs, offsets, EOF": mon.read("KiTestDvdReadOk") == 1,
