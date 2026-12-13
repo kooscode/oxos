@@ -1,6 +1,6 @@
 // The upload server (spec/oxos_internal/31_upload_server.md §3): HTTP/1.1 on the kernel's network stack, one request per connection: the page, folder listings,
-// uploads written to the disk as they arrive, creating a folder, renaming and deleting a file or folder (a folder only when empty), launching an XBE, and
-// formatting the disk as exFAT (then a reboot). Boot-only.
+// uploads written to the disk as they arrive, creating a folder, renaming and deleting a file or folder (a folder only when empty), launching an XBE,
+// rebooting, and formatting the disk as exFAT (then a reboot). Boot-only.
 //
 // Each connection's request moves through phases: its head (request line and headers), then an upload's body, then the reply, queued to the connection as its
 // send buffer has room. Everything the server keeps is in one block, allocated when it starts and freed by Stop.
@@ -49,7 +49,7 @@ struct UPLOADP_REQUEST {
     ULONG ChunkUsed;
     NTSTATUS Error;
     bool Launch; // the server returns the path once this reply has gone out
-    bool Reboot; // the console reboots once this reply has gone out (the disk was formatted)
+    bool Reboot; // the console reboots once this reply has gone out (REBOOT, or the disk was formatted)
     // The reply: its header, then its body (the page, or Json), each queued as far as the connection takes it.
     char Header[256];
     ULONG HeaderLength, HeaderSent;
@@ -290,7 +290,7 @@ static void HandleList(UPLOADP_REQUEST *r) {
         HANDLE h;
         NTSTATUS status = OpenFile(r->NtPath, GENERIC_READ, FILE_OPEN, FILE_DIRECTORY_FILE, &h);
         if (!NT_SUCCESS(status))
-            return ReplyText(r, 404, "%s: not a folder (%08lx)", r->Shown, status);
+            return ReplyText(r, 404, "%s: cannot open (%08lx)", r->Shown, status);
         UCHAR buffer[2048];
         for (bool first = true;; first = false) {
             IO_STATUS_BLOCK iosb;
@@ -345,11 +345,13 @@ static void HandleDiskInfo(UPLOADP_REQUEST *r) {
 }
 
 // Formats the whole disk as exFAT (spec/oxos_internal/30 §2), whatever it holds now: for a disk the boot did not take for blank or foreign, which the page
-// shows as FATX without the partitions to write to. The old layout refuses writes until the next boot, so the console reboots once the reply is out.
+// shows as FATX without the partitions to write to. The request names the disk's size in bytes (confirm=, as /api/disk reports it): one that does not, a
+// stray or mistyped request, formats nothing. The old layout refuses writes until the next boot, so the console reboots once the reply is out.
 static void HandleFormat(UPLOADP_REQUEST *r, const char *Target) {
-    char confirm[8];
-    if (!QueryValue(Target, "confirm=", confirm, sizeof(confirm)) || strcmp(confirm, "yes"))
-        return ReplyText(r, 400, "Format needs confirm=yes");
+    char confirm[24], size[24];
+    snprintf(size, sizeof(size), "%llu", hardware::ide::DiskLengthInSectors * 512);
+    if (!QueryValue(Target, "confirm=", confirm, sizeof(confirm)) || strcmp(confirm, size))
+        return ReplyText(r, 400, "Wrong disk size");
     ShowStatus("Formatting the disk as exFAT ...");
     UpdateScreen();
     XK_SERIAL("upload: formatting the disk as exFAT\n");
@@ -361,6 +363,13 @@ static void HandleFormat(UPLOADP_REQUEST *r, const char *Target) {
     ShowStatus("Formatted as exFAT: rebooting");
     r->Reboot = true;
     return ReplyText(r, 200, "Formatted as exFAT: the console reboots");
+}
+
+// Reboots the console (a cold reboot) once the reply is out: the page's REBOOT button.
+static void HandleReboot(UPLOADP_REQUEST *r) {
+    ShowStatus("Rebooting");
+    r->Reboot = true;
+    ReplyText(r, 200, "Rebooting");
 }
 
 // What a top-level folder is, for a refusal: a drive on a FATX disk, a folder of the volume on an exFAT one.
@@ -508,7 +517,9 @@ static void DispatchRequest(UPLOADP_REQUEST *r, const char *Body, ULONG BodyLeng
     }
     if (get && IsWord(target, "/api/disk "))
         return HandleDiskInfo(r);
-    if (IsWord(target, "/api/format?"))
+    if (IsWord(target, "/api/reboot "))
+        return post ? HandleReboot(r) : ReplyText(r, 405, "Wrong method");
+    if (IsWord(target, "/api/format?") || IsWord(target, "/api/format "))
         return post ? HandleFormat(r, target) : ReplyText(r, 405, "Wrong method");
     bool list = IsWord(target, "/api/list?"), file = IsWord(target, "/api/file?"), folder = IsWord(target, "/api/folder?"), rename = IsWord(target,
          "/api/rename?"), launch = IsWord(target, "/api/launch?");

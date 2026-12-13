@@ -1414,17 +1414,32 @@ def format_request_checks(mon, port):
     checks = {"the page is served": bool(page) and b"OXOS File Manager" in page}
     if not checks["the page is served"]:
         return {"format request": checks}
-    checks["the page has the Format Disk button"] = b"Format Disk" in page and b"/api/format?confirm=yes" in page
+    checks["the page has the Format Disk button"] = b"Format Disk" in page and b"/api/format?confirm=" in page
     status, disk = request("GET", "/api/disk")
     disk = json.loads(disk) if status == 200 else {}
     checks[f"the junk disk is taken for FATX ({disk})"] = disk.get("fs") == "FATX"
     status, _ = request("PUT", "/api/file?path=%2FE%2Fbefore.bin", b"b" * 1000)
     checks[f"an upload to it fails ({status})"] = status != 201
+    size = disk.get("bytes", 0)
     status, _ = request("POST", "/api/format")
-    checks[f"no confirm=yes: refused (400: {status})"] = status == 400
-    status, _ = request("GET", "/api/format?confirm=yes")
+    checks[f"no confirm=: refused (400: {status})"] = status == 400
+    status, _ = request("POST", "/api/format?confirm=yes")
+    checks[f"confirm=yes: refused (400: {status})"] = status == 400
+    status, _ = request("POST", f"/api/format?confirm={size + 512}")
+    checks[f"another disk's size: refused (400: {status})"] = status == 400
+    status, _ = request("GET", f"/api/format?confirm={size}")
     checks[f"GET: refused (405: {status})"] = status == 405
-    status, text = request("POST", "/api/format?confirm=yes", timeout=120)
+    checks["the page has the REBOOT button"] = b"REBOOT" in page and b"/api/reboot" in page
+    status, _ = request("GET", "/api/reboot")
+    checks[f"a GET reboot: refused (405: {status})"] = status == 405
+    status, text = request("POST", "/api/reboot")
+    checks[f"REBOOT (200: {status} {text[:30]!r})"] = status == 200
+    time.sleep(5)  # the reboot: the old page stops answering before the new boot serves it again
+    page = wait_for_page(240)
+    checks["the page is served again after REBOOT, the disk still taken for FATX"] = bool(page) and request("GET", "/api/disk")[1].find(b'"FATX"') > 0
+    if not page:
+        return {"format request": checks}
+    status, text = request("POST", f"/api/format?confirm={size}", timeout=120)
     checks[f"the format request succeeds (200: {status} {text[:60]!r})"] = status == 200
     time.sleep(5)  # the reboot: the old page stops answering before the new boot serves it again
     page = wait_for_page(240)
