@@ -113,6 +113,11 @@ bool DecodeDisplay(const DISPLAY_REGISTERS &Registers, DISPLAY &Display) {
         uint32_t crtcWidth = ((uint32_t)Registers.Cr01 | (uint32_t)(Registers.Cr2D & 0x02) << 7) * 8 + 8;
         if (crtcWidth < Display.Width)
             Display.Width = crtcWidth;
+        // A scan up to an eighth wider than the frame's rows (a 640-pixel frame scanned 704 a line: its last pixels come from the next row) shows the
+        // frame: the rows' width.
+        uint32_t rowWidth = Display.Pitch / BytesPerPixel(Display.Format);
+        if (rowWidth < Display.Width && rowWidth * 8 >= Display.Width * 7)
+            Display.Width = rowWidth;
     }
     return Display.Physical && Display.Pitch >= Display.Width * BytesPerPixel(Display.Format);
 }

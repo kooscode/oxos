@@ -143,6 +143,14 @@ TEST(ScreenCapture, DecodesModes) {
     narrow.WidescreenGpio = 0x05;
     ASSERT_TRUE(DecodeDisplay(narrow, display));
     EXPECT_TRUE(display.Widescreen);
+    // A retail title's 640-pixel 32-bit frame buffer (pitch 2560) scanned 704 pixels a line (CR01 0x57) in a 720-pixel mode, its registers as read on the
+    // debug kit (2026-12-12): the frame is the pitch's 640 pixels; the scan's last 64 come from the next row.
+    DISPLAY_REGISTERS overscan = {0x1674000, 0x2CF, 0x1DF, 0x00100030, 0x40, 0x39, 0x10, 0x83, 0x57, 0x40, 0xDF, 0x3E, 0};
+    ASSERT_TRUE(DecodeDisplay(overscan, display));
+    EXPECT_EQ(display.Width, 640u);
+    EXPECT_EQ(display.Height, 480u);
+    EXPECT_EQ(display.Pitch, 2560u);
+    EXPECT_EQ(display.Format, PIXEL_FORMAT::X8R8G8B8);
     // A retail title in 1080i on the 1.6, its registers as read (2026-12-08): the output 1920 x 1080, the CRTC 540 lines (CR12 0x1B, CR07 0xF0) with 4096
     // in its offset; the frame is 1920 x 540 at 8192 bytes a line.
     DISPLAY_REGISTERS fields = {0x1FE0000, 0x77F, 0x437, 0x00100030, 0x00, 0x5F, 0x00, 0x83, 0xEF, 0x00, 0x1B, 0xF0, 0x05};
