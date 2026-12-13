@@ -177,6 +177,12 @@ DVD equivalent (not SRST): **ATAPI DEVICE RESET** (0x80025230): pending → abor
 clear; sets 0x8003BCC8), Timeout 250; same success/retry/timeout handling. Used on STATUS_IO_TIMEOUT of a DVD command (0x800257AD) and by the DVD
 pass-through (0x80026895). After a reset, the first CHECK CONDITION with ASC 0x29 (power-on/reset occurred) while 0x8003BCC8 is set clears the flag and
 re-issues the command (0x80025609).
+**Ours** (2026-12-12, `hardware/ide/ide_channel.cpp` `StartIdeReset`): the same resets for the same causes (a disk not ready within 100 ms, a chunk without
+its interrupt, a pass-through that stays busy; a DVD command or read chunk the drive does not answer), the same 100 ms poll from the channel timer, 250 polls,
+the request's StartIo again while retries are left, else STATUS_DISK_RESET_FAILED. Differences: without a DVD drive the slave is not polled (nothing answers
+for it); the ASC 0x29 re-issue is not taken (a UNIT ATTENTION is retried as any other, counted); the DVD's packet commands are polled with up to 2 s before
+and after PACKET (the reference: 100 ms each) before they count as timed out. Until 2026-12-12 the reset spun inline for up to 25 s (once at the IDE
+interrupt level), and a DVD drive that stopped answering was sent REQUEST SENSE and retried without a reset.
 Timer DPC detail (5838): when InterruptRoutine is the cold-boot init routine 0x800554F3 the countdown is skipped (those commands wait on an event for 1 s
 instead, 0x80055511); 4627's DPC (0x80024E36) has no such exception.
 

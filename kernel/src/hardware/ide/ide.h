@@ -77,7 +77,7 @@ XK_SIZE(DISK_GEOMETRY, 0x18);
 constexpr ULONG IOCTL_DISK_GET_DRIVE_GEOMETRY = 0x70000, IOCTL_DISK_VERIFY = 0x70014, IOCTL_DISK_GET_PARTITION_INFO = 0x74004, IOCTL_IDE_PASS_THROUGH = 0x4D028,
                 IOCTL_CDROM_CHECK_VERIFY = 0x24800;
 constexpr NTSTATUS STATUS_IO_DEVICE_ERROR = (NTSTATUS)0xC0000185, STATUS_IO_TIMEOUT = (NTSTATUS)0xC00000B5, STATUS_DEVICE_NOT_READY = (NTSTATUS)0xC00000A3,
-                   STATUS_BUFFER_TOO_SMALL_IO = (NTSTATUS)0xC0000023;
+                   STATUS_BUFFER_TOO_SMALL_IO = (NTSTATUS)0xC0000023, STATUS_DISK_RESET_FAILED = (NTSTATUS)0xC000016B;
 
 // IOCTL_IDE_PASS_THROUGH buffer (input = output). On return the register bytes hold the drive's error (Features), count, LBA bytes and status (Command).
 typedef struct _IDEREGS {
@@ -109,7 +109,13 @@ namespace xk::hardware::ide {
 
 // The channel (ide_channel.cpp).
 void InitIdeChannel();
-void ResetIdeChannel(); // software reset of both devices
+// A reset for the current request (spec/stock/29 §4): SRST of both devices, or with Dvd the DVD drive's DEVICE RESET; polled from the channel timer, then the
+// request's StartIo again or STATUS_DISK_RESET_FAILED. At DISPATCH_LEVEL or below.
+void StartIdeReset(bool Dvd);
+#if XK_BOOT_SELFTEST
+extern volatile ULONG KiTestIdeResets;                                // resets after which the request ran again
+extern volatile ULONG KiTestForceDiskTimeouts, KiTestForceDvdTimeouts; // the next commands to take as timed out
+#endif
 void NTAPI StartIdePacket(PDEVICE_OBJECT DeviceObject, PIRP Irp);
 void NTAPI StartNextIdePacket();
 bool WaitForIdeStatus(UCHAR mask, UCHAR value, ULONG timeoutUs);

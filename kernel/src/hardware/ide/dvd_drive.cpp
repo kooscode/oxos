@@ -91,12 +91,23 @@ static void AtapiRequestSense() {
     }
 }
 
+#if XK_BOOT_SELFTEST
+volatile ULONG KiTestForceDvdTimeouts; // the next packet commands (not REQUEST SENSE) to take as timed out
+#endif
+
+// A drive that does not take the command within its waits, or stays busy in the data phase, has timed out (STATUS_IO_TIMEOUT: no REQUEST SENSE).
 static NTSTATUS AtapiPioOnce(const UCHAR *cdb, PUCHAR data, ULONG length, bool toDevice, ULONG *transferred) {
     *transferred = 0;
+#if XK_BOOT_SELFTEST
+    if (KiTestForceDvdTimeouts && cdb[0] != 0x03) {
+        KiTestForceDvdTimeouts = KiTestForceDvdTimeouts - 1;
+        return STATUS_IO_TIMEOUT;
+    }
+#endif
     KIRQL old = KfRaiseIrql(IdexChannelObject.InterruptIrql);
     NTSTATUS status = STATUS_SUCCESS;
     if (!AtapiIssue(cdb, false, length > 0xFFFE ? 0xFFFE : (length ? length : 2))) {
-        status = STATUS_IO_DEVICE_ERROR;
+        status = STATUS_IO_TIMEOUT;
     } else {
         // Bounded: a drive that keeps DRQ up (or reports a byte count of 0) must not hold the CPU here forever.
         for (ULONG phase = 0;; phase++) {
@@ -234,7 +245,11 @@ static NTSTATUS NTAPI DvdDeviceControl(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
     }
 }
 
+// A request the drive stopped answering (STATUS_IO_TIMEOUT) is not ended: the drive gets a DEVICE RESET and the request runs again once it is back
+// (spec/stock/29 §4).
 static void DvdFinish(PIRP Irp, NTSTATUS Status, ULONG_PTR Information) {
+    if (Status == STATUS_IO_TIMEOUT && Irp == IdexChannelObject.CurrentIrp)
+        return StartIdeReset(true);
     Irp->IoStatus.Status = Status;
     Irp->IoStatus.Information = NT_SUCCESS(Status) ? Information : 0;
     IofCompleteRequest(Irp, 1);
@@ -626,7 +641,7 @@ static void DvdStartTransfer(PIRP Irp) {
         return;
     }
     ch->ExpectingBusMasterInterrupt = TRUE;
-    ch->Timeout = 10;
+    ch->Timeout = 12; // seconds, as the reference's for ATAPI commands (spec/stock/29 §3.1)
     outb(IDE_BM_COMMAND, 0x09);
     KfLowerIrql(old);
 }
@@ -693,6 +708,11 @@ static void NTAPI DvdFinishIo() {
     DvdFinish(irp, STATUS_SUCCESS, irp->IoStatus.Information);
 }
 
+// A read chunk that did not interrupt within its time (spec/stock/29 §4): the drive is reset, and the chunk read again once it is back.
+static void NTAPI DvdTimeout() {
+    StartIdeReset(true);
+}
+
 static void NTAPI DvdStartIo(PDEVICE_OBJECT, PIRP Irp) {
     PIO_STACK_LOCATION s = IoGetCurrentIrpStackLocation(Irp);
     if (s->MajorFunction != IRP_MJ_READ) {
@@ -712,7 +732,7 @@ static void NTAPI DvdStartIo(PDEVICE_OBJECT, PIRP Irp) {
         return;
     }
     IdexChannelObject.FinishIoRoutine = DvdFinishIo;
-    IdexChannelObject.TimeoutExpiredRoutine = DvdFinishIo;
+    IdexChannelObject.TimeoutExpiredRoutine = DvdTimeout;
     DvdStartTransfer(Irp);
 }
 

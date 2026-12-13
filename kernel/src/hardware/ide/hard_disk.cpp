@@ -118,6 +118,10 @@ static void DiskCompleteIrp(PIRP Irp, NTSTATUS Status) {
     StartNextIdePacket();
 }
 
+#if XK_BOOT_SELFTEST
+volatile ULONG KiTestForceDiskTimeouts; // the next chunks to take as not ready
+#endif
+
 // Program the next chunk of the current IRP (DISPATCH_LEVEL).
 static void DiskStartTransfer(PIRP Irp) {
     PIO_STACK_LOCATION s = IoGetCurrentIrpStackLocation(Irp);
@@ -129,16 +133,18 @@ static void DiskStartTransfer(PIRP Irp) {
     bool ext = DiskSupportsLba48 && lba + count > 0x0FFFFFFF;
     PIDE_CHANNEL_OBJECT ch = &IdexChannelObject;
     KIRQL old = KfRaiseIrql(ch->InterruptIrql);
-    // A disk not ready within 100 ms has timed out, as in the reference (spec/stock/29 §2, §4): the channel is reset and the chunk tried again, up to the
-    // retry limit.
-    if (!WaitForIdeStatus(IDE_STATUS_BSY | IDE_STATUS_DRDY, IDE_STATUS_DRDY, 100000)) {
+    // A disk not ready within 100 ms has timed out, as in the reference (spec/stock/29 §2, §4): the channel is reset, and the chunk tried again once the
+    // devices are back, up to the retry limit.
+    bool ready = WaitForIdeStatus(IDE_STATUS_BSY | IDE_STATUS_DRDY, IDE_STATUS_DRDY, 100000);
+#if XK_BOOT_SELFTEST
+    if (KiTestForceDiskTimeouts) {
+        KiTestForceDiskTimeouts = KiTestForceDiskTimeouts - 1;
+        ready = false;
+    }
+#endif
+    if (!ready) {
         KfLowerIrql(old);
-        if (ch->IoRetries++ < ch->MaximumIoRetries) {
-            ResetIdeChannel();
-            DiskStartTransfer(Irp);
-        } else {
-            DiskCompleteIrp(Irp, STATUS_IO_DEVICE_ERROR);
-        }
+        StartIdeReset(false);
         return;
     }
     if (!ProgramIdeDma(s->Parameters.Read.CacheBuffer, chunk)) {
@@ -199,11 +205,9 @@ static void NTAPI DiskFinishIo() {
     DiskCompleteIrp(irp, STATUS_SUCCESS);
 }
 
-// A chunk that did not interrupt within its time (spec/stock/29 §4): the channel is reset, then the chunk is finished as failed, which tries it again up to
-// the retry limit.
+// A chunk that did not interrupt within its time (spec/stock/29 §4): the channel is reset, and the chunk tried again once the devices are back.
 static void NTAPI DiskTimeout() {
-    ResetIdeChannel();
-    DiskFinishIo();
+    StartIdeReset(false);
 }
 
 static void DiskPassThrough(PIRP Irp);
@@ -294,8 +298,7 @@ static NTSTATUS DiskExecutePassThrough(ATA_PASS_THROUGH *p) {
     NTSTATUS status = STATUS_SUCCESS;
     outb(IDE_DRIVE, 0xA0);
     if (!WaitForIdeStatus(IDE_STATUS_BSY, 0, 1000000)) {
-        ResetIdeChannel();
-        status = STATUS_REQUEST_ABORTED;
+        status = STATUS_IO_TIMEOUT; // the request's caller resets the channel (DiskPassThrough)
     } else {
         outb(IDE_FEATURES, p->IdeReg.bFeaturesReg);
         outb(IDE_COUNT, p->IdeReg.bSectorCountReg);
@@ -333,9 +336,13 @@ static NTSTATUS DiskExecutePassThrough(ATA_PASS_THROUGH *p) {
     return status;
 }
 
+// A disk that stays busy before the command is reset, and the command sent again once it is back (spec/stock/29 §4).
 static void DiskPassThrough(PIRP Irp) {
+    NTSTATUS status = DiskExecutePassThrough((ATA_PASS_THROUGH *)Irp->UserBuffer);
+    if (status == STATUS_IO_TIMEOUT)
+        return StartIdeReset(false);
     Irp->IoStatus.Information = IoGetCurrentIrpStackLocation(Irp)->Parameters.DeviceIoControl.OutputBufferLength;
-    Irp->IoStatus.Status = DiskExecutePassThrough((ATA_PASS_THROUGH *)Irp->UserBuffer);
+    Irp->IoStatus.Status = status;
     IofCompleteRequest(Irp, 1);
     StartNextIdePacket();
 }

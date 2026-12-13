@@ -132,10 +132,94 @@ static void NTAPI IdeFinishDpc(PKDPC, PVOID, PVOID, PVOID) {
         IdexChannelObject.FinishIoRoutine();
 }
 
-// Once a second: a command that has not interrupted within Timeout seconds is abandoned.
+// --- Resets (spec/stock/29 §4). The request stays current while the channel timer polls the devices every 100 ms, 250 polls at most; once they are back,
+// the request's StartIo runs again while retries are left; otherwise, or when the polls run out, the request ends with STATUS_DISK_RESET_FAILED. Nothing
+// waits inline: a failing drive takes up to 25 s with the console's picture and sound going on, where the reset used to spin for that long.
+
+#if XK_BOOT_SELFTEST
+volatile ULONG KiTestIdeResets; // resets after which the request ran again, for the self-tests
+#endif
+
+// After SRST: the slave not busy (when there is a DVD drive: without one nothing answers for it) and the master not busy and ready.
+static BOOLEAN NTAPI PollChannelReset() {
+    outb(IDE_DRIVE, 0xB0);
+    UCHAR slave = inb(IDE_STATUS);
+    outb(IDE_DRIVE, 0xA0);
+    UCHAR master = inb(IDE_STATUS);
+    return (DvdAbsentReason || !(slave & IDE_STATUS_BSY)) && (master & (IDE_STATUS_BSY | IDE_STATUS_DRDY)) == IDE_STATUS_DRDY;
+}
+
+// After ATAPI DEVICE RESET: the DVD drive not busy.
+static BOOLEAN NTAPI PollDvdReset() {
+    outb(IDE_DRIVE, 0xB0);
+    return !(inb(IDE_STATUS) & IDE_STATUS_BSY);
+}
+
+static void SetChannelTimer(LONG Milliseconds) {
+    LARGE_INTEGER due;
+    due.QuadPart = -10000LL * Milliseconds;
+    KeSetTimerEx(&IdexChannelObject.Timer, due, Milliseconds, &IdexChannelObject.TimerDpc);
+}
+
+void StartIdeReset(bool Dvd) {
+    PIDE_CHANNEL_OBJECT ch = &IdexChannelObject;
+    KIRQL old = KfRaiseIrql(ch->InterruptIrql);
+    ch->ExpectingBusMasterInterrupt = FALSE;
+    outb(IDE_BM_COMMAND, 0);
+    if (Dvd) {
+        outb(IDE_DRIVE, 0xB0);
+        outb(IDE_COMMAND, 0x08); // DEVICE RESET
+    } else { // SRST through the device control register
+        outb(IDE_CONTROL, 0);
+        KeStallExecutionProcessor(50);
+        outb(IDE_CONTROL, 4);
+        KeStallExecutionProcessor(100);
+        outb(IDE_CONTROL, 0);
+        KeStallExecutionProcessor(50);
+    }
+    ch->PollResetCompleteRoutine = Dvd ? PollDvdReset : PollChannelReset;
+    ch->Timeout = 250;
+    KfLowerIrql(old);
+    UnlockDmaBuffer(); // a transfer the reset abandoned
+    SetChannelTimer(100);
+}
+
+static void EndIdeReset(bool Back) {
+    PIDE_CHANNEL_OBJECT ch = &IdexChannelObject;
+    ch->PollResetCompleteRoutine = nullptr;
+    SetChannelTimer(1000);
+    PIRP irp = ch->CurrentIrp;
+    if (!irp)
+        return;
+    if (Back && ch->IoRetries++ < ch->MaximumIoRetries) {
+#if XK_BOOT_SELFTEST
+        KiTestIdeResets = KiTestIdeResets + 1;
+#endif
+        PDEVICE_OBJECT dev = IoGetCurrentIrpStackLocation(irp)->DeviceObject;
+        ch->StartPacketBusy = TRUE;
+        dev->DriverObject->DriverStartIo(dev, irp);
+        ch->StartPacketBusy = FALSE;
+        if (ch->StartPacketRequested)
+            StartNextIdePacket();
+        return;
+    }
+    irp->IoStatus.Status = STATUS_DISK_RESET_FAILED;
+    irp->IoStatus.Information = 0;
+    IofCompleteRequest(irp, 1);
+    StartNextIdePacket();
+}
+
+// Once a second: a command that has not interrupted within Timeout seconds is abandoned. Every 100 ms while a reset is polled.
 static void NTAPI IdeTimerDpc(PKDPC, PVOID, PVOID, PVOID) {
     PIDE_CHANNEL_OBJECT ch = &IdexChannelObject;
     KIRQL old = KfRaiseIrql(ch->InterruptIrql);
+    if (ch->PollResetCompleteRoutine) {
+        bool back = ch->PollResetCompleteRoutine();
+        KfLowerIrql(old);
+        if (back || --ch->Timeout == 0)
+            EndIdeReset(back);
+        return;
+    }
     bool expired = ch->ExpectingBusMasterInterrupt && --ch->Timeout == 0;
     if (expired) {
         ch->ExpectingBusMasterInterrupt = FALSE;
@@ -215,17 +299,6 @@ void InitIdeChannel() {
     InitDisk();
     InitDvdDrive();
     storage::InitVirtualDiscs();
-}
-
-// Software reset of both devices (SRST through the device control register), then wait for the master.
-void ResetIdeChannel() {
-    outb(IDE_CONTROL, 0);
-    KeStallExecutionProcessor(50);
-    outb(IDE_CONTROL, 4);
-    KeStallExecutionProcessor(100);
-    outb(IDE_CONTROL, 0);
-    KeStallExecutionProcessor(50);
-    WaitForIdeStatus(IDE_STATUS_BSY, 0, 25000000);
 }
 
 } // namespace xk::hardware::ide

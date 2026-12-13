@@ -1,5 +1,6 @@
 // Boot self-tests for the DVD drive, XDVDFS and the RAW file system (milestone 3c-3). boot_test.py attaches an XISO built by tests/mkxiso.py and compares.
 #include <kernel_self_tests.h>
+#include <hardware/ide/ide.h>
 #include <storage/storage.h>
 #include <runtime/runtime.h>
 #include <core/core.h>
@@ -7,7 +8,7 @@
 using namespace xk; // the kernel's subsystems as storage::, core::, ...
 
 volatile ULONG KiTestDvdDeviceOk, KiTestDvdBigSum, KiTestDvdBigLength, KiTestDvdReadOk, KiTestDvdDirOk, KiTestDvdErrorsOk, KiTestDvdRawOk, KiTestDvdSortKeyOk,
-    KiTestDvdScatterOk, KiTestDvdAttributesOk, KiTestDvdPassThroughOk, KiTestDvdDone;
+    KiTestDvdScatterOk, KiTestDvdAttributesOk, KiTestDvdPassThroughOk, KiTestDvdResetOk, KiTestDiskResetOk, KiTestDvdDone;
 volatile char KiTestDvdDirNames[64];
 volatile NTSTATUS KiTestDvdStatus[8];
 
@@ -147,6 +148,34 @@ static void NTAPI DvdControllerThread(PVOID) {
                 returned == 0 && p.ScsiStatus == 0x77 && p.DataTransferLength == 36;
         pass &= IoSynchronousDeviceIoControlRequest(0x4D014, (PDEVICE_OBJECT)dev, &p, sizeof(p), sense, 10, &returned, FALSE) == STATUS_INVALID_PARAMETER;
         KiTestDvdPassThroughOk = pass;
+        // Resets (spec/stock/29 §4): a command the drive does not answer gets a DEVICE RESET and runs again once the drive is back; when that happens five
+        // times in a row the request ends with STATUS_DISK_RESET_FAILED, and the drive answers the next one.
+        auto checkVerify = [&] {
+            return IoSynchronousDeviceIoControlRequest(IOCTL_CDROM_CHECK_VERIFY, (PDEVICE_OBJECT)dev, nullptr, 0, nullptr, 0, nullptr, FALSE);
+        };
+        ULONG before = hardware::ide::KiTestIdeResets;
+        hardware::ide::KiTestForceDvdTimeouts = 1;
+        bool reset = checkVerify() == 0 && hardware::ide::KiTestIdeResets == before + 1;
+        hardware::ide::KiTestForceDvdTimeouts = 5;
+        reset &= checkVerify() == (NTSTATUS)0xC000016B;
+        hardware::ide::KiTestForceDvdTimeouts = 0;
+        reset &= checkVerify() == 0;
+        KiTestDvdResetOk = reset;
+        // The disk: a chunk it is not ready for gets SRST and is read again once the disk is back.
+        OBJECT_STRING diskName;
+        RtlInitAnsiString(&diskName, "\\Device\\Harddisk0\\Partition0");
+        PVOID disk = nullptr;
+        auto sector = (PUCHAR)ExAllocatePoolWithTag(512, 'tsvD');
+        if (sector && ObReferenceObjectByName(&diskName, 0, nullptr, nullptr, &disk) == 0) {
+            LARGE_INTEGER at = {};
+            before = hardware::ide::KiTestIdeResets;
+            hardware::ide::KiTestForceDiskTimeouts = 1;
+            KiTestDiskResetOk = IoSynchronousFsdRequest(IRP_MJ_READ, (PDEVICE_OBJECT)disk, sector, 512, &at) == 0 &&
+                                hardware::ide::KiTestIdeResets > before;
+            ObfDereferenceObject(disk);
+        }
+        if (sector)
+            ExFreePool(sector);
     }
     if (dev)
         ObfDereferenceObject(dev);

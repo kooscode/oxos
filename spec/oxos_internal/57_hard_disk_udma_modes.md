@@ -96,7 +96,7 @@ after which a retry went through and the mode was kept (2026-12-10). The check r
 |---|---|
 | Memory | 64 KB of contiguous memory on a 64 KB boundary, so one bus master entry (its PRD, in the page after it) covers it; freed after step 8 |
 | Per chunk | the channel held (step 3), READ DMA of 128 sectors, the bus master started, its status polled for the interrupt bit |
-| Time limit | **200 ms** per chunk; no retry. A chunk past it: bus master stopped, channel reset (`hardware::ide::ResetIdeChannel`), the check failed |
+| Time limit | **200 ms** per chunk; no retry. A chunk past it: bus master stopped, channel reset (SRST and a wait for the disk, `shared/disk_udma`), the check failed |
 | Errors | the bus master's error bit, or the disk's ERR or DF after the transfer: the check failed |
 | Afterwards | the bus master's table pointer back to the driver's (`IdexChannelObject.PhysicalRegionDescriptorTablePhysical`) |
 | Time measured | the transfers only, not the SHA-1, so the rate is the bus and the disk |
