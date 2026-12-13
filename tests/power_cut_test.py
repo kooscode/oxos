@@ -35,6 +35,7 @@ from qcow2 import Qcow2, RawImage  # noqa: E402
 from fatx import FATX, FATXWriter  # noqa: E402
 import exfat  # noqa: E402
 from controller_test import XEMU_UNATTENDED_DISPLAY, xemu_env  # noqa: E402
+from virtual_gamepad import XEMU_NO_PAD_BINDING  # noqa: E402
 
 BOOT_LIMIT = 120  # seconds a boot may take to reach the extension's first step (it takes about 5)
 END_LIMIT = 60  # seconds an orderly round may take from the extension's first step to xemu ending by itself (the steps asked for take a few)
@@ -291,7 +292,7 @@ def run_xemu(args, work, disk, serial, delay, orderly=False):
     with open(config, "w") as f:
         f.write(f"[general]\nshow_welcome = false\nskip_boot_anim = false\n\n{XEMU_UNATTENDED_DISPLAY}[sys]\nmem_limit = '64'\n\n[sys.files]\n"
                 f"bootrom_path = ''\nflashrom_path = '{os.path.abspath(args.bios)}'\neeprom_path = '{os.path.join(work, 'eeprom.bin')}'\n"
-                f"hdd_path = '{disk}'\n")
+                f"hdd_path = '{disk}'\n" + XEMU_NO_PAD_BINDING)
     if os.path.exists(serial):
         os.remove(serial)
     with open(os.path.join(work, "xemu.log"), "w") as log:

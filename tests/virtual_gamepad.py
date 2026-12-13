@@ -38,6 +38,12 @@ def sdl_guid(bus, vendor, product, version, name):
 XEMU_PORT1_BINDING = ("\n[input]\nauto_bind = false\n\n[input.bindings]\nport1_driver = 'usb-xbox-gamepad'\n"
                       f"port1 = '{sdl_guid(BUS_USB, VPAD_VENDOR, VPAD_PRODUCT, VPAD_VERSION, VPAD_NAME)}'\nport2 = ''\nport3 = ''\nport4 = ''\n")
 
+# The same tables for an xemu that presses nothing: the PC's keyboard on port 1 (what xemu binds when the PC has no pad, so the console still has a
+# controller), nothing on ports 2-4, xemu's binding of newly found pads off. Another process's virtual pad (another test's, another session's) then never
+# reaches it: a B held on one put a relaunch test into safe mode (2026-12-12).
+XEMU_NO_PAD_BINDING = ("\n[input]\nauto_bind = false\n\n[input.bindings]\nport1_driver = 'usb-xbox-gamepad'\nport1 = 'keyboard'\nport2 = ''\n"
+                       "port3 = ''\nport4 = ''\n")
+
 
 class VirtualPad:
     def __init__(self, name=VPAD_NAME):

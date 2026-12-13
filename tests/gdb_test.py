@@ -47,6 +47,7 @@ from qcow2 import Qcow2  # noqa: E402
 from fatx import FATXWriter  # noqa: E402
 import gdb_bridge  # noqa: E402  (RspSplitter: the serial stream's log text and packets)
 from controller_test import xemu_env  # noqa: E402  (no window: SDL's offscreen driver)
+from virtual_gamepad import XEMU_NO_PAD_BINDING  # noqa: E402
 
 KERNEL_BASE = 0x80000000  # the kernel's image is at 0x80010000 and up; at boot the low addresses map the same pages
 
@@ -518,7 +519,7 @@ def run(a, work, report):
         "[general]\nshow_welcome = false\nskip_boot_anim = true\n\n"
         "[sys]\nmem_limit = '64'\n\n[sys.files]\n"
         f"bootrom_path = '{os.path.abspath(a.mcpx_rom) if a.mcpx_rom else ''}'\nflashrom_path = '{os.path.abspath(a.bios)}'\n"
-        f"eeprom_path = '{os.path.join(work, 'eeprom.bin')}'\ndvd_path = '{iso}'\nhdd_path = '{hdd}'\n"
+        f"eeprom_path = '{os.path.join(work, 'eeprom.bin')}'\ndvd_path = '{iso}'\nhdd_path = '{hdd}'\n" + XEMU_NO_PAD_BINDING
         + (f"\n[net]\nenable = true\nbackend = 'nat'\n[net.nat]\nforward_ports = [{{host = {net_port}, guest = 2159, protocol = 'tcp'}}, "
            f"{{host = {discovery_port}, guest = 2161, protocol = 'udp'}}]\n"
            if a.network else ""))

@@ -18,7 +18,7 @@ import mkxiso  # noqa: E402
 import mkudf  # noqa: E402
 import mkcci  # noqa: E402
 from controller_test import XEMU_UNATTENDED_DISPLAY, qmp, xemu_env  # noqa: E402
-from virtual_gamepad import XEMU_PORT1_BINDING, VirtualPad  # noqa: E402
+from virtual_gamepad import XEMU_NO_PAD_BINDING, XEMU_PORT1_BINDING, VirtualPad  # noqa: E402
 
 
 def map_symbols(path):
@@ -1800,7 +1800,7 @@ def main():
         + ("" if a.no_disc else f"dvd_path = '{dvd}'\n")
         + (f"\n[net]\nenable = true\nbackend = 'nat'\n[net.nat]\n"
            f"forward_ports = [{{host = {a.upload}, guest = 80, protocol = 'tcp'}}]\n" if a.upload else "")
-        + (XEMU_PORT1_BINDING if a.upload or a.x_at_error or a.extensions else ""))
+        + (XEMU_PORT1_BINDING if a.upload or a.x_at_error or a.extensions else XEMU_NO_PAD_BINDING))
     log = open(os.path.join(work, "xemu.log"), "w")
     serial_log = os.path.join(work, "serial.log")
     serial_args = ["-device", "lpc47m157", "-serial", f"file:{serial_log}"] if a.serial else []
