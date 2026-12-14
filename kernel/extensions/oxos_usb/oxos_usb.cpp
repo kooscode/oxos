@@ -7,7 +7,7 @@
 static BOOLEAN ExtensionStart(void);
 static void ExtensionTerminate(void);
 
-OXOS_DEFINE_EXTENSION(.Name = "oxos_usb", .Version = "1.0.1", .Start = ExtensionStart, .Terminate = ExtensionTerminate);
+OXOS_DEFINE_EXTENSION(.Name = "oxos_usb", .Version = "1.1.0", .Start = ExtensionStart, .Terminate = ExtensionTerminate);
 
 static bool Running; // USB0 is taken over
 
