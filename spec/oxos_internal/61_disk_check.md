@@ -130,7 +130,7 @@ set, and the next power-on shows the notice again.
 
 ## 4c. At a cold boot
 `LaunchAtColdBoot` (`kernel/src/titles/title_loader.cpp`, boot-only code: no cost to titles), before anything the power-on would start (user,
-2026-12-12: the check comes first, whatever the clock, the region or the settings say): when the exFAT disk's boot sector as the kernel read it has the
+2026-12-12: the check comes first, whatever the clock, the region or the settings say, save `skip_disk_check` below): when the exFAT disk's boot sector as the kernel read it has the
 dirty flag and the flag is not this console's own (`EXFATDirtyIsOurs` is false: it was found set, not set by this power-on's first write), the app is
 loaded in place of the title, as the boot video's player is (spec 38 §2), with the place of what the power-on chose. Its quick reboot then starts that:
 
@@ -145,6 +145,10 @@ Until 2026-12-12 the app was loaded only in the last case, so a console whose cl
 straight to the dashboard (found on a debug kit).
 - Not in safe mode (B at power-on), not on the File Manager's or a netboot title's power-on, and not when the app is not on the disk: the boot goes on
   as before, and the flag stays. These are the ways past a required check: for a console whose app or disk is in a state the check cannot run on.
+- Not with `[compatibility]` `skip_disk_check = yes` in `oxos_settings.ini` (read at a cold boot by the kernel settings module, `XK_SKIP_DISK_CHECK`;
+  user, 2026-12-14). Shipped `no`. The release's xemu disk has `yes`: a reset of xemu is a power cut, and since every cold boot writes to the disk
+  (the kernel modules' cache), almost every start of xemu after a reset would begin with the check. The boot goes on as before, and the flag
+  stays: the app started by hand still finds it.
 - Such a power-on plays no boot video.
 - A FATX disk has no flag, so nothing starts the app there: it is started by hand.
 - The log line: `disk check: the exFAT disk was in use when the power went; app STATUS`.
@@ -176,7 +180,8 @@ result.
   it: the app does not take it as a refusal, starts the check by itself, reports the disk repaired and ends by itself; the disk is mended and its
   flag clear. Third and fourth round, on a disk that also holds a file of three clusters whose chain ends after one: the app names it and asks; A
   has it cut (the file one cluster long afterwards, nothing lost, the flag clear), B leaves it (the file and the lost cluster as they were, the notice
-  that the disk is not repaired, and the flag clear all the same).
+  that the disk is not repaired, and the flag clear all the same). A last round, the first disk with `skip_disk_check = yes`: the kernel's settings
+  line says the check is skipped, the app does not start, the dashboard does, and the disk keeps its lost cluster and its flag.
 
 ## 6. Status (2026-12-11)
 All of it is in: the module, the export, the app and its start at a cold boot, with their tests. Not built: a marker of OXOS's own for FATX disks

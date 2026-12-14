@@ -34,7 +34,7 @@ ULONG ReadColdBootSwitches() {
     oxos::ini_file::ReadBootVideoSettings(text, got, &settings, &errors);
     bool toasts = oxos::ini_file::ReadToastsEnabled(text, got), videoMode = oxos::ini_file::ReadShowVideoMode(text, got);
     bool exfatAsFatx = oxos::ini_file::ReadShowExfatAsFatx(text, got), launchDvd = oxos::ini_file::ReadLaunchDvdAtBoot(text, got);
-    bool allowBroken = oxos::ini_file::ReadAllowBrokenXbe(text, got);
+    bool allowBroken = oxos::ini_file::ReadAllowBrokenXbe(text, got), skipDiskCheck = oxos::ini_file::ReadSkipDiskCheck(text, got);
     // Where toasts show and their colours (spec/oxos_internal/36 §2.2): over what the kernel starts a cold boot with, straight into its variable.
     oxos::ini_file::TOAST_LOOK_SETTINGS look = {(uint32_t)toasts::ToastLook.Place, toasts::ToastLook.TextColor, toasts::ToastLook.BackgroundColor,
                                                 toasts::ToastLook.FrameColor};
@@ -44,13 +44,13 @@ ULONG ReadColdBootSwitches() {
     if (errors)
         XK_SERIAL("settings: oxos_settings.ini: %u lines not understood\n", errors);
     XK_SERIAL("settings: oxos_settings.ini (%lu bytes): boot video %s, always %s; toasts %s, video mode %s; exFAT shown as %s; disc at boot %s; "
-              "broken XBE %s\n",
+              "broken XBE %s; disk check %s\n",
               got, settings.Enabled ? "on" : "off", settings.Always ? "yes" : "no", toasts ? "on" : "off", videoMode ? "on" : "off",
-              exfatAsFatx ? "FATX" : "exFAT", launchDvd ? "yes" : "no", allowBroken ? "allowed" : "refused");
+              exfatAsFatx ? "FATX" : "exFAT", launchDvd ? "yes" : "no", allowBroken ? "allowed" : "refused", skipDiskCheck ? "skipped" : "on");
     XK_SERIAL("settings: toasts at place %u, text %06x, background %06x, frame %06x\n", look.Place, look.TextColor, look.BackgroundColor,
               look.BorderColor);
     ULONG switches = (toasts ? 0 : XK_TOASTS_OFF) | (videoMode ? 0 : XK_VIDEO_MODE_TOAST_OFF) | (exfatAsFatx ? XK_EXFAT_AS_FATX : 0) |
-                     (launchDvd ? XK_LAUNCH_DVD_AT_BOOT : 0) | (allowBroken ? XK_ALLOW_BROKEN_XBE : 0);
+                     (launchDvd ? XK_LAUNCH_DVD_AT_BOOT : 0) | (allowBroken ? XK_ALLOW_BROKEN_XBE : 0) | (skipDiskCheck ? XK_SKIP_DISK_CHECK : 0);
     if (settings.Enabled)
         switches |= XK_BOOT_VIDEO_ENABLED | (settings.Always ? XK_BOOT_VIDEO_ALWAYS : 0);
     return switches;

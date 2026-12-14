@@ -214,6 +214,19 @@ TEST(SettingsIni, AllowBrokenXBE) {
     EXPECT_FALSE(oxos::ini_file::ReadAllowBrokenXbe(other.data(), (uint32_t)other.size()));
 }
 
+// The disk check is skipped only when turned on.
+TEST(SettingsIni, SkipDiskCheck) {
+    EXPECT_FALSE(oxos::ini_file::ReadSkipDiskCheck("", 0));
+    const std::string on = "[compatibility]\nallow_broken_xbe = no\nskip_disk_check = YES\n";
+    EXPECT_TRUE(oxos::ini_file::ReadSkipDiskCheck(on.data(), (uint32_t)on.size()));
+    const std::string off = "[compatibility]\nskip_disk_check = no\n";
+    EXPECT_FALSE(oxos::ini_file::ReadSkipDiskCheck(off.data(), (uint32_t)off.size()));
+    const std::string other = "[toasts]\nskip_disk_check = yes\n";
+    EXPECT_FALSE(oxos::ini_file::ReadSkipDiskCheck(other.data(), (uint32_t)other.size()));
+    const std::string last = "[compatibility]\nskip_disk_check = yes\nskip_disk_check = no\n";
+    EXPECT_FALSE(oxos::ini_file::ReadSkipDiskCheck(last.data(), (uint32_t)last.size())) << "the last one counts";
+}
+
 // The disc starts at power-on only when turned on.
 TEST(SettingsIni, LaunchDvdAtBoot) {
     EXPECT_FALSE(oxos::ini_file::ReadLaunchDvdAtBoot("", 0));

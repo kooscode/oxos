@@ -112,6 +112,10 @@ bool ReadLaunchDvdAtBoot(const char *Text, uint32_t Length);
 // headers name (an upload that was interrupted) is started only then, with zeros where its data is missing (user, 2026-12-11).
 bool ReadAllowBrokenXbe(const char *Text, uint32_t Length);
 
+// [compatibility]'s skip_disk_check (spec/oxos_internal/61 §4c): false unless the file says "skip_disk_check = yes": the disk check's app is then not
+// started at a power-on that finds the exFAT disk was in use as the power went (user, 2026-12-14: a reset xemu leaves its disk so almost every time).
+bool ReadSkipDiskCheck(const char *Text, uint32_t Length);
+
 // [compatibility]'s reported_kernel_version (spec/oxos_internal/56): four numbers from 0 to 65535 separated by dots ("1.0.9000.0", quotes allowed) in
 // *Version (written only with READ). A key given twice, the last one counts.
 KERNEL_VERSION_SETTING ReadReportedKernelVersion(const char *Text, uint32_t Length, KERNEL_VERSION_NUMBERS *Version);

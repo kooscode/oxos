@@ -218,6 +218,7 @@ constexpr char KEY_SHOW_EXFAT_AS_FATX[] = "show_exfat_as_fatx";
 constexpr char KEY_REPORTED_KERNEL_VERSION[] = "reported_kernel_version";
 constexpr char KEY_LAUNCH_DVD_AT_BOOT[] = "launch_dvd_at_boot";
 constexpr char KEY_ALLOW_BROKEN_XBE[] = "allow_broken_xbe";
+constexpr char KEY_SKIP_DISK_CHECK[] = "skip_disk_check";
 
 bool ReadLaunchDvdAtBoot(const char *Text, uint32_t Length) {
     return ReadSwitch(Text, Length, COMPATIBILITY_SECTION, KEY_LAUNCH_DVD_AT_BOOT, false);
@@ -225,6 +226,10 @@ bool ReadLaunchDvdAtBoot(const char *Text, uint32_t Length) {
 
 bool ReadAllowBrokenXbe(const char *Text, uint32_t Length) {
     return ReadSwitch(Text, Length, COMPATIBILITY_SECTION, KEY_ALLOW_BROKEN_XBE, false);
+}
+
+bool ReadSkipDiskCheck(const char *Text, uint32_t Length) {
+    return ReadSwitch(Text, Length, COMPATIBILITY_SECTION, KEY_SKIP_DISK_CHECK, false);
 }
 
 bool ReadShowExfatAsFatx(const char *Text, uint32_t Length) {
