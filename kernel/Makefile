@@ -394,7 +394,7 @@ release:
 # texts). XODK itself (the SDK) is not in the zip.
 # The SDK is its own zip, and so are the debug symbols (oxos_vVERSION_debug_symbols.zip, tools/make_debug_symbols.py: every kernel's and shipped extension's
 # DWARF, for crash dumps; settings/debug_symbols_readme.md is its README), and so is a ready-to-boot xemu disk made from the release zip
-# (oxos_vVERSION_xemu_disk.zip, tools/make_xemu_disk.py: C:\OXOS as shipped, booting into XODK Dash, for XODK's `xodk xemu setup`). make release VERSION=X.Y.Z
+# (oxos_vVERSION_xemu_disk.zip, tools/make_xemu_disk.py: C:\OXOS as shipped, booting into XODK Dash or a loaded disc, for `xodk xemu setup`). make release VERSION=X.Y.Z
 # builds everything first; then the four zips and their SHA-256 sums are in build/kernel/release/dist.
 RELEASE_DIST := $(RELEASE_BUILD)/dist
 RELEASE_OXOS := $(RELEASE_DIST)/zip/OXOS

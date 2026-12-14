@@ -28,7 +28,7 @@ consoles, from a **fully open BIOS image**: no Microsoft code or boot-ROM dump i
    - *Flash (BIOS) File*: `OXOS/bios/bios_vX.Y.Z.bin`
    - *MCPX Boot ROM File*: empty
    - *Hard Disk*: `oxos_xemu_disk.qcow2`
-3. Start it: OXOS is already installed on that disk and boots into XODK Dash.
+3. Start it: OXOS is already installed on that disk and boots into XODK Dash, or into the disc image loaded in xemu.
 
 
 
