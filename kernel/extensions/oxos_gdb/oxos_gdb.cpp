@@ -538,7 +538,7 @@ static BOOLEAN ExtensionStart(void) {
     if (!debug_text::Start(state.DebugTextNext))
         oxos_log("No memory for the debug text ring: OXOS-LOG? gets no answer.");
     cpu_sampler::Start(state.Sampler, *Port);
-    gdb_stub::SetMonitorCommand("sample", "sample start HZ [WORDS] [title|all] [scan=N code=START-END] | stop | info", cpu_sampler::Command);
+    gdb_stub::SetMonitorCommand("sample", "sample start HZ [WORDS] [title|all] [scan=N code=START-END [depth=KB]] | stop | info", cpu_sampler::Command);
     if (!NT_SUCCESS(Port->AttachDebugger(&Hooks))) {
         cpu_sampler::Stop();
         debug_text::Stop();

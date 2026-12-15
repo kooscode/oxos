@@ -556,42 +556,56 @@ def sampler_checks(discovery_port, code, report):
     report("... 60-byte records, no idle-thread samples (counted in idle=)", all(" size=60" in h for h in headers) and
            all(f[6] != 2 for _, f, *_ in samples) and idle is not None and int(idle.group(1)) > 0,
            f"{len(samples)} samples, {headers[:1]}, {info}")
-    # Stack scan (`scan=N code=START-END`): code and stack addresses above the dense words. The title busy-loops 20 ms per round four calls deep
-    # (GdbTestBusy), so its return addresses lie beyond the 16 dense words.
-    answer = sampler_command(discovery_port, "start 1000 16 title scan=64 code=%x-%x" % code)
-    report("OXOS-SAMPLE start 1000 16 title scan=64 code=TEXT: enabled, 96-byte fixed record, ring capacity 546",
-           re.match(r"OXOS-SAMPLE on hz=1000 words=16 mode=title size=96 ring=0/546 .* scan=64 code=%08x-%08x$" % code, answer) is not None, answer)
+    # Stack scan (`scan=N code=START-END [depth=KB]`): code and stack addresses above the dense words, code addresses first. The title busy-loops
+    # 20 ms per round four calls deep (GdbTestBusy), so its return addresses lie beyond the 16 dense words.
+    answer = sampler_command(discovery_port, "start 1000 16 title scan=64 code=%x-%x depth=64" % code)
+    report("OXOS-SAMPLE start 1000 16 title scan=64 code=TEXT depth=64: enabled, 96-byte fixed record, ring capacity 546",
+           re.match(r"OXOS-SAMPLE on hz=1000 words=16 mode=title size=96 ring=0/546 .* scan=64 code=%08x-%08x depth=64$" % code, answer) is not None,
+           answer)
     time.sleep(0.3)
     samples, headers, position, consistent = read_samples(discovery_port, position, 1.5)
 
-    def allowed(value, esp):
-        return code[0] <= value < code[1] or 0x80010000 <= value < 0x80400000 or esp <= value < esp + 0x40000
+    def is_code(value):
+        return code[0] <= value < code[1] or 0x80010000 <= value < 0x80400000
 
-    def well_scanned(sample):
+    def well_scanned(sample, most):
+        """Code entries first, then stack entries pointing above their own slot; each run in ascending offset order, past the dense words."""
         _, f, _, entries, _ = sample
-        offsets = [offset for offset, _ in entries]
-        return offsets == sorted(set(offsets)) and all(o >= 16 for o in offsets) and len(entries) <= 64 and all(allowed(v, f[3]) for _, v in entries)
+        kinds = [is_code(v) for _, v in entries]
+        code_run, stack_run = entries[:kinds.count(True)], entries[kinds.count(True):]
+        ascending = all([o for o, _ in run] == sorted({o for o, _ in run}) for run in (code_run, stack_run))
+        upward = all(f[3] + 4 * o < v < f[3] + 0x40000 for o, v in stack_run)
+        upward = upward and all(o + 1 in {c for c, _ in code_run} for o, _ in stack_run)  # each saved EBP just below a return address
+        first_title = min((o for o, v in code_run if code[0] <= v < code[1]), default=None)  # kernel addresses only before it
+        live_kernel = first_title is None or all(o < first_title for o, v in code_run if not code[0] <= v < code[1])
+        return all(kinds[:len(code_run)]) and ascending and upward and live_kernel and all(o >= 16 for o, _ in entries) and len(entries) <= most
 
     title = [s for s in samples if s[1][6] == 0 and not s[1][9] & 2]
-    found = [s for s in title if any(code[0] <= v < code[1] for _, v in s[3]) and any(s[1][3] <= v < s[1][3] + 0x40000 for _, v in s[3])]
+    found = [s for s in title if any(is_code(v) for _, v in s[3]) and any(not is_code(v) for _, v in s[3])]
     info = sampler_command(discovery_port, "info")
-    report("... records carry only kept entries, ascending past the dense words, each a code or stack address; title samples hold both kinds",
-           len(title) >= 50 and all(" size=96 scan=64" in h for h in headers) and consistent and all(well_scanned(s) for s in samples)
+    report("... return addresses (kernel only before the first title one), then saved EBPs below them, each run ascending; title samples hold both",
+           len(title) >= 50 and all(" size=96 scan=64" in h for h in headers) and consistent and all(well_scanned(s, 64) for s in samples)
            and len(found) > len(title) * 3 // 4, f"{len(samples)} samples, {len(title)} of the title's, {len(found)} with a return and a stack address")
     cycles = re.search(r" cycles=(\d+)", info)
     print(f"    stack scan: {len(samples)} records, {len(title)} in title code, {sum(len(s[3]) for s in title) / max(len(title), 1):.1f} entries per title "
-          f"sample, {sum(1 for s in samples if s[1][9] & 1)} truncated, {sum(1 for s in samples if s[1][9] & 2)} not on a thread stack, "
+          f"sample ({sum(sum(is_code(v) for _, v in s[3]) for s in title) / max(len(title), 1):.1f} code), "
+          f"{sum(1 for s in samples if s[1][9] & 1)} truncated, {sum(1 for s in samples if s[1][9] & 2)} not on a thread stack, "
           f"{cycles.group(1) if cycles else '?'} cycles per sample (xemu)", flush=True)
     answer = sampler_command(discovery_port, "start 1000 16 title scan=2 code=%x-%x" % code)
     time.sleep(0.3)
     samples, headers, position, consistent = read_samples(discovery_port, position, 1.0)
-    report("... scan=2: at most 2 entries per record, further matches counted", consistent and len(samples) > 0 and
-           all(len(s[3]) <= 2 for s in samples) and any(s[4] > 0 for s in samples), f"{len(samples)} samples, left out {[s[4] for s in samples[:5]]}")
+    title = [s for s in samples if s[1][6] == 0 and not s[1][9] & 2]
+    code_only = [s for s in title if len(s[3]) == 2 and all(is_code(v) for _, v in s[3])]
+    report("... scan=2: at most 2 entries per record, further matches counted; title samples keep code addresses over stack addresses",
+           consistent and len(title) > 0 and all(len(s[3]) <= 2 and well_scanned(s, 2) for s in samples) and any(s[4] > 0 for s in samples)
+           and len(code_only) >= len(title) * 9 // 10, f"{len(samples)} samples, {len(code_only)}/{len(title)} title samples with 2 code entries")
     errors = [sampler_command(discovery_port, c) for c in ("start 1000 16 scan=64", "start 1000 16 scan=201 code=1000-2000",
-                                                           "start 1000 128 scan=200 code=1000-2000")]
-    report("OXOS-SAMPLE start rejects scan= without code=, N = 201, a record over 1360 bytes",
-           errors[0].startswith("OXOS-SAMPLE error usage: start HZ [WORDS] [title|all] [scan=N code=START-END]") and
-           errors[1] == "OXOS-SAMPLE error scan 1-200" and errors[2].startswith("OXOS-SAMPLE error record size over 1360 bytes"), repr(errors))
+                                                           "start 1000 128 scan=200 code=1000-2000", "start 1000 16 scan=8 code=1000-2000 depth=8",
+                                                           "start 1000 16 depth=32")]
+    report("OXOS-SAMPLE start rejects scan= without code=, N = 201, a record over 1360 bytes, depth=8, depth= without scan=",
+           errors[0].startswith("OXOS-SAMPLE error usage: start HZ [WORDS] [title|all] [scan=N code=START-END [depth=KB]]") and
+           errors[1] == "OXOS-SAMPLE error scan 1-200" and errors[2].startswith("OXOS-SAMPLE error record size over 1360 bytes") and
+           errors[3] == "OXOS-SAMPLE error depth 16-64" and errors[4].startswith("OXOS-SAMPLE error usage: "), repr(errors))
     answer = sampler_command(discovery_port, "stop")
     report("OXOS-SAMPLE stop: disabled", answer.startswith("OXOS-SAMPLE off hz=0 "), answer)
     samples, headers, position, _ = read_samples(discovery_port, position, 0.3)

@@ -21,7 +21,8 @@ constexpr ULONG KERNEL_BASE = 0x80010000;     // kernel image base (PE headers)
 constexpr ULONG SAVED_EBP = 7;                // the interrupted ebp: words below the interrupted eip in the IRQ frame (spec/oxos_internal/51 §2.2)
 constexpr ULONG PAGE = 4096;
 constexpr ULONG MAX_SCAN_ENTRIES = 200;       // maximum stack scan entries per sample (`scan=N`)
-constexpr ULONG SCAN_BYTES = 16 * 1024;       // stack scan limit from esp: bounds the time spent in the clock interrupt
+constexpr ULONG DEFAULT_SCAN_KB = 16;         // stack scan depth from esp without `depth=`: bounds the time spent in the clock interrupt
+constexpr ULONG MIN_SCAN_KB = 16, MAX_SCAN_KB = 64; // `depth=` range (user, 2026-12-15)
 constexpr ULONG MAX_RECORD = 1360;            // maximum record size: one record and the reply header fit one datagram
 constexpr char SAMPLES_QUERY[] = "OXOS-SAMPLES?"; // readout query, then a space and the first sequence number wanted
 constexpr char COMMAND_QUERY[] = "OXOS-SAMPLE";   // control query, then a space and the command (none: info)
@@ -48,7 +49,7 @@ struct SAMPLE {
 static_assert(sizeof(SAMPLE) == 28, "record header layout: spec/oxos_internal/52 §4.8");
 
 // SAMPLE::Flags.
-constexpr UCHAR SCAN_CUT = 0x01;       // scan truncated: SCAN_BYTES limit or a non-present page
+constexpr UCHAR SCAN_CUT = 0x01;       // scan truncated: depth limit or a non-present page
 constexpr UCHAR SCAN_OFF_STACK = 0x02; // esp not on the current thread's stack (a DPC stack): not scanned
 
 // Stack scan trailer after the dense words: the entry count, then the entries.
@@ -166,24 +167,37 @@ ULONG UsedLength(const UCHAR *Record) {
     return FixedSize + sizeof(SCAN_ENTRY) * reinterpret_cast<const SCAN_HEAD *>(Record + FixedSize - sizeof(SCAN_HEAD))->Kept;
 }
 
+// Fills a scan entry: the slot's offset from esp in words, and the value stored there.
+inline void SetEntry(SCAN_ENTRY &Entry, ULONG Slot, ULONG Esp, ULONG Value) {
+    Entry.Offset = (USHORT)((Slot - Esp) / 4);
+    Entry.Value = Value;
+}
+
 // Stack scan (`scan=N`): reads from the end of the dense words to the current thread's stack top (FS:4, as titles read it: below the FX save area),
-// capped at SCAN_BYTES from esp. Keeps each word whose value is in the title's .text (`code=`), the kernel image or [esp, stack top) (saved frame
-// pointers) as {offset from esp in words, value}, ascending, up to N; counts further matches. The host merges the entries with the dense words into one
-// sparse stack image.
+// capped at the scan depth from esp, and keeps {offset from esp in words, value} entries, at most N (user, 2026-12-15, from a 3D title's captures):
+// - return-address candidates: values in the title's .text (`code=`) or in the kernel image, the latter only before the first title-code match (live
+//   kernel frames lie between esp and the title's frames; kernel addresses deeper in a title stack are stale);
+// - saved-EBP candidates: an upward stack pointer (above its slot, below the stack top) in the word just below a return-address candidate, where a
+//   function that pushes ebp first saves it (CFA-8). Other stack pointers are pointers to locals and are not kept.
+// Return addresses take priority: they fill the slots from the front and saved EBPs from the back; with every slot taken, a return address evicts the
+// latest saved EBP. At the end the saved-EBP run is reversed and moved behind the return-address run, so both are in ascending offset order. Matches not
+// kept are counted.
 void ScanStack(SAMPLE *Sample) {
     auto head = reinterpret_cast<SCAN_HEAD *>(reinterpret_cast<PUCHAR>(Sample) + FixedSize - sizeof(SCAN_HEAD));
-    auto entry = reinterpret_cast<SCAN_ENTRY *>(head + 1);
-    ULONG esp = Sample->Esp, top, limit, kept = 0, leftOut = 0;
+    auto entries = reinterpret_cast<SCAN_ENTRY *>(head + 1);
+    ULONG esp = Sample->Esp, top, limit, code = 0, stack = 0, leftOut = 0;
+    bool titleSeen = false;            // a title-code match was found: kernel addresses from here on are stale
+    ULONG savedEbpAt = 0, savedEbp = 0; // the previous word, when it is an upward stack pointer (0: it is not)
     __asm__ volatile("movl %%fs:4, %0" : "=r"(top));
     __asm__ volatile("movl %%fs:8, %0" : "=r"(limit));
     if (esp < limit || esp >= top || (esp & 3)) {
         Sample->Flags |= SCAN_OFF_STACK;
     } else {
-        // Copied to locals: stores through `entry` may alias the settings and globals, which would force a reload per word.
+        // Copied to locals: stores through `entries` may alias the settings and globals, which would force a reload per word.
         ULONG end = top, codeStart = Settings->CodeStart, codeLength = Settings->CodeEnd - codeStart, kernelLength = KernelLength;
-        ULONG stackLength = top - esp, most = Settings->ScanEntries;
-        if (top - esp > SCAN_BYTES) {
-            end = esp + SCAN_BYTES;
+        ULONG most = Settings->ScanEntries, depth = Settings->ScanBytes ? Settings->ScanBytes : DEFAULT_SCAN_KB * 1024;
+        if (top - esp > depth) {
+            end = esp + depth;
             Sample->Flags |= SCAN_CUT;
         }
         // One page at a time: presence checked once per page.
@@ -195,21 +209,47 @@ void ScanStack(SAMPLE *Sample) {
             ULONG pageEnd = (at | (PAGE - 1)) + 1, stop = pageEnd < end ? pageEnd : end;
             for (; at < stop; at += 4) {
                 ULONG value = *(const ULONG *)at;
-                if (value - codeStart >= codeLength && value - KERNEL_BASE >= kernelLength && value - esp >= stackLength)
+                bool returnCandidate = value - codeStart < codeLength;
+                if (returnCandidate)
+                    titleSeen = true;
+                else
+                    returnCandidate = !titleSeen && value - KERNEL_BASE < kernelLength;
+                if (!returnCandidate) {
+                    savedEbpAt = value > at && value < top ? at : 0;
+                    savedEbp = value;
                     continue;
-                if (kept == most) {
+                }
+                ULONG pairedAt = savedEbpAt == at - 4 ? savedEbpAt : 0;
+                savedEbpAt = 0;
+                if (code + stack == most && stack) {
+                    stack--; // the latest saved EBP makes room for the return address
+                    leftOut++;
+                }
+                if (code + stack == most) {
+                    leftOut += pairedAt ? 2 : 1;
+                    continue;
+                }
+                SetEntry(entries[code++], at, esp, value);
+                if (!pairedAt)
+                    continue;
+                if (code + stack == most) {
                     leftOut++;
                     continue;
                 }
-                entry->Offset = (USHORT)((at - esp) / 4);
-                entry->Value = value;
-                entry++;
-                kept++;
+                SetEntry(entries[most - ++stack], pairedAt, esp, savedEbp);
             }
         }
+        // The stack run, entries[most - stack .. most - 1], is in descending offset order: reverse it, then close the gap behind the code run.
+        for (ULONG i = most - stack, j = most - 1; stack && i < j; i++, j--) {
+            SCAN_ENTRY swapped = entries[i];
+            entries[i] = entries[j];
+            entries[j] = swapped;
+        }
+        if (stack && code + stack < most)
+            memmove(&entries[code], &entries[most - stack], stack * sizeof(SCAN_ENTRY));
     }
-    head->Kept = (USHORT)kept;
-    head->LeftOut = (USHORT)leftOut; // at most SCAN_BYTES / 4
+    head->Kept = (USHORT)(code + stack);
+    head->LeftOut = (USHORT)leftOut; // at most MAX_SCAN_KB * 1024 / 4
 }
 
 // --- Commands
@@ -262,15 +302,16 @@ void Describe(char *Out, uint32_t Size) {
                      "tsc_khz=%lu cycles=%lu", state, interval ? CLOCK_HZ / interval : 0, Settings->StackWords, Settings->WithIdle ? "all" : "title",
                      FixedSize, used, capacity, next, Taken, IdleCounted, OwnCounted, Missed, TSC_KHZ, AverageCycles);
     if (Settings->ScanEntries && n > 0 && (uint32_t)n < Size)
-        snprintf(Out + n, Size - (uint32_t)n, " scan=%lu code=%08lx-%08lx", Settings->ScanEntries, Settings->CodeStart, Settings->CodeEnd);
+        snprintf(Out + n, Size - (uint32_t)n, " scan=%lu code=%08lx-%08lx depth=%lu", Settings->ScanEntries, Settings->CodeStart, Settings->CodeEnd,
+                 (Settings->ScanBytes ? Settings->ScanBytes : DEFAULT_SCAN_KB * 1024) / 1024);
     RestoreInterrupts(flags);
 }
 
-// `start HZ [WORDS] [title|all] [scan=N code=START-END]`: enables sampling from the next tick and clears the ring (sequence numbers continue). On a bad
-// argument writes the error line into Out and returns false.
+// `start HZ [WORDS] [title|all] [scan=N code=START-END [depth=KB]]`: enables sampling from the next tick and clears the ring (sequence numbers continue).
+// On a bad argument writes the error line into Out and returns false.
 bool StartSampling(const char *Arguments, char *Out, uint32_t Size) {
     char word[40];
-    ULONG hz = 0, words = DEFAULT_STACK_WORDS, scan = 0, codeStart = 0, codeEnd = 0;
+    ULONG hz = 0, words = DEFAULT_STACK_WORDS, scan = 0, codeStart = 0, codeEnd = 0, depthKb = 0;
     BOOLEAN withIdle = FALSE;
     if (!TakeWord(Arguments, word, sizeof(word)) || !ParseNumber(word, hz) || hz < 1 || hz > CLOCK_HZ) {
         snprintf(Out, Size, "OXOS-SAMPLE error hz 1-1000");
@@ -290,6 +331,11 @@ bool StartSampling(const char *Arguments, char *Out, uint32_t Size) {
                 snprintf(Out, Size, "OXOS-SAMPLE error scan 1-200");
                 return false;
             }
+        } else if (!strncasecmp(word, "depth=", 6)) {
+            if (!ParseNumber(word + 6, depthKb) || depthKb < MIN_SCAN_KB || depthKb > MAX_SCAN_KB) {
+                snprintf(Out, Size, "OXOS-SAMPLE error depth 16-64");
+                return false;
+            }
         } else if (!strncasecmp(word, "code=", 5)) {
             const char *range = word + 5;
             code = ParseHex(range, codeStart) && *range++ == '-' && ParseHex(range, codeEnd) && !*range && codeStart < codeEnd;
@@ -298,8 +344,8 @@ bool StartSampling(const char *Arguments, char *Out, uint32_t Size) {
             usage = true;
         }
     }
-    if (usage || (scan != 0) != code) {
-        snprintf(Out, Size, "OXOS-SAMPLE error usage: start HZ [WORDS] [title|all] [scan=N code=START-END], stop, info");
+    if (usage || (scan != 0) != code || (depthKb && !scan)) {
+        snprintf(Out, Size, "OXOS-SAMPLE error usage: start HZ [WORDS] [title|all] [scan=N code=START-END [depth=KB]], stop, info");
         return false;
     }
     if (sizeof(SAMPLE) + 4 * words + (scan ? sizeof(SCAN_HEAD) : 0) + sizeof(SCAN_ENTRY) * scan > MAX_RECORD) {
@@ -313,6 +359,7 @@ bool StartSampling(const char *Arguments, char *Out, uint32_t Size) {
     Settings->ScanEntries = scan;
     Settings->CodeStart = codeStart;
     Settings->CodeEnd = codeEnd;
+    Settings->ScanBytes = (depthKb ? depthKb : DEFAULT_SCAN_KB) * 1024;
     SetSizes();
     First = Settings->Next;
     Countdown = 1;
@@ -457,7 +504,7 @@ void Command(const char *Arguments, char *Out, uint32_t Size) {
         StoppedAt = KeTickCount;
         RestoreInterrupts(flags);
     } else if (word[0] && strcasecmp(word, "info") != 0) {
-        snprintf(Out, Size, "OXOS-SAMPLE error usage: start HZ [WORDS] [title|all] [scan=N code=START-END], stop, info");
+        snprintf(Out, Size, "OXOS-SAMPLE error usage: start HZ [WORDS] [title|all] [scan=N code=START-END [depth=KB]], stop, info");
         return;
     }
     Describe(Out, Size);

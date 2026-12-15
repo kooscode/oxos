@@ -15,6 +15,7 @@ struct SETTINGS {
     ULONG Next;       // sequence number of the next sample since cold boot
     ULONG ScanEntries;        // `scan=N`: maximum stack scan entries per sample, 1 to 200; 0: scan disabled
     ULONG CodeStart, CodeEnd; // `code=START-END`: the title's .text range; return addresses in it are kept by the scan
+    ULONG ScanBytes;          // `depth=KB`: how far the scan reads from esp, 16 to 64 KB in bytes; 0: the default, 16 KB
 };
 
 // Extension start, before the debugger attaches: allocates the ring if sampling is enabled (before the title claims memory). Port: the kernel's debug
@@ -24,8 +25,8 @@ void Start(SETTINGS &Settings, const OXOS_DEBUG_PORT &Port);
 void RunLoop();
 // Every clock tick with interrupts disabled (the debug port's PollBreakIn and its InterruptedFrame): records a sample when one is due.
 void Tick(PULONG InterruptedFrame);
-// `monitor sample ARGUMENTS` (target stopped) and `OXOS-SAMPLE ARGUMENTS`: start HZ [WORDS] [title|all] [scan=N code=START-END], stop, info. Writes
-// one reply line without LF into Out (Size bytes including the NUL).
+// `monitor sample ARGUMENTS` (target stopped) and `OXOS-SAMPLE ARGUMENTS`: start HZ [WORDS] [title|all] [scan=N code=START-END [depth=KB]], stop,
+// info. Writes one reply line without LF into Out (Size bytes including the NUL).
 void Command(const char *Arguments, char *Out, uint32_t Size);
 // Discovery port query (network DPC): "OXOS-SAMPLES? N" (records from sequence number N) or "OXOS-SAMPLE ARGUMENTS". Writes the reply into Out
 // (Size bytes) and returns its length; 0 for any other query.
