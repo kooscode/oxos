@@ -141,6 +141,9 @@ bool ReportedException;                  // a stop for an unhandled exception wa
 volatile uint8_t BreakInByte;            // the byte the clock interrupt took from gdb (0x03 or '$'), until its single-step trap stops the target
 uint32_t StepFromEip;                    // the instruction the trap flag was set to step over (a break-in's, gdb's step): ClearPushedTrapFlag
 uint32_t (*BuildStatusLine)(char *Out, uint32_t Size); // `monitor info`'s line (SetStatusLine), or null
+const char *OwnCommandName;              // SetMonitorCommand: the caller's monitor command (null: none)
+const char *OwnCommandUsage;             // its entry in the help line
+void (*OwnCommand)(const char *Arguments, char *Out, uint32_t Size); // its handler
 bool PacketStarted;                      // the '$' of the next packet was already read (by the break-in)
 volatile bool ClientEnded;               // EndClient: gdb's connection ended without a detach; the session detaches at the next safe point (ForgetEndedClient)
 bool HeldStop;                           // the stop in progress holds the target for gdb (a title at its start, a bug check), not for a request
@@ -1112,8 +1115,16 @@ void HandleMonitorCommand(const char *Hex) {
         Session->FirstChance = strncmp(argument, "off", 3) != 0;
         message = Session->FirstChance ? "exceptions stop at their instruction first: continue hands one to the title's handlers, signal 0 runs it again\n"
                                        : "exceptions stop only when no handler of the title takes them\n";
+    } else if (OwnCommandName && !strncmp(command, OwnCommandName, strlen(OwnCommandName))) {
+        OwnCommand(argument, status, sizeof(status) - 1);
+        uint32_t n = strlen(status);
+        status[n] = '\n';
+        status[n + 1] = 0;
+        message = status;
     } else {
-        message = "monitor commands: info, display, title [NAME], symbols [FILE], launch [PATH], wait [on|off], firstchance [on|off]\n";
+        snprintf(status, sizeof(status), "monitor commands: info, display, title [NAME], symbols [FILE], launch [PATH], wait [on|off], %s%s%s\n",
+                 "firstchance [on|off]", OwnCommandUsage ? ", " : "", OwnCommandUsage ? OwnCommandUsage : "");
+        message = status;
     }
     char *out = Reply;
     *out++ = 'O';
@@ -1846,6 +1857,12 @@ void WaitForDebugger(const char *Announcement) {
 
 void SetStatusLine(uint32_t (*Build)(char *Out, uint32_t Size)) {
     BuildStatusLine = Build;
+}
+
+void SetMonitorCommand(const char *Name, const char *Usage, void (*Handle)(const char *Arguments, char *Out, uint32_t Size)) {
+    OwnCommandName = Name;
+    OwnCommandUsage = Usage;
+    OwnCommand = Handle;
 }
 
 const char *TakeLaunchRequest() {

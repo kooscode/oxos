@@ -11,6 +11,7 @@
 #include "crash_dump.h"
 #include "debug_text.h"
 #include "remote_pad.h"
+#include "cpu_sampler.h"
 #include <gdb_stub/serial_transport.h>
 
 using namespace oxos;
@@ -19,7 +20,7 @@ static BOOLEAN ExtensionStart(void);
 static void ExtensionRunLoop(void);
 static void ExtensionTerminate(void);
 
-OXOS_DEFINE_EXTENSION(.Name = "oxos_gdb", .Version = "1.2.2", .Start = ExtensionStart, .RunLoop = ExtensionRunLoop, .Terminate = ExtensionTerminate);
+OXOS_DEFINE_EXTENSION(.Name = "oxos_gdb", .Version = "1.2.3", .Start = ExtensionStart, .RunLoop = ExtensionRunLoop, .Terminate = ExtensionTerminate);
 
 // The state page: what outlives a launch.
 struct GDB_STATE {
@@ -27,6 +28,7 @@ struct GDB_STATE {
     gdb_stub::network_transport::STATE Network; // the network connection and address
     bool GdbOnSerial;                            // transport = both: gdb last talked over the serial port (SerialActive, kept across launches)
     ULONG DebugTextNext;                         // the position of the next byte of debug text since the cold boot (debug_text.h)
+    cpu_sampler::SETTINGS Sampler;               // sampling profiler configuration and sequence number since cold boot (cpu_sampler.h)
 };
 static_assert(sizeof(GDB_STATE) <= 4096, "the session and the connection live in the state page");
 
@@ -210,7 +212,8 @@ static void RequestService() {
 }
 
 // Discovery (spec/oxos_internal/52 §4.5): "OXOS-GDB?" to UDP 2161 (a broadcast, the port XODK Dash answers too) gets one line of facts back,
-// for PCs that cannot resolve NAME.local; "OXOS-LOG? N" the debug text (§4.6), "OXOS-PAD ..." a remote pad (§4.7). From the network's DPC.
+// for PCs that cannot resolve NAME.local; "OXOS-LOG? N" the debug text (§4.6), "OXOS-PAD ..." a remote pad (§4.7), "OXOS-SAMPLES? N" and
+// "OXOS-SAMPLE ..." the sampling profiler (§4.8). Called from the network DPC.
 constexpr USHORT DISCOVERY_PORT = 2161;
 static UCHAR DebugMac[6];      // the debugger's MAC address
 static bool BothTransports;    // transport = both (else network alone)
@@ -308,6 +311,9 @@ static uint32_t AnswerDiscovery(const uint8_t *Query, uint32_t Length, uint8_t *
     uint32_t pad = remote_pad::Answer(Query, Length, Answer, Size); // "OXOS-PAD ...": a remote pad (§4.7)
     if (pad)
         return pad;
+    uint32_t samples = cpu_sampler::Answer(Query, Length, Answer, Size); // "OXOS-SAMPLES? N", "OXOS-SAMPLE ...": sampling profiler (§4.8)
+    if (samples)
+        return samples;
     if (Length != 9 || memcmp(Query, "OXOS-GDB?", 9) != 0)
         return 0;
     return BuildStatusLine((char *)Answer, Size);
@@ -418,6 +424,12 @@ static BOOLEAN PrintDebugTextHook(const char *Text, ULONG Length) {
     return StubHooks.PrintDebugText(Text, Length);
 }
 
+// Every clock tick: the profiler sample when due (cpu_sampler.h), then the stub's break-in poll.
+static void PollBreakInHook(PULONG InterruptedFrame) {
+    cpu_sampler::Tick(InterruptedFrame);
+    StubHooks.PollBreakIn(InterruptedFrame);
+}
+
 static void TitleLoadedHook(const char *Path) {
     GrowFrameBuffers();
     gdb_stub::Debugger().TitleLoaded(Path);
@@ -522,9 +534,13 @@ static BOOLEAN ExtensionStart(void) {
     Hooks.StopOnBugCheck = StopOnBugCheckHook;
     Hooks.WaitAfterBugCheck = WaitAfterBugCheckHook;
     Hooks.PrintDebugText = PrintDebugTextHook;
+    Hooks.PollBreakIn = PollBreakInHook;
     if (!debug_text::Start(state.DebugTextNext))
         oxos_log("No memory for the debug text ring: OXOS-LOG? gets no answer.");
+    cpu_sampler::Start(state.Sampler, *Port);
+    gdb_stub::SetMonitorCommand("sample", "sample start HZ [WORDS] [title|all] [scan=N code=START-END] | stop | info", cpu_sampler::Command);
     if (!NT_SUCCESS(Port->AttachDebugger(&Hooks))) {
+        cpu_sampler::Stop();
         debug_text::Stop();
         ShowDebugger(false);
         gdb_stub::PrepareForUnload();
@@ -580,6 +596,7 @@ static void UpdateNetworkStatus() {
 // While the title runs: the XBE gdb asked for (vRun, `monitor launch`) starts from here, at passive level.
 static void ExtensionRunLoop(void) {
     UpdateOwnState();
+    cpu_sampler::RunLoop();
     if (NetworkRunning)
         UpdateNetworkStatus();
     if (NetworkRunning && !TrafficLogged) { // a title sharing the card (title_network.h): once when it attaches, once its frames go both ways
@@ -606,6 +623,7 @@ static void ExtensionTerminate(void) {
     static_cast<GDB_STATE *>(oxos_state())->GdbOnSerial = SerialActive;
     crash_dump::Release();
     debug_text::Stop();
+    cpu_sampler::Stop();
     ShowDebugger(false); // no stub from here to the next title: a breakpoint export must not break into nothing
     gdb_stub::PrepareForUnload();
     if (NetworkRunning) {

@@ -189,6 +189,78 @@ A PC presses a pad's buttons on the console with nothing stopped (spec 50 §8.4:
   A press is a state with the button, then one without it. A new remote pad is a new controller to the title: plug it in with a neutral state 2 s before
   the first press (spec 50 §8.4).
 
+### 4.8 Sampling profiler: `OXOS-SAMPLE`, `OXOS-SAMPLES?` (2026-12-14, `oxos_gdb` 1.2.3)
+Statistical PC sampling for XODK's profiler (`xodk profile`; user, 2026-12-14). Samples are taken in the clock interrupt and read by the host over UDP
+while the title runs; the target is never stopped and no gdb session is required (`kernel/extensions/oxos_gdb/cpu_sampler.cpp`).
+- **Rate:** the 1 ms clock interrupt (the debug port's `PollBreakIn`, spec 51 §2.2) takes a sample every N ticks, N = round(1000 / HZ): 1000 Hz maximum,
+  300 Hz requested gives 333 Hz. Higher rates would require reprogramming the system timer.
+- **Sample:** interrupted eip; esp (end of the interrupt frame: all code runs in ring 0 on its own stack); ebp (from the IRQ entry's saved registers,
+  spec 51 §2.2); current thread; IRQL; TSC; WORDS stack words from esp up, bounded by present pages. The host unwinds from these with frame pointers or
+  the title's unwind tables.
+- **Stack scan** (`scan=N code=START-END`; user, 2026-12-14, chosen over frame pointers, which cost XODK titles 4-7 % CPU): the dense words do not reach
+  frames below functions that reserve kilobytes of stack. The scan continues from esp + 4 × WORDS to the thread's stack top (FS:4, as titles read it:
+  below the FX save area), capped at 16 KB from esp, and keeps every word whose value is a code address in the title's .text (`code=`, supplied by the
+  host), a code address in the kernel image, or a stack address in [esp, stack top) (saved frame pointers, required to unwind functions that realign esp).
+  Entries are {offset from esp in words, value} in ascending offset order, at most N; further matches are counted only. The host merges dense words and
+  entries into one sparse stack image: the return address at CFA-4 and every saved ebp are in it. No scan when esp is outside the current thread's stack
+  (a DPC stack, spec 51) or misaligned; a non-present page ends it. Without `scan`, records are unchanged.
+- **Excluded:** ticks in the debugger's own image (network DPC, stub), counted as `skipped`; in `title` mode (default), idle-thread ticks, counted as
+  `idle`.
+- **Ring buffer:** 256 KB (64 pages), allocated from title memory only while sampling is enabled (user, 2026-12-14): at extension start if sampling is
+  enabled (before the title claims memory), otherwise by the run loop within 1 ms of `start`. On allocation failure the state is `no_memory` and the run
+  loop retries every second. After `stop` the ring is freed once the host has read the last sample, or after 5 s; it is always freed at title exit.
+  Settings and the sample sequence number live in the state page: a title launched with sampling enabled is sampled from its first tick, and host read
+  positions stay valid across launches. When full, the oldest sample is overwritten; a host that falls behind sees `dropped=`.
+- **Control:** `monitor sample ARGS` (gdb, target stopped) or `OXOS-SAMPLE ARGS` to UDP 2161 at the debug address. Both reply with one status line.
+
+| ARGS | Effect |
+|---|---|
+| `start HZ [WORDS] [title\|all] [scan=N code=START-END]` | Enable from the next tick. HZ 1-1000; WORDS 0-128 (default 32); `all` also keeps idle-thread samples; `scan=N` (1-200) with `code=START-END` (hex, optional `0x`) enables the stack scan. Options after WORDS in any order. Maximum record size 1360 bytes (32 + 4 × WORDS + 6 × N with the scan). Clears the ring (sequence numbers continue) and resets the counters |
+| `stop` | Disable; samples in the ring stay readable |
+| `info`, or none | Status line only |
+
+- **Status line:** `OXOS-SAMPLE STATE hz=H words=W mode=title|all size=S ring=USED/CAPACITY next=N taken=T idle=I skipped=K missed=M tsc_khz=733333
+  cycles=C`, plus ` scan=N code=START-END` (8 hex digits each) with the scan enabled. STATE: `on`; `starting` (ring not yet allocated: a `start` from a
+  stopped gdb allocates it once the title resumes); `no_memory`; `off`. S: fixed record size, 28 + 4 × W bytes, +4 with the scan. CAPACITY = 256 KB /
+  (S + 6 × N): 1680 records at 32 words, 546 at 16 words with `scan=64`. N: next sequence number. T, I, K, M since `start`: samples kept, idle ticks
+  discarded, ticks in debugger code, samples due while no ring was allocated. `tsc_khz`: TSC rate (733 MHz). C: sampling overhead per kept sample in CPU
+  cycles, moving average over ~16 samples. Errors: `OXOS-SAMPLE error hz 1-1000`, `OXOS-SAMPLE error words 0-128`, `OXOS-SAMPLE error scan 1-200`,
+  `OXOS-SAMPLE error record size over 1360 bytes (32 + 4 x WORDS + 6 x N)`, `OXOS-SAMPLE error usage: start HZ [WORDS] [title|all] [scan=N code=START-END],
+  stop, info` (also for `scan=` without `code=` and the reverse).
+- **Readout:** `OXOS-SAMPLES? N` (N decimal; omitted: position only) returns `OXOS-SAMPLES from=F next=X dropped=D size=S` (+ ` scan=N` with the scan),
+  LF, then records F to X - 1, as many as fit one datagram (1464 bytes including the header: 9 records at 32 words, 2 at 128). Without the scan records
+  are S bytes; with it each is S + 6 × K bytes, K its entry count. F and D as for `OXOS-LOG?` (§4.6). The host continues from X. At 1000 Hz that is
+  ~110 requests/s at 32 words and ~500/s at 128 words: keep several requests in flight.
+- **Record layout** (little-endian):
+
+| Offset | Bytes | Field |
+|---|---|---|
+| 0 | 8 | TSC (`rdtsc`) |
+| 8 | 4 | eip |
+| 12 | 4 | esp: address of the first stack word |
+| 16 | 4 | ebp |
+| 20 | 4 | current thread (KTHREAD address) |
+| 24 | 1 | context: 0 title (eip < 0x80000000), 1 kernel image, 2 idle thread, 3 other (an extension, the kernel modules) |
+| 25 | 1 | IRQL |
+| 26 | 1 | stack words copied: fewer than W where present pages end |
+| 27 | 1 | scan flags: 1 truncated (16 KB cap or non-present page), 2 esp not on the current thread's stack (not scanned); 0 without the scan |
+| 28 | 4 × W | stack words at esp, esp + 4, ...; zero beyond those copied |
+| 28 + 4 × W | 2 | scan: entries kept, K ≤ N |
+| 30 + 4 × W | 2 | scan: matches beyond N, not kept |
+| 32 + 4 × W | 6 × K | scan: entries in ascending offset order: offset from esp in words (u16), value (u32) |
+
+- **Overhead:** disabled, one compare per tick. Enabled, one record copy per sample (156 bytes at 32 words) and the 64-page ring. The scan reads every
+  word from the end of the dense words to the stack top (a few KB on a typical title thread: ~1000 words) with three range compares per word, checks page
+  presence once per page, and stops at 16 KB (4096 words); it runs with interrupts disabled, so it adds to interrupt latency. Measured on the 1.4
+  (`cycles=`): XODK Dash, `scan=160`, ~180 matches per sample: 11 100 cycles (15 µs) against 870 without the scan, ~1 % CPU at 1000 Hz in `title` mode.
+  An XODK 3D title whose main reserves 3.6 KB of stack: 21 200 cycles (29 µs), ~2 % CPU; 96.5 % of main-thread stacks unwind to the thread entry point
+  (7 % with 64 dense words and no scan).
+- **Tests** (`test_gdb_network`): started from gdb before it detaches; read while the title runs (each reply at the requested position or `dropped=`
+  ahead; TSC monotonic; idle samples present in `all` mode); restarted over UDP with 8 words in `title` mode (idle ticks counted, not kept); stack scan
+  of the test title's busy loop, 4 calls deep with 256-byte frames (every title sample holds a return address into .text and a saved frame pointer,
+  entries ascending past the dense words; `scan=2` keeps 2 and counts the rest; rejected: `scan=` without `code=`, N = 201, a record over 1360 bytes);
+  stopped (remaining samples read, ring freed).
+
 ### 4.4 The log
 The kernel's log lines and the title's debug text go to gdb as console output (`O` packets) while gdb is attached, as the serial bridge does today. Without gdb
 a PC reads them with `OXOS-LOG?` (§4.6, 2026-12-07; a TCP log port was the first plan). Lines from before the debugger starts (the 2BL, the kernel's start,

@@ -92,6 +92,9 @@ const char *TakeLaunchRequest();
 // The status line `monitor info` answers with (oxos_gdb.xos: its discovery answer, spec/oxos_internal/52 §4.5): Build writes it into Out (Size bytes with
 // its zero) and returns its length, 0 when it does not fit. Without one (a GDB=1 kernel's own stub) `monitor info` says there is none.
 void SetStatusLine(uint32_t (*Build)(char *Out, uint32_t Size));
+// Registers a caller-defined monitor command (oxos_gdb.xos: `sample`, spec/oxos_internal/52 §4.8): `monitor NAME ARGUMENTS` calls Handle with the target
+// stopped; Handle writes one line without LF into Out (Size bytes including the NUL). Usage is the command's entry in the help line.
+void SetMonitorCommand(const char *Name, const char *Usage, void (*Handle)(const char *Arguments, char *Out, uint32_t Size));
 // Notice is told whether gdb is attached: now, and whenever gdb attaches or detaches. The caller sets the kernel's debugger flags with it
 // (KdDebuggerEnabled, KdDebuggerNotPresent), so the kernel's breakpoint exports stop in gdb and a title sees a debugger while one is there.
 void SetAttachNotice(void (*Notice)(bool Attached));

@@ -2,7 +2,7 @@
 // xemu's serial port. A function to break in, a variable to watch, floating-point work, a debug line per round, and an access violation at the end of the
 // fourth round (GdbTestCrashRound). On the test's request (GdbTestRequest) it also calls the kernel's breakpoint export, makes an access violation that its
 // own handler takes, loads and unloads a section that is not preloaded, and calls itself until its stack is used up. The names are C names (extern "C"), so the test finds them in the symbol table
-// as _StepGdbTest and _GdbTestCounter.
+// as _StepGdbTest and _GdbTestCounter. Each round also busy-loops 20 ms in a nested call chain for the sampling profiler's tests.
 #include <oxos_kernel.h>
 
 extern "C" {
@@ -40,6 +40,19 @@ __attribute__((noinline)) int GdbTestOverflow(int Depth) {
     volatile char frame[1024];
     frame[0] = static_cast<char>(Depth);
     return GdbTestRequest == -1 ? 0 : GdbTestOverflow(Depth + 1) + frame[0];
+}
+
+// Busy-loops ~20 ms, four calls deep with 256-byte frames: title-code samples for the sampling profiler, with return addresses beyond the dense stack
+// words (stack scan, spec/oxos_internal/52 §4.8).
+__attribute__((noinline)) int GdbTestBusy(int Depth) {
+    volatile char frame[256];
+    frame[0] = static_cast<char>(Depth);
+    if (Depth > 0)
+        return GdbTestBusy(Depth - 1) + frame[0];
+    unsigned long long end = __builtin_ia32_rdtsc() + 20 * 733333ULL;
+    while (__builtin_ia32_rdtsc() < end)
+        frame[1] = 0;
+    return frame[0];
 }
 
 // Called after every request: where the test's breakpoint waits for the title to be through with one.
@@ -163,6 +176,7 @@ int main() {
             volatile int *nothing = reinterpret_cast<volatile int *>(0x10);
             *nothing = 1; // an access violation: the stub's exception stop
         }
+        GdbTestBusy(3);
         LARGE_INTEGER wait;
         wait.QuadPart = -100 * 10000LL; // 100 ms
         KeDelayExecutionThread(KernelMode, FALSE, &wait);

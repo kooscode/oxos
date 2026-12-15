@@ -360,7 +360,9 @@ typedef struct OXOS_DEBUG_TRANSPORT {
 } OXOS_DEBUG_TRANSPORT;
 
 // A debugger: the kernel calls these, each from the place its comment names. HandleTrap and PollBreakIn run at every trap and every clock tick while it is
-// attached: they return at once when the event is not the debugger's.
+// attached: they return at once when the event is not the debugger's. PollBreakIn's InterruptedFrame (eip, cs, eflags) is on the interrupted code's own
+// stack (all code runs in ring 0: its esp was InterruptedFrame + 3); below it the IRQ number (-1) and the IRQ entry's pushal frame: eax -2, ecx -3,
+// edx -4, ebx -5, ebp -7, esi -8, edi -9.
 typedef struct OXOS_DEBUGGER {
     ULONG Size;                                                  // sizeof(OXOS_DEBUGGER)
     BOOLEAN (*HandleTrap)(OXOS_TRAP_FRAME *Frame);               // every processor trap, first: TRUE when it was the debugger's (the frame resumes)
