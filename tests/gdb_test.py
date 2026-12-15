@@ -820,6 +820,20 @@ def run(a, work, report):
                     reply = stub.command(b"x%x,%x" % (base + offset, min(0x2000, total - offset)))
                     offset += len(reply) - 1 - reply.count(b"}")
                 print(f"    'x' reads: {total // 1024 / (time.time() - started):.0f} KB/s", flush=True)
+        if a.network:  # late ACK over TCP: no retransmission, which a pipelining client would take as the next reply (XODK under xemu, 2026-12-14)
+            stub.send(b"x80010000,1000")  # read the raw socket: the splitter treats the PE header's \r\n as text
+            time.sleep(1.5)               # identical copies are retransmissions of one reply, not replies to other requests
+            raw = bytearray()
+            stub.sock.settimeout(0.5)
+            try:
+                while chunk := stub.sock.recv(65536):
+                    raw += chunk
+            except socket.timeout:
+                pass
+            copies = re.findall(rb"\$([^#]*)#[0-9a-f]{2}", bytes(raw))
+            after = stub.command(b"m80010000,2")
+            report("late ACK over TCP: reply sent once, next request answered", len(copies) == 1 and copies[0][:3] == b"bMZ"
+                   and after == b"4d5a", f"{len(copies)} copies ({len(set(copies))} different), then {after!r}")
         pieces = stub.command(b"Z2,%x,4" % (counter + 1))
         too_long = stub.command(b"Z2,%x,10" % (counter + 1))
         removed = stub.command(b"z2,%x,4" % (counter + 1))

@@ -176,7 +176,9 @@ interrupts off, on the stub's own 8 KB stack (so gdb may write below the stopped
   the page table once a page, 2026-12-07), `x` (binary reads, over the network only: `b` and the bytes, `#$}*` escaped), `Z0`-`Z4`/`z0`-`z4`, `c`, `s`, `C`,
   `S`, `D`, `k`, `!` (extended-remote mode), `vRun` (§6.3), `vKill`. Anything else gets the empty reply. Over the serial port nothing binary (`X`, `x`) is
   offered: the Modxo's stream carries its own marker bytes (0xFC, 0xFE, 0xFD), so everything there is plain ASCII. Acks stay on: a packet emptied by a boot
-  (the SuperIO's set-up empties the Modxo's buffers) is sent again (eight tries, 330 ms apart).
+  (the SuperIO's set-up empties the Modxo's buffers) is sent again (eight tries, 330 ms apart). Over TCP the stub retransmits only on a NAK (`-`)
+  (2026-12-14): TCP already guarantees delivery, and a retransmission triggered by a late ACK desynchronises a client that pipelines requests (it takes
+  the duplicate as the reply to its next request; seen with XODK's profiler under xemu). A late ACK is discarded before the next packet.
 - **Stops:** `T05` with `swbreak:`, `hwbreak:`, `watch:ADDR`, `rwatch:`, `awatch:`, `library:`, the thread, and esp, ebp, eip expedited; `T02` for a
   break-in; `T0b`, `T04`, `T07`, `T08` for the unhandled exceptions (by vector), and for every exception with first-chance stops on (§6.5); `T06` after
   a bug check.

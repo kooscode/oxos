@@ -255,7 +255,8 @@ int ParseHexDigit(char Digit) {
 // --- Packets
 
 // "$data#cs"; with WaitForAck, sent again until gdb acks it (eight tries, 330 ms each: not a multiple of the Modxo's 0.5 s status lines, so a packet they
-// cut is not cut again on every try).
+// cut is not cut again on every try). Over TCP only on a NAK ('-'): delivery is guaranteed, and a retransmission after a late ACK desynchronises a
+// client that pipelines requests (2026-12-14); the late ACK is discarded before the next packet.
 // Length: a binary packet's ('x'); 0 for text, up to its NUL.
 void SendPacket(const char *Data, bool WaitForAck = true, uint32_t Length = 0) {
     if (!Length)
@@ -282,6 +283,8 @@ void SendPacket(const char *Data, bool WaitForAck = true, uint32_t Length = 0) {
             }
             if (c == CLIENT_ENDED)
                 return; // nobody to send it to
+            if (c < 0 && IsNetworkTransport())
+                return;
             if (c == '-' || c < 0)
                 break; // send it again
         }
