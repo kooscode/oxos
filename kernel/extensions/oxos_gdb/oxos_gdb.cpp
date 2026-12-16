@@ -13,6 +13,7 @@
 #include "remote_pad.h"
 #include "cpu_sampler.h"
 #include "memory_read.h"
+#include "performance_counters.h"
 #include <gdb_stub/serial_transport.h>
 
 using namespace oxos;
@@ -30,6 +31,7 @@ struct GDB_STATE {
     bool GdbOnSerial;                            // transport = both: gdb last talked over the serial port (SerialActive, kept across launches)
     ULONG DebugTextNext;                         // the position of the next byte of debug text since the cold boot (debug_text.h)
     cpu_sampler::SETTINGS Sampler;               // sampling profiler configuration and sequence number since cold boot (cpu_sampler.h)
+    performance_counters::SETTINGS Counters;     // the performance counters' select values (performance_counters.h)
 };
 static_assert(sizeof(GDB_STATE) <= 4096, "the session and the connection live in the state page");
 
@@ -310,7 +312,8 @@ constexpr char FEATURES_QUERY[] = "OXOS-FEATURES?";
 constexpr uint32_t FEATURES_QUERY_LENGTH = sizeof(FEATURES_QUERY) - 1;
 
 static uint32_t AnswerFeatures(uint8_t *Answer, uint32_t Size) {
-    int n = snprintf((char *)Answer, Size, "OXOS-FEATURES gdb=%s sample=1 mem=2 tsc_khz=%lu", oxos_extension.Version, cpu_sampler::TSC_KHZ);
+    int n = snprintf((char *)Answer, Size, "OXOS-FEATURES gdb=%s sample=2 mem=2 pmc=%u tsc_khz=%lu", oxos_extension.Version,
+                     performance_counters::IsSupported() ? performance_counters::REVISION : 0u, cpu_sampler::TSC_KHZ);
     return n > 0 && (uint32_t)n < Size ? (uint32_t)n : 0;
 }
 
@@ -329,6 +332,9 @@ static uint32_t AnswerDiscovery(const uint8_t *Query, uint32_t Length, uint8_t *
     uint32_t memory = memory_read::Answer(Query, Length, Answer, Size); // "OXOS-MEM? ...", "OXOS-MEMW ...": memory while the title runs (§4.10)
     if (memory)
         return memory;
+    uint32_t counters = performance_counters::Answer(Query, Length, Answer, Size); // "OXOS-PMC ...": performance counters (§4.11)
+    if (counters)
+        return counters;
     if (Length == FEATURES_QUERY_LENGTH && memcmp(Query, FEATURES_QUERY, FEATURES_QUERY_LENGTH) == 0)
         return AnswerFeatures(Answer, Size);
     if (Length != 9 || memcmp(Query, "OXOS-GDB?", 9) != 0)
@@ -555,7 +561,8 @@ static BOOLEAN ExtensionStart(void) {
     if (!debug_text::Start(state.DebugTextNext))
         oxos_log("No memory for the debug text ring: OXOS-LOG? gets no answer.");
     cpu_sampler::Start(state.Sampler, *Port);
-    gdb_stub::SetMonitorCommand("sample", "sample start HZ [WORDS] [title|all] [scan=N code=START-END [depth=KB]] | stop | info", cpu_sampler::Command);
+    gdb_stub::SetMonitorCommand("sample", "sample start HZ [WORDS] [title|all] [scan=N code=START-END [depth=KB]] [pmc] | stop | info",
+                                cpu_sampler::Command);
     if (!NT_SUCCESS(Port->AttachDebugger(&Hooks))) {
         cpu_sampler::Stop();
         debug_text::Stop();
@@ -564,6 +571,7 @@ static BOOLEAN ExtensionStart(void) {
         oxos_log("Another debugger is attached (a GDB=1 kernel's own).");
         return FALSE;
     }
+    performance_counters::Start(state.Counters);
     gdb_stub::AnnounceReady();
     SerialUsed = !networkOnly;
     OwnState = ~0UL;
@@ -641,6 +649,7 @@ static void ExtensionTerminate(void) {
     crash_dump::Release();
     debug_text::Stop();
     cpu_sampler::Stop();
+    performance_counters::Stop();
     ShowDebugger(false); // no stub from here to the next title: a breakpoint export must not break into nothing
     gdb_stub::PrepareForUnload();
     if (NetworkRunning) {

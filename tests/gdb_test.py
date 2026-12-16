@@ -699,6 +699,19 @@ def sampler_checks(discovery_port, code, report):
     report("OXOS-SAMPLE with an unknown command: usage error", sampler_command(discovery_port, "go").startswith("OXOS-SAMPLE error usage: "), "")
 
 
+def pmc_checks(discovery_port, report):
+    """Performance counters in xemu (spec/oxos_internal/52 §4.11): no counter registers (pmc=0), OXOS-PMC unsupported, the sampler's pmc option refused."""
+    answers = [discovery_datagram(discovery_port, q).decode("ascii", "replace") for q in
+               (b"OXOS-PMC set 4300c0 030079", b"OXOS-PMC off", b"OXOS-PMC info")]
+    report("OXOS-PMC set, off, info: unsupported in xemu (no P6 counter registers)",
+           answers == ["OXOS-PMC unsupported"] * 3, repr(answers))
+    answer = sampler_command(discovery_port, "start 1000 32 title pmc")
+    report("OXOS-SAMPLE start ... pmc while counting is off: refused with 'OXOS-SAMPLE error pmc is off'",
+           answer == "OXOS-SAMPLE error pmc is off", answer)
+    info = sampler_command(discovery_port, "info")
+    report("... the sampler stays off, its status line unchanged without pmc", " pmc=" not in info and info.startswith("OXOS-SAMPLE off "), info)
+
+
 def gone_client_checks(stub, net_port, discovery_port, step, crash_round, code, title, report):
     """A gdb that goes without detaching (killed, a tool that gives up: its connection reset) while it waits for the title with a breakpoint set: the session
     detaches, so the title runs on past the breakpoint instead of stopping for nobody; the debug text can be read meanwhile without stopping the console;
@@ -736,6 +749,7 @@ def gone_client_checks(stub, net_port, discovery_port, step, crash_round, code, 
     report("discovery after it: attached=0 peer= held=0", " attached=0 peer= waiting=0 held=0 " in answer, answer)
     sampler_checks(discovery_port, code, report)
     memory_checks(discovery_port, title, xbe_header, kernel_head, scratch, scratch_old, report)
+    pmc_checks(discovery_port, report)
     stub = Stub(net_port, network=True)
     stop = stub.command(b"?")
     report("a new connection stops the running title (SIGINT)", stop.startswith(b"T02"), stop[:40].decode(errors="replace"))
@@ -798,7 +812,7 @@ def run(a, work, report):
                    re.search(r" video=(off|(480i|576i|480p|720p|1080i|vga) video_aspect=(16:9|4:3))( widescreen_setting=(on|off))? title_id=", answer) is not None, answer)
             features = discovery_query(discovery_port, b"OXOS-FEATURES?")
             report("discovery: 'OXOS-FEATURES?' on UDP 2161 lists the debugger's features (spec/oxos_internal/52 §4.9)",
-                   re.fullmatch(r"OXOS-FEATURES gdb=\d+\.\d+\.\d+ sample=1 mem=2 tsc_khz=733333", features) is not None, features)
+                   re.fullmatch(r"OXOS-FEATURES gdb=\d+\.\d+\.\d+ sample=2 mem=2 pmc=0 tsc_khz=733333", features) is not None, features)
         elif a.bridge:  # gdb's side as on the Modxo rig: gdb_bridge.py between gdb and the serial port
             gdb_port, bridge_log = free_port(), os.path.join(work, "bridge.log")
             bridge = subprocess.Popen([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "gdb_bridge.py"),
@@ -1005,7 +1019,7 @@ def run(a, work, report):
             report("extension list: oxos_gdb's status line is its name and address (oxos_extension_set_status)",
                    address is not None and status == f"oxos-gdb.local {address.group(1)}:2159", repr(status))
             report("discovery: OXOS-FEATURES gdb= is the loaded extension's version (spec/oxos_internal/52 §4.9)",
-                   bool(version) and features == f"OXOS-FEATURES gdb={version} sample=1 mem=2 tsc_khz=733333", f"{features!r} vs {version!r}")
+                   bool(version) and features == f"OXOS-FEATURES gdb={version} sample=2 mem=2 pmc=0 tsc_khz=733333", f"{features!r} vs {version!r}")
         float_checks(stub, "float registers of the FPU's owner (processor)", report)
 
         # 8. Detach: the bug check ends in the stub, which answers a debugger that comes afterwards (a release kernel prints no bug-check line: wait).

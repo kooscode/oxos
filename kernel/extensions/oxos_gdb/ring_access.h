@@ -66,4 +66,21 @@ inline bool ParseHex(const char *&Text, ULONG &Value) {
     return digits != 0;
 }
 
+// Copies a query's argument text into Text (NUL-terminated); false when it is longer than Text holds.
+inline bool CopyArguments(const uint8_t *Arguments, uint32_t Length, char *Text, ULONG Size) {
+    if (Length >= Size)
+        return false;
+    memcpy(Text, Arguments, Length);
+    Text[Length] = 0;
+    return true;
+}
+
+// Takes a hex word (optional 0x, at most 8 digits, the whole token) from Text; false when there is none or it is not one.
+inline bool ParseHexWord(const char *&Text, ULONG &Value, char *Word, ULONG Size) {
+    if (!TakeWord(Text, Word, Size))
+        return false;
+    const char *p = Word;
+    return ParseHex(p, Value) && *p == 0;
+}
+
 } // namespace ring_access

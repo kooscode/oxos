@@ -18,6 +18,7 @@ struct SETTINGS {
     ULONG ScanEntries;        // `scan=N`: maximum stack scan entries per sample, 1 to 200; 0: scan disabled
     ULONG CodeStart, CodeEnd; // `code=START-END`: the title's .text range; return addresses in it are kept by the scan
     ULONG ScanBytes;          // `depth=KB`: how far the scan reads from esp, 16 to 64 KB in bytes; 0: the default, 16 KB
+    BOOLEAN WithCounters;     // `pmc`: each sample carries the two performance counters' deltas (performance_counters.h)
 };
 
 // Extension start, before the debugger attaches: allocates the ring if sampling is enabled (before the title claims memory). Port: the kernel's debug

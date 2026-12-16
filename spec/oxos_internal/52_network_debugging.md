@@ -330,6 +330,45 @@ with no gdb session and nothing stopped (`kernel/extensions/oxos_gdb/memory_read
   `OXOS-MEMW` writes a title word and reads it back, restores it, and refuses a read-only `.text` page (the page after a section's first), the kernel space,
   a misaligned address, an absent page and malformed input. On the console: `OXOS-FEATURES?` reports `mem=2` and the reads above answer.
 
+### 4.11 Pentium III performance counters: `OXOS-PMC`, the sampler's `pmc` option (2026-12-16)
+The processor's two general-purpose performance counters for XODK's profiler (`kernel/extensions/oxos_gdb/performance_counters.cpp`, `cpu_sampler.cpp`). Only
+this extension writes the select registers.
+- **Registers:** event-select MSRs 0x186 and 0x187 (`IA32_PERFEVTSEL0/1`), counters 0xC1 and 0xC2 (`IA32_PERFCTR0/1`, 40 bits). Select bits: 0-7 event, 8-15
+  unit mask, 16 count in user mode, 17 in ring 0, 18 edge, 19 pin control, 20 interrupt on overflow, 22 enable (in select 0 it enables both counters), 23
+  invert, 24-31 counter mask. All code runs in ring 0, so bit 17 must be set for anything to count.
+- **Probe:** at extension start, write 0x00430079 (enable, user and ring 0, event 0x79 cycles not halted) to 0x186, read it back and clear it; a machine that
+  returns it has the registers. Then zero counter 0, program the select, spin 10,000 TSC cycles, and require counter 0 (read with `rdmsr`) to have advanced.
+  Read with `rdmsr`, never `rdpmc`. **In xemu** writing 0x186 does not fault and is ignored: 0x186, 0x187 and 0xC1 read 0, so the probe fails and
+  `OXOS-FEATURES?` reports `pmc=0`; a throwaway build that executed `rdpmc` there stopped the boot before the network answered, so OXOS never executes `rdpmc`
+  unless the probe passed. **On the Conexant debug kit** the probe passed (`pmc=1`).
+- **Command:** `OXOS-PMC set S0 S1` | `OXOS-PMC off` | `OXOS-PMC info` to UDP 2161 (network DPC).
+  - `set`: S0/S1 hex select values (optional 0x, at most 8 digits, the whole token). OXOS clears bits 19 and 20 in both, sets bit 22 in select 0 when either is
+    non-zero, writes 0 to select 0, zeroes both counters, then writes select 1 and select 0. The masked values live in the extension's state page and are
+    programmed again at extension start (counting survives a quick reboot); the extension clears the select registers at its end. `set 0 0` turns counting
+    off.
+  - `info`: both counters and the TSC, read with interrupts off.
+  - **Answer** while on (set or info): `OXOS-PMC on sel0=XXXXXXXX sel1=XXXXXXXX c0=HHHHHHHHLLLLLLLL c1=HHHHHHHHLLLLLLLL tsc=HHHHHHHHLLLLLLLL` (lowercase
+    hex; 16 digits, high word then low word, for the 40-bit counters and the TSC; sel0/sel1 after the mask). Off (`off`, or `info` while off): `OXOS-PMC off`.
+    No counters on the machine: `OXOS-PMC unsupported`. Errors: `OXOS-PMC error usage: OXOS-PMC set S0 S1 | off | info`.
+- **Sampler option:** `OXOS-SAMPLE start HZ [WORDS] [title|all] [scan=N code=START-END [depth=KB]] [pmc]`; refused with `OXOS-SAMPLE error pmc is off` unless
+  counting is on. Without `pmc` every byte of every answer is unchanged (and the error text still says `32 + 4 x WORDS + 6 x N`).
+  - A sampling tick reads both counters (`rdpmc`, low 32 bits) every time its countdown runs out, before the decisions that skip a record (debugger code, idle,
+    no ring), keeping the previous values; each record's delta covers exactly one interval. The first tick since `start` writes deltas 0 with flag 0x08.
+  - **Record with `pmc`:** the 28-byte header (§4.8), then `Counter0` and `Counter1` (32-bit deltas, between the previous tick and this one), then the WORDS
+    stack words and, with the scan, its head and entries as before. `size=` grows by 8: 36 + 4 x WORDS, +4 with the scan; largest record still 1,360 bytes
+    (error text `OXOS-SAMPLE error record size over 1360 bytes (40 + 4 x WORDS + 6 x N)` with `pmc`, `(32 + ...)` without). Flags: 0x04 counters present,
+    0x08 first sample since `start` (deltas 0).
+  - The `OXOS-SAMPLES` answer header gains ` pmc=1` as its last token, after ` scan=N`: `OXOS-SAMPLES from=F next=X dropped=D size=S[ scan=N][ pmc=1]`.
+  - A status line (`start`, `stop`, `info`) ends with ` pmc=on` (after the scan fields) only when the sampler was started with `pmc`; without `pmc` it is
+    unchanged (absent = not counting counters; older hosts see byte-identical answers).
+  - Meaning: a delta is what happened in the interval that ended at the sample; attributing it to the sampled function is statistical at the interval's
+    resolution, and the counters are global, not per thread.
+- **Measured on the console** (2.001 s with XODK Dash running, `INST_RETIRED` 0xC0, `CPU_CLK_UNHALTED` 0x79): 713,420,799 instructions against
+  1,467,406,343 cycles and the same TSC count: instructions per cycle 0.486, core cycles per TSC 1.000. With `pmc`, `cycles=` at 0 words was 860-929 against
+  863-950 without: the two `rdpmc` reads add nothing measurable to the moving average. Counter 1 read ~733,670 cycles per millisecond (the 733 MHz core).
+- **Checked by** `test_gdb_network` (xemu): `pmc=0`, `OXOS-PMC set/off/info` answer `unsupported`, `start ... pmc` is refused, the sampler's answers without
+  `pmc` are unchanged. On the console: the probe, the mask, the IPC figures and the sample records above.
+
 ### 4.4 The log
 The kernel's log lines and the title's debug text go to gdb as console output (`O` packets) while gdb is attached, as the serial bridge does today. Without gdb
 a PC reads them with `OXOS-LOG?` (§4.6, 2026-12-07; a TCP log port was the first plan). Lines from before the debugger starts (the 2BL, the kernel's start,

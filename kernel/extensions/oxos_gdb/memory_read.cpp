@@ -5,8 +5,10 @@
 
 namespace memory_read {
 
+using ring_access::CopyArguments;
 using ring_access::DisableInterrupts;
 using ring_access::ParseHex;
+using ring_access::ParseHexWord;
 using ring_access::ParseNumber;
 using ring_access::RestoreInterrupts;
 using ring_access::TakeWord;
@@ -65,23 +67,6 @@ bool IsWritablePage(ULONG Address) {
         return true;
     ULONG pte = *(const volatile ULONG *)(PAGE_TABLES + (Address >> 12) * 4);
     return (pte & (PTE_PRESENT | PTE_WRITE)) == (PTE_PRESENT | PTE_WRITE);
-}
-
-// Copies the query's argument text into Text (NUL-terminated); false when it is longer than Text holds.
-bool CopyArguments(const uint8_t *Arguments, uint32_t Length, char *Text, ULONG Size) {
-    if (Length >= Size)
-        return false;
-    memcpy(Text, Arguments, Length);
-    Text[Length] = 0;
-    return true;
-}
-
-// A hex word: optional 0x, at most 8 digits, the whole token. False when it is not one.
-bool ParseHexWord(const char *&Text, ULONG &Value, char *Word, ULONG Size) {
-    if (!TakeWord(Text, Word, Size))
-        return false;
-    const char *p = Word;
-    return ParseHex(p, Value) && *p == 0;
 }
 
 uint32_t Error(uint8_t *Out, uint32_t Size, const char *Text) {

@@ -1,5 +1,6 @@
 // Sampling profiler backend (cpu_sampler.h, spec/oxos_internal/52 §4.8).
 #include "cpu_sampler.h"
+#include "performance_counters.h"
 #include "ring_access.h"
 
 namespace cpu_sampler {
@@ -53,6 +54,8 @@ static_assert(sizeof(SAMPLE) == 28, "record header layout: spec/oxos_internal/52
 // SAMPLE::Flags.
 constexpr UCHAR SCAN_CUT = 0x01;       // scan truncated: depth limit or a non-present page
 constexpr UCHAR SCAN_OFF_STACK = 0x02; // esp not on the current thread's stack (a DPC stack): not scanned
+constexpr UCHAR COUNTERS_PRESENT = 0x04; // the record carries Counter0 and Counter1 after the header
+constexpr UCHAR FIRST_SAMPLE = 0x08;     // first sample since `start`: its counter deltas are 0
 
 // Stack scan trailer after the dense words: the entry count, then the entries.
 struct SCAN_HEAD {
@@ -85,6 +88,8 @@ bool OutOfMemory;                // ring allocation failed: retried every RETRY_
 ULONG TriedAt;                   // KeTickCount of the last allocation attempt
 ULONG StoppedAt;                 // KeTickCount of `stop`
 bool AllRead;                    // stopped and the host has read the last record: the ring can be freed
+ULONG PrevCounter0, PrevCounter1; // the counters at the previous sampling tick (`pmc`)
+bool FirstCounter;                // the next sampling tick is the first since `start`: its deltas are 0
 
 // --- Images
 
@@ -157,7 +162,7 @@ ULONG CopyStackWords(ULONG Esp, PULONG Out, ULONG Words) {
 
 // Record sizes from the settings: the fixed part and the ring slot.
 void SetSizes() {
-    FixedSize = sizeof(SAMPLE) + 4 * Settings->StackWords + (Settings->ScanEntries ? sizeof(SCAN_HEAD) : 0);
+    FixedSize = sizeof(SAMPLE) + (Settings->WithCounters ? 8 : 0) + 4 * Settings->StackWords + (Settings->ScanEntries ? sizeof(SCAN_HEAD) : 0);
     RecordSize = FixedSize + sizeof(SCAN_ENTRY) * Settings->ScanEntries;
     Capacity = RING_BYTES / RecordSize;
 }
@@ -265,9 +270,14 @@ void Describe(char *Out, uint32_t Size) {
     int n = snprintf(Out, Size, "OXOS-SAMPLE %s hz=%lu words=%lu mode=%s size=%lu ring=%lu/%lu next=%lu taken=%lu idle=%lu skipped=%lu missed=%lu "
                      "tsc_khz=%lu cycles=%lu", state, interval ? CLOCK_HZ / interval : 0, Settings->StackWords, Settings->WithIdle ? "all" : "title",
                      FixedSize, used, capacity, next, Taken, IdleCounted, OwnCounted, Missed, TSC_KHZ, AverageCycles);
-    if (Settings->ScanEntries && n > 0 && (uint32_t)n < Size)
-        snprintf(Out + n, Size - (uint32_t)n, " scan=%lu code=%08lx-%08lx depth=%lu", Settings->ScanEntries, Settings->CodeStart, Settings->CodeEnd,
-                 (Settings->ScanBytes ? Settings->ScanBytes : DEFAULT_SCAN_KB * 1024) / 1024);
+    if (Settings->ScanEntries && n > 0 && (uint32_t)n < Size) {
+        int m = snprintf(Out + n, Size - (uint32_t)n, " scan=%lu code=%08lx-%08lx depth=%lu", Settings->ScanEntries, Settings->CodeStart,
+                         Settings->CodeEnd, (Settings->ScanBytes ? Settings->ScanBytes : DEFAULT_SCAN_KB * 1024) / 1024);
+        if (m > 0)
+            n += m;
+    }
+    if (Settings->WithCounters && n > 0 && (uint32_t)n < Size)
+        snprintf(Out + n, Size - (uint32_t)n, " pmc=on");
     RestoreInterrupts(flags);
 }
 
@@ -277,6 +287,7 @@ bool StartSampling(const char *Arguments, char *Out, uint32_t Size) {
     char word[40];
     ULONG hz = 0, words = DEFAULT_STACK_WORDS, scan = 0, codeStart = 0, codeEnd = 0, depthKb = 0;
     BOOLEAN withIdle = FALSE;
+    bool withCounters = false;
     if (!TakeWord(Arguments, word, sizeof(word)) || !ParseNumber(word, hz) || hz < 1 || hz > CLOCK_HZ) {
         snprintf(Out, Size, "OXOS-SAMPLE error hz 1-1000");
         return false;
@@ -304,16 +315,22 @@ bool StartSampling(const char *Arguments, char *Out, uint32_t Size) {
             const char *range = word + 5;
             code = ParseHex(range, codeStart) && *range++ == '-' && ParseHex(range, codeEnd) && !*range && codeStart < codeEnd;
             usage = !code;
+        } else if (!strcasecmp(word, "pmc")) {
+            withCounters = true;
         } else {
             usage = true;
         }
     }
     if (usage || (scan != 0) != code || (depthKb && !scan)) {
-        snprintf(Out, Size, "OXOS-SAMPLE error usage: start HZ [WORDS] [title|all] [scan=N code=START-END [depth=KB]], stop, info");
+        snprintf(Out, Size, "OXOS-SAMPLE error usage: start HZ [WORDS] [title|all] [scan=N code=START-END [depth=KB]] [pmc], stop, info");
         return false;
     }
-    if (sizeof(SAMPLE) + 4 * words + (scan ? sizeof(SCAN_HEAD) : 0) + sizeof(SCAN_ENTRY) * scan > MAX_RECORD) {
-        snprintf(Out, Size, "OXOS-SAMPLE error record size over 1360 bytes (32 + 4 x WORDS + 6 x N)");
+    if (withCounters && !performance_counters::IsOn()) {
+        snprintf(Out, Size, "OXOS-SAMPLE error pmc is off");
+        return false;
+    }
+    if (sizeof(SAMPLE) + (withCounters ? 8 : 0) + 4 * words + (scan ? sizeof(SCAN_HEAD) : 0) + sizeof(SCAN_ENTRY) * scan > MAX_RECORD) {
+        snprintf(Out, Size, "OXOS-SAMPLE error record size over 1360 bytes (%u + 4 x WORDS + 6 x N)", withCounters ? 40u : 32u);
         return false;
     }
     ULONG interval = (CLOCK_HZ + hz / 2) / hz;
@@ -324,6 +341,8 @@ bool StartSampling(const char *Arguments, char *Out, uint32_t Size) {
     Settings->CodeStart = codeStart;
     Settings->CodeEnd = codeEnd;
     Settings->ScanBytes = (depthKb ? depthKb : DEFAULT_SCAN_KB) * 1024;
+    Settings->WithCounters = withCounters ? TRUE : FALSE;
+    FirstCounter = true;
     SetSizes();
     First = Settings->Next;
     Countdown = 1;
@@ -336,10 +355,25 @@ bool StartSampling(const char *Arguments, char *Out, uint32_t Size) {
 
 // Writes the reply header with LF: "OXOS-SAMPLES from=F next=X dropped=D size=S", plus " scan=N" with the scan. Returns its length; 0 if it does not fit.
 uint32_t WriteHeader(char *Header, uint32_t Size, ULONG From, ULONG Next, ULONG Dropped) {
-    int n = Settings->ScanEntries ? snprintf(Header, Size, "OXOS-SAMPLES from=%lu next=%lu dropped=%lu size=%lu scan=%lu\n", From, Next, Dropped, FixedSize,
-                                             Settings->ScanEntries)
-                                  : snprintf(Header, Size, "OXOS-SAMPLES from=%lu next=%lu dropped=%lu size=%lu\n", From, Next, Dropped, FixedSize);
-    return n > 0 && (uint32_t)n < Size ? (uint32_t)n : 0;
+    int n = snprintf(Header, Size, "OXOS-SAMPLES from=%lu next=%lu dropped=%lu size=%lu", From, Next, Dropped, FixedSize);
+    if (n <= 0 || (uint32_t)n >= Size)
+        return 0;
+    if (Settings->ScanEntries) {
+        int m = snprintf(Header + n, Size - n, " scan=%lu", Settings->ScanEntries);
+        if (m <= 0 || (uint32_t)(n + m) >= Size)
+            return 0;
+        n += m;
+    }
+    if (Settings->WithCounters) {
+        int m = snprintf(Header + n, Size - n, " pmc=1");
+        if (m <= 0 || (uint32_t)(n + m) >= Size)
+            return 0;
+        n += m;
+    }
+    int m = snprintf(Header + n, Size - n, "\n");
+    if (m <= 0 || (uint32_t)(n + m) >= Size)
+        return 0;
+    return (uint32_t)(n + m);
 }
 
 // Reply to `OXOS-SAMPLES? N` (Text: " N"; empty: position only) into Out (Size bytes): the header, then records F to X - 1, as many as fit, each
@@ -394,6 +428,7 @@ void Start(SETTINGS &SavedSettings, const OXOS_DEBUG_PORT &KernelPort) {
     Port = &KernelPort;
     SetSizes();
     Countdown = 1;
+    FirstCounter = true;
     PVOID idle[1];
     IdleThread = Port->ListThreads(idle, 1) ? idle[0] : nullptr;
     KernelLength = ReadImageLength(KERNEL_BASE);
@@ -416,6 +451,21 @@ void Tick(PULONG InterruptedFrame) {
     if (!Settings || !Settings->Interval || --Countdown)
         return;
     Countdown = Settings->Interval;
+    ULONG delta0 = 0, delta1 = 0;
+    bool firstSample = false;
+    if (Settings->WithCounters) {
+        ULONG counter0, counter1;
+        performance_counters::ReadLow(counter0, counter1);
+        if (FirstCounter) {
+            FirstCounter = false;
+            firstSample = true;
+        } else {
+            delta0 = counter0 - PrevCounter0;
+            delta1 = counter1 - PrevCounter1;
+        }
+        PrevCounter0 = counter0;
+        PrevCounter1 = counter1;
+    }
     ULONG eip = InterruptedFrame[0];
     if (eip - OwnStart < OwnLength) {
         OwnCounted++;
@@ -443,8 +493,15 @@ void Tick(PULONG InterruptedFrame) {
     sample->Thread = (ULONG)thread;
     sample->Where = where;
     sample->Irql = KeGetCurrentIrql(); // not yet raised by the clock interrupt
-    sample->Words = (UCHAR)CopyStackWords(sample->Esp, reinterpret_cast<PULONG>(sample + 1), Settings->StackWords);
     sample->Flags = 0;
+    PUCHAR body = reinterpret_cast<PUCHAR>(sample) + sizeof(SAMPLE);
+    if (Settings->WithCounters) {
+        reinterpret_cast<ULONG *>(body)[0] = delta0;
+        reinterpret_cast<ULONG *>(body)[1] = delta1;
+        body += 8;
+        sample->Flags = COUNTERS_PRESENT | (firstSample ? FIRST_SAMPLE : 0);
+    }
+    sample->Words = (UCHAR)CopyStackWords(sample->Esp, reinterpret_cast<PULONG>(body), Settings->StackWords);
     if (Settings->ScanEntries)
         ScanStack(sample);
     Settings->Next = number + 1;
@@ -468,7 +525,7 @@ void Command(const char *Arguments, char *Out, uint32_t Size) {
         StoppedAt = KeTickCount;
         RestoreInterrupts(flags);
     } else if (word[0] && strcasecmp(word, "info") != 0) {
-        snprintf(Out, Size, "OXOS-SAMPLE error usage: start HZ [WORDS] [title|all] [scan=N code=START-END [depth=KB]], stop, info");
+        snprintf(Out, Size, "OXOS-SAMPLE error usage: start HZ [WORDS] [title|all] [scan=N code=START-END [depth=KB]] [pmc], stop, info");
         return;
     }
     Describe(Out, Size);
