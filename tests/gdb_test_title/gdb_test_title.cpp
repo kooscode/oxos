@@ -163,7 +163,26 @@ static int KernelDebuggerFlags() {
     return enabled && notPresent ? *enabled * 10 + *notPresent : 99;
 }
 
+// Two more threads for the thread list test (OXOS-THREADS?): each wakes every 2 ms, so its context switches rise. The start routine is a C symbol, so the
+// test finds its address in the title's symbol table (the threads' start= token).
+extern "C" {
+volatile int GdbTestThreadTicks[2];
+void NTAPI GdbTestExtraThread(PVOID Context) {
+    int index = (int)(ULONG_PTR)Context;
+    LARGE_INTEGER wait;
+    wait.QuadPart = -2 * 10000LL; // 2 ms
+    for (;;) {
+        GdbTestThreadTicks[index]++;
+        KeDelayExecutionThread(KernelMode, FALSE, &wait);
+    }
+}
+}
+
 int main() {
+    for (int index = 0; index < 2; index++) {
+        HANDLE thread = nullptr;
+        PsCreateSystemThread(&thread, nullptr, reinterpret_cast<PVOID>(GdbTestExtraThread), reinterpret_cast<PVOID>((ULONG_PTR)index), FALSE);
+    }
     for (int round = 0;; round++) {
         int result = StepGdbTest(round);
         DbgPrint("gdb test: round %d result %d kd %02d debugger %08lx\n", round, result, KernelDebuggerFlags(), DebuggerState());

@@ -14,6 +14,7 @@
 #include "cpu_sampler.h"
 #include "memory_read.h"
 #include "performance_counters.h"
+#include "thread_list.h"
 #include <gdb_stub/serial_transport.h>
 
 using namespace oxos;
@@ -312,7 +313,7 @@ constexpr char FEATURES_QUERY[] = "OXOS-FEATURES?";
 constexpr uint32_t FEATURES_QUERY_LENGTH = sizeof(FEATURES_QUERY) - 1;
 
 static uint32_t AnswerFeatures(uint8_t *Answer, uint32_t Size) {
-    int n = snprintf((char *)Answer, Size, "OXOS-FEATURES gdb=%s sample=2 mem=2 pmc=%u tsc_khz=%lu", oxos_extension.Version,
+    int n = snprintf((char *)Answer, Size, "OXOS-FEATURES gdb=%s sample=2 mem=2 pmc=%u threads=1 tsc_khz=%lu", oxos_extension.Version,
                      performance_counters::IsSupported() ? performance_counters::REVISION : 0u, cpu_sampler::TSC_KHZ);
     return n > 0 && (uint32_t)n < Size ? (uint32_t)n : 0;
 }
@@ -335,6 +336,9 @@ static uint32_t AnswerDiscovery(const uint8_t *Query, uint32_t Length, uint8_t *
     uint32_t counters = performance_counters::Answer(Query, Length, Answer, Size); // "OXOS-PMC ...": performance counters (§4.11)
     if (counters)
         return counters;
+    uint32_t threads = thread_list::Answer(Query, Length, Answer, Size); // "OXOS-THREADS? [FROM]": the threads (§4.12)
+    if (threads)
+        return threads;
     if (Length == FEATURES_QUERY_LENGTH && memcmp(Query, FEATURES_QUERY, FEATURES_QUERY_LENGTH) == 0)
         return AnswerFeatures(Answer, Size);
     if (Length != 9 || memcmp(Query, "OXOS-GDB?", 9) != 0)
@@ -572,6 +576,7 @@ static BOOLEAN ExtensionStart(void) {
         return FALSE;
     }
     performance_counters::Start(state.Counters);
+    thread_list::Start(*Port);
     gdb_stub::AnnounceReady();
     SerialUsed = !networkOnly;
     OwnState = ~0UL;

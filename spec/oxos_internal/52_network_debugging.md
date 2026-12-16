@@ -369,6 +369,30 @@ this extension writes the select registers.
 - **Checked by** `test_gdb_network` (xemu): `pmc=0`, `OXOS-PMC set/off/info` answer `unsupported`, `start ... pmc` is refused, the sampler's answers without
   `pmc` are unchanged. On the console: the probe, the mask, the IPC figures and the sample records above.
 
+### 4.12 Thread list: `OXOS-THREADS?` (2026-12-16)
+Each running thread's record for XODK's profiler (`kernel/extensions/oxos_gdb/thread_list.cpp`), while the title runs and with nothing stopped:
+- **Query:** `OXOS-THREADS? [FROM]` to UDP 2161 at the debug address (network DPC), FROM decimal: the index of the first thread wanted, default 0. Trailing
+  CR/LF ignored. Malformed FROM: `OXOS-THREADS error usage: OXOS-THREADS? [FROM]`.
+- **Answer:** the header line `OXOS-THREADS from=F next=X count=C tsc=TTTTTTTTTTTTTTTT switches=S`, a LF, then C thread lines, each ending with a LF:
+  `t=AAAAAAAA[ state=STATE pri=PRI] sw=SW ktime=KTIME wait=WAIT[ start=SSSSSSSS] stack=BBBBBBBB-LLLLLLLL`. `count` is the number of lines in this answer,
+  `next` = from + count (the next FROM to ask); FROM at or past the end gives count=0 and next=from. As many lines as fit one datagram (the header's longest
+  form, 103 bytes, is reserved; at most 64 threads are listed).
+  | Token | Meaning |
+  |---|---|
+  | `t` | the thread's KTHREAD address (8 lowercase hex digits), the same value as `Thread` in samples |
+  | `state`, `pri` | from `DescribeThread`: 0 new, 1 ready, 2 running, 3 standby, 4 ended, 5 waiting; priority signed decimal (both left out if DescribeThread fails) |
+  | `sw` | `ContextSwitches`, decimal |
+  | `ktime` | `KernelTime` in 1 ms clock ticks (milliseconds), decimal |
+  | `wait` | `WaitReason` while state is 5 (waiting), else 0 |
+  | `start` | an ETHREAD's `StartAddress` (8 lowercase hex digits); left out for the idle thread (the first line: a bare KTHREAD) and when the field is unreadable |
+  | `stack` | `StackBase-StackLimit` (8 lowercase hex digits each) |
+- **Where the fields are:** the SDK keeps KTHREAD opaque; the extension reads the stock layout `kernel/src/core/core.h` (which titles' libraries depend on):
+  KernelTime 0x18, StackBase 0x1C, StackLimit 0x20, ContextSwitches 0x4C, WaitReason 0x57; ETHREAD StartAddress 0x130 (past KTHREAD's 0x110). The header's
+  `switches` total is KPRCB.KeContextSwitches (`kernel/src/core/core.h`: KPCR.PrcbData at FS:0x28, the field at +0x20 = FS:0x48). No resident kernel code.
+- **Snapshot:** not atomic against the title; `tsc` is read (`rdtsc`) at its start. The idle thread is first (`ListThreads`).
+- **Checked by** `test_gdb_network` (xemu): the idle thread first without `start`, every token well-formed, the test title's two extra threads listed with
+  `start=` their start routine, their switches rising between two queries, FROM=1 and FROM past the end. On the console: the list above (XODK Dash).
+
 ### 4.4 The log
 The kernel's log lines and the title's debug text go to gdb as console output (`O` packets) while gdb is attached, as the serial bridge does today. Without gdb
 a PC reads them with `OXOS-LOG?` (§4.6, 2026-12-07; a TCP log port was the first plan). Lines from before the debugger starts (the 2BL, the kernel's start,

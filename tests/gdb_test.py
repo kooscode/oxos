@@ -712,6 +712,56 @@ def pmc_checks(discovery_port, report):
     report("... the sampler stays off, its status line unchanged without pmc", " pmc=" not in info and info.startswith("OXOS-SAMPLE off "), info)
 
 
+THREAD_HEADER = re.compile(r"OXOS-THREADS from=(\d+) next=(\d+) count=(\d+) tsc=([0-9a-f]{16}) switches=(\d+)")
+
+
+def read_threads(port, start=None):
+    """Reads the thread list with "OXOS-THREADS? [FROM]" on the discovery port (spec/oxos_internal/52 §4.12): the header match, its text and the thread
+    lines as token dicts."""
+    query = b"OXOS-THREADS?" if start is None else b"OXOS-THREADS? %d" % start
+    answer = discovery_datagram(port, query).decode("ascii", "replace")
+    header, _, body = answer.partition("\n")
+    lines = [dict(word.split("=", 1) for word in line.split()) for line in body.splitlines() if line]
+    return THREAD_HEADER.fullmatch(header), header, lines
+
+
+def thread_checks(discovery_port, title, report):
+    """The thread list (spec/oxos_internal/52 §4.12) with the title running: idle first, every token, the two extra threads with their start routine,
+    rising switch counts, FROM paging."""
+    start = next(value for name, value in title.items() if name.startswith("GdbTestExtraThread"))  # NTAPI decorates the symbol with @4
+
+    def well_formed(line, index):
+        ok = re.fullmatch(r"[0-9a-f]{8}", line.get("t", "")) is not None and line.get("state") in set("012345") and \
+             re.fullmatch(r"-?\d+", line.get("pri", "")) is not None and line.get("sw", "").isdigit() and line.get("ktime", "").isdigit() and \
+             line.get("wait", "").isdigit() and re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{8}", line.get("stack", "")) is not None
+        if index == 0:
+            return ok and "start" not in line  # the idle thread is a bare KTHREAD
+        return ok and re.fullmatch(r"[0-9a-f]{8}", line.get("start", "")) is not None
+
+    header, raw, lines = read_threads(discovery_port)
+    report("OXOS-THREADS?: the idle thread first, then every thread's t/state/pri/sw/ktime/wait/start/stack",
+           header is not None and int(header.group(1)) == 0 and int(header.group(3)) == len(lines) and int(header.group(2)) == len(lines) and
+           bool(lines) and all(well_formed(line, i) for i, line in enumerate(lines)), raw)
+    extra = [line for line in lines if line.get("start") == "%08x" % start]
+    report("... the title's two extra threads are listed with their start routine (GdbTestExtraThread)",
+           len(extra) == 2 and len({line["t"] for line in extra}) == 2, f"{len(extra)} of {len(lines)} threads have that start")
+    time.sleep(0.15)
+    header2, raw2, lines2 = read_threads(discovery_port)
+    later = {line["t"]: int(line["sw"]) for line in lines2}
+    report("... their context switches rise between two queries, as do the header's switches and TSC",
+           header is not None and header2 is not None and int(header2.group(4), 16) > int(header.group(4), 16) and
+           int(header2.group(5)) > int(header.group(5)) and bool(extra) and all(later.get(line["t"], 0) > int(line["sw"]) for line in extra),
+           f"{[int(line['sw']) for line in extra]} -> {[later.get(line['t']) for line in extra]}")
+    header1, raw1, lines1 = read_threads(discovery_port, 1)
+    report("... FROM=1 starts at the second thread",
+           header1 is not None and int(header1.group(1)) == 1 and int(header1.group(2)) == 1 + int(header1.group(3)) and bool(lines1) and
+           [line["t"] for line in lines1] == [line["t"] for line in lines2][1:1 + len(lines1)], raw1)
+    end = len(lines2)
+    header_end, raw_end, lines_end = read_threads(discovery_port, end)
+    report("... FROM past the end: count=0, no lines", header_end is not None and int(header_end.group(1)) == end and
+           int(header_end.group(3)) == 0 and lines_end == [], raw_end)
+
+
 def gone_client_checks(stub, net_port, discovery_port, step, crash_round, code, title, report):
     """A gdb that goes without detaching (killed, a tool that gives up: its connection reset) while it waits for the title with a breakpoint set: the session
     detaches, so the title runs on past the breakpoint instead of stopping for nobody; the debug text can be read meanwhile without stopping the console;
@@ -750,6 +800,7 @@ def gone_client_checks(stub, net_port, discovery_port, step, crash_round, code, 
     sampler_checks(discovery_port, code, report)
     memory_checks(discovery_port, title, xbe_header, kernel_head, scratch, scratch_old, report)
     pmc_checks(discovery_port, report)
+    thread_checks(discovery_port, title, report)
     stub = Stub(net_port, network=True)
     stop = stub.command(b"?")
     report("a new connection stops the running title (SIGINT)", stop.startswith(b"T02"), stop[:40].decode(errors="replace"))
@@ -812,7 +863,7 @@ def run(a, work, report):
                    re.search(r" video=(off|(480i|576i|480p|720p|1080i|vga) video_aspect=(16:9|4:3))( widescreen_setting=(on|off))? title_id=", answer) is not None, answer)
             features = discovery_query(discovery_port, b"OXOS-FEATURES?")
             report("discovery: 'OXOS-FEATURES?' on UDP 2161 lists the debugger's features (spec/oxos_internal/52 §4.9)",
-                   re.fullmatch(r"OXOS-FEATURES gdb=\d+\.\d+\.\d+ sample=2 mem=2 pmc=0 tsc_khz=733333", features) is not None, features)
+                   re.fullmatch(r"OXOS-FEATURES gdb=\d+\.\d+\.\d+ sample=2 mem=2 pmc=0 threads=1 tsc_khz=733333", features) is not None, features)
         elif a.bridge:  # gdb's side as on the Modxo rig: gdb_bridge.py between gdb and the serial port
             gdb_port, bridge_log = free_port(), os.path.join(work, "bridge.log")
             bridge = subprocess.Popen([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "gdb_bridge.py"),
@@ -1019,7 +1070,7 @@ def run(a, work, report):
             report("extension list: oxos_gdb's status line is its name and address (oxos_extension_set_status)",
                    address is not None and status == f"oxos-gdb.local {address.group(1)}:2159", repr(status))
             report("discovery: OXOS-FEATURES gdb= is the loaded extension's version (spec/oxos_internal/52 §4.9)",
-                   bool(version) and features == f"OXOS-FEATURES gdb={version} sample=2 mem=2 pmc=0 tsc_khz=733333", f"{features!r} vs {version!r}")
+                   bool(version) and features == f"OXOS-FEATURES gdb={version} sample=2 mem=2 pmc=0 threads=1 tsc_khz=733333", f"{features!r} vs {version!r}")
         float_checks(stub, "float registers of the FPU's owner (processor)", report)
 
         # 8. Detach: the bug check ends in the stub, which answers a debugger that comes afterwards (a release kernel prints no bug-check line: wait).
