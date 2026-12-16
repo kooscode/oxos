@@ -34,6 +34,8 @@ void Command(const char *Arguments, char *Out, uint32_t Size);
 // Discovery port query (network DPC): "OXOS-SAMPLES? N" (records from sequence number N) or "OXOS-SAMPLE ARGUMENTS". Writes the reply into Out
 // (Size bytes) and returns its length; 0 for any other query.
 uint32_t Answer(const uint8_t *Query, uint32_t Length, uint8_t *Out, uint32_t Size);
+// Pages the sample ring holds while allocated (extension_rings in OXOS-MEMORY?, spec/oxos_internal/52 §4.15).
+ULONG RingPages();
 // Extension end, after the debugger detaches: frees the ring; the settings and the sequence number persist.
 void Stop();
 

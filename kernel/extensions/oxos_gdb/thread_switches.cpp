@@ -309,6 +309,10 @@ uint32_t Answer(const uint8_t *Query, uint32_t Length, uint8_t *Out, uint32_t Si
     return (uint32_t)strlen((const char *)Out);
 }
 
+ULONG RingPages() {
+    return Ring ? RING_BYTES / 4096 : 0;
+}
+
 void Stop() {
     ClearHook();
     GiveRingBack();

@@ -16,6 +16,7 @@
 #include "performance_counters.h"
 #include "thread_list.h"
 #include "thread_switches.h"
+#include "memory_info.h"
 #include <gdb_stub/serial_transport.h>
 
 using namespace oxos;
@@ -32,6 +33,7 @@ struct GDB_STATE {
     gdb_stub::network_transport::STATE Network; // the network connection and address
     bool GdbOnSerial;                            // transport = both: gdb last talked over the serial port (SerialActive, kept across launches)
     ULONG DebugTextNext;                         // the position of the next byte of debug text since the cold boot (debug_text.h)
+    ULONG DebugTextMarks;                        // the sequence number of the next debug text mark since the cold boot (debug_text.h)
     cpu_sampler::SETTINGS Sampler;               // sampling profiler configuration and sequence number since cold boot (cpu_sampler.h)
     performance_counters::SETTINGS Counters;     // the performance counters' select values (performance_counters.h)
     thread_switches::SETTINGS Switches;          // thread-switch recording and its sequence number since cold boot (thread_switches.h)
@@ -315,8 +317,8 @@ constexpr char FEATURES_QUERY[] = "OXOS-FEATURES?";
 constexpr uint32_t FEATURES_QUERY_LENGTH = sizeof(FEATURES_QUERY) - 1;
 
 static uint32_t AnswerFeatures(uint8_t *Answer, uint32_t Size) {
-    int n = snprintf((char *)Answer, Size, "OXOS-FEATURES gdb=%s sample=2 mem=2 pmc=%u threads=1 switch=%u tsc_khz=%lu", oxos_extension.Version,
-                     performance_counters::IsSupported() ? performance_counters::REVISION : 0u,
+    int n = snprintf((char *)Answer, Size, "OXOS-FEATURES gdb=%s sample=2 mem=2 pmc=%u threads=1 switch=%u logtimes=1 memory=1 tsc_khz=%lu",
+                     oxos_extension.Version, performance_counters::IsSupported() ? performance_counters::REVISION : 0u,
                      thread_switches::IsSupported() ? thread_switches::REVISION : 0u, cpu_sampler::TSC_KHZ);
     return n > 0 && (uint32_t)n < Size ? (uint32_t)n : 0;
 }
@@ -345,6 +347,9 @@ static uint32_t AnswerDiscovery(const uint8_t *Query, uint32_t Length, uint8_t *
     uint32_t switches = thread_switches::Answer(Query, Length, Answer, Size); // "OXOS-SWITCH ...", "OXOS-SWITCHES? N": switch records (§4.13)
     if (switches)
         return switches;
+    uint32_t memoryInfo = memory_info::Answer(Query, Length, Answer, Size); // "OXOS-MEMORY?": the memory outside the title (§4.15)
+    if (memoryInfo)
+        return memoryInfo;
     if (Length == FEATURES_QUERY_LENGTH && memcmp(Query, FEATURES_QUERY, FEATURES_QUERY_LENGTH) == 0)
         return AnswerFeatures(Answer, Size);
     if (Length != 9 || memcmp(Query, "OXOS-GDB?", 9) != 0)
@@ -568,7 +573,7 @@ static BOOLEAN ExtensionStart(void) {
     Hooks.WaitAfterBugCheck = WaitAfterBugCheckHook;
     Hooks.PrintDebugText = PrintDebugTextHook;
     Hooks.PollBreakIn = PollBreakInHook;
-    if (!debug_text::Start(state.DebugTextNext))
+    if (!debug_text::Start(state.DebugTextNext, state.DebugTextMarks))
         oxos_log("No memory for the debug text ring: OXOS-LOG? gets no answer.");
     cpu_sampler::Start(state.Sampler, *Port);
     gdb_stub::SetMonitorCommand("sample", "sample start HZ [WORDS] [title|all] [scan=N code=START-END [depth=KB]] [pmc] | stop | info",

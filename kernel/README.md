@@ -164,6 +164,18 @@ To find a value (the ammo in a game): `find` the number on screen, change it in 
 - Sampling profiler, target running: `OXOS-SAMPLE start 1000`, `OXOS-SAMPLES? N` on UDP 2161 (XODK's `xodk profile`; spec/oxos_internal/52 §4.8).
 - How it works: spec/oxos_internal/51 (the debugger) and 52 (the network).
 
+Newer discovery queries on UDP 2161 (spec/oxos_internal/52):
+
+| Query | Needs `oxos_gdb` | Gives |
+|---|---|---|
+| `OXOS-FEATURES?` | 1.2.3 | the loaded debugger's features and versions (§4.9) |
+| `OXOS-MEM? ADDRESS LENGTH`, `OXOS-MEMW ADDRESS VALUE` | 1.2.3 | memory read and one-word write while the title runs (§4.10) |
+| `OXOS-PMC set S0 S1`, `off`, `info`; `OXOS-SAMPLE ... pmc` | 1.2.3 | the Pentium III performance counters (§4.11) |
+| `OXOS-THREADS? [FROM]` | 1.2.3 | the thread list: state, priority, switches, wait, start, stack (§4.12) |
+| `OXOS-SWITCH start [pmc]`, `stop`, `info`; `OXOS-SWITCHES? N` | 1.2.3, kernel API 1.4.1 | thread-switch records (§4.13) |
+| `OXOS-LOGTIMES? N` | 1.2.3 | time marks for the debug text (§4.14) |
+| `OXOS-MEMORY?` | 1.2.3 | memory outside the title, in pages (§4.15) |
+
 ## Crash dumps: the console's memory at a crash
 A user who can reproduce a crash turns crash dumps on; the console then saves all of its memory when the kernel stops, and you read it on a PC back to the
 line of code, its arguments and local variables, and every thread (spec/oxos_internal/53).

@@ -27,6 +27,8 @@ void Command(const char *Arguments, char *Out, uint32_t Size);
 // Discovery port queries: "OXOS-SWITCHES? N" (records from sequence number N) or "OXOS-SWITCH ARGUMENTS". Writes the reply into Out (Size bytes) and
 // returns its length; 0 for any other query.
 uint32_t Answer(const uint8_t *Query, uint32_t Length, uint8_t *Out, uint32_t Size);
+// Pages the record ring holds while allocated (extension_rings in OXOS-MEMORY?, spec/oxos_internal/52 §4.15).
+ULONG RingPages();
 // Extension end, after the debugger detaches: clears the hook and frees the ring; the settings and the sequence number persist.
 void Stop();
 // The running kernel's debug port has the thread-switch hook (OXOS-FEATURES switch=).

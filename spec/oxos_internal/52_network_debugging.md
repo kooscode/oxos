@@ -274,16 +274,20 @@ while the title runs; the target is never stopped and no gdb session is required
 ### 4.9 Feature probe: `OXOS-FEATURES?` (2026-12-16)
 A PC finds out what the loaded debugger can do before it uses a newer query or option (`kernel/extensions/oxos_gdb/oxos_gdb.cpp` `AnswerFeatures`):
 - **Query:** `OXOS-FEATURES?` (a trailing CR or LF is allowed) to UDP 2161, like `OXOS-GDB?`. Only while the network transport runs (§4.5).
-- **Answer:** one line of `key=value` tokens, single spaces between them, no LF:
-  `OXOS-FEATURES gdb=1.2.3 sample=1 mem=2 tsc_khz=733333`.
-  `gdb` is the extension's version (`OXOS_DEFINE_EXTENSION`: 1.2.3; its last digit only, once per release), `sample` the sampler contract revision (1: §4.8),
-  `mem` the memory-access revision (2: §4.10), `tsc_khz` the nominal TSC rate as in `OXOS-SAMPLE info` (733333: the 733 MHz core clock).
+- **Answer:** one line of `key=value` tokens, single spaces between them, no LF. A 1.2.3 build on a kernel with API 1.4.1 answers
+  `OXOS-FEATURES gdb=1.2.3 sample=2 mem=2 pmc=1 threads=1 switch=1 logtimes=1 memory=1 tsc_khz=733333` (on a machine without counters `pmc=0`; on a kernel
+  without the switch hook `switch=0`; `irqs` is absent: §4.15). `gdb` is the extension's version (`OXOS_DEFINE_EXTENSION`; its last digit only, once per
+  release), `sample` the sampler contract revision (2: §4.8 with `pmc`, §4.11), `mem` the memory-access revision (2: §4.10), `pmc` the counters revision
+  (1: §4.11; `0` when the probe finds no counters, as in xemu), `threads` the thread-list revision (1: §4.12), `switch` the switch-record revision
+  (1: §4.13), `logtimes` the log-mark revision (1: §4.14), `memory` the memory-line revision (1: §4.15), `tsc_khz` the nominal TSC rate as in `OXOS-SAMPLE
+  info` (733333: the 733 MHz core clock). A feature is tested by its key (or its revision), not by the extension's version.
 - **Rules:** readers parse the tokens in any order and ignore keys they do not know; new keys are added at the end (before `tsc_khz`), each in the same change
   that adds the feature it names. A key that is absent means the feature is not there; `0` means the feature is compiled in but cannot work on this console
   or kernel (the counters on a machine without them, the switch records on a kernel without the hook). A revision number goes up only when an answer changes
   in a way an older reader would misparse; an optional token at the end of another answer does not raise it. No answer after three tries: the debugger is older
   than 1.2.3; a PC then probes `OXOS-SAMPLE info` (`sample=1` if it answers).
-- **Checked by** `test_gdb_network`: the line answers with the extension list's version and `sample=1 tsc_khz=733333`; `OXOS-GDB?` is unchanged.
+- **Checked by** `test_gdb_network`: the line answers with the extension list's version and the keys above (xemu: `pmc=0`, `switch=1`); `OXOS-GDB?` is
+  unchanged.
 
 ### 4.10 Non-stop memory access: `OXOS-MEM?`, `OXOS-MEMW` (2026-12-16)
 A PC reads the title's memory (its state block, event ring, names, pictures) and writes one word of it (the recorder's request word) while the title runs,
@@ -433,6 +437,49 @@ Every context switch for XODK's profiler (`kernel/extensions/oxos_gdb/thread_swi
   switches, the header's records are whole and their TSC monotonic, `stop` and the ring freed after the last record, `start pmc` refused without counters.
   On the console: records, the `pmc` variant and the cost above.
 
+### 4.14 Log time marks: `OXOS-LOGTIMES?` (2026-12-16)
+The debug text ring (§4.6) with times, so kernel, extension and other lines land on the profiler's timeline (`kernel/extensions/oxos_gdb/debug_text.cpp`). XODK
+titles get their own log track; this adds the rest.
+- **Query:** `OXOS-LOGTIMES? N` to UDP 2161 at the debug address (N decimal: the first mark wanted, in the marks' sequence since the cold boot; omitted:
+  position only; trailing CR/LF ignored).
+- **Answer:** the line `OXOS-LOGTIMES from=F next=X dropped=D size=12`, a LF, then as many whole 12-byte marks as fit one datagram, from mark F to X - 1. F, X
+  and D follow the rules of `OXOS-LOG?` (§4.6), counted in marks.
+- **Mark** (little-endian): `{Position u32, TimeLow u32, TimeHigh u32}`: `Position` is the place in the `OXOS-LOG?` byte stream where this piece of text
+  starts (its position before the write), and the TSC is the raw time-stamp counter read as it was kept. One mark goes with each piece `Keep` stores (a
+  `DbgPrint` line, an `oxos_log` line, a chunk of debug text).
+- **Ring:** 256 marks (3 KB, one page, allocated with the 16 KB text ring; 5 pages together). The mark sequence (`DebugTextMarks`, the next mark since the
+  cold boot) lives in the state page beside the text position, so a PC's mark position stays valid across launches. `OXOS-LOG?` itself is unchanged.
+- **Checked by** `test_gdb_network` (xemu): marks are 12 bytes, positions and TSC increase, they lie inside the text ring and a mark's position is a line's
+  start in `OXOS-LOG?`; without N the position only.
+
+### 4.15 Memory outside the title: `OXOS-MEMORY?` (2026-12-16)
+One line of the console's memory in 4 KB pages for XODK's memory map (`kernel/extensions/oxos_gdb/memory_info.cpp`), with the title running:
+- **Query:** `OXOS-MEMORY?` to UDP 2161 at the debug address (trailing CR/LF ignored). Answer: one line, no LF:
+  `OXOS-MEMORY total=T free=F kernel=K extensions=E extension_rings=R cache=C pool=P stacks=S image=I virtual=V contiguous=G system=Y title_pagetables=Q
+  unlisted=U saved_display=D`.
+- **Required tokens:** `total` (`MmQueryStatistics.TotalPhysicalPages`), `free` (`AvailablePages`), `kernel`, `extensions`, `extension_rings`; others are extra
+  (readers ignore unknown tokens).
+  - `kernel`: the kernel's own resident pages, from the kernel's page counts by usage (export 102 `MmGlobalData.AllocatedPagesByUsage`, the stock layout):
+    stacks + system page tables + pool + file cache + debugger + unknown + the system memory that is neither the loaded extensions' images nor the
+    extension rings below. Contiguous pages are left out (`contiguous=`) because a title's GPU memory is contiguous and XODK counts that itself.
+  - `extensions`: for each loaded extension in the extension list (`oxos_extension_info`), its image in the code window (ceil(ImageSize / 4096)) plus its
+    one state page.
+  - `extension_rings`: the rings this extension holds from title memory while allocated: debug text 4 pages + log marks 1 page, the sampler's 64 pages while
+    a sample ring is allocated, the switches' 16 pages while a switch ring is allocated.
+  - Extras: `cache`, `pool`, `stacks`, `image` (the title's image pages), `virtual` (the title's committed virtual memory pages), `system` (all system-memory
+    pages), `title_pagetables` (the title's page tables), `contiguous` (all contiguous pages: title GPU memory, the saved display, the kernel's own),
+    `saved_display` (the saved display's pages, `AvGetSavedDataAddress` + `MmQueryAllocationSize`), `unlisted` = total - free - all usage counts (the free
+    upper 64 MB a 64 MB-limited title cannot get on a 128 MB console; 0 on 64 MB).
+- **Adding up:** with the title's image, virtual memory and page tables, `free + kernel + extensions + extension_rings + image + virtual + title_pagetables +
+  contiguous` is the total within a few pages (the extension state pages also sit in the contiguous class; xemu: 16,385 against 16,384). On the 128 MB debug
+  kit `unlisted` holds the upper 64 MB the 64 MB-limited title does not see.
+- **Not built:** `OXOS-IRQS?` (C7, optional): the kernel's per-line interrupt counts (`IrqCounts`) are not reachable from an extension without new resident
+  kernel code, and this phase adds none; the `irqs` key is absent from `OXOS-FEATURES?`. XODK's interrupt split by IRQL from samples (its X1.6) covers the
+  common question.
+- **Checked by** `test_gdb_network` (xemu): the line carries the required and extra tokens; total 16,384 pages on 64 MB, free <= total, kernel > 0,
+  extensions >= 2 (the test's oxos_gdb image and state page), extension_rings >= 5, and their sum fits the total. XODK confirms its map against this on the
+  console (S6).
+
 ### 4.4 The log
 The kernel's log lines and the title's debug text go to gdb as console output (`O` packets) while gdb is attached, as the serial bridge does today. Without gdb
 a PC reads them with `OXOS-LOG?` (§4.6, 2026-12-07; a TCP log port was the first plan). Lines from before the debugger starts (the 2BL, the kernel's start,
@@ -547,6 +594,8 @@ Both are below `test_memory`'s 15 960 limit, as `oxos_gdb.xos` already was: a de
 | 6 | **Docs:** `kernel/README.md` debugging section, `oxos_gdb.ini`, VS Code configuration, the release notes | |
 
 ## 12. Open questions
+- Sampling on performance counter overflow would need the local APIC interrupt, which the kernel switches off at start-up (`kernel/src/hardware/chipset/init.cpp:31`):
+  out of scope; the counters are read at the 1 ms clock tick instead (§4.11).
 - Whether the DPC polling once per millisecond gives XDK titles enough throughput for online play (Halo 2's menus and DHCP work; a full online match is
   untested), or the transport also needs the card's interrupt while the title runs.
 - Security: the debugger on the LAN can do anything to the console. Off unless enabled; a password setting is open.

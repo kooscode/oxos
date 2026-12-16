@@ -1,4 +1,4 @@
-// The debug text kept for a PC to read without stopping the console (debug_text.h, spec/oxos_internal/52 §4.6).
+// The debug text kept for a PC to read without stopping the console (debug_text.h, spec/oxos_internal/52 §4.6, §4.14).
 #include "debug_text.h"
 #include "ring_access.h"
 
@@ -10,24 +10,77 @@ using ring_access::RestoreInterrupts;
 namespace {
 
 constexpr ULONG RING_SIZE = 16384;         // bytes kept: at 100-200 ms between a PC's questions, far more than a title prints in that time
+constexpr ULONG MARKS = 256;               // text pieces whose position and time are kept
+constexpr ULONG MARK_SIZE = 12;
+constexpr ULONG PAGE = 4096;
 constexpr char QUERY[] = "OXOS-LOG?";      // the question, then a space and the position the PC wants text from
 constexpr ULONG QUERY_LENGTH = sizeof(QUERY) - 1;
+constexpr char TIMES_QUERY[] = "OXOS-LOGTIMES?"; // the question, then a space and the first mark wanted
+constexpr ULONG TIMES_QUERY_LENGTH = sizeof(TIMES_QUERY) - 1;
 
-PCHAR Ring;   // RING_SIZE bytes: byte N of the text is at Ring[N % RING_SIZE]
-ULONG *Next;  // Start's: the position of the next byte written, since the cold boot
-ULONG First;  // the position of the oldest byte still in the ring
+// One piece of kept text: where it starts in the OXOS-LOG? stream and when it came.
+struct MARK {
+    ULONG Position;
+    ULONG TimeLow, TimeHigh;
+};
+static_assert(sizeof(MARK) == MARK_SIZE, "mark layout: spec/oxos_internal/52 §4.14");
+
+PCHAR Ring;      // RING_SIZE bytes: byte N of the text is at Ring[N % RING_SIZE]
+ULONG *Next;     // Start's: the position of the next byte written, since the cold boot
+ULONG First;     // the position of the oldest byte still in the ring
+PCHAR MarkRing;  // MARKS marks: mark N (since the cold boot) is at MarkRing[N % MARKS * MARK_SIZE]
+ULONG *MarksNext; // Start's: the sequence number of the next mark
+ULONG MarksFirst; // the sequence number of the oldest mark still in the ring
+
+uint32_t AnswerTimes(const uint8_t *Text, uint32_t Length, uint8_t *Out, uint32_t Size) {
+    ULONG flags = DisableInterrupts();
+    ULONG next = *MarksNext, first = MarksFirst, from;
+    if (!ring_access::ParsePosition(Text, Length, from))
+        from = next; // the position only
+    ULONG dropped = 0;
+    if (from - first > next - first) {
+        if ((LONG)(from - first) < 0)
+            dropped = first - from;
+        from = first;
+    }
+    char header[80];
+    int headerLength = snprintf(header, sizeof(header), "OXOS-LOGTIMES from=%lu next=%lu dropped=%lu size=%lu\n", from, next, dropped, MARK_SIZE);
+    if (headerLength <= 0 || (uint32_t)headerLength >= Size) {
+        RestoreInterrupts(flags);
+        return 0;
+    }
+    ULONG count = next - from;
+    if (count > (Size - (uint32_t)headerLength) / MARK_SIZE)
+        count = (Size - (uint32_t)headerLength) / MARK_SIZE;
+    headerLength = snprintf(header, sizeof(header), "OXOS-LOGTIMES from=%lu next=%lu dropped=%lu size=%lu\n", from, from + count, dropped, MARK_SIZE);
+    memcpy(Out, header, (uint32_t)headerLength);
+    for (ULONG i = 0; i < count; i++)
+        memcpy(Out + headerLength + i * MARK_SIZE, MarkRing + (from + i) % MARKS * MARK_SIZE, MARK_SIZE);
+    RestoreInterrupts(flags);
+    return (uint32_t)headerLength + count * MARK_SIZE;
+}
 
 } // namespace
 
-bool Start(ULONG &NextPosition) {
+bool Start(ULONG &NextPosition, ULONG &NextMark) {
     Next = &NextPosition;
     First = NextPosition;
+    MarksNext = &NextMark;
+    MarksFirst = NextMark;
     Ring = (PCHAR)MmAllocateSystemMemory(RING_SIZE, PAGE_READWRITE);
-    return Ring != nullptr;
+    MarkRing = (PCHAR)MmAllocateSystemMemory(MARKS * MARK_SIZE, PAGE_READWRITE);
+    if (Ring && MarkRing)
+        return true;
+    if (Ring)
+        MmFreeSystemMemory(Ring, RING_SIZE);
+    if (MarkRing)
+        MmFreeSystemMemory(MarkRing, MARKS * MARK_SIZE);
+    Ring = MarkRing = nullptr;
+    return false;
 }
 
 void Keep(const char *Text, ULONG Length) {
-    if (!Ring)
+    if (!Ring || !MarkRing || !Length)
         return;
     if (Length > RING_SIZE) { // only the end fits
         Text += Length - RING_SIZE;
@@ -40,11 +93,22 @@ void Keep(const char *Text, ULONG Length) {
     *Next = next + Length;
     if (*Next - First > RING_SIZE)
         First = *Next - RING_SIZE;
+    ULONG markIndex = *MarksNext;
+    auto mark = reinterpret_cast<MARK *>(MarkRing + markIndex % MARKS * MARK_SIZE);
+    mark->Position = next;
+    __asm__ volatile("rdtsc" : "=a"(mark->TimeLow), "=d"(mark->TimeHigh));
+    *MarksNext = markIndex + 1;
+    if (*MarksNext - MarksFirst > MARKS)
+        MarksFirst = *MarksNext - MARKS;
     RestoreInterrupts(flags);
 }
 
 uint32_t Answer(const uint8_t *Query, uint32_t Length, uint8_t *Out, uint32_t Size) {
-    if (!Ring || Length < QUERY_LENGTH || memcmp(Query, QUERY, QUERY_LENGTH) != 0)
+    if (!Ring || !MarkRing)
+        return 0;
+    if (Length >= TIMES_QUERY_LENGTH && memcmp(Query, TIMES_QUERY, TIMES_QUERY_LENGTH) == 0)
+        return AnswerTimes(Query + TIMES_QUERY_LENGTH, Length - TIMES_QUERY_LENGTH, Out, Size);
+    if (Length < QUERY_LENGTH || memcmp(Query, QUERY, QUERY_LENGTH) != 0)
         return 0;
     ULONG flags = DisableInterrupts();
     ULONG next = *Next, first = First, from;
@@ -75,13 +139,24 @@ uint32_t Answer(const uint8_t *Query, uint32_t Length, uint8_t *Out, uint32_t Si
     return (uint32_t)headerLength + count;
 }
 
+ULONG RingPages() {
+    ULONG pages = 0;
+    if (Ring)
+        pages += (RING_SIZE + PAGE - 1) / PAGE;
+    if (MarkRing)
+        pages += (MARKS * MARK_SIZE + PAGE - 1) / PAGE;
+    return pages;
+}
+
 void Stop() {
     ULONG flags = DisableInterrupts();
-    PCHAR ring = Ring;
-    Ring = nullptr;
+    PCHAR ring = Ring, marks = MarkRing;
+    Ring = MarkRing = nullptr;
     RestoreInterrupts(flags);
     if (ring)
         MmFreeSystemMemory(ring, RING_SIZE);
+    if (marks)
+        MmFreeSystemMemory(marks, MARKS * MARK_SIZE);
 }
 
 } // namespace debug_text
