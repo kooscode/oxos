@@ -6,6 +6,8 @@
 
 namespace cpu_sampler {
 
+constexpr ULONG TSC_KHZ = 733333; // TSC rate: the 733 MHz core clock (reported as tsc_khz in OXOS-SAMPLE and OXOS-FEATURES)
+
 // Persistent across launches (the extension's state page): the sampling configuration, so the next title is sampled from its first tick, and the
 // sequence number, so host read positions stay valid. All zero: disabled.
 struct SETTINGS {

@@ -13,7 +13,6 @@ constexpr ULONG RING_BYTES = 256 * 1024;      // ring buffer: 64 pages taken fro
 constexpr ULONG MAX_STACK_WORDS = 128;        // maximum dense stack words per sample
 constexpr ULONG DEFAULT_STACK_WORDS = 32;     // when `start` gives none
 constexpr ULONG CLOCK_HZ = 1000;              // clock interrupt rate: the maximum sampling rate
-constexpr ULONG TSC_KHZ = 733333;             // TSC rate: the 733 MHz core clock
 constexpr ULONG RETRY_MS = 1000;              // retry interval after a failed ring allocation
 constexpr ULONG KEEP_AFTER_STOP_MS = 5000;    // after `stop`, how long the ring is kept for the host to drain it
 constexpr ULONG TITLE_SPACE_END = 0x80000000; // end of the title's address space

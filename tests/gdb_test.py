@@ -293,8 +293,8 @@ class Stub:
         return bytes.fromhex(data.decode()) if re.fullmatch(rb"([0-9a-f]{2})+", data) else None
 
 
-def read_extension_status(stub, kernel_map, name):
-    """The status line of the extension list's entry called name (OXOS_EXTENSION_INFO, 208 bytes: Name at 4, StatusText at 144), read from the kernel's
+def read_extension_entry(stub, kernel_map, name):
+    """The extension list's entry called name (OXOS_EXTENSION_INFO, 208 bytes: Name at 4, Version at 100, StatusText at 144), read from the kernel's
     ExtensionList through gdb; None when there is no list or no such entry."""
     pointer = stub.memory(map_symbol(kernel_map, "?ExtensionList@extensions@xk@@3PAUXK_EXTENSION_LIST@@A"), 4)
     count = pointer and int.from_bytes(pointer, "little") and stub.memory(int.from_bytes(pointer, "little"), 4)
@@ -303,8 +303,15 @@ def read_extension_status(stub, kernel_map, name):
     for i in range(min(int.from_bytes(count, "little"), 32)):
         entry = stub.memory(int.from_bytes(pointer, "little") + 4 + i * 208, 208)
         if entry and entry[4:36].split(b"\0")[0].decode(errors="replace") == name:
-            return entry[144:208].split(b"\0")[0].decode(errors="replace")
+            return entry
     return None
+
+
+def read_extension_status(stub, kernel_map, name):
+    """The status line of the extension list's entry called name (OXOS_EXTENSION_INFO, StatusText at 144), read from the kernel's ExtensionList through
+    gdb; None when there is no list or no such entry."""
+    entry = read_extension_entry(stub, kernel_map, name)
+    return entry[144:208].split(b"\0")[0].decode(errors="replace") if entry else None
 
 
 def stop_eip(reply):
@@ -424,13 +431,13 @@ def extension_start_checks(stub, kernel_map, step, report):
     return {insert_dpc: dpc_code}
 
 
-def discover(port):
-    """The debugger's answer to "OXOS-GDB?" through xemu's UDP forward to its discovery port, or "" (spec/oxos_internal/52 §4.5)."""
+def discovery_query(port, query):
+    """The debugger's answer to `query` through xemu's UDP forward to its discovery port, or "" (spec/oxos_internal/52 §4.5)."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.settimeout(1.0)
     try:
         for _ in range(10):
-            s.sendto(b"OXOS-GDB?", ("127.0.0.1", port))
+            s.sendto(query, ("127.0.0.1", port))
             try:
                 return s.recvfrom(512)[0].decode("ascii", "replace")
             except socket.timeout:
@@ -438,6 +445,11 @@ def discover(port):
     finally:
         s.close()
     return ""
+
+
+def discover(port):
+    """The debugger's answer to "OXOS-GDB?" through xemu's UDP forward to its discovery port, or "" (spec/oxos_internal/52 §4.5)."""
+    return discovery_query(port, b"OXOS-GDB?")
 
 
 def read_debug_text(port, start, seconds):
@@ -706,6 +718,9 @@ def run(a, work, report):
                    " attached=0 peer= waiting=1 held=1 " in answer, answer)
             report("discovery: the video mode, before the title's words (video=... video_aspect=..., spec/oxos_internal/52 §4.5)",
                    re.search(r" video=(off|(480i|576i|480p|720p|1080i|vga) video_aspect=(16:9|4:3))( widescreen_setting=(on|off))? title_id=", answer) is not None, answer)
+            features = discovery_query(discovery_port, b"OXOS-FEATURES?")
+            report("discovery: 'OXOS-FEATURES?' on UDP 2161 lists the debugger's features (spec/oxos_internal/52 §4.9)",
+                   re.fullmatch(r"OXOS-FEATURES gdb=\d+\.\d+\.\d+ sample=1 tsc_khz=733333", features) is not None, features)
         elif a.bridge:  # gdb's side as on the Modxo rig: gdb_bridge.py between gdb and the serial port
             gdb_port, bridge_log = free_port(), os.path.join(work, "bridge.log")
             bridge = subprocess.Popen([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "gdb_bridge.py"),
@@ -906,9 +921,13 @@ def run(a, work, report):
                    (state & 0x00400000 == 0) == a.network, line or "no round 2 line")
         if a.network:  # oxos_gdb's status line for dashboards (export 442, spec/oxos_internal/52 §8): its name and address, read from the kernel's list
             address = re.search(r" ip=(\S+)", discovered)
-            status = read_extension_status(stub, kernel_map, "oxos_gdb")
+            entry = read_extension_entry(stub, kernel_map, "oxos_gdb")
+            version = entry[100:124].split(b"\0")[0].decode(errors="replace") if entry else ""
+            status = entry[144:208].split(b"\0")[0].decode(errors="replace") if entry else ""
             report("extension list: oxos_gdb's status line is its name and address (oxos_extension_set_status)",
                    address is not None and status == f"oxos-gdb.local {address.group(1)}:2159", repr(status))
+            report("discovery: OXOS-FEATURES gdb= is the loaded extension's version (spec/oxos_internal/52 §4.9)",
+                   bool(version) and features == f"OXOS-FEATURES gdb={version} sample=1 tsc_khz=733333", f"{features!r} vs {version!r}")
         float_checks(stub, "float registers of the FPU's owner (processor)", report)
 
         # 8. Detach: the bug check ends in the stub, which answers a debugger that comes afterwards (a release kernel prints no bug-check line: wait).

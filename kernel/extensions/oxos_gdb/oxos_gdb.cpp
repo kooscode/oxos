@@ -213,7 +213,7 @@ static void RequestService() {
 
 // Discovery (spec/oxos_internal/52 §4.5): "OXOS-GDB?" to UDP 2161 (a broadcast, the port XODK Dash answers too) gets one line of facts back,
 // for PCs that cannot resolve NAME.local; "OXOS-LOG? N" the debug text (§4.6), "OXOS-PAD ..." a remote pad (§4.7), "OXOS-SAMPLES? N" and
-// "OXOS-SAMPLE ..." the sampling profiler (§4.8). Called from the network DPC.
+// "OXOS-SAMPLE ..." the sampling profiler (§4.8), "OXOS-FEATURES?" what this build offers (§4.9). Called from the network DPC.
 constexpr USHORT DISCOVERY_PORT = 2161;
 static UCHAR DebugMac[6];      // the debugger's MAC address
 static bool BothTransports;    // transport = both (else network alone)
@@ -302,6 +302,16 @@ static uint32_t BuildStatusLine(char *Out, uint32_t Size) {
     return n > 0 && (uint32_t)n < Size ? (uint32_t)n : 0;
 }
 
+// "OXOS-FEATURES?": one line of key=value tokens saying what this build offers (spec/oxos_internal/52 §4.9, the shared profiler contract C0). Keys are
+// only added at the end; an absent key means the feature is not there, and 0 means it is compiled in but cannot work on this console or kernel.
+constexpr char FEATURES_QUERY[] = "OXOS-FEATURES?";
+constexpr uint32_t FEATURES_QUERY_LENGTH = sizeof(FEATURES_QUERY) - 1;
+
+static uint32_t AnswerFeatures(uint8_t *Answer, uint32_t Size) {
+    int n = snprintf((char *)Answer, Size, "OXOS-FEATURES gdb=%s sample=1 tsc_khz=%lu", oxos_extension.Version, cpu_sampler::TSC_KHZ);
+    return n > 0 && (uint32_t)n < Size ? (uint32_t)n : 0;
+}
+
 static uint32_t AnswerDiscovery(const uint8_t *Query, uint32_t Length, uint8_t *Answer, uint32_t Size) {
     while (Length && (Query[Length - 1] == '\n' || Query[Length - 1] == '\r'))
         Length--;
@@ -314,6 +324,8 @@ static uint32_t AnswerDiscovery(const uint8_t *Query, uint32_t Length, uint8_t *
     uint32_t samples = cpu_sampler::Answer(Query, Length, Answer, Size); // "OXOS-SAMPLES? N", "OXOS-SAMPLE ...": sampling profiler (§4.8)
     if (samples)
         return samples;
+    if (Length == FEATURES_QUERY_LENGTH && memcmp(Query, FEATURES_QUERY, FEATURES_QUERY_LENGTH) == 0)
+        return AnswerFeatures(Answer, Size);
     if (Length != 9 || memcmp(Query, "OXOS-GDB?", 9) != 0)
         return 0;
     return BuildStatusLine((char *)Answer, Size);

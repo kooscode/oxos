@@ -271,6 +271,20 @@ while the title runs; the target is never stopped and no gdb session is required
   samples keep 2 return addresses and the rest is counted; rejected: `scan=` without `code=`, N = 201, a record over 1360 bytes, `depth=8`, `depth=`
   without `scan=`); stopped (remaining samples read, ring freed).
 
+### 4.9 Feature probe: `OXOS-FEATURES?` (2026-12-16)
+A PC finds out what the loaded debugger can do before it uses a newer query or option (`kernel/extensions/oxos_gdb/oxos_gdb.cpp` `AnswerFeatures`):
+- **Query:** `OXOS-FEATURES?` (a trailing CR or LF is allowed) to UDP 2161, like `OXOS-GDB?`. Only while the network transport runs (§4.5).
+- **Answer:** one line of `key=value` tokens, single spaces between them, no LF:
+  `OXOS-FEATURES gdb=1.2.3 sample=1 tsc_khz=733333`.
+  `gdb` is the extension's version (`OXOS_DEFINE_EXTENSION`: 1.2.3; its last digit only, once per release), `sample` the sampler contract revision (1: §4.8),
+  `tsc_khz` the nominal TSC rate as in `OXOS-SAMPLE info` (733333: the 733 MHz core clock).
+- **Rules:** readers parse the tokens in any order and ignore keys they do not know; new keys are added at the end (before `tsc_khz`), each in the same change
+  that adds the feature it names. A key that is absent means the feature is not there; `0` means the feature is compiled in but cannot work on this console
+  or kernel (the counters on a machine without them, the switch records on a kernel without the hook). A revision number goes up only when an answer changes
+  in a way an older reader would misparse; an optional token at the end of another answer does not raise it. No answer after three tries: the debugger is older
+  than 1.2.3; a PC then probes `OXOS-SAMPLE info` (`sample=1` if it answers).
+- **Checked by** `test_gdb_network`: the line answers with the extension list's version and `sample=1 tsc_khz=733333`; `OXOS-GDB?` is unchanged.
+
 ### 4.4 The log
 The kernel's log lines and the title's debug text go to gdb as console output (`O` packets) while gdb is attached, as the serial bridge does today. Without gdb
 a PC reads them with `OXOS-LOG?` (§4.6, 2026-12-07; a TCP log port was the first plan). Lines from before the debugger starts (the 2BL, the kernel's start,
