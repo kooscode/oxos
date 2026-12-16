@@ -393,6 +393,46 @@ Each running thread's record for XODK's profiler (`kernel/extensions/oxos_gdb/th
 - **Checked by** `test_gdb_network` (xemu): the idle thread first without `start`, every token well-formed, the test title's two extra threads listed with
   `start=` their start routine, their switches rising between two queries, FROM=1 and FROM past the end. On the console: the list above (XODK Dash).
 
+### 4.13 Thread switches: `OXOS-SWITCH`, `OXOS-SWITCHES?` (2026-12-16)
+Every context switch for XODK's profiler (`kernel/extensions/oxos_gdb/thread_switches.cpp`; the kernel hook is spec 51 §2):
+- **The hook:** `OXOS_DEBUG_PORT` gains `SetThreadSwitchHook` as its last member (API 1.4.1). `SwapToThread` (`kernel/src/core/scheduler.cpp`) calls the hook,
+  when set, just before `KiSwapContext`, after the caller has set the old thread's state; `ForgetExtensionDebugger` and the extension's end clear it. The
+  extension installs it only between `start` and `stop`, and checks that the port's `Size` covers the member (on an older kernel `OXOS-SWITCH` answers
+  `unsupported` and `OXOS-FEATURES?` reports `switch=0`). The hook runs at dispatch level inside the scheduler and must not wait, allocate or switch threads.
+- **Command:** `OXOS-SWITCH start [pmc]` | `OXOS-SWITCH stop` | `OXOS-SWITCH info` to UDP 2161 (network DPC), answered with one status line:
+  `OXOS-SWITCH STATE size=S ring=USED/CAP next=N taken=T cycles=C[ pmc=on]`. STATE: `on`; `starting` (ring or hook not in place yet); `no_memory`;
+  `off`; `unsupported` (no hook in the kernel). S = 20, or 28 with `pmc`; the ring is 64 KB (3,276 records of 20 bytes, 2,340 of 28). `start` clears the
+  ring (sequence numbers continue) and the counters; the run loop allocates the ring (16 pages from title memory) within 1 ms and retries every second after
+  a failure, frees it after `stop` once the host has read the last record or after 5 s, and always at title exit. Settings and the sequence number live in
+  the state page. `pmc` stores both counters' low words at each switch; refused with `OXOS-SWITCH error pmc is off` unless counting is on (OXOS-PMC). Usage
+  error: `OXOS-SWITCH error usage: OXOS-SWITCH start [pmc], stop, info`.
+- **Query:** `OXOS-SWITCHES? N` (N decimal; omitted: position only) answers `OXOS-SWITCHES from=F next=X dropped=D size=S`, LF, then whole records F to
+  X - 1, as many as fit one datagram (about 68 at 20 bytes); the position rules are those of `OXOS-SAMPLES?` (§4.8).
+- **Record** (little-endian), `size=20`, or 28 with `pmc`:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | TSC low word (`rdtsc`) |
+| 4 | 4 | TSC high word |
+| 8 | 4 | thread switched out (KTHREAD address) |
+| 12 | 4 | thread switched in |
+| 16 | 1 | state the old thread was left in: 1 ready (preempted or yielded), 5 waiting, 4 ended, 2 running when the old thread is the idle thread |
+| 17 | 1 | old thread's wait reason when waiting, else 0 |
+| 18 | 1 | old thread's priority (signed) |
+| 19 | 1 | new thread's priority (signed) |
+| 20 | 4 | with `pmc`: counter 0's low 32 bits at the switch, free-running |
+| 24 | 4 | with `pmc`: counter 1's low 32 bits |
+
+  Switches to and from the idle thread are recorded. The old thread's state, wait reason and priority and the new thread's priority are read at their KTHREAD
+  offsets (0x2C, 0x57, 0x32); the record is stored with interrupts off (the clock interrupt and the reading DPC touch the ring too).
+- **Cost:** measured on the console (XODK Dash, ~800 switches/s): 80-82 cycles per switch (0.11 µs) for a 20-byte record, 209-246 cycles (0.28-0.34 µs)
+  with `pmc` (the two `rdpmc` reads add ~130-165 cycles). The kernel hook costs one pointer test per switch; `test_memory` stays at 16,212 pages given to
+  the title (the kernel keeps 172).
+- **Checked by** `test_gdb_network` (xemu): the test title's two extra threads hand an event back and forth 1,000 times (OXOS-MEMW starts it): 999 event
+  records alternate between the two threads with old state 5 and wait reason 6, the switch-in counts agree with `OXOS-THREADS?`' `sw` deltas within a few
+  switches, the header's records are whole and their TSC monotonic, `stop` and the ring freed after the last record, `start pmc` refused without counters.
+  On the console: records, the `pmc` variant and the cost above.
+
 ### 4.4 The log
 The kernel's log lines and the title's debug text go to gdb as console output (`O` packets) while gdb is attached, as the serial bridge does today. Without gdb
 a PC reads them with `OXOS-LOG?` (§4.6, 2026-12-07; a TCP log port was the first plan). Lines from before the debugger starts (the 2BL, the kernel's start,

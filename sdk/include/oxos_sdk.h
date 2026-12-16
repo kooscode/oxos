@@ -412,6 +412,10 @@ typedef struct OXOS_DEBUG_PORT {
     // Kernels after 0.6.8 (Size covers it): a mode change (AvSetDisplayMode) is under way, so the display's registers may be half set; a debugger stopped
     // there does not read the screen (spec/oxos_internal/51 §6.3).
     BOOLEAN (*IsDisplayModeChanging)(void);
+    // API 1.4.1 (Size covers it): the debugger's thread-switch hook, called at every switch just before the context switch with the thread switched out (its
+    // state already set: 1 ready, 4 ended, 5 waiting) and the thread switched in; null clears it. It runs at dispatch level inside the scheduler with
+    // interrupts off: it must not wait, allocate or call anything that can switch threads (spec/oxos_internal/51 §2, 52 §4.13).
+    void (*SetThreadSwitchHook)(void (*Hook)(PVOID Old, PVOID New));
 } OXOS_DEBUG_PORT;
 
 // The kernel's debug port (kernels after 0.5.9; an older one has no such export and does not load the extension).
@@ -480,7 +484,7 @@ NTSTATUS oxos_disk_check(const char *Volume, ULONG Options, OXOS_DISK_CHECK_REPO
 #define OXOS_EXTENSION_FAILED_BAD_IMAGE 2     // not a valid .xos image, or no oxos_extension descriptor, or a damaged one
 #define OXOS_EXTENSION_FAILED_NO_MEMORY 3     // no memory for its image or state page
 #define OXOS_EXTENSION_FAILED_TOO_LARGE 4     // the loaded images together would pass 512 KB
-#define OXOS_EXTENSION_FAILED_API_VERSION 5   // built for another kernel API version (a newer SDK than the kernel, or one before OXOS_API_OLDEST_MINOR)
+#define OXOS_EXTENSION_FAILED_API_VERSION 5   // built for another kernel API version (a newer SDK than the kernel, or one before OXOS_API_OLDEST_VERSION)
 #define OXOS_EXTENSION_FAILED_START_FALSE 6   // its Start returned FALSE (it declined: its log says why)
 typedef struct OXOS_EXTENSION_INFO {
     ULONG Size;        // the caller sets sizeof(OXOS_EXTENSION_INFO); the kernel fills that much
@@ -507,9 +511,14 @@ void oxos_extension_set_status(const OXOS_CONTEXT *Context, const char *Text);
 // --- How the macros above work: nothing here to use
 
 #define OXOS_EXTENSION_MAGIC 0x58534F58UL         // "XOSX"
-// major << 16 | minor: 1.2 added oxos_extension_set_status (and StatusText), 1.3 oxos_title_pause, 1.4 oxos_disk_check
-#define OXOS_API_VERSION ((1UL << 16) | 4)
-#define OXOS_API_OLDEST_MINOR 1                    // the oldest minor the kernel loads: 1.0 had other export ordinals (spec/oxos_internal/34 §9.1)
+// The kernel extension API version, major.minor.patch: major << 16 | minor << 8 | patch (1.4.1 = 0x00010401). SDKs through 1.4 stored
+// major << 16 | minor (1.4 = 0x00010004); the kernel reads those as 1.x.0 and still loads 1.1.0 to 1.4.0 extensions.
+// History: 1.2.0 oxos_extension_set_status (and StatusText), 1.3.0 oxos_title_pause, 1.4.0 oxos_disk_check, 1.4.1 SetThreadSwitchHook
+#define OXOS_API_VERSION_MAJOR 1UL
+#define OXOS_API_VERSION_MINOR 4UL
+#define OXOS_API_VERSION_PATCH 1UL
+#define OXOS_API_VERSION ((OXOS_API_VERSION_MAJOR << 16) | (OXOS_API_VERSION_MINOR << 8) | OXOS_API_VERSION_PATCH)
+#define OXOS_API_OLDEST_VERSION ((1UL << 16) | (1UL << 8) | 0UL) // the oldest the kernel loads: 1.1.0; 1.0.0 had other export ordinals (spec/oxos_internal/34 §9.1)
 #define OXOS_EXTENSION_EXPORT_NAME "oxos_extension" // the descriptor's export
 
 

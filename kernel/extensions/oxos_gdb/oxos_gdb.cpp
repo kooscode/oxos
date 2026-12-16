@@ -15,6 +15,7 @@
 #include "memory_read.h"
 #include "performance_counters.h"
 #include "thread_list.h"
+#include "thread_switches.h"
 #include <gdb_stub/serial_transport.h>
 
 using namespace oxos;
@@ -33,6 +34,7 @@ struct GDB_STATE {
     ULONG DebugTextNext;                         // the position of the next byte of debug text since the cold boot (debug_text.h)
     cpu_sampler::SETTINGS Sampler;               // sampling profiler configuration and sequence number since cold boot (cpu_sampler.h)
     performance_counters::SETTINGS Counters;     // the performance counters' select values (performance_counters.h)
+    thread_switches::SETTINGS Switches;          // thread-switch recording and its sequence number since cold boot (thread_switches.h)
 };
 static_assert(sizeof(GDB_STATE) <= 4096, "the session and the connection live in the state page");
 
@@ -313,8 +315,9 @@ constexpr char FEATURES_QUERY[] = "OXOS-FEATURES?";
 constexpr uint32_t FEATURES_QUERY_LENGTH = sizeof(FEATURES_QUERY) - 1;
 
 static uint32_t AnswerFeatures(uint8_t *Answer, uint32_t Size) {
-    int n = snprintf((char *)Answer, Size, "OXOS-FEATURES gdb=%s sample=2 mem=2 pmc=%u threads=1 tsc_khz=%lu", oxos_extension.Version,
-                     performance_counters::IsSupported() ? performance_counters::REVISION : 0u, cpu_sampler::TSC_KHZ);
+    int n = snprintf((char *)Answer, Size, "OXOS-FEATURES gdb=%s sample=2 mem=2 pmc=%u threads=1 switch=%u tsc_khz=%lu", oxos_extension.Version,
+                     performance_counters::IsSupported() ? performance_counters::REVISION : 0u,
+                     thread_switches::IsSupported() ? thread_switches::REVISION : 0u, cpu_sampler::TSC_KHZ);
     return n > 0 && (uint32_t)n < Size ? (uint32_t)n : 0;
 }
 
@@ -339,6 +342,9 @@ static uint32_t AnswerDiscovery(const uint8_t *Query, uint32_t Length, uint8_t *
     uint32_t threads = thread_list::Answer(Query, Length, Answer, Size); // "OXOS-THREADS? [FROM]": the threads (§4.12)
     if (threads)
         return threads;
+    uint32_t switches = thread_switches::Answer(Query, Length, Answer, Size); // "OXOS-SWITCH ...", "OXOS-SWITCHES? N": switch records (§4.13)
+    if (switches)
+        return switches;
     if (Length == FEATURES_QUERY_LENGTH && memcmp(Query, FEATURES_QUERY, FEATURES_QUERY_LENGTH) == 0)
         return AnswerFeatures(Answer, Size);
     if (Length != 9 || memcmp(Query, "OXOS-GDB?", 9) != 0)
@@ -577,6 +583,7 @@ static BOOLEAN ExtensionStart(void) {
     }
     performance_counters::Start(state.Counters);
     thread_list::Start(*Port);
+    thread_switches::Start(state.Switches, *Port);
     gdb_stub::AnnounceReady();
     SerialUsed = !networkOnly;
     OwnState = ~0UL;
@@ -627,6 +634,7 @@ static void UpdateNetworkStatus() {
 static void ExtensionRunLoop(void) {
     UpdateOwnState();
     cpu_sampler::RunLoop();
+    thread_switches::RunLoop();
     if (NetworkRunning)
         UpdateNetworkStatus();
     if (NetworkRunning && !TrafficLogged) { // a title sharing the card (title_network.h): once when it attaches, once its frames go both ways
@@ -654,6 +662,7 @@ static void ExtensionTerminate(void) {
     crash_dump::Release();
     debug_text::Stop();
     cpu_sampler::Stop();
+    thread_switches::Stop();
     performance_counters::Stop();
     ShowDebugger(false); // no stub from here to the next title: a breakpoint export must not break into nothing
     gdb_stub::PrepareForUnload();

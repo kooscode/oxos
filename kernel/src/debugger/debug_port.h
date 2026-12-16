@@ -10,6 +10,9 @@ namespace xk::debugger {
 
 // The attached debugger (an extension's, or a GDB=1 kernel's own), or null.
 extern const OXOS_DEBUGGER *volatile AttachedDebugger;
+// The debugger's thread-switch hook (SetThreadSwitchHook), or null; SwapToThread calls it at every switch, interrupts off, with the old thread's state
+// already set (spec/oxos_internal/51 §2, 52 §4.13).
+extern void (*volatile ThreadSwitchHook)(PVOID Old, PVOID New);
 
 // The port's table: exported as oxos_debug_port, and what a GDB=1 kernel's own stub uses.
 const OXOS_DEBUG_PORT *GetDebugPort();

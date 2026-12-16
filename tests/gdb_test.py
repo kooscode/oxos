@@ -762,6 +762,104 @@ def thread_checks(discovery_port, title, report):
            int(header_end.group(3)) == 0 and lines_end == [], raw_end)
 
 
+SWITCH_RECORD = struct.Struct("<IIIIBBbb")
+
+
+def switch_command(port, command):
+    """oxos_gdb's reply to "OXOS-SWITCH COMMAND" on the discovery port (spec/oxos_internal/52 §4.13)."""
+    return discovery_datagram(port, b"OXOS-SWITCH " + command.encode()).decode("ascii", "replace")
+
+
+def switches_at(port, position):
+    """One read of switch records from `position` on the discovery port: (first, next, dropped, size), the records, or (None, [], position)."""
+    answer = discovery_datagram(port, b"OXOS-SWITCHES? %d" % position)
+    header, newline, body = answer.partition(b"\n")
+    m = re.fullmatch(rb"OXOS-SWITCHES from=(\d+) next=(\d+) dropped=(\d+) size=(\d+)", header)
+    if not newline or not m:
+        return None, [], position
+    first, nxt, dropped, size = (int(group) for group in m.groups())
+    records = [SWITCH_RECORD.unpack_from(body, at) for at in range(0, len(body) - size + 1, size)] if size else []
+    if len(records) * size != len(body):
+        return None, [], position
+    return (first, nxt, dropped, size), records, nxt
+
+
+def switch_checks(discovery_port, title, report):
+    """Thread-switch records (spec/oxos_internal/52 §4.13) in xemu: start, records of the two extra threads handing an event back and forth 1,000 times
+    (alternating, old state waiting on each), the header's switches agreeing with OXOS-THREADS?, stop and the ring freed."""
+    handoff = title["GdbTestHandoff"]
+    start = next(value for name, value in title.items() if name.startswith("GdbTestExtraThread"))
+    answer = switch_command(discovery_port, "start")
+    m = re.fullmatch(r"OXOS-SWITCH starting size=20 ring=0/0 next=(\d+) taken=0 cycles=0", answer)
+    report("OXOS-SWITCH start: starting, 20-byte records", m is not None, answer)
+    position = int(m.group(1)) if m else 0
+    info = ""
+    for _ in range(100):
+        info = switch_command(discovery_port, "info")
+        if info.startswith("OXOS-SWITCH on "):
+            break
+        time.sleep(0.01)
+    report("... then on: 64 KB ring of 3,276 records, records kept", re.match(r"OXOS-SWITCH on size=20 ring=\d+/3276 next=\d+ taken=[1-9]\d* cycles=\d+$", info) is not None,
+           info)
+    # The handoff: the two extra threads hand an event back and forth 1,000 times (written by the host through OXOS-MEMW).
+    _, _, before = read_threads(discovery_port)
+    before_sw = {line["t"]: int(line["sw"]) for line in before}
+    extra = [line for line in before if line.get("start") == "%08x" % start]
+    report("... the title's two extra threads are in the thread list", len(extra) == 2, f"{len(extra)} of {len(before)}")
+    written = discovery_datagram(discovery_port, b"OXOS-MEMW %x 1" % handoff).decode("ascii", "replace")
+    done = False
+    deadline = time.time() + 3.0
+    while time.time() < deadline:
+        header, result = memory_read(discovery_port, handoff, 4)
+        if result is not None and result[3] == (2).to_bytes(4, "little"):
+            done = True
+            break
+        time.sleep(0.01)
+    report("... OXOS-MEMW starts the handoff; the title sets GdbTestHandoff to 2 when the 1,000 hand-offs are done",
+           written.startswith("OXOS-MEMW at=%08x old=00000000 new=00000001" % handoff) and done, written)
+    _, _, after = read_threads(discovery_port)
+    after_sw = {line["t"]: int(line["sw"]) for line in after}
+    stop = switch_command(discovery_port, "stop")
+    report("OXOS-SWITCH stop: off", stop.startswith("OXOS-SWITCH off size=20 ring="), stop)
+    records, pos, dropped, consistent = [], position, 0, True
+    for _ in range(16):
+        header, page, nxt = switches_at(discovery_port, pos)
+        if header is None:
+            consistent = False
+            break
+        first, next_pos, page_dropped, size = header
+        consistent = consistent and first == pos and size == 20 and next_pos - first == len(page)
+        dropped += page_dropped
+        records.extend(page)
+        if next_pos == pos:
+            break
+        pos = next_pos
+    times = [r[0] | r[1] << 32 for r in records]
+    report("OXOS-SWITCHES?: whole 20-byte records from the requested position, dropped=0, TSC monotonic",
+           consistent and dropped == 0 and len(records) >= 1000 and times == sorted(times), f"{len(records)} records, dropped {dropped}, first {header}")
+    ids = [int(line["t"], 16) for line in extra]
+    names = [line["t"] for line in extra]
+    pair = [r for r in records if r[2] in ids and r[3] in ids]
+    handoff_records = [r for r in pair if r[5] == 6]  # the event waits; the 2 ms sleeps are wait reason 4 (delay execution)
+    mismatch = next((i for i in range(1, len(handoff_records)) if not (handoff_records[i][2] == handoff_records[i - 1][3] and
+                                                                      handoff_records[i][2] != handoff_records[i][3])), None)
+    alternating = len(handoff_records) >= 990 and mismatch is None
+    report("... the two threads' event hand-offs alternate between them: old state 5 (waiting), wait reason 6 (user request) on each",
+           alternating and all(r[4] == 5 and r[5] == 6 for r in handoff_records) and all(r[4] == 5 for r in pair),
+           f"{len(handoff_records)} event records of {len(pair)} between them, states {sorted({(r[4], r[5]) for r in pair})}, "
+           f"mismatch {mismatch}: {handoff_records[max(0, (mismatch or 0) - 2):(mismatch or 0) + 1]}, ids {ids}")
+    switches_in = [sum(1 for r in records if r[3] == ids[i]) for i in range(2)]
+    deltas = [after_sw.get(names[i], 0) - before_sw.get(names[i], 0) for i in range(2)]
+    report("... the switch-in counts agree with OXOS-THREADS?' sw counts (within a few switches read before/after)",
+           all(abs(switches_in[i] - deltas[i]) <= 8 for i in range(2)), f"records {switches_in}, sw delta {deltas}")
+    time.sleep(0.3)
+    info = switch_command(discovery_port, "info")
+    report("... the ring freed after the last record was read", " ring=0/0 " in info, info)
+    errors = [switch_command(discovery_port, command) for command in ("start pmc", "bogus")]
+    report("OXOS-SWITCH start pmc while counting is off: refused; an unknown command: usage error",
+           errors[0] == "OXOS-SWITCH error pmc is off" and errors[1] == "OXOS-SWITCH error usage: OXOS-SWITCH start [pmc], stop, info", repr(errors))
+
+
 def gone_client_checks(stub, net_port, discovery_port, step, crash_round, code, title, report):
     """A gdb that goes without detaching (killed, a tool that gives up: its connection reset) while it waits for the title with a breakpoint set: the session
     detaches, so the title runs on past the breakpoint instead of stopping for nobody; the debug text can be read meanwhile without stopping the console;
@@ -801,6 +899,7 @@ def gone_client_checks(stub, net_port, discovery_port, step, crash_round, code, 
     memory_checks(discovery_port, title, xbe_header, kernel_head, scratch, scratch_old, report)
     pmc_checks(discovery_port, report)
     thread_checks(discovery_port, title, report)
+    switch_checks(discovery_port, title, report)
     stub = Stub(net_port, network=True)
     stop = stub.command(b"?")
     report("a new connection stops the running title (SIGINT)", stop.startswith(b"T02"), stop[:40].decode(errors="replace"))
@@ -863,7 +962,7 @@ def run(a, work, report):
                    re.search(r" video=(off|(480i|576i|480p|720p|1080i|vga) video_aspect=(16:9|4:3))( widescreen_setting=(on|off))? title_id=", answer) is not None, answer)
             features = discovery_query(discovery_port, b"OXOS-FEATURES?")
             report("discovery: 'OXOS-FEATURES?' on UDP 2161 lists the debugger's features (spec/oxos_internal/52 §4.9)",
-                   re.fullmatch(r"OXOS-FEATURES gdb=\d+\.\d+\.\d+ sample=2 mem=2 pmc=0 threads=1 tsc_khz=733333", features) is not None, features)
+                   re.fullmatch(r"OXOS-FEATURES gdb=\d+\.\d+\.\d+ sample=2 mem=2 pmc=0 threads=1 switch=1 tsc_khz=733333", features) is not None, features)
         elif a.bridge:  # gdb's side as on the Modxo rig: gdb_bridge.py between gdb and the serial port
             gdb_port, bridge_log = free_port(), os.path.join(work, "bridge.log")
             bridge = subprocess.Popen([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "gdb_bridge.py"),
@@ -1070,7 +1169,7 @@ def run(a, work, report):
             report("extension list: oxos_gdb's status line is its name and address (oxos_extension_set_status)",
                    address is not None and status == f"oxos-gdb.local {address.group(1)}:2159", repr(status))
             report("discovery: OXOS-FEATURES gdb= is the loaded extension's version (spec/oxos_internal/52 §4.9)",
-                   bool(version) and features == f"OXOS-FEATURES gdb={version} sample=2 mem=2 pmc=0 threads=1 tsc_khz=733333", f"{features!r} vs {version!r}")
+                   bool(version) and features == f"OXOS-FEATURES gdb={version} sample=2 mem=2 pmc=0 threads=1 switch=1 tsc_khz=733333", f"{features!r} vs {version!r}")
         float_checks(stub, "float registers of the FPU's owner (processor)", report)
 
         # 8. Detach: the bug check ends in the stub, which answers a debugger that comes afterwards (a release kernel prints no bug-check line: wait).

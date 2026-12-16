@@ -54,6 +54,9 @@ Each place calls the attached debugger's function, and returns at once without o
 
 The trap frame is the kernel's (`OXOS_TRAP_FRAME`: edi esi ebp esp-slot ebx edx ecx eax, vector, error code, eip cs eflags; the stopped stack pointer is the
 address after eflags, no privilege change). A release kernel keeps no debug log (spec 03): it formats a debug line only while a debugger is attached.
+API 1.4.1 adds the debugger's thread-switch hook (§2.3): `SwapToThread` tests it and calls it just before `KiSwapContext`, after the caller has set the old
+thread's state. The hook is null unless a debugger installed one, so a switch costs one pointer test; with `test_memory` the kernel still keeps 172 pages
+(16,212 given to the title).
 
 ### 2.3 What the port tells a debugger
 Threads are KTHREAD addresses; the stub's thread ids are those / 4 (1 before the scheduler runs).
@@ -68,6 +71,7 @@ Threads are KTHREAD addresses; the stub's thread ids are those / 4 (1 before the
 | `FloatOwnerThread()`, `FloatArea(Thread)` | the thread whose x87/SSE state is in the processor (lazy switching), and where another thread's FXSAVE image is (StackBase − 0x210) |
 | `ListImages(Images, Max)` | the images besides the kernel and the title (`OXOS_DEBUG_IMAGE`: name, base, kind): the kernel modules while mapped (`kernel_modules`, 0xB0000000, only during a launch), then each loaded extension (its `oxos_extensions.ini` section), in load order. Their PE headers are at their bases |
 | `IsDisplayModeChanging()` | kernels after 0.6.8 (`Size` covers it): a mode change (`AvSetDisplayMode`) holds the display lock (spec 48 §3.5), so the display's registers may be half set |
+| `SetThreadSwitchHook(Hook)` | API 1.4.1 (`Size` covers it, the last member of `OXOS_DEBUG_PORT`): the debugger's thread-switch hook, called at every switch just before the context switch with the thread switched out (its state already set: 1 ready, 4 ended, 5 waiting, 2 when the old thread is the idle thread) and the thread switched in; null clears it. It runs at dispatch level inside `SwapToThread` (`kernel/src/core/scheduler.cpp`) with interrupts off: it must not wait, allocate or call anything that can switch threads. `ForgetExtensionDebugger` clears it, as does the extension's end; the kernel keeps the pointer in `ThreadSwitchHook` (`debug_port.cpp`). `oxos_gdb`'s `OXOS-SWITCH` uses it (spec 52 §4.13) |
 
 ## 3. `oxos_gdb.xos`
 `C:\OXOS\extensions\oxos_gdb.xos`, shipped off (`[oxos_gdb] enabled = no` in `oxos_extensions.ini`). Its own `oxos_gdb.ini`:

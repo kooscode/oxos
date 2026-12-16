@@ -163,15 +163,35 @@ static int KernelDebuggerFlags() {
     return enabled && notPresent ? *enabled * 10 + *notPresent : 99;
 }
 
-// Two more threads for the thread list test (OXOS-THREADS?): each wakes every 2 ms, so its context switches rise. The start routine is a C symbol, so the
-// test finds its address in the title's symbol table (the threads' start= token).
+alignas(8) static UCHAR GdbTestEvents[2][16]; // KEVENT is opaque in the SDK; the kernel's is 16 bytes (kernel/src/core/core.h)
+
+// Two more threads for the thread list and switch records (OXOS-THREADS?, OXOS-SWITCHES?): each wakes every 2 ms, so its context switches rise. Written
+// by the test (OXOS-MEMW) to 1, they hand an event back and forth 1,000 times, then set it to 2. The start routine is a C symbol, so the test finds its
+// address in the title's symbol table (the threads' start= token).
 extern "C" {
 volatile int GdbTestThreadTicks[2];
+volatile int GdbTestHandoff; // 1: hand the event back and forth; 2 when both threads are done
+volatile int GdbTestHandoffDone;
 void NTAPI GdbTestExtraThread(PVOID Context) {
-    int index = (int)(ULONG_PTR)Context;
+    int index = (int)(ULONG_PTR)Context, other = index ^ 1;
+    auto mine = reinterpret_cast<PKEVENT>(GdbTestEvents[index]);
+    auto theirs = reinterpret_cast<PKEVENT>(GdbTestEvents[other]);
     LARGE_INTEGER wait;
     wait.QuadPart = -2 * 10000LL; // 2 ms
+    bool handedOff = false;
     for (;;) {
+        if (GdbTestHandoff == 1 && !handedOff) {
+            handedOff = true;
+            if (index == 1)
+                KeSetEvent(theirs, 0, FALSE); // wake thread 0 first
+            for (int n = 0; n < 500; n++) {
+                KeWaitForSingleObject(mine, (KWAIT_REASON)6 /* UserRequest */, KernelMode, FALSE, nullptr);
+                KeSetEvent(theirs, 0, FALSE);
+            }
+            if (__atomic_add_fetch(&GdbTestHandoffDone, 1, __ATOMIC_SEQ_CST) == 2)
+                GdbTestHandoff = 2;
+            continue;
+        }
         GdbTestThreadTicks[index]++;
         KeDelayExecutionThread(KernelMode, FALSE, &wait);
     }
@@ -179,6 +199,8 @@ void NTAPI GdbTestExtraThread(PVOID Context) {
 }
 
 int main() {
+    for (int index = 0; index < 2; index++)
+        KeInitializeEvent(reinterpret_cast<PKEVENT>(GdbTestEvents[index]), (EVENT_TYPE)1 /* SynchronizationEvent */, FALSE);
     for (int index = 0; index < 2; index++) {
         HANDLE thread = nullptr;
         PsCreateSystemThread(&thread, nullptr, reinterpret_cast<PVOID>(GdbTestExtraThread), reinterpret_cast<PVOID>((ULONG_PTR)index), FALSE);
