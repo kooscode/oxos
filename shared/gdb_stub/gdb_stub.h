@@ -75,6 +75,9 @@ void SetTransportFacts(const TRANSPORT_FACTS &Facts);
 // The console's RAM in bytes: no memory read through the GPU's view of it (0xF0000000 + an address) past its end, and no `monitor display` frame buffer
 // that ends past it (a read there locks the console up: screen_capture.h FitsInMemory).
 void SetMemorySize(uint32_t Bytes);
+// Whether gdb may read Address: not below 0x1000, not the I/O registers (0xFD000000 and up: reads can have side effects), not the GPU's view past the
+// console's RAM, and a present page (Port->IsAddressValid). Shared with oxos_gdb's non-stop reads (spec/oxos_internal/52 §4.10).
+bool IsAccessible(uint32_t Address);
 // The console's widescreen setting (the EEPROM's video flags), read before any stop: a stop cannot use the SMBus. `monitor display` reports it, so a
 // screenshot tool can show 16:9 a 480-line frame a title draws anamorphic: a 480p mode word says nothing about it (spec/oxos_internal/51 §6.3).
 void SetWidescreenSetting(bool Widescreen);

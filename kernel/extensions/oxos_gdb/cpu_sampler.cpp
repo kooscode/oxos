@@ -5,7 +5,10 @@
 namespace cpu_sampler {
 
 using ring_access::DisableInterrupts;
+using ring_access::ParseHex;
+using ring_access::ParseNumber;
 using ring_access::RestoreInterrupts;
+using ring_access::TakeWord;
 
 namespace {
 
@@ -252,44 +255,6 @@ void ScanStack(SAMPLE *Sample) {
 }
 
 // --- Commands
-
-// Copies the next space-delimited token of Text into Word (at most Size - 1 characters) and advances Text past it. False at the end of Text.
-bool TakeWord(const char *&Text, char *Word, ULONG Size) {
-    while (*Text == ' ')
-        Text++;
-    ULONG n = 0;
-    for (; *Text && *Text != ' '; Text++) {
-        if (n + 1 < Size)
-            Word[n++] = *Text;
-    }
-    Word[n] = 0;
-    return n != 0;
-}
-
-// Parses Word as a decimal number; false if it is not one.
-bool ParseNumber(const char *Word, ULONG &Value) {
-    ULONG value = 0, digits = 0;
-    for (; *Word >= '0' && *Word <= '9' && digits < 9; Word++, digits++)
-        value = value * 10 + (ULONG)(*Word - '0');
-    Value = value;
-    return digits && !*Word;
-}
-
-// Parses a hex number at Text (optional 0x, at most 8 digits) into Value and advances Text past it. False if there are no digits.
-bool ParseHex(const char *&Text, ULONG &Value) {
-    if (Text[0] == '0' && (Text[1] == 'x' || Text[1] == 'X'))
-        Text += 2;
-    ULONG value = 0, digits = 0;
-    for (; digits < 8; Text++, digits++) {
-        char c = (char)(*Text | 0x20);
-        ULONG digit = c >= '0' && c <= '9' ? (ULONG)(c - '0') : c >= 'a' && c <= 'f' ? (ULONG)(c - 'a' + 10) : 16;
-        if (digit == 16)
-            break;
-        value = value << 4 | digit;
-    }
-    Value = value;
-    return digits != 0;
-}
 
 // Status line: state (on; starting: ring not yet allocated; no_memory; off), rate, dense words, mode, fixed record size, ring occupancy, next sequence
 // number, counters since `start`, TSC rate, overhead per sample in cycles; then the scan settings.

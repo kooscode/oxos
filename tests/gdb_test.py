@@ -452,6 +452,78 @@ def discover(port):
     return discovery_query(port, b"OXOS-GDB?")
 
 
+def discovery_datagram(port, query):
+    """One raw reply datagram to `query` from the debugger's discovery port, or b"" on timeout (spec/oxos_internal/52 §4.10)."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.settimeout(0.5)
+    try:
+        for _ in range(6):
+            s.sendto(query, ("127.0.0.1", port))
+            try:
+                return s.recvfrom(2048)[0]
+            except socket.timeout:
+                continue
+    finally:
+        s.close()
+    return b""
+
+
+def memory_read(port, address, length=1):
+    """Reads memory with "OXOS-MEM? ADDRESS LENGTH" on the discovery port (spec/oxos_internal/52 §4.10): the header text and (at, len, tsc, bytes), or
+    (header text, None) when the answer is not a valid read."""
+    answer = discovery_datagram(port, b"OXOS-MEM? %x %d" % (address, length))
+    header, newline, data = answer.partition(b"\n")
+    m = re.fullmatch(rb"OXOS-MEM at=([0-9a-f]{8}) len=(\d+) tsc=([0-9a-f]{16})", header)
+    if not newline or not m or int(m.group(2)) != len(data):
+        return header.decode("ascii", "replace"), None
+    return header.decode(), (int(m.group(1), 16), int(m.group(2)), int(m.group(3), 16), data)
+
+
+def memory_checks(discovery_port, title, xbe_header, kernel_head, scratch, scratch_old, report):
+    """Non-stop memory reads and one-word writes (spec/oxos_internal/52 §4.10) with the title running and no gdb attached: the same bytes as gdb's
+    reads of the XBE header (1,400 bytes), the kernel image and the GPU's view of the title; refusals; a short read at the RAM's end; one writable word."""
+    header, result = memory_read(discovery_port, 0x10000, 1400)
+    report("OXOS-MEM? at the title's XBE header: 1400 bytes, the header, the same bytes as gdb's read",
+           result is not None and result[0] == 0x10000 and result[1] == 1400 and result[3] == xbe_header, header)
+    first_tsc = result[2] if result else 0
+    header, result = memory_read(discovery_port, 0x10000, 16)
+    report("... at=, len= and a 16-digit TSC that advances between reads",
+           result is not None and result[1] == 16 and result[3] == xbe_header[:16] and result[2] > first_tsc, header)
+    header, result = memory_read(discovery_port, 0x80010000, 16)
+    report("OXOS-MEM? reads the kernel image at 0x80010000", result is not None and result[3] == kernel_head, header)
+    header, result = memory_read(discovery_port, 0xF0000000 + 0x10000, 16)
+    report("OXOS-MEM? reads RAM through the GPU's view (0xF0000000 + physical address: the kernel image at 0x10000)",
+           result is not None and result[3] == kernel_head, header)
+    refused = [memory_read(discovery_port, a, 32) for a in (0x00000000, 0x00000FFF, 0xFD000000, 0xF4000000)]
+    report("OXOS-MEM? refuses the low page, the I/O registers and the GPU's view past the 64 MB of RAM (len=0)",
+           all(r is not None and r[1] == 0 and r[3] == b"" for _, r in refused), str([h for h, _ in refused]))
+    header, result = memory_read(discovery_port, 0xF3FFFFF0, 32)
+    report("OXOS-MEM? stops at the end of the RAM in the GPU's view: 16 of 32 bytes", result is not None and result[1] == 16 and len(result[3]) == 16,
+           header)
+    errors = [discovery_datagram(discovery_port, q).decode("ascii", "replace") for q in
+              (b"OXOS-MEM? zz 10", b"OXOS-MEM? 10000 0", b"OXOS-MEM? 10000 1401", b"OXOS-MEM? 10000")]
+    report("OXOS-MEM? rejects a bad address, length 0, length 1401 and a missing length",
+           errors[0] == "OXOS-MEM error usage: OXOS-MEM? ADDRESS LENGTH" and errors[1] == "OXOS-MEM error length 1-1400" and
+           errors[2] == "OXOS-MEM error length 1-1400" and errors[3] == "OXOS-MEM error usage: OXOS-MEM? ADDRESS LENGTH", repr(errors))
+    value = 0x12345678
+    answer = discovery_datagram(discovery_port, b"OXOS-MEMW %x %x" % (scratch, value)).decode("ascii", "replace")
+    written = re.fullmatch(r"OXOS-MEMW at=([0-9a-f]{8}) old=([0-9a-f]{8}) new=([0-9a-f]{8})", answer)
+    header, result = memory_read(discovery_port, scratch, 4)
+    report("OXOS-MEMW writes one title word: the old and new values, and OXOS-MEM? reads the word back",
+           written is not None and int(written.group(1), 16) == scratch and int(written.group(2), 16) == int.from_bytes(scratch_old, "little")
+           and int(written.group(3), 16) == value and result is not None and result[3] == value.to_bytes(4, "little"), answer)
+    answer = discovery_datagram(discovery_port, b"OXOS-MEMW %x %x" % (scratch, int.from_bytes(scratch_old, "little"))).decode("ascii", "replace")
+    report("... and back: the word restored", answer == "OXOS-MEMW at=%08x old=%08x new=%08x" % (scratch, value, int.from_bytes(scratch_old, "little")),
+           answer)
+    read_only = (title["StepGdbTest"] & ~0xFFF) + 0x1000  # the .text page after the section's first (that one is left writable: shared pages)
+    refused = [discovery_datagram(discovery_port, q).decode("ascii", "replace") for q in
+               (b"OXOS-MEMW %x 1" % read_only, b"OXOS-MEMW 80010000 1", b"OXOS-MEMW %x 1" % (scratch + 1), b"OXOS-MEMW 10 1",
+                b"OXOS-MEMW zz 1")]
+    report("OXOS-MEMW refuses a read-only page, the kernel's space, a misaligned address, an absent page and malformed input",
+           all(r == "OXOS-MEMW error not an aligned writable word below 0x80000000" for r in refused[:4]) and
+           refused[4] == "OXOS-MEMW error usage: OXOS-MEMW ADDRESS VALUE", repr(refused))
+
+
 def read_debug_text(port, start, seconds):
     """The debugger's debug text from position start on, asked with "OXOS-LOG? N" on its discovery port for `seconds` (spec/oxos_internal/52 §4.6): the text
     and the headers of the answers."""
@@ -627,7 +699,7 @@ def sampler_checks(discovery_port, code, report):
     report("OXOS-SAMPLE with an unknown command: usage error", sampler_command(discovery_port, "go").startswith("OXOS-SAMPLE error usage: "), "")
 
 
-def gone_client_checks(stub, net_port, discovery_port, step, crash_round, code, report):
+def gone_client_checks(stub, net_port, discovery_port, step, crash_round, code, title, report):
     """A gdb that goes without detaching (killed, a tool that gives up: its connection reset) while it waits for the title with a breakpoint set: the session
     detaches, so the title runs on past the breakpoint instead of stopping for nobody; the debug text can be read meanwhile without stopping the console;
     `monitor wait off` held over oxos_gdb.ini's wait_for_gdb. Then a new connection takes the console, with the crash round brought back. Returns its
@@ -639,6 +711,11 @@ def gone_client_checks(stub, net_port, discovery_port, step, crash_round, code, 
     stub.command(b"M%x,4:%s" % (crash_round, (1000).to_bytes(4, "little").hex().encode()))  # no access violation while gdb is gone
     stub.command(b"s")  # off the breakpoint's address: the title hits it again in its next round, 100 ms on, after the connection is gone
     stub.command(b"Z0,%x,1" % step)
+    # What memory_checks compares its non-stop reads and writes with: gdb's reads of the same addresses while the title is stopped.
+    xbe_header = stub.memory(0x10000, 1400)
+    kernel_head = stub.memory(0x80010000, 16)
+    scratch = title["GdbTestOnDemandResult"]
+    scratch_old = stub.memory(scratch, 4)
     # Sampling profiler from gdb (spec/oxos_internal/52 §4.8): `monitor sample start`; it stays enabled after gdb disconnects (sampler_checks).
     lines_before = len(stub.lines)
     answer = stub.command(b"qRcmd," + b"sample start 1000 32 all".hex().encode())
@@ -658,6 +735,7 @@ def gone_client_checks(stub, net_port, discovery_port, step, crash_round, code, 
     answer = discover(discovery_port)
     report("discovery after it: attached=0 peer= held=0", " attached=0 peer= waiting=0 held=0 " in answer, answer)
     sampler_checks(discovery_port, code, report)
+    memory_checks(discovery_port, title, xbe_header, kernel_head, scratch, scratch_old, report)
     stub = Stub(net_port, network=True)
     stop = stub.command(b"?")
     report("a new connection stops the running title (SIGINT)", stop.startswith(b"T02"), stop[:40].decode(errors="replace"))
@@ -720,7 +798,7 @@ def run(a, work, report):
                    re.search(r" video=(off|(480i|576i|480p|720p|1080i|vga) video_aspect=(16:9|4:3))( widescreen_setting=(on|off))? title_id=", answer) is not None, answer)
             features = discovery_query(discovery_port, b"OXOS-FEATURES?")
             report("discovery: 'OXOS-FEATURES?' on UDP 2161 lists the debugger's features (spec/oxos_internal/52 §4.9)",
-                   re.fullmatch(r"OXOS-FEATURES gdb=\d+\.\d+\.\d+ sample=1 tsc_khz=733333", features) is not None, features)
+                   re.fullmatch(r"OXOS-FEATURES gdb=\d+\.\d+\.\d+ sample=1 mem=2 tsc_khz=733333", features) is not None, features)
         elif a.bridge:  # gdb's side as on the Modxo rig: gdb_bridge.py between gdb and the serial port
             gdb_port, bridge_log = free_port(), os.path.join(work, "bridge.log")
             bridge = subprocess.Popen([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "gdb_bridge.py"),
@@ -887,7 +965,7 @@ def run(a, work, report):
                f"{stop[:60]!r}, eip {eip and hex(eip)}")
         stub.command(b"z0,%x,1" % step)
         if a.network:
-            stub = gone_client_checks(stub, net_port, discovery_port, step, crash_round, title_code, report)
+            stub = gone_client_checks(stub, net_port, discovery_port, step, crash_round, title_code, title, report)
 
         # 6. A write watchpoint.
         answer = stub.command(b"Z2,%x,4" % counter)
@@ -927,7 +1005,7 @@ def run(a, work, report):
             report("extension list: oxos_gdb's status line is its name and address (oxos_extension_set_status)",
                    address is not None and status == f"oxos-gdb.local {address.group(1)}:2159", repr(status))
             report("discovery: OXOS-FEATURES gdb= is the loaded extension's version (spec/oxos_internal/52 §4.9)",
-                   bool(version) and features == f"OXOS-FEATURES gdb={version} sample=1 tsc_khz=733333", f"{features!r} vs {version!r}")
+                   bool(version) and features == f"OXOS-FEATURES gdb={version} sample=1 mem=2 tsc_khz=733333", f"{features!r} vs {version!r}")
         float_checks(stub, "float registers of the FPU's owner (processor)", report)
 
         # 8. Detach: the bug check ends in the stub, which answers a debugger that comes afterwards (a release kernel prints no bug-check line: wait).

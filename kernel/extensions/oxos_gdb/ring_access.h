@@ -28,4 +28,42 @@ inline bool ParsePosition(const uint8_t *Text, uint32_t Length, ULONG &Position)
     return digits != 0;
 }
 
+// Query words: the command parsers (cpu_sampler, memory_read). TakeWord copies the next space-delimited token into Word (at most Size - 1 characters) and
+// advances Text past it; false at the end of Text. ParseNumber parses Word as a decimal number; ParseHex parses a hex number at Text (optional 0x, at most 8
+// digits) and advances Text past it; false if there are no digits.
+inline bool TakeWord(const char *&Text, char *Word, ULONG Size) {
+    while (*Text == ' ')
+        Text++;
+    ULONG n = 0;
+    for (; *Text && *Text != ' '; Text++) {
+        if (n + 1 < Size)
+            Word[n++] = *Text;
+    }
+    Word[n] = 0;
+    return n != 0;
+}
+
+inline bool ParseNumber(const char *Word, ULONG &Value) {
+    ULONG value = 0, digits = 0;
+    for (; *Word >= '0' && *Word <= '9' && digits < 9; Word++, digits++)
+        value = value * 10 + (ULONG)(*Word - '0');
+    Value = value;
+    return digits && !*Word;
+}
+
+inline bool ParseHex(const char *&Text, ULONG &Value) {
+    if (Text[0] == '0' && (Text[1] == 'x' || Text[1] == 'X'))
+        Text += 2;
+    ULONG value = 0, digits = 0;
+    for (; digits < 8; Text++, digits++) {
+        char c = (char)(*Text | 0x20);
+        ULONG digit = c >= '0' && c <= '9' ? (ULONG)(c - '0') : c >= 'a' && c <= 'f' ? (ULONG)(c - 'a' + 10) : 16;
+        if (digit == 16)
+            break;
+        value = value << 4 | digit;
+    }
+    Value = value;
+    return digits != 0;
+}
+
 } // namespace ring_access

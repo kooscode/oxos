@@ -275,15 +275,60 @@ while the title runs; the target is never stopped and no gdb session is required
 A PC finds out what the loaded debugger can do before it uses a newer query or option (`kernel/extensions/oxos_gdb/oxos_gdb.cpp` `AnswerFeatures`):
 - **Query:** `OXOS-FEATURES?` (a trailing CR or LF is allowed) to UDP 2161, like `OXOS-GDB?`. Only while the network transport runs (§4.5).
 - **Answer:** one line of `key=value` tokens, single spaces between them, no LF:
-  `OXOS-FEATURES gdb=1.2.3 sample=1 tsc_khz=733333`.
+  `OXOS-FEATURES gdb=1.2.3 sample=1 mem=2 tsc_khz=733333`.
   `gdb` is the extension's version (`OXOS_DEFINE_EXTENSION`: 1.2.3; its last digit only, once per release), `sample` the sampler contract revision (1: §4.8),
-  `tsc_khz` the nominal TSC rate as in `OXOS-SAMPLE info` (733333: the 733 MHz core clock).
+  `mem` the memory-access revision (2: §4.10), `tsc_khz` the nominal TSC rate as in `OXOS-SAMPLE info` (733333: the 733 MHz core clock).
 - **Rules:** readers parse the tokens in any order and ignore keys they do not know; new keys are added at the end (before `tsc_khz`), each in the same change
   that adds the feature it names. A key that is absent means the feature is not there; `0` means the feature is compiled in but cannot work on this console
   or kernel (the counters on a machine without them, the switch records on a kernel without the hook). A revision number goes up only when an answer changes
   in a way an older reader would misparse; an optional token at the end of another answer does not raise it. No answer after three tries: the debugger is older
   than 1.2.3; a PC then probes `OXOS-SAMPLE info` (`sample=1` if it answers).
 - **Checked by** `test_gdb_network`: the line answers with the extension list's version and `sample=1 tsc_khz=733333`; `OXOS-GDB?` is unchanged.
+
+### 4.10 Non-stop memory access: `OXOS-MEM?`, `OXOS-MEMW` (2026-12-16)
+A PC reads the title's memory (its state block, event ring, names, pictures) and writes one word of it (the recorder's request word) while the title runs,
+with no gdb session and nothing stopped (`kernel/extensions/oxos_gdb/memory_read.cpp`; for XODK's profiler):
+- **Query:** `OXOS-MEM? ADDRESS LENGTH` to UDP 2161 at the debug address, only while the network transport runs (§4.5). ADDRESS: hex, optional `0x`, at most 8
+  digits; LENGTH: decimal 1 to 1,400, one to 1,400 bytes. Trailing CR/LF ignored.
+- **Answer:** the line `OXOS-MEM at=AAAAAAAA len=N tsc=TTTTTTTTTTTTTTTT`, a LF, then the N bytes as they are (no NUL): at most 1,451 bytes (51 for the longest
+  header, 1,400 bytes). Lowercase hex; `at` the address asked; `tsc` the 64-bit time-stamp counter (high word then low word) read just before the copy. N may be
+  less than asked: the copy stops at the first page that fails the test below; `len=0` is a valid answer. Errors (no LF): `OXOS-MEM error usage: OXOS-MEM?
+  ADDRESS LENGTH` (malformed, missing or extra tokens, bad address), `OXOS-MEM error length 1-1400`.
+- **Where it may read:** the same test as gdb's memory reads (`shared/gdb_stub/gdb_stub.cpp` `IsAccessible`, the check gdb's `m` uses), so a read cannot touch
+  what gdb may not: the address at least 0x1000; below 0xFD000000 (the NV2A, MCPX and flash registers are refused: reads there can have side effects); in
+  the GPU's view of RAM (0xF0000000-0xF7FFFFFF) only below the console's RAM (64 or 128 MB: past it a read never completes); and the page present in the page
+  tables (`Port->IsAddressValid`). Title memory, the kernel image, the 0x80000000+physical mapping of RAM and RAM through the GPU's view are readable; the
+  first page, the I/O registers and the GPU's view past the RAM are not. The test is per page; each page that passes once is copied in one `memcpy` to its
+  end, not byte by byte through the stub's fault recovery: the network DPC runs at dispatch level (and, queued from the clock tick's break-in poll, inside
+  that interrupt), so no title thread runs while it copies and a page it found present cannot go away.
+- **Consistency:** the copy is not atomic against the title (a thread interrupted during the copy resumes after it). A reader that needs a consistent block
+  checks it itself: XODK's event ring uses its `sequence` and `check` bytes and reads again (contract C2).
+- **Write:** `OXOS-MEMW ADDRESS VALUE`, both hex (optional `0x`, at most 8 digits), writes one aligned 32-bit word below 0x80000000 with interrupts off, and
+  answers `OXOS-MEMW at=AAAAAAAA old=XXXXXXXX new=XXXXXXXX` (no LF): the word before the write and as read back after it. The page must be present and
+  writable by the processor's page tables: the page directory's and page table's write bits set (or a large page in the directory; read at 0xC0300000 and
+  0xC0000000 + address >> 10, as the kernel's own page-table code does). It does not switch CR0.WP off: unlike the stub's writes, a read-only page is
+  refused, not written. A section's first or last page can be writable where the XBE loader shares it with another section. Errors (no LF): `OXOS-MEMW error
+  usage: OXOS-MEMW ADDRESS VALUE`, `OXOS-MEMW error not an aligned writable word below 0x80000000` (misaligned, 0x80000000 or above, not present, or
+  read-only).
+- **Cost and safe rate** (measured on the Conexant debug kit: 1.4, 128 MB, 733 MHz, XODK Dash running; `QueryReceived` entry through the frame queued in
+  `SendIp` for a 1,400-byte `OXOS-MEM?` read of the title's XBE header, 256-query windows, all replies received):
+
+| Rate | Cycles per query, average | Max | Time per query | CPU time |
+|---|---|---|---|---|
+| 20 queries/s | 13,600-27,300 (caches cold between queries) | 31,300 | 18.5-37 µs | 0.07 % |
+| 200 queries/s | 16,600 | 26,100 | 22.6 µs | 0.45 % |
+| 1,000 queries/s | 12,750 | 23,000 | 17.4 µs | 1.7 % (peak 3 %) |
+
+  The DPC is queued from the clock tick's break-in poll and delivered at once inside the clock interrupt when the interrupted code is below dispatch level,
+  so each query delays the interrupted title thread by its own cycles: at 60 frames/s, 0.33 queries a frame add ~12 µs to a frame's time at 20 queries/s,
+  3.3 add ~75 µs at 200/s and 16.7 add ~290 µs (1.7 % of a 16.7 ms frame) at 1,000/s. **Recommended ceiling: 1,000 queries/s sustained** (the worst case
+  is a 1,400-byte read; a shorter read costs no more), about 20/s for a live monitor that reads only a state block and frame summaries. The host stays
+  under it and leaves a few events behind `written` (contract C2).
+- **Checked by** `test_gdb_network` (in xemu): 1,400 bytes at the title's XBE header equal gdb's read of the title while stopped; a second read's TSC is later;
+  the kernel image at 0x80010000 and the RAM through the GPU's view (0xF0000000 + 0x10000 equals 0x80010000); `len=0` for 0, 0xFFF, 0xFD000000 and
+  0xF4000000; 16 of 32 bytes at 0xF3FFFFF0 (the 64 MB RAM's end through the GPU's view); bad address, length 0, length 1401 and missing length rejected;
+  `OXOS-MEMW` writes a title word and reads it back, restores it, and refuses a read-only `.text` page (the page after a section's first), the kernel space,
+  a misaligned address, an absent page and malformed input. On the console: `OXOS-FEATURES?` reports `mem=2` and the reads above answer.
 
 ### 4.4 The log
 The kernel's log lines and the title's debug text go to gdb as console output (`O` packets) while gdb is attached, as the serial bridge does today. Without gdb

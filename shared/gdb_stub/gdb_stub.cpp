@@ -379,13 +379,6 @@ uint32_t ParseRegister(const char *Text) {
 
 // --- Memory: page-table checked, I/O space refused, and every byte copied with a recovery point
 
-// Past the RAM's end the GPU's view is mapped too, but a read there never completes: the console locks up (screen_capture.h FitsInMemory).
-bool IsAccessible(uint32_t Address) {
-    if (MemorySize && Address - GPU_MEMORY_VIEW < GPU_MEMORY_VIEW_SIZE && Address - GPU_MEMORY_VIEW >= MemorySize)
-        return false;
-    return Address >= 0x1000 && Address < FIRST_IO_ADDRESS && Port->IsAddressValid((PVOID)Address);
-}
-
 bool CopyByte(volatile uint8_t *Destination, const volatile uint8_t *Source) {
     InMemoryAccess = true;
     bool copied = GdbStubCopyByte(Destination, Source) != 0;
@@ -1792,6 +1785,15 @@ const OXOS_DEBUGGER GDB_STUB = {sizeof(OXOS_DEBUGGER), HandleTrap, StopOnUnhandl
                                 PrintDebugText};
 
 } // namespace
+
+// --- Memory
+
+// Past the RAM's end the GPU's view is mapped too, but a read there never completes: the console locks up (screen_capture.h FitsInMemory).
+bool IsAccessible(uint32_t Address) {
+    if (MemorySize && Address - GPU_MEMORY_VIEW < GPU_MEMORY_VIEW_SIZE && Address - GPU_MEMORY_VIEW >= MemorySize)
+        return false;
+    return Address >= 0x1000 && Address < FIRST_IO_ADDRESS && Port->IsAddressValid((PVOID)Address);
+}
 
 // --- Starting and ending
 
