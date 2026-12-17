@@ -17,6 +17,7 @@
 #include "thread_list.h"
 #include "thread_switches.h"
 #include "memory_info.h"
+#include "nv2a_query.h"
 #include <gdb_stub/serial_transport.h>
 
 using namespace oxos;
@@ -317,7 +318,7 @@ constexpr char FEATURES_QUERY[] = "OXOS-FEATURES?";
 constexpr uint32_t FEATURES_QUERY_LENGTH = sizeof(FEATURES_QUERY) - 1;
 
 static uint32_t AnswerFeatures(uint8_t *Answer, uint32_t Size) {
-    int n = snprintf((char *)Answer, Size, "OXOS-FEATURES gdb=%s sample=2 mem=2 pmc=%u threads=1 switch=%u logtimes=1 memory=1 tsc_khz=%lu",
+    int n = snprintf((char *)Answer, Size, "OXOS-FEATURES gdb=%s sample=2 mem=2 pmc=%u threads=1 switch=%u logtimes=1 memory=1 nv2a=1 gpusample=1 tsc_khz=%lu",
                      oxos_extension.Version, performance_counters::IsSupported() ? performance_counters::REVISION : 0u,
                      thread_switches::IsSupported() ? thread_switches::REVISION : 0u, cpu_sampler::TSC_KHZ);
     return n > 0 && (uint32_t)n < Size ? (uint32_t)n : 0;
@@ -350,6 +351,9 @@ static uint32_t AnswerDiscovery(const uint8_t *Query, uint32_t Length, uint8_t *
     uint32_t memoryInfo = memory_info::Answer(Query, Length, Answer, Size); // "OXOS-MEMORY?": the memory outside the title (§4.15)
     if (memoryInfo)
         return memoryInfo;
+    uint32_t nv2a = nv2a_query::Answer(Query, Length, Answer, Size); // "OXOS-NV2A? [tiles]": the GPU's state (§4.16)
+    if (nv2a)
+        return nv2a;
     if (Length == FEATURES_QUERY_LENGTH && memcmp(Query, FEATURES_QUERY, FEATURES_QUERY_LENGTH) == 0)
         return AnswerFeatures(Answer, Size);
     if (Length != 9 || memcmp(Query, "OXOS-GDB?", 9) != 0)

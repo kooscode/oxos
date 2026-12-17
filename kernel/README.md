@@ -173,6 +173,7 @@ Newer discovery queries on UDP 2161 (spec/oxos_internal/52):
 | `OXOS-PMC set S0 S1`, `off`, `info`; `OXOS-SAMPLE ... pmc` | 1.2.3 | the Pentium III performance counters (§4.11) |
 | `OXOS-THREADS? [FROM]` | 1.2.3 | the thread list: state, priority, switches, wait, start, stack (§4.12) |
 | `OXOS-SWITCH start [pmc]`, `stop`, `info`; `OXOS-SWITCHES? N` | 1.2.3, kernel API 1.4.1 | thread-switch records (§4.13) |
+| `OXOS-NV2A? [tiles]` | 1.2.3 | GPU FIFO, PGRAPH status and PFB tile/compression registers (§4.16) |
 | `OXOS-LOGTIMES? N` | 1.2.3 | time marks for the debug text (§4.14) |
 | `OXOS-MEMORY?` | 1.2.3 | memory outside the title, in pages (§4.15) |
 

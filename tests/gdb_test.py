@@ -699,6 +699,61 @@ def sampler_checks(discovery_port, code, report):
     report("OXOS-SAMPLE with an unknown command: usage error", sampler_command(discovery_port, "go").startswith("OXOS-SAMPLE error usage: "), "")
 
 
+GPU_SAMPLES_HEADER = re.compile(rb"OXOS-SAMPLES from=(\d+) next=(\d+) dropped=(\d+) size=(\d+) gpu=1")
+
+
+def gpu_sampler_checks(discovery_port, report):
+    """The sampler's `gpu` option (spec/oxos_internal/52 §4.17): 8 GPU bytes after the header, flags 0x10/0x20, and the counters in `info`."""
+    answer = sampler_command(discovery_port, "start 1000 0 title gpu")
+    report("OXOS-SAMPLE start ... gpu: 36-byte records, gpu=on counters at zero",
+           re.match(r"OXOS-SAMPLE (on|starting) hz=1000 words=0 mode=title size=36 ring=0/0 .* "
+                    r"gpu=on gpu_ticks=0 gpu_busy=0 gpu_backlog=0 gpu_wrapped=0$", answer) is not None, answer)
+    time.sleep(0.8)
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.settimeout(0.5)
+    samples = []
+    raw_packet = b""
+    try:
+        s.sendto(b"OXOS-SAMPLES? 0", ("127.0.0.1", discovery_port))
+        data = s.recvfrom(2048)[0]
+        raw_packet = data
+        header, _, body = data.partition(b"\n")
+        m = GPU_SAMPLES_HEADER.fullmatch(header)
+        if m:
+            first, nxt, size = int(m.group(1)), int(m.group(2)), int(m.group(4))
+            if size == 36 and nxt - first == len(body) // 36:
+                for i in range(nxt - first):
+                    fields = SAMPLE_HEADER.unpack_from(body, 36 * i)
+                    get, put = struct.unpack_from("<II", body, 36 * i + 28)
+                    samples.append((fields, get, put))
+    finally:
+        s.close()
+    info = sampler_command(discovery_port, "info")
+    counters = re.search(r" gpu=on gpu_ticks=(\d+) gpu_busy=(\d+) gpu_backlog=(\d+) gpu_wrapped=(\d+)$", info)
+    ticks = int(counters.group(1)) if counters else -1
+    busy = int(counters.group(2)) if counters else -1
+    report("OXOS-SAMPLES? ... gpu=1: 36-byte records, flags 0x10, GpuGet and GpuPut after the header; info counts every tick",
+           len(samples) > 0 and all(f[9] & 0x10 and (f[9] & 0x20) in (0, 0x20) for f, _, _ in samples) and counters is not None and ticks > 0 and
+           0 <= busy <= ticks and len(samples) <= ticks,
+           f"{len(samples)} records, {info}")
+    print(f"    OXOS-SAMPLES? 0 gpu datagram: {raw_packet[:len(raw_packet.partition(b'\n')[0]) + 1 + 36].hex()}", flush=True)
+    print(f"    {info}", flush=True)
+    answer = sampler_command(discovery_port, "start 1000 0 title pmc gpu")
+    report("OXOS-SAMPLE start ... pmc gpu in xemu: pmc is off, refused", answer == "OXOS-SAMPLE error pmc is off", answer)
+    answer = sampler_command(discovery_port, "start 1000 0 title gpu scan=64 code=1000-2000")
+    report("OXOS-SAMPLE start ... gpu scan=64: 40-byte fixed record", " size=40 " in answer and
+           answer.endswith("gpu=on gpu_ticks=0 gpu_busy=0 gpu_backlog=0 gpu_wrapped=0"), answer)
+    answer = sampler_command(discovery_port, "start 1000 128 scan=200 code=1000-2000 gpu")
+    report("OXOS-SAMPLE start ... gpu with a scan over 1360 bytes: scan lowered to 134", " scan=134 " in answer and " size=552 " in answer, answer)
+    answer = sampler_command(discovery_port, "start 1000 0 title")
+    info = sampler_command(discovery_port, "info")
+    report("... without gpu the status line carries no gpu token (old hosts see the same bytes)", answer.startswith("OXOS-SAMPLE on ") and " gpu=" not in answer and
+           info.startswith("OXOS-SAMPLE on ") and " gpu=" not in info, f"{answer!r} / {info!r}")
+    print(f"    {info}", flush=True)
+    answer = sampler_command(discovery_port, "stop")
+    report("OXOS-SAMPLE stop after gpu: disabled", answer.startswith("OXOS-SAMPLE off hz=0 "), answer)
+
+
 def pmc_checks(discovery_port, report):
     """Performance counters in xemu (spec/oxos_internal/52 §4.11): no counter registers (pmc=0), OXOS-PMC unsupported, the sampler's pmc option refused."""
     answers = [discovery_datagram(discovery_port, q).decode("ascii", "replace") for q in
@@ -921,6 +976,32 @@ def info_checks(discovery_port, report):
     print(f"    {line}", flush=True)
 
 
+def nv2a_checks(discovery_port, report):
+    """The GPU register snapshot (spec/oxos_internal/52 §4.16) with the title running: the short line, the tile tokens and the usage error."""
+    short = discovery_datagram(discovery_port, b"OXOS-NV2A?").decode("ascii", "replace")
+    m = re.fullmatch(r"OXOS-NV2A tsc=([0-9a-f]{16}) put=([0-9a-f]{8}) get=([0-9a-f]{8}) status=([0-9a-f]{8}) idle=([01])", short)
+    ok_short = m is not None and int(m.group(5)) == int(int(m.group(3), 16) == int(m.group(2), 16) and int(m.group(4), 16) == 0)
+    report("OXOS-NV2A?: tsc, put, get, status and idle (get == put and status 0)", ok_short, short)
+    full = discovery_datagram(discovery_port, b"OXOS-NV2A? tiles").decode("ascii", "replace")
+    tile = re.compile(r"tile([0-7])=([0-9a-f]{8}),([0-9a-f]{8}),([0-9a-f]{8})")
+    zcomp = re.compile(r"zcomp([0-7])=([0-9a-f]{8})")
+    prefix, tail = full.split(" tile0=", 1) if " tile0=" in full else (full, "")
+    tail = " tile0=" + tail if tail else ""
+    tiles = tile.findall(tail)
+    zcomps = zcomp.findall(tail)
+    rest = re.search(r" zoffset=([0-9a-f]{8}) cfg0=([0-9a-f]{8}) cfg1=([0-9a-f]{8})$", full)
+    report("OXOS-NV2A? tiles: same line, tile0..tile7 (tile, tlimit, tsize), zcomp0..zcomp7, zoffset, cfg0, cfg1",
+           all(re.fullmatch(r"OXOS-NV2A tsc=[0-9a-f]{16} put=[0-9a-f]{8} get=[0-9a-f]{8} status=[0-9a-f]{8} idle=[01]", prefix) for _ in (0,)) and
+           len(tiles) == 8 and len(zcomps) == 8 and rest is not None and
+           [int(t[0]) for t in tiles] == list(range(8)) and [int(z[0]) for z in zcomps] == list(range(8)), full)
+    bad = discovery_datagram(discovery_port, b"OXOS-NV2A? bogus").decode("ascii", "replace")
+    report("OXOS-NV2A? bogus: usage error", bad == "OXOS-NV2A error usage: OXOS-NV2A? [tiles]", bad)
+    print(f"    {short}", flush=True)
+    print(f"    {short.encode().hex()}", flush=True)
+    print(f"    {full}", flush=True)
+    print(f"    {full.encode().hex()}", flush=True)
+
+
 def gone_client_checks(stub, net_port, discovery_port, step, crash_round, code, title, report):
     """A gdb that goes without detaching (killed, a tool that gives up: its connection reset) while it waits for the title with a breakpoint set: the session
     detaches, so the title runs on past the breakpoint instead of stopping for nobody; the debug text can be read meanwhile without stopping the console;
@@ -957,11 +1038,13 @@ def gone_client_checks(stub, net_port, discovery_port, step, crash_round, code, 
     answer = discover(discovery_port)
     report("discovery after it: attached=0 peer= held=0", " attached=0 peer= waiting=0 held=0 " in answer, answer)
     sampler_checks(discovery_port, code, report)
+    gpu_sampler_checks(discovery_port, report)
     memory_checks(discovery_port, title, xbe_header, kernel_head, scratch, scratch_old, report)
     pmc_checks(discovery_port, report)
     thread_checks(discovery_port, title, report)
     switch_checks(discovery_port, title, report)
     info_checks(discovery_port, report)
+    nv2a_checks(discovery_port, report)
     stub = Stub(net_port, network=True)
     stop = stub.command(b"?")
     report("a new connection stops the running title (SIGINT)", stop.startswith(b"T02"), stop[:40].decode(errors="replace"))
@@ -1024,7 +1107,7 @@ def run(a, work, report):
                    re.search(r" video=(off|(480i|576i|480p|720p|1080i|vga) video_aspect=(16:9|4:3))( widescreen_setting=(on|off))? title_id=", answer) is not None, answer)
             features = discovery_query(discovery_port, b"OXOS-FEATURES?")
             report("discovery: 'OXOS-FEATURES?' on UDP 2161 lists the debugger's features (spec/oxos_internal/52 §4.9)",
-                   re.fullmatch(r"OXOS-FEATURES gdb=\d+\.\d+\.\d+ sample=2 mem=2 pmc=0 threads=1 switch=1 logtimes=1 memory=1 tsc_khz=733333", features) is not None, features)
+                   re.fullmatch(r"OXOS-FEATURES gdb=\d+\.\d+\.\d+ sample=2 mem=2 pmc=0 threads=1 switch=1 logtimes=1 memory=1 nv2a=1 gpusample=1 tsc_khz=733333", features) is not None, features)
         elif a.bridge:  # gdb's side as on the Modxo rig: gdb_bridge.py between gdb and the serial port
             gdb_port, bridge_log = free_port(), os.path.join(work, "bridge.log")
             bridge = subprocess.Popen([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "gdb_bridge.py"),
@@ -1231,7 +1314,7 @@ def run(a, work, report):
             report("extension list: oxos_gdb's status line is its name and address (oxos_extension_set_status)",
                    address is not None and status == f"oxos-gdb.local {address.group(1)}:2159", repr(status))
             report("discovery: OXOS-FEATURES gdb= is the loaded extension's version (spec/oxos_internal/52 §4.9)",
-                   bool(version) and features == f"OXOS-FEATURES gdb={version} sample=2 mem=2 pmc=0 threads=1 switch=1 logtimes=1 memory=1 tsc_khz=733333", f"{features!r} vs {version!r}")
+                   bool(version) and features == f"OXOS-FEATURES gdb={version} sample=2 mem=2 pmc=0 threads=1 switch=1 logtimes=1 memory=1 nv2a=1 gpusample=1 tsc_khz=733333", f"{features!r} vs {version!r}")
         float_checks(stub, "float registers of the FPU's owner (processor)", report)
 
         # 8. Detach: the bug check ends in the stub, which answers a debugger that comes afterwards (a release kernel prints no bug-check line: wait).

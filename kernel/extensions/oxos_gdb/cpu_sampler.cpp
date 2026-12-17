@@ -2,6 +2,7 @@
 #include "cpu_sampler.h"
 #include "performance_counters.h"
 #include "ring_access.h"
+#include <screen_capture/screen_capture.h>
 
 namespace cpu_sampler {
 
@@ -56,6 +57,8 @@ constexpr UCHAR SCAN_CUT = 0x01;       // scan truncated: depth limit or a non-p
 constexpr UCHAR SCAN_OFF_STACK = 0x02; // esp not on the current thread's stack (a DPC stack): not scanned
 constexpr UCHAR COUNTERS_PRESENT = 0x04; // the record carries Counter0 and Counter1 after the header
 constexpr UCHAR FIRST_SAMPLE = 0x08;     // first sample since `start`: its counter deltas are 0
+constexpr UCHAR GPU_FIELDS = 0x10;       // the record carries GpuGet and GpuPut after the header (and the counters, with `pmc`)
+constexpr UCHAR GPU_BUSY = 0x20;         // PGRAPH was busy at the tick (`get != put` or status != 0)
 
 // Stack scan trailer after the dense words: the entry count, then the entries.
 struct SCAN_HEAD {
@@ -90,6 +93,10 @@ ULONG StoppedAt;                 // KeTickCount of `stop`
 bool AllRead;                    // stopped and the host has read the last record: the ring can be freed
 ULONG PrevCounter0, PrevCounter1; // the counters at the previous sampling tick (`pmc`)
 bool FirstCounter;                // the next sampling tick is the first since `start`: its deltas are 0
+unsigned long long GpuTicks;      // sampling ticks since `start` (`gpu`): every tick, kept sample or not
+unsigned long long GpuBusy;       // ... those where the GPU was not idle
+unsigned long long GpuBacklog;    // ... sum of put - get for ticks where put >= get
+unsigned long long GpuWrapped;    // ... ticks where put < get (the ring wrapped)
 
 // --- Images
 
@@ -162,7 +169,8 @@ ULONG CopyStackWords(ULONG Esp, PULONG Out, ULONG Words) {
 
 // Record sizes from the settings: the fixed part and the ring slot.
 void SetSizes() {
-    FixedSize = sizeof(SAMPLE) + (Settings->WithCounters ? 8 : 0) + 4 * Settings->StackWords + (Settings->ScanEntries ? sizeof(SCAN_HEAD) : 0);
+    FixedSize = sizeof(SAMPLE) + (Settings->WithCounters ? 8 : 0) + (Settings->WithGpu ? 8 : 0) + 4 * Settings->StackWords +
+                (Settings->ScanEntries ? sizeof(SCAN_HEAD) : 0);
     RecordSize = FixedSize + sizeof(SCAN_ENTRY) * Settings->ScanEntries;
     Capacity = RING_BYTES / RecordSize;
 }
@@ -278,6 +286,9 @@ void Describe(char *Out, uint32_t Size) {
     }
     if (Settings->WithCounters && n > 0 && (uint32_t)n < Size)
         snprintf(Out + n, Size - (uint32_t)n, " pmc=on");
+    if (Settings->WithGpu && n > 0 && (uint32_t)n < Size)
+        snprintf(Out + n, Size - (uint32_t)n, " gpu=on gpu_ticks=%llu gpu_busy=%llu gpu_backlog=%llu gpu_wrapped=%llu", GpuTicks, GpuBusy, GpuBacklog,
+                 GpuWrapped);
     RestoreInterrupts(flags);
 }
 
@@ -288,6 +299,7 @@ bool StartSampling(const char *Arguments, char *Out, uint32_t Size) {
     ULONG hz = 0, words = DEFAULT_STACK_WORDS, scan = 0, codeStart = 0, codeEnd = 0, depthKb = 0;
     BOOLEAN withIdle = FALSE;
     bool withCounters = false;
+    bool withGpu = false;
     if (!TakeWord(Arguments, word, sizeof(word)) || !ParseNumber(word, hz) || hz < 1 || hz > CLOCK_HZ) {
         snprintf(Out, Size, "OXOS-SAMPLE error hz 1-1000");
         return false;
@@ -317,20 +329,30 @@ bool StartSampling(const char *Arguments, char *Out, uint32_t Size) {
             usage = !code;
         } else if (!strcasecmp(word, "pmc")) {
             withCounters = true;
+        } else if (!strcasecmp(word, "gpu")) {
+            withGpu = true;
         } else {
             usage = true;
         }
     }
     if (usage || (scan != 0) != code || (depthKb && !scan)) {
-        snprintf(Out, Size, "OXOS-SAMPLE error usage: start HZ [WORDS] [title|all] [scan=N code=START-END [depth=KB]] [pmc], stop, info");
+        snprintf(Out, Size, "OXOS-SAMPLE error usage: start HZ [WORDS] [title|all] [scan=N code=START-END [depth=KB]] [pmc] [gpu], stop, info");
         return false;
     }
     if (withCounters && !performance_counters::IsOn()) {
         snprintf(Out, Size, "OXOS-SAMPLE error pmc is off");
         return false;
     }
-    if (sizeof(SAMPLE) + (withCounters ? 8 : 0) + 4 * words + (scan ? sizeof(SCAN_HEAD) : 0) + sizeof(SCAN_ENTRY) * scan > MAX_RECORD) {
-        snprintf(Out, Size, "OXOS-SAMPLE error record size over 1360 bytes (%u + 4 x WORDS + 6 x N)", withCounters ? 40u : 32u);
+    if (withGpu && scan) { // the 8 GPU bytes may push a scan over the record limit: lower N to what fits (CN2)
+        ULONG base = sizeof(SAMPLE) + (withCounters ? 8u : 0u) + 8u + 4u * words + sizeof(SCAN_HEAD);
+        ULONG maxScan = (MAX_RECORD - base) / sizeof(SCAN_ENTRY);
+        if (scan > maxScan)
+            scan = maxScan;
+    }
+    if (sizeof(SAMPLE) + (withCounters ? 8 : 0) + (withGpu ? 8 : 0) + 4 * words + (scan ? sizeof(SCAN_HEAD) : 0) + sizeof(SCAN_ENTRY) * scan >
+        MAX_RECORD) {
+        snprintf(Out, Size, "OXOS-SAMPLE error record size over 1360 bytes (%u + 4 x WORDS + 6 x N)",
+                 32u + (withCounters ? 8u : 0u) + (withGpu ? 8u : 0u));
         return false;
     }
     ULONG interval = (CLOCK_HZ + hz / 2) / hz;
@@ -342,7 +364,9 @@ bool StartSampling(const char *Arguments, char *Out, uint32_t Size) {
     Settings->CodeEnd = codeEnd;
     Settings->ScanBytes = (depthKb ? depthKb : DEFAULT_SCAN_KB) * 1024;
     Settings->WithCounters = withCounters ? TRUE : FALSE;
+    Settings->WithGpu = withGpu ? TRUE : FALSE;
     FirstCounter = true;
+    GpuTicks = GpuBusy = GpuBacklog = GpuWrapped = 0;
     SetSizes();
     First = Settings->Next;
     Countdown = 1;
@@ -366,6 +390,12 @@ uint32_t WriteHeader(char *Header, uint32_t Size, ULONG From, ULONG Next, ULONG 
     }
     if (Settings->WithCounters) {
         int m = snprintf(Header + n, Size - n, " pmc=1");
+        if (m <= 0 || (uint32_t)(n + m) >= Size)
+            return 0;
+        n += m;
+    }
+    if (Settings->WithGpu) {
+        int m = snprintf(Header + n, Size - n, " gpu=1");
         if (m <= 0 || (uint32_t)(n + m) >= Size)
             return 0;
         n += m;
@@ -466,6 +496,22 @@ void Tick(PULONG InterruptedFrame) {
         PrevCounter0 = counter0;
         PrevCounter1 = counter1;
     }
+    ULONG gpuGet = 0, gpuPut = 0;
+    bool gpuBusy = false;
+    if (Settings->WithGpu) {
+        oxos::screen_capture::GPU_STATE state;
+        oxos::screen_capture::ReadGpuState(state);
+        gpuGet = state.Get;
+        gpuPut = state.Put;
+        gpuBusy = !state.Idle;
+        GpuTicks++;
+        if (gpuBusy)
+            GpuBusy++;
+        if (state.Put >= state.Get)
+            GpuBacklog += (unsigned long long)(state.Put - state.Get);
+        else
+            GpuWrapped++;
+    }
     ULONG eip = InterruptedFrame[0];
     if (eip - OwnStart < OwnLength) {
         OwnCounted++;
@@ -501,6 +547,12 @@ void Tick(PULONG InterruptedFrame) {
         body += 8;
         sample->Flags = COUNTERS_PRESENT | (firstSample ? FIRST_SAMPLE : 0);
     }
+    if (Settings->WithGpu) {
+        reinterpret_cast<ULONG *>(body)[0] = gpuGet;
+        reinterpret_cast<ULONG *>(body)[1] = gpuPut;
+        body += 8;
+        sample->Flags |= GPU_FIELDS | (gpuBusy ? GPU_BUSY : 0);
+    }
     sample->Words = (UCHAR)CopyStackWords(sample->Esp, reinterpret_cast<PULONG>(body), Settings->StackWords);
     if (Settings->ScanEntries)
         ScanStack(sample);
@@ -525,7 +577,7 @@ void Command(const char *Arguments, char *Out, uint32_t Size) {
         StoppedAt = KeTickCount;
         RestoreInterrupts(flags);
     } else if (word[0] && strcasecmp(word, "info") != 0) {
-        snprintf(Out, Size, "OXOS-SAMPLE error usage: start HZ [WORDS] [title|all] [scan=N code=START-END [depth=KB]] [pmc], stop, info");
+        snprintf(Out, Size, "OXOS-SAMPLE error usage: start HZ [WORDS] [title|all] [scan=N code=START-END [depth=KB]] [pmc] [gpu], stop, info");
         return;
     }
     Describe(Out, Size);

@@ -223,13 +223,13 @@ while the title runs; the target is never stopped and no gdb session is required
 
 | ARGS | Effect |
 |---|---|
-| `start HZ [WORDS] [title\|all] [scan=N code=START-END [depth=KB]]` | Enable from the next tick. HZ 1-1000; WORDS 0-128 (default 32); `all` also keeps idle-thread samples; `scan=N` (1-200) with `code=START-END` (hex, optional `0x`) enables the stack scan, `depth=KB` (16-64, default 16) sets its depth. Options after WORDS in any order. Maximum record size 1360 bytes (32 + 4 × WORDS + 6 × N with the scan). Clears the ring (sequence numbers continue) and resets the counters |
+| `start HZ [WORDS] [title\|all] [scan=N code=START-END [depth=KB]] [pmc] [gpu]` | Enable from the next tick. HZ 1-1000; WORDS 0-128 (default 32); `all` also keeps idle-thread samples; `scan=N` (1-200) with `code=START-END` (hex, optional `0x`) enables the stack scan, `depth=KB` (16-64, default 16) sets its depth. Options after WORDS in any order. Maximum record size 1360 bytes (32 + 4 × WORDS + 6 × N with the scan). Clears the ring (sequence numbers continue) and resets the counters |
 | `stop` | Disable; samples in the ring stay readable |
 | `info`, or none | Status line only |
 
 - **Status line:** `OXOS-SAMPLE STATE hz=H words=W mode=title|all size=S ring=USED/CAPACITY next=N taken=T idle=I skipped=K missed=M tsc_khz=733333
   cycles=C`, plus ` scan=N code=START-END depth=KB` (8 hex digits each) with the scan enabled. STATE: `on`; `starting` (ring not yet allocated: a `start` from a
-  stopped gdb allocates it once the title resumes); `no_memory`; `off`. S: fixed record size, 28 + 4 × W bytes, +4 with the scan. CAPACITY = 256 KB /
+  stopped gdb allocates it once the title resumes); `no_memory`; `off`. S: fixed record size, 28 + 4 × W bytes, +4 with the scan, +8 with `pmc`, +8 with `gpu` (§4.11, §4.17). CAPACITY = 256 KB /
   (S + 6 × N): 1680 records at 32 words, 546 at 16 words with `scan=64`. N: next sequence number. T, I, K, M since `start`: samples kept, idle ticks
   discarded, ticks in debugger code, samples due while no ring was allocated. `tsc_khz`: TSC rate (733 MHz). C: sampling overhead per kept sample in CPU
   cycles, moving average over ~16 samples. Errors: `OXOS-SAMPLE error hz 1-1000`, `OXOS-SAMPLE error words 0-128`, `OXOS-SAMPLE error scan 1-200`,
@@ -275,12 +275,13 @@ while the title runs; the target is never stopped and no gdb session is required
 A PC finds out what the loaded debugger can do before it uses a newer query or option (`kernel/extensions/oxos_gdb/oxos_gdb.cpp` `AnswerFeatures`):
 - **Query:** `OXOS-FEATURES?` (a trailing CR or LF is allowed) to UDP 2161, like `OXOS-GDB?`. Only while the network transport runs (§4.5).
 - **Answer:** one line of `key=value` tokens, single spaces between them, no LF. A 1.2.3 build on a kernel with API 1.4.1 answers
-  `OXOS-FEATURES gdb=1.2.3 sample=2 mem=2 pmc=1 threads=1 switch=1 logtimes=1 memory=1 tsc_khz=733333` (on a machine without counters `pmc=0`; on a kernel
-  without the switch hook `switch=0`; `irqs` is absent: §4.15). `gdb` is the extension's version (`OXOS_DEFINE_EXTENSION`; its last digit only, once per
-  release), `sample` the sampler contract revision (2: §4.8 with `pmc`, §4.11), `mem` the memory-access revision (2: §4.10), `pmc` the counters revision
-  (1: §4.11; `0` when the probe finds no counters, as in xemu), `threads` the thread-list revision (1: §4.12), `switch` the switch-record revision
-  (1: §4.13), `logtimes` the log-mark revision (1: §4.14), `memory` the memory-line revision (1: §4.15), `tsc_khz` the nominal TSC rate as in `OXOS-SAMPLE
-  info` (733333: the 733 MHz core clock). A feature is tested by its key (or its revision), not by the extension's version.
+  `OXOS-FEATURES gdb=1.2.3 sample=2 mem=2 pmc=1 threads=1 switch=1 logtimes=1 memory=1 nv2a=1 gpusample=1 tsc_khz=733333` (on a machine without counters
+  `pmc=0`; on a kernel without the switch hook `switch=0`; `irqs` is absent: §4.15). `gdb` is the extension's version (`OXOS_DEFINE_EXTENSION`; its last
+  digit only, once per release), `sample` the sampler contract revision (2: §4.8 with `pmc`, §4.11), `mem` the memory-access revision (2: §4.10), `pmc` the
+  counters revision (1: §4.11; `0` when the probe finds no counters, as in xemu), `threads` the thread-list revision (1: §4.12), `switch` the switch-record
+  revision (1: §4.13), `logtimes` the log-mark revision (1: §4.14), `memory` the memory-line revision (1: §4.15), `nv2a` the GPU register snapshot revision
+  (1: §4.16), `gpusample` the sampler's GPU-field revision (1: §4.17), `tsc_khz` the nominal TSC rate as in `OXOS-SAMPLE info` (733333: the 733 MHz core
+  clock). A feature is tested by its key (or its revision), not by the extension's version.
 - **Rules:** readers parse the tokens in any order and ignore keys they do not know; new keys are added at the end (before `tsc_khz`), each in the same change
   that adds the feature it names. A key that is absent means the feature is not there; `0` means the feature is compiled in but cannot work on this console
   or kernel (the counters on a machine without them, the switch records on a kernel without the hook). A revision number goes up only when an answer changes
@@ -479,6 +480,51 @@ One line of the console's memory in 4 KB pages for XODK's memory map (`kernel/ex
 - **Checked by** `test_gdb_network` (xemu): the line carries the required and extra tokens; total 16,384 pages on 64 MB, free <= total, kernel > 0,
   extensions >= 2 (the test's oxos_gdb image and state page), extension_rings >= 5, and their sum fits the total. XODK confirms its map against this on the
   console (S6).
+
+### 4.16 GPU register snapshot: `OXOS-NV2A?` (2026-12-16)
+The NV2A's FIFO pointers, PGRAPH status and (with `tiles`) its PFB tile and compression registers, read while the title runs for XODK's profiler
+(`kernel/extensions/oxos_gdb/nv2a_query.cpp`; registers through `oxos::screen_capture::ReadGpuState` and `ReadGpuRegister`, spec 51 §6.3):
+- **Query:** `OXOS-NV2A?` or `OXOS-NV2A? tiles` to UDP 2161 at the debug address (trailing CR/LF ignored), only while the network transport runs (§4.5).
+  Fixed read-only registers from the NV2A's base `0xFD000000` (mapped by the kernel; never an address from the query). Reads only; no writes.
+- **Answer (short form):** one line, no LF, lowercase hex:
+  `OXOS-NV2A tsc=TTTTTTTTTTTTTTTT put=PPPPPPPP get=GGGGGGGG status=SSSSSSSS idle=I`. `tsc`: 64-bit time-stamp counter (high word then low word); `put`,
+  `get`: `NV_PFIFO_CACHE1_DMA_PUT` (`0x3240`) and `NV_PFIFO_CACHE1_DMA_GET` (`0x3244`); `status`: `NV_PGRAPH_STATUS` (`0x400700`); `idle`: 1 when `get == put`
+  and `status == 0`, else 0.
+- **Answer with `tiles`:** the same line, then on the same line:
+  ` tileN=TTTTTTTT,LLLLLLLL,SSSSSSSS` for N = 0 to 7 (`NV_PFB_TILE`, `NV_PFB_TLIMIT`, `NV_PFB_TSIZE` at `0x100240`, `0x100244`, `0x100248`, plus 16 per
+  tile), then ` zcompN=ZZZZZZZZ` for N = 0 to 7 (`NV_PFB_ZCOMP` at `0x100300` plus 4 per tile), then ` zoffset=OOOOOOOO cfg0=CCCCCCCC cfg1=DDDDDDDD`
+  (`NV_PFB_ZCOMP_OFFSET` `0x100324`, `NV_PFB_CFG0` `0x100200`, `NV_PFB_CFG1` `0x100204`). Readers ignore unknown tokens; new ones go at the end.
+- **Errors (no LF):** `OXOS-NV2A error usage: OXOS-NV2A? [tiles]` for any other argument.
+- **Checked by** `test_gdb_network` (xemu): the short line's fields and `idle`; the `tiles` line has the same prefix, tile0..tile7, zcomp0..zcomp7,
+  `zoffset`, `cfg0`, `cfg1`; the usage error.
+- **On the console** (1.6, gpu_overdraw running): `OXOS-NV2A?` returned real FIFO positions (`put=03daf490 get=03daf490`, later `put=03debf40 get=03deacb0
+  status=1e806c07 idle=0`); `OXOS-NV2A? tiles` returned `tile0=03a04001,03d87fff,00000a00`, `tile1=038d8003,03a03fff,00000a00`, tiles 2-7 empty, `zcomp1=84000000`,
+  `cfg0=03070003`, `cfg1=11448000` (SN1). AN2: polling `OXOS-NV2A?` at 20/s and `tiles` at 2/s for 10 s (220 queries) gave 0 malformed answers or timeouts, PGRAPH
+  status took 9 values, the FIFO kept advancing, and the serial log had no GPU or error lines; XODK's frame-time comparison uses the same slot.
+
+### 4.17 Sampler GPU fields: `OXOS-SAMPLE start ... gpu` (2026-12-16)
+GPU utilisation and push-buffer backlog over a whole run for XODK's profiler (`kernel/extensions/oxos_gdb/cpu_sampler.cpp`):
+- **Option:** `gpu` in `OXOS-SAMPLE start` (or `monitor sample start`), after the other options in any order. Composes with `pmc`: the counter bytes come
+  first, then the GPU bytes. Without `gpu` every answer is byte-identical to before (`pmc` included); absent means off.
+- **Counters:** each sampling tick, before the idle and own-code tests, reads `NV_PFIFO_CACHE1_DMA_PUT`, `NV_PFIFO_CACHE1_DMA_GET` and `NV_PGRAPH_STATUS`
+  (three register reads through `oxos::screen_capture::ReadGpuState`). Every sampling tick counts in `gpu_ticks` (including ticks that write no record).
+  `gpu_busy` counts ticks where `get != put` or PGRAPH status is not 0. `gpu_backlog` is the sum of `put - get` in bytes over ticks where `put >= get`;
+  ticks with `put < get` (the ring wrapped) are counted in `gpu_wrapped` and left out of the sum. All four reset on `start`.
+- **Record with `gpu`:** 8 bytes after the 28-byte header (after the 8 counter bytes when `pmc` is also on): `GpuGet` (u32), `GpuPut` (u32). `Flags` gains
+  `0x10` (GPU fields present) and `0x20` (PGRAPH busy at the tick). `size=` grows by 8. The record-size limit stays 1,360 bytes; with `gpu`, a scan whose
+  records would pass it has N lowered to what fits (`start 1000 128 scan=200 ... gpu` gives `scan=134`, size 552). Without `gpu`, the answer is unchanged.
+- **Answer header:** `OXOS-SAMPLES from=F next=X dropped=D size=S[ scan=N][ pmc=1][ gpu=1]`, `gpu=1` after `pmc=1`.
+- **Status line:** `OXOS-SAMPLE info` appends ` gpu=on gpu_ticks=N gpu_busy=B gpu_backlog=W gpu_wrapped=R` at the end when started with `gpu` (after
+  `pmc=on` when both); without `gpu` there is no `gpu` token.
+- **Checked by** `test_gdb_network` (xemu): 36-byte records with `gpu=1`, flags `0x10`/`0x20`, the `info` counters, `gpu` with `scan=64` gives 40-byte
+  records, and a run without `gpu` carries no `gpu` token.
+- **On the console** (1.6, 16 words at 1000 Hz, SN2): under gpu_overdraw, `start 1000 16 title gpu` gave `size=100 gpu=1` with flags `0x10` and `GpuGet`/`GpuPut`
+  after the header; `info` showed `gpu_ticks=1202 gpu_busy=642 gpu_backlog=2581160 gpu_wrapped=23`, `cycles=2322`. With `OXOS-PMC set 4300c0 030079` and
+  `start 1000 16 title pmc gpu`, `size=108 pmc=1 gpu=1`, flags `0x34` (counters, GPU fields, busy), `Counter0`/`Counter1` then `GpuGet`/`GpuPut`; `info`
+  `cycles=2420 gpu_ticks=1202 gpu_busy=649 gpu_backlog=2583428 gpu_wrapped=23`. Under XODK Dash the same sampler gave `gpu_busy=1151/1201`
+  (`gpu_backlog=6338468`, `gpu_wrapped=22`). Whole-tick cost with a temporary instrumented build over 1501 ticks under gpu_overdraw: 571 cycles plain, 1952
+  with `gpu`, of which the three GPU register reads average 1321 cycles (~1.8 µs at 733 MHz, ~440 each); the option adds ~1381 cycles per tick (0.19 % of a
+  core at 1 kHz, 0.019 % at 100 Hz).
 
 ### 4.4 The log
 The kernel's log lines and the title's debug text go to gdb as console output (`O` packets) while gdb is attached, as the serial bridge does today. Without gdb

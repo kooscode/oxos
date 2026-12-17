@@ -83,6 +83,10 @@ struct GPU_WAIT_CLOCK {
 
 // Console only (display_registers.cpp). The registers, the CRTC's through PRMCIO's index and data ports with interrupts off, the index put back.
 void ReadDisplayRegisters(DISPLAY_REGISTERS &Registers);
+// One NV2A register (offset from 0xFD000000), for a fixed list of read-only registers (the profiler's OXOS-NV2A?, spec/oxos_internal/52 §4.16).
+uint32_t ReadGpuRegister(uint32_t Offset);
+// The FIFO's DMA_PUT and DMA_GET and PGRAPH's status, read without waiting (the profiler's sampler and OXOS-NV2A?).
+void ReadGpuState(GPU_STATE &State);
 // Waits until the GPU has done what it was given (FIFO GET = PUT, PGRAPH status 0), then SettleMs more so a flip waiting for the vertical blank is on
 // screen; gives up after LimitMs, or once GET has not moved for StuckMs (a FIFO waiting on something the title would do). Only reads registers.
 bool WaitForGpu(GPU_STATE &State, const GPU_WAIT_CLOCK &Clock, uint32_t LimitMs, uint32_t StuckMs, uint32_t SettleMs);
