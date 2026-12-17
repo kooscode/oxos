@@ -925,6 +925,14 @@ $(TITLE_LAUNCHER_XBE): $(XODK_READY) $(XODK_APP_FILES) $(TITLE_LAUNCHER_DIR)/tit
 	$(XODK_ENV) $(MAKE) -C $(TITLE_LAUNCHER_DIR) -j8
 title_launcher: $(TITLE_LAUNCHER_XBE)
 
+# Disk report (tools/disk_report, XODK): reads the hard disk's sectors and writes OXOS_disk_report.zip for diagnosing a disk OXOS does not mount.
+# make disk_report builds build/tools/disk_report/xbox/default.xbe.
+DISK_REPORT_DIR := $(ROOT)/tools/disk_report
+DISK_REPORT_XBE := $(APPS_BUILD)/tools/disk_report/xbox/default.xbe
+$(DISK_REPORT_XBE): $(XODK_READY) $(XODK_APP_FILES) $(DISK_REPORT_DIR)/disk_report.cpp $(DISK_REPORT_DIR)/disk_probe.cpp $(DISK_REPORT_DIR)/disk_probe.h $(DISK_REPORT_DIR)/Makefile
+	$(XODK_ENV) $(MAKE) -C $(DISK_REPORT_DIR) -j8
+disk_report: $(DISK_REPORT_XBE)
+
 # OXOS's apps (apps/, XODK; C:\OXOS\apps\ on the console, OXOS\apps\ in the release zip). make apps builds them all.
 # XODK Dash, the FTP server and debug dashboard (C:\OXOS\apps\xodk_dash.xbe, from the pinned XODK download: its tools/xodk_dash/): make xodk_dash puts it
 # and its settings in build/apps/xodk_dash/ as a title folder; netboot.py IMAGE --title build/apps/xodk_dash --title-name xodk_dash runs it.
@@ -1167,4 +1175,4 @@ run_stock: $(PLAY_FETCH)
 clean:
 	rm -rf $(OUT)
 
-.PHONY: all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test_exfat_large test_crash_dump test_power_cut test_disk_check oxos_disk_check test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_usb test_memory test_conformance conformance_reference test_gdb test_gdb_extension test_gdb_network test_kernel_from_disk test_oxos_loader regression extensions release_zip xodk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher apps xodk_dash oxos_boot_video oxos_boot_manager oxos_loader oxos_intro_video test_boot_video test_iso iso_disc run_iso xodk_app_debug
+.PHONY: all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test_exfat_large test_crash_dump test_power_cut test_disk_check oxos_disk_check test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_usb test_memory test_conformance conformance_reference test_gdb test_gdb_extension test_gdb_network test_kernel_from_disk test_oxos_loader regression extensions release_zip xodk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher disk_report apps xodk_dash oxos_boot_video oxos_boot_manager oxos_loader oxos_intro_video test_boot_video test_iso iso_disc run_iso xodk_app_debug

@@ -30,7 +30,7 @@ debugger or a tool reports. They are `OX-NNN` (0x4F58 and the number: `OX-001` i
 | OX-003 | the boot video player (`apps/oxos_boot_video`) |
 | OX-004 | the OXOS Loader (`apps/oxos_loader`); the kernel knows a loader by it and never starts one as its dashboard ([spec 55 §4](../spec/oxos_internal/55_oxos_loader.md)) |
 | OX-005 | Universal Trainers' menu (`kernel/extensions/oxos_trainers/app`) |
-| OX-101, OX-102 | the title launcher and the XBE launcher (`tools/`) |
+| OX-101, OX-102, OX-103 | the title launcher, the XBE launcher and the disk report (`tools/`) |
 | OX-201 to OX-207 | the test titles: conformance, controller, disk speed, gdb, image, memory, partition probe (`tests/`) |
 
 A new XBE takes the next free number of its group. The XBE is not rebuilt when only its title ID changes: delete its build folder. The kernel test title
