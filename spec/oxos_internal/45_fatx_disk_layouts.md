@@ -195,11 +195,12 @@ cluster holds more than 4096 entries in a directory's first cluster, and OXOS us
    cluster ≥ 1; the geometry of stock spec 04 §6 for that length (the FAT's size, and so the data's start, follow from the length), at most 0x0FFFFFFF
    clusters; then the first sector of the root directory there holds entries with valid FATX names (1–42 characters from 0x20–0x7E, none of `"*/:<>?\|`,
    attributes within 0x37), deleted entries (0xE5), or the end marker 0xFF; 0x00 counts as an end marker only after an entry, as zeros are what a FAT's
-   unused tail holds. Only the length a volume was formatted for finds its root directory.
+   unused tail holds. Only the length a volume was formatted for finds its root directory. A root holding only the end marker is still a valid empty root,
+   so a wrong length can pass when its misplaced root sector happens to read 0xFF; choice 1 below breaks that tie by whether the root holds a live entry.
 4. **The choices**, each made only when its own volume checks out and §5 rule 4's does not (so a disk that works under rule 4 keeps it):
    | Choice | Layout | Made by FATXplorer |
    |---|---|---|
-   | F: to the disk's end | F: from 0xEE8AB0 to the disk's end (at most sector 0x7FFFFFFF8), no G:, on a disk over 0xFFFFFFFF sectors | the layout "F: over the whole disk" without a table (§8.2) |
+   | F: to the disk's end | F: from 0xEE8AB0 to the disk's end (at most sector 0x7FFFFFFF8), no G:, on any disk larger than the retail one, when no G: checks out and either the default F:/G: split does not check out or the default F: root is empty while this F: root has entries (was once only over 0xFFFFFFFF sectors; 1 TB and 2 TB single-F disks, 2026-12-16) | the layout "F: over the whole disk" without a table (§8.2), and the single-F layouts other formatters make on 1 TB and 2 TB disks |
    | G: to the disk's end | G: from 0x0FFFFFFF to the disk's end (at most sector 0xFFFFFFFF), not capped at 0x74000000 sectors, from 24 sectors | the LBA layout without a table (§8.2): G: up to 0x80020000 sectors |
    | A small F: | F: of 24 sectors up to 0x200000 sectors (§5 rule 4 has none) | §8.2: F: and G: exist from 24 sectors |
 5. **A table only at N − 8 or N − 1** (§5 rule 2): used, unless the layout without it (with the choices of step 4) has more partitions 6–14 whose volumes
@@ -221,3 +222,9 @@ from the disk image too.
 | the same size, a table in the last sector whose F: and G: are formatted | as in the table |
 | xemu's 8 GiB dashboard disk (0x1000000 sectors), F: formatted in the 0x117550 sectors after E: | F: 0x117550 sectors |
 | the same disk, nothing at F: | no F: (§5 rule 4) |
+| 1 TB disk (0x74706DB0 sectors), no table, one F: to the end at 64 KB with a file | F: at 0xEE8AB0, 0x74706DB0 − 0xEE8AB0 sectors (0x7381E300), no G: |
+| the same disk with 0xFF at the root sector the 129 GB default F: computes (the reporter's 1 TB WD10EZEX, 2026-12-16) | the same F: to the end, no G: |
+| 1 TB disk, no table, one freshly formatted empty F: to the end at 64 KB (root 0xFF, FAT zeros) | F: at 0xEE8AB0, 0x7381E300 sectors, no G: |
+| 2 TB disk (0xE8E088B0 sectors), no table, one F: to the end at 256 KB with a file | F: at 0xEE8AB0, 0xE8E088B0 − 0xEE8AB0 sectors (0xE7F1FE00), no G: |
+| the same 2 TB disk freshly formatted empty | F: to the end, no G: |
+| 250 GB disk (0x1DCF32B0 sectors), empty short F: (to 0x0FFFFFFF), nothing at G: | default split: F: 0xF11754F sectors, G: 0xDCF32B1 sectors |

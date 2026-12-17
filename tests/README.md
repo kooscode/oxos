@@ -15,7 +15,7 @@ self-tests (`kernel_self_tests/`, in the self-test build only), read back by `bo
 | `make test_exfat` | the self-tests on an exFAT disk, Halo 2's cache format, the volume checked by `exfat.py` and the host's `fsck.exfat` (spec oxos_internal/07; about 8 minutes) |
 | `make test_exfat_large` | `test_exfat`'s self-tests on a 20 TiB disk (sparse) whose folders and files lie past 16 TiB, the volume checked by `exfat.py` (spec oxos_internal/07 §2.0i) |
 | `make test_lba48` | a 2 TB disk: sectors either side of the 28-bit limit and at the end (spec oxos_internal/04) |
-| `make test_fatx_layouts` | nine FATX disks as disk formatters make them, up to 4 TB (spec oxos_internal/45 §8–9); `ONLY_CASES=name,...` |
+| `make test_fatx_layouts` | FATX disks as formatters make them, up to 4 TB, including 1 TB and 2 TB single-F disks (spec oxos_internal/45 §8–9); `ONLY_CASES=name,...` |
 | `make test_extensions` | the test extensions, the SDK's examples and the shipped ones over a cold boot and two quick reboots (spec oxos_internal/34 §9.3); the disk check's export on C: during a title (spec oxos_internal/61 §5) |
 | `make test_format` | blank and foreign disks formatted as exFAT at boot; no dashboard: error 13, X starts the File Manager; a format asked for by a running title (the test extension format_now, `format_from_title_test.py`): with the kernel modules' cache, and refused without it |
 | `make test_upload` | the File Manager: page, listings, upload, folders, launching an XBE; REBOOT, and Format Disk on a disk taken for FATX: refused without the disk's size, then exFAT after the reboot (spec oxos_internal/31 §8) |
