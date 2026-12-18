@@ -50,6 +50,7 @@ void UnmountVirtualDiscs();
 // Whether the title that ran last mounted an image (an attach XBE that then quick-reboots into it, spec/oxos_internal/16 §5), and the title launcher's
 // reset of that mark as it enters the next title.
 bool HasVirtualDiscFromLastTitle();
+bool IsDvdImageFromLastTitle(); // the disc's image, of those
 void ForgetVirtualDiscMounters();
 void InitVirtualDiscs(); // start-up: the virtual disc control device (the IDE start-up calls it)
 // The mounts a quick reboot keeps, copied out (into Out, Size bytes; the bytes copied, 0 when they do not fit) and back after a power cycle (then mounted

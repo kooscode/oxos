@@ -923,8 +923,11 @@ def ram_checks(mon, memory):
 
 # --- Disc images (spec/oxos_internal/16_virtual_discs.md): the ISO launcher on the disc mounts an image of the kernel
 # test title (with relaunch.txt) from F:\titles on an exFAT disk; the title then runs from the image, relaunches itself (the mount survives the quick reboots)
-# and ends in the dashboard.
-ISO_KINDS = ("plain", "split", "cci", "splitcci", "large")
+# and ends in the dashboard. attach: no launcher disc; the dashboard (the test title as C:\xboxdash.xbe, with C:\attach.txt) mounts the image with the
+# extended mount request and quick-reboots asking for no title, with launch_dvd_at_boot = no; the image's title starts (spec/oxos_internal/16 §5). Its
+# relaunch ends in the dashboard with a reason page, which mounts the image again: the image's title starts again.
+ISO_KINDS = ("plain", "split", "cci", "splitcci", "large", "attach")
+ATTACH_SETTINGS = "[compatibility]\r\nlaunch_dvd_at_boot = no\r\n"
 
 
 def iso_launch_setup(a, work, dvd, hdd_copy):
@@ -957,6 +960,8 @@ def iso_launch_setup(a, work, dvd, hdd_copy):
     else:
         files = {f"{name}.iso": img}
         launch = f"F:\\titles\\{name}.iso"
+    attach = {"/C/xboxdash.xbe": xbe, "/C/OXOS/oxos_settings.ini": ATTACH_SETTINGS.encode(),
+              "/C/attach.txt": f"\\Device\\Harddisk0\\Partition6\\titles\\{name}.iso".encode()} if a.iso_kind == "attach" else {}
     import fatx
     src = Qcow2(a.hdd)
     b = exfat.Builder(256 << 30, 16 << 10)
@@ -967,18 +972,44 @@ def iso_launch_setup(a, work, dvd, hdd_copy):
             if attr & 0x10:
                 b.add(dest, attrs=attr)
                 copy(part, letter, cl, f"{prefix}/{n}")
-            else:
+            elif dest not in attach:
                 b.add(dest, part.read_chain(cl, sz), attrs=attr)
     for letter in ("C", "E"):
         copy(fatx.FATX(src, letter), letter)
     folder = f"/F/titles/{name}" if a.iso_kind == "cci" else "/F/titles"
     for n, data in files.items():
         b.add(f"{folder}/{n}", data)
+    for dest, data in attach.items():
+        b.add(dest, data)
     b.write(hdd_copy, src.read(0, 0x400 * 512))
-    mkxiso.write_image(dvd, {"default.xbe": open(a.iso_launch, "rb").read(), "iso.txt": launch.encode() + b"\r\n"})
+    if attach:  # a disc in the drive, which launch_dvd_at_boot = no leaves alone
+        mkxiso.write_image(dvd, {"a.txt": b"not a title"})
+    else:
+        mkxiso.write_image(dvd, {"default.xbe": open(a.iso_launch, "rb").read(), "iso.txt": launch.encode() + b"\r\n"})
+
+
+def attach_checks(mon, a):
+    # The title each launch started (titles::TitleLaunched: 1 the disc, 2 the dashboard, 3 the launch page), by quick reboot count. 0: the dashboard
+    # mounts the image; 1: the image's title, which relaunches itself at once; 2: its relaunch, which stays for seconds; 3: the dashboard, with the reason
+    # page of the relaunch's missing image, mounts the image again; 4: the image's title again; 5: its relaunch. A relaunch can only follow the image's
+    # title; without it, the dashboard mounts and quick-reboots over and over.
+    started = {}
+    deadline = time.monotonic() + 180
+    while time.monotonic() < deadline and 5 not in started:
+        count, launched = mon.read("KiQuickRebootCount"), mon.read("titles::TitleLaunched")
+        if launched and mon.read("KiQuickRebootCount") == count:
+            started[count] = launched
+        time.sleep(0.1)
+    return {
+        f"the image the dashboard mounted started and relaunched itself (quick reboot 2: {started.get(2)}, 3 expected)": started.get(2) == 3,
+        f"after the dashboard's start with a reason page, the image it mounted again started (quick reboot 5: {started.get(5)}, 3 expected)":
+            started.get(5) == 3,
+    }
 
 
 def iso_checks(mon, a):
+    if a.iso_kind == "attach":
+        return attach_checks(mon, a)
     # The image's counters while the title runs from it: its last launch (an image on the hard disk) unmounts the image (spec/oxos_internal/16 §5).
     names = ("storage::VirtualDiscLastMountStatus", "storage::VirtualDiscReads", "storage::VirtualDiscErrors")
     seen = dict.fromkeys(names, 0)

@@ -87,6 +87,12 @@ asking for a title falls back to the disc (stock spec 05 §2 B): the image's tit
   that title mounted itself stays: an ISO launcher (attach) XBE mounts the image and quick-reboots the same way so that the disc, now the image,
   starts. Each slot's record keeps a "mounted by the last title" mark, set by a mount request and cleared as the title launcher enters the next title
   (`storage::HasVirtualDiscFromLastTitle`, `storage::ForgetVirtualDiscMounters`).
+- **The disc's image, mounted by the last title, with no title asked for, starts** (2026-12-18), whatever `launch_dvd_at_boot` says: that setting is
+  for a disc in the tray at power-on. This is how a dashboard boots an image (UIX Lite's `LaunchDiscImage`: the extended mount request, then a quick
+  reboot with no launch path). A page with no path (the reason page a dashboard was started with) is marked used, so it does not ask for the dashboard
+  again, and the boot video does not play first. Only the image that serves `\Device\CdRom0` counts (`storage::IsDvdImageFromLastTitle`). A title that
+  mounts that image and then returns to the dashboard (`XLaunchNewImage(NULL)`) gets the image's title as well: its page cannot be told from a reason
+  page. `make -C kernel test_iso ISO_KINDS=attach` checks it with `launch_dvd_at_boot = no`, with and without a reason page.
 
 Launches that keep the images: the disc title's own launches (`\Device\CdRom0;...`, a fresh page naming itself included), its title update, the trainer
 menu starting the title (a fresh page), a return to the dashboard (a page with no path, `XLaunchNewImage(NULL)`, as a disc left in the tray), and the boot

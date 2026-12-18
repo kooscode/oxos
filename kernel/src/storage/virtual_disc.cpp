@@ -634,6 +634,12 @@ bool HasVirtualDiscFromLastTitle() {
     return false;
 }
 
+// Whether the image serving \Device\CdRom0 was mounted by the title that ran last: the title launcher starts it after that title's quick reboot.
+bool IsDvdImageFromLastTitle() {
+    LONG n = VirtualDvdSlot;
+    return n && SavedVirtualDiscs[n - 1].MountedByLastTitle;
+}
+
 void ForgetVirtualDiscMounters() {
     for (auto &saved : SavedVirtualDiscs)
         saved.MountedByLastTitle = 0;

@@ -23,6 +23,9 @@
 // Relaunch test (only when the disc has relaunch.txt): the title restarts itself as media\second.xbe the way games do with XLaunchNewImage (a persisted
 // LaunchDataPage, then a quick reboot); the second run checks that the launch data and the first run's results survived, then asks for a missing XBE so the
 // kernel falls back to the dashboard.
+// Attach test (only when started from the hard disk with C:\attach.txt, as the dashboard): the title mounts the disc image that file names through
+// \Device\Virtual0\Image0 with the extended mount request and quick-reboots asking for no title, as a dashboard's disc image launch does; the image's
+// title is expected to start next.
 typedef unsigned long ULONG, *PULONG;
 typedef long NTSTATUS, LONG;
 typedef unsigned char UCHAR, BOOLEAN;
@@ -55,13 +58,14 @@ enum : ULONG {
     I_PsCreateSystemThread, I_NtWaitForSingleObject, I_KeDelayExecutionThread, I_IoCreateSymbolicLink,
     I_XeLoadSection, I_XeUnloadSection, I_XcSHAInit, I_XcSHAUpdate, I_XcSHAFinal, I_MmAllocateContiguousMemory,
     I_MmPersistContiguousMemory, I_MmFreeContiguousMemory, I_LaunchDataPage, I_HalReturnToFirmware, I_NtQueryVolumeInformationFile, I_IoDeleteSymbolicLink,
-    I_COUNT
+    I_NtDeviceIoControlFile, I_COUNT
 };
 extern "C" ULONG XkThunks[I_COUNT + 1] = {
     0x80000000 | 156, 0x80000000 | 326, 0x80000000 | 15,  0x80000000 | 17,  0x80000000 | 202, 0x80000000 | 219,
     0x80000000 | 187, 0x80000000 | 254, 0x80000000 | 233, 0x80000000 | 99,  0x80000000 | 67,  0x80000000 | 327,
     0x80000000 | 328, 0x80000000 | 335, 0x80000000 | 336, 0x80000000 | 337,
-    0x80000000 | 165, 0x80000000 | 178, 0x80000000 | 171, 0x80000000 | 164, 0x80000000 | 49,  0x80000000 | 218, 0x80000000 | 69, 0};
+    0x80000000 | 165, 0x80000000 | 178, 0x80000000 | 171, 0x80000000 | 164, 0x80000000 | 49,  0x80000000 | 218, 0x80000000 | 69,
+    0x80000000 | 196, 0};
 #define K(name, type) ((type)XkThunks[I_##name])
 
 // The results boot_test.py reads; each test sets its field to 1 when it passes.
@@ -267,6 +271,35 @@ static void Relaunch(volatile RESULTS &r, const char *path) {
     K(HalReturnToFirmware, void(NTAPI *)(ULONG))(2);
 }
 
+// The extended mount request (spec/oxos_internal/16 §2): part count, type, part paths, link name.
+struct MOUNT_REQUEST {
+    UCHAR Parts, Type, Reserved[2];
+    STRING Path[8];
+    STRING Link;
+};
+static_assert(sizeof(MOUNT_REQUEST) == 0x4C);
+
+// Mounts the image as the console's disc and quick-reboots with no launch page; returns only if the mount fails.
+static void AttachImage(const char *path) {
+    STRING s;
+    Init(&s, "\\Device\\Virtual0\\Image0");
+    OBJECT_ATTRIBUTES a = {nullptr, &s, 0x40};
+    IO_STATUS_BLOCK iosb;
+    HANDLE h;
+    auto open = K(NtOpenFile, NTSTATUS(NTAPI *)(HANDLE *, ULONG, OBJECT_ATTRIBUTES *, IO_STATUS_BLOCK *, ULONG, ULONG));
+    if (open(&h, 0x80000000 | 0x100000, &a, &iosb, 1, 0x20 | 0x40) < 0)
+        return;
+    MOUNT_REQUEST request = {1, 'D', {}, {}, {}};
+    Init(&request.Path[0], path);
+    Init(&request.Link, "\\Device\\CdRom0");
+    auto control = K(NtDeviceIoControlFile, NTSTATUS(NTAPI *)(HANDLE, HANDLE, PVOID, PVOID, IO_STATUS_BLOCK *, ULONG, PVOID, ULONG, PVOID, ULONG));
+    control(h, nullptr, nullptr, nullptr, &iosb, 0x0CE52B02, nullptr, 0, nullptr, 0);
+    NTSTATUS st = control(h, nullptr, nullptr, nullptr, &iosb, 0x0CE52B01, &request, sizeof(request), nullptr, 0);
+    K(NtClose, NTSTATUS(NTAPI *)(HANDLE))(h);
+    if (st >= 0)
+        K(HalReturnToFirmware, void(NTAPI *)(ULONG))(2);
+}
+
 // The title's entry point: runs each test in turn and records the result (see the list at the top of the file).
 extern "C" void __cdecl XkTitleEntry() {
     volatile RESULTS &r = XkTitleResults;
@@ -274,6 +307,14 @@ extern "C" void __cdecl XkTitleEntry() {
     auto ldp = *(LAUNCH_DATA_PAGE **)XkThunks[I_LaunchDataPage];
     if (ldp && *(ULONG *)ldp->LaunchData == LaunchMarker)
         SecondRun(r, ldp);
+    auto image = (STRING *)XkThunks[I_XeImageFileName];
+    char attach[128];
+    ULONG attachLength;
+    if (image->Length >= 16 && Equal(image->Buffer, "\\Device\\Harddisk", 16) &&
+        ReadFile("\\Device\\Harddisk0\\Partition2\\attach.txt", attach, sizeof(attach) - 1, &attachLength) == 0) {
+        attach[attachLength] = 0;
+        AttachImage(attach);
+    }
 
     // Test 1: the loader started the title, and XeImageFileName holds the path it was loaded from.
     r.Started = 1;

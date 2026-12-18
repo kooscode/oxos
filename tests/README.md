@@ -19,7 +19,7 @@ self-tests (`kernel_self_tests/`, in the self-test build only), read back by `bo
 | `make test_extensions` | the test extensions, the SDK's examples and the shipped ones over a cold boot and two quick reboots (spec oxos_internal/34 §9.3); the disk check's export on C: during a title (spec oxos_internal/61 §5) |
 | `make test_format` | blank and foreign disks formatted as exFAT at boot; no dashboard: error 13, X starts the File Manager; a format asked for by a running title (the test extension format_now, `format_from_title_test.py`): with the kernel modules' cache, and refused without it |
 | `make test_upload` | the File Manager: page, listings, upload, folders, launching an XBE; REBOOT, and Format Disk on a disk taken for FATX: refused without the disk's size, then exFAT after the reboot (spec oxos_internal/31 §8) |
-| `make test_iso` | the ISO launcher: plain, split, CCI, split CCI, over 4 GB (spec oxos_internal/16) |
+| `make test_iso` | the ISO launcher: plain, split, CCI, split CCI, over 4 GB; a dashboard that mounts an image and quick-reboots (spec oxos_internal/16) |
 | `make test_encoders` | the encoder tables up to date; probe, flags and mode sets on Conexant, Focus and Xcalibur |
 | `make test_controller` | every input of a virtual pad reaches an XODK title; in-game shortcuts, a screenshot (a PNG on the disk) and the reset combination (spec oxos_internal/48) |
 | `make test_usb` | the same through `oxos_usb.xos`: the title reads the pad through the extension's virtual USB controller; the shortcuts still see it (spec oxos_internal/50) |

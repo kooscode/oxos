@@ -743,7 +743,8 @@ static void LaunchTitle(ULONG Reason) {
             TitleLaunched = 1;
             return;
         }
-        if (!LaunchDvdAtBoot) {
+        // launch_dvd_at_boot is for a disc in the tray at power-on; a disc image the last title mounted is the disc it asks for (spec/oxos_internal/16 §5).
+        if (!LaunchDvdAtBoot && !storage::IsDvdImageFromLastTitle()) {
             TitleLaunched = 2;
             return Reason ? LaunchDashboardWithReason(3, Reason) : LaunchDashboard();
         }
@@ -808,7 +809,13 @@ static void LaunchAfterQuickReboot() {
     // does an image that title mounted itself: an attach XBE mounts one and quick-reboots so that the disc, now the image, starts.
     if (place == BOOT_VIDEO_NONE && (!ldp || (ldp->Flags & 1)) && !storage::HasVirtualDiscFromLastTitle())
         storage::UnmountVirtualDiscs();
-    if (place == BOOT_VIDEO_NONE && (BootVideoSwitches & XK_BOOT_VIDEO_ALWAYS) && !titleAsked && LoadBootVideoPlayer(BOOT_VIDEO_QUICK_REBOOT))
+    // Such an image, with no title asked for, is what that title asks for: the disc starts. The page it was started with (a dashboard's reason page, no path)
+    // counts as used, so it does not ask for the dashboard again.
+    bool imageAsked = place == BOOT_VIDEO_NONE && !titleAsked && storage::IsDvdImageFromLastTitle();
+    if (imageAsked && ldp)
+        ldp->Flags |= 1;
+    if (place == BOOT_VIDEO_NONE && (BootVideoSwitches & XK_BOOT_VIDEO_ALWAYS) && !titleAsked && !imageAsked &&
+        LoadBootVideoPlayer(BOOT_VIDEO_QUICK_REBOOT))
         return;
     LaunchTitle(0);
 }

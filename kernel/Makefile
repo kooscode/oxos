@@ -908,10 +908,11 @@ run_trace_xbe: xbe_disc
 
 # Disc images (spec/oxos_internal/16_virtual_discs.md): XODK's ISO launcher (the pinned XODK download's tools/isonator/isonator_launcher.xbe; XODK's isonator,
 # bin/isonator.py, makes game folders from images with it) mounts an image from the hard disk as the console's disc and starts its game. make test_iso: the release build boots a disc with the launcher; the image (the kernel test title, relaunch variant) is on an exFAT disk's
-# F:\titles, as one .iso, a split .1.iso/.2.iso pair, a .cci and an image over 4 GB; the title runs from it, relaunches itself and ends in the dashboard. make
+# F:\titles, as one .iso, a split .1.iso/.2.iso pair, a .cci and an image over 4 GB; the title runs from it, relaunches itself and ends in the dashboard. attach: the
+# dashboard mounts the image and quick-reboots with launch_dvd_at_boot = no (tests/boot_test.py). make
 # run_iso ISO='F:\titles\Halo 2.iso' boots the launcher in xemu for an image on the run_xbe disk.
 ISO_LAUNCHER_XBE := $(XODK_SDK)/tools/isonator/isonator_launcher.xbe
-ISO_KINDS ?= plain split cci splitcci large
+ISO_KINDS ?= plain split cci splitcci large attach
 
 $(ISO_LAUNCHER_XBE): $(XODK_READY)
 	@test -f $@ || { echo "XODK $(XODK_VERSION) has no ISO launcher ($@)" >&2; exit 1; }
