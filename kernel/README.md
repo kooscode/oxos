@@ -164,10 +164,12 @@ To find a value (the ammo in a game): `find` the number on screen, change it in 
 - Sampling profiler, target running: `OXOS-SAMPLE start 1000`, `OXOS-SAMPLES? N` on UDP 2161 (XODK's `xodk profile`; spec/oxos_internal/52 §4.8).
 - How it works: spec/oxos_internal/51 (the debugger) and 52 (the network).
 
-Newer discovery queries on UDP 2161 (spec/oxos_internal/52):
+### Profiler queries
+On UDP 2161, with the title running; XODK's profiler reads them (spec/oxos_internal/52 §4.8–§4.16):
 
 | Query | Needs `oxos_gdb` | Gives |
 |---|---|---|
+| `OXOS-SAMPLE start HZ [WORDS] [title\|all] [scan=N code=START-END [depth=KB]] [pmc] [gpu]`, `stop`, `info`; `OXOS-SAMPLES? N` | 1.2.3 | sampling profiler: eip, thread and stack words per sample, with an optional stack scan for return addresses (§4.8) |
 | `OXOS-FEATURES?` | 1.2.3 | the loaded debugger's features and versions (§4.9) |
 | `OXOS-MEM? ADDRESS LENGTH`, `OXOS-MEMW ADDRESS VALUE` | 1.2.3 | memory read and one-word write while the title runs (§4.10) |
 | `OXOS-PMC set S0 S1`, `off`, `info`; `OXOS-SAMPLE ... pmc` | 1.2.3 | the Pentium III performance counters (§4.11) |
@@ -344,8 +346,10 @@ Specs: `stock/NN` and `oxos/NN` in `../spec/stock/` and `../spec/oxos_internal/`
 | 68 | A disc in the tray starts at power-on only with `launch_dvd_at_boot = yes` | oxos/36 §2 | ✅ xemu |
 | 69 | Power-off and restart with the disk flushed ("Powering Off - Please Wait") | oxos/58 | ✅ xemu |
 | 70 | The stock kernel's whole status-to-error table, outside the resident kernel | oxos/59 | ✅ xemu |
-| 71 | The disk check, first at a power-on after an unsafe shutdown (`oxos_disk_check`) | oxos/61 | ✅ xemu |
+| 71 | The disk check, first at a power-on after an unsafe shutdown (`oxos_disk_check`; off with `skip_disk_check = yes`) | oxos/61 | ✅ xemu |
 | 72 | exFAT volumes over 16 TiB | oxos/07 | ✅ xemu (`test_exfat_large`) |
+| 73 | Profiler queries in `oxos_gdb`: sampling profiler, memory access, threads, context switches, performance counters, GPU registers | oxos/52 §4.8–§4.16 | ✅ xemu, console |
+| 74 | FATX disks of 1 TB and 2 TB with a single F: to the end of the disk | oxos/45 §8–9 | ✅ xemu (`test_fatx_layouts`) |
 
 All 364 exports of the 4627 retail kernel are implemented.
 

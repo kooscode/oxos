@@ -7,7 +7,7 @@ Put the title folder (`build/tools/disk_report/xbox/`, or `OXOS_disk_report.iso`
 disk and saves the ZIP to the first mounted drive it can write: `E:\OXOS_disk_report.zip`, `C:\OXOS_disk_report.zip`, the title's own folder (`D:`), then
 `F:`, `G:`, `X:`, `Y:`, `Z:`. The screen shows `OXOS disk report`, `Saved <path>` (or an error in its place) and `Press A to exit`.
 
-Send `OXOS_disk_report.zip`. It contains:
+Attach `OXOS_disk_report.zip` to a GitHub issue. It contains:
 
 - `report.txt`: kernel version, ATA IDENTIFY fields, XODK mounted drives and root listings, the kernel's `Partition0` to `Partition14` view, sector 0,
   MBR/GPT entries, `****PARTINFO****` tables at sector 0 / end-8 / last sector, OXOS layout inference, and for each candidate start the FATX superblock

@@ -17,7 +17,7 @@ MODCHIP WITH ANY BIOS, OR SOFTMOD
 
 UPDATING
 - Live Update: hold B while booting for SAFE MODE and use the OXOS Boot
-  Manager's LIVE UPDATE.
+  Manager's UPDATE tab.
 - By hand: copy the OXOS folder to C:, keeping your own settings where needed,
   then flash the new BIOS image or launch the new oxos_v@VERSION@.xbe.
 
@@ -62,6 +62,7 @@ zips to about 12 MB), and attach it to a GitHub issue.
 
 EXFAT DISKS
 Titles see an exFAT disk as exFAT; for one that needs FATX:
-show_exfat_as_fatx = yes under [storage] in C:\OXOS\oxos_settings.ini.
+show_exfat_as_fatx = yes under [compatibility] in
+C:\OXOS\oxos_settings.ini.
 
 More: https://github.com/kooscode/oxos

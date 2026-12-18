@@ -96,7 +96,7 @@ Flash OXOS **0.6.7 or newer once**: later releases boot from the hard disk and i
 - **Video mode toast:** each title's video mode shows briefly ("Video Mode: 720p"; `show_video_mode = no` under `[toasts]` turns it off).
 - **Toasts where and how you like them:** `toast_location` (`TopLeft`, `TopRight`, `BottomLeft`, `BottomRight`, `TopCenter`, `BottomCenter`) and
   `text_color`, `bg_color`, `border_color` (red,green,blue) under `[toasts]`.
-- **Compatibility settings:** `[compatibility]` in `C:\OXOS\oxos_settings.ini`: reported kernel version, disc at power-on, cut-short XBEs, UDMA mode.
+- **Compatibility settings:** `[compatibility]` in `C:\OXOS\oxos_settings.ini`: reported kernel version, disc at power-on, cut-short XBEs, disk check at power-on, UDMA mode.
 - **Saves, System Link, Xbox Live:** compatible with stock consoles and XB Live / Insignia.
 - **Error screens that explain themselves:** what happened and what to try; a kernel crash shows its code for a bug report.
 - **Crash dumps:** a kernel crash saves the console's memory for a bug report, read back to the exact line of code ([how](kernel/README.md#crash-dumps-the-consoles-memory-at-a-crash)).
@@ -104,6 +104,7 @@ Flash OXOS **0.6.7 or newer once**: later releases boot from the hard disk and i
 - **GDB debugger:** Remotely debug homebrew, any running title or even the kernel on a real console from gdb or VS Code via LAN or Serial, and take screenshots from XODK's tools. ([how](kernel/README.md#debugging-with-gdb-or-vs-code)).
   - **Remote pads:** a PC presses a pad's buttons over the network, in any title, with no controller plugged in (with modern controllers on).
   - **Debug text from a PC:** a title's debug output read over the network without stopping the console.
+  - **Profiler:** sampling profiler (up to 1000 Hz), context-switch records, CPU performance counters and GPU state for XODK's profiler, read over the network while the title runs.
 - **Release testing:** about 2,200 automated tests (host + xemu) plus hardware boots.
 
 ## OXOS File Manager
@@ -211,6 +212,8 @@ OXOS includes no games: make the images from discs you own.
   - **Your XODK app:** F5 in VS Code builds it, copies it to the console or xemu and debugs it.
 - **Virtual pads** (`oxos_usb`): press a console's controller buttons from the PC, in any title, with no controller plugged in.
 - **Screenshots** of any title from the PC, and its debug text without stopping it.
+- **Profiling** (`oxos_gdb`): a sampling profiler with stack capture, the thread list, context-switch records, Pentium III performance counters and
+  NV2A FIFO/PGRAPH snapshots, over UDP with the title running; XODK's profiler reads them ([queries](kernel/README.md#profiler-queries)).
 - Crash reports: [crash dumps](kernel/README.md#crash-dumps-the-consoles-memory-at-a-crash), read with each release's debug symbols.
 - Specifications: [`spec/`](spec/README.md); what OXOS adds and plans: [`spec/oxos_features.md`](spec/oxos_features.md).
 - Real-console testing: the [hardware-in-the-loop rig](docs/hwitl.md).
