@@ -221,7 +221,7 @@ constexpr char KEY_ALLOW_BROKEN_XBE[] = "allow_broken_xbe";
 constexpr char KEY_SKIP_DISK_CHECK[] = "skip_disk_check";
 
 bool ReadLaunchDvdAtBoot(const char *Text, uint32_t Length) {
-    return ReadSwitch(Text, Length, COMPATIBILITY_SECTION, KEY_LAUNCH_DVD_AT_BOOT, false);
+    return ReadSwitch(Text, Length, COMPATIBILITY_SECTION, KEY_LAUNCH_DVD_AT_BOOT, true);
 }
 
 bool ReadAllowBrokenXbe(const char *Text, uint32_t Length) {

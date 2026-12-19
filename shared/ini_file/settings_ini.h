@@ -104,8 +104,8 @@ void ReadToastLook(const char *Text, uint32_t Length, TOAST_LOOK_SETTINGS *Look)
 // [compatibility]'s show_exfat_as_fatx (spec/oxos_internal/05 §3.1): false unless the file says "show_exfat_as_fatx = yes" (any case; the last one counts).
 bool ReadShowExfatAsFatx(const char *Text, uint32_t Length);
 
-// [compatibility]'s launch_dvd_at_boot (spec/oxos_internal/36 §2): false unless the file says "launch_dvd_at_boot = yes": a disc in the tray at power-on
-// starts only then (user, 2026-12-10).
+// [compatibility]'s launch_dvd_at_boot (spec/oxos_internal/36 §2): true unless the file says "launch_dvd_at_boot = no": a disc in the tray at power-on
+// starts before the dashboard (user, 2026-12-18).
 bool ReadLaunchDvdAtBoot(const char *Text, uint32_t Length);
 
 // [compatibility]'s allow_broken_xbe (spec/stock/05 §7): false unless the file says "allow_broken_xbe = yes": a title file that ends before the data its

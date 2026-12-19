@@ -668,8 +668,8 @@ constexpr char BOOT_VIDEO_PLAYER[] = "\\Device\\Harddisk0\\Partition2\\OXOS\\app
 
 // [boot_video]'s switches (XK_BOOT_VIDEO_*), read at the cold boot by the kernel settings module; 0 in safe mode. They survive quick reboots.
 XK_PERSIST volatile ULONG BootVideoSwitches;
-// [compatibility] launch_dvd_at_boot = yes: a launch that names no title tries the disc before the dashboard (spec/oxos_internal/36 §2). Off by default, in
-// safe mode and without the kernel modules (user, 2026-12-10). Kept across quick reboots.
+// A launch that names no title tries the disc before the dashboard (spec/oxos_internal/36 §2): on unless [compatibility] launch_dvd_at_boot = no; off in
+// safe mode and without the kernel modules (user, 2026-12-18). Kept across quick reboots.
 XK_PERSIST volatile bool LaunchDvdAtBoot;
 
 // What the player runs in place of; it survives the player's quick reboot.
@@ -1019,7 +1019,7 @@ static ULONG ReadColdBootSwitches() {
     return switches;
 }
 
-// Cold boot with launch_dvd_at_boot = yes, unless the eject button opened the tray at power-on (boot flag 0x40; spec/stock/04 §3 step 5): waits for a
+// Cold boot with launch_dvd_at_boot on, unless the eject button opened the tray at power-on (boot flag 0x40; spec/stock/04 §3 step 5): waits for a
 // disc in the tray to spin up before the launch opens it. The drive's check request (TEST UNIT READY, through its request queue: the disk shares the
 // channel) every 200 ms while it answers NOT READY, at most 5 more after other errors (UNIT ATTENTION: the disc changed), any other answer ends it (a disc
 // ready, unreadable, or none); 30 s at most, where the reference waits as long as the drive says NOT READY. "Loading Disc" on the splash meanwhile

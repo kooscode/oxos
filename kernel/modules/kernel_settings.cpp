@@ -27,7 +27,7 @@ ULONG ReadColdBootSwitches() {
     char *text = titles::ReadOXOSFile(SETTINGS_FILE, MAX_SETTINGS_FILE, POOL_TAG, &got, &status);
     if (!text) {
         XK_SERIAL("settings: oxos_settings.ini not read (%#lx)\n", status);
-        return 0;
+        return XK_LAUNCH_DVD_AT_BOOT; // the defaults: a disc in the tray starts (spec/oxos_internal/36 §2)
     }
     BOOT_VIDEO_SETTINGS settings;
     uint32_t errors;

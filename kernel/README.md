@@ -343,7 +343,7 @@ Specs: `stock/NN` and `oxos/NN` in `../spec/stock/` and `../spec/oxos_internal/`
 | 65 | The hard disk at UDMA 3 to 6 (`master_udma`, the Boot Manager's UDMA tab) | oxos/57 | ✅ console (pilot) |
 | 66 | Kernel calls compared with the stock kernel's answers (`test_conformance`) | oxos/60 | ✅ xemu |
 | 67 | Writes ordered so a power cut leaves at worst lost clusters or a file under two names | oxos/07, stock/04b | ✅ xemu (`test_power_cut`) |
-| 68 | A disc in the tray starts at power-on only with `launch_dvd_at_boot = yes` | oxos/36 §2 | ✅ xemu |
+| 68 | A disc in the tray starts at power-on; the dashboard with `launch_dvd_at_boot = no` | oxos/36 §2 | ✅ xemu |
 | 69 | Power-off and restart with the disk flushed ("Powering Off - Please Wait") | oxos/58 | ✅ xemu |
 | 70 | The stock kernel's whole status-to-error table, outside the resident kernel | oxos/59 | ✅ xemu |
 | 71 | The disk check, first at a power-on after an unsafe shutdown (`oxos_disk_check`; off with `skip_disk_check = yes`) | oxos/61 | ✅ xemu |
@@ -364,7 +364,7 @@ Every deliberate difference and why: [spec oxos/60](../spec/oxos_internal/60_del
 - No DVD drive: the console boots with an empty drive instead of fatal error 10–12 (spec oxos/08).
 - The LZX compressor makes somewhat bigger streams than stock.
 - Video: OXOS's own NV2A timings; no vertical-blank wait before a mode change; Macrovision off (spec oxos/02).
-- A disc in the tray starts at power-on only with `[compatibility]` `launch_dvd_at_boot = yes`; the dashboard starts otherwise (spec oxos/36 §2).
+- A disc in the tray starts at power-on; with `[compatibility]` `launch_dvd_at_boot = no`, and in safe mode, the dashboard starts (spec oxos/36 §2).
 - A disc or disc image is not kept to the first title launched from it (spec oxos/16 §3).
 - Power-off: the file system's requests in progress are waited for instead of the stock kernel's must-complete count, and `IoMarkIrpMustComplete`
   does nothing (spec oxos/58).

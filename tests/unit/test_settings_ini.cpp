@@ -227,15 +227,15 @@ TEST(SettingsIni, SkipDiskCheck) {
     EXPECT_FALSE(oxos::ini_file::ReadSkipDiskCheck(last.data(), (uint32_t)last.size())) << "the last one counts";
 }
 
-// The disc starts at power-on only when turned on.
+// The disc starts at power-on unless turned off.
 TEST(SettingsIni, LaunchDvdAtBoot) {
-    EXPECT_FALSE(oxos::ini_file::ReadLaunchDvdAtBoot("", 0));
+    EXPECT_TRUE(oxos::ini_file::ReadLaunchDvdAtBoot("", 0));
     const std::string on = "[compatibility]\nshow_exfat_as_fatx = no\nlaunch_dvd_at_boot = YES\n";
     EXPECT_TRUE(oxos::ini_file::ReadLaunchDvdAtBoot(on.data(), (uint32_t)on.size()));
     const std::string off = "[compatibility]\nlaunch_dvd_at_boot = no\n";
     EXPECT_FALSE(oxos::ini_file::ReadLaunchDvdAtBoot(off.data(), (uint32_t)off.size()));
-    const std::string other = "[dashboard]\nlaunch_dvd_at_boot = yes\n";
-    EXPECT_FALSE(oxos::ini_file::ReadLaunchDvdAtBoot(other.data(), (uint32_t)other.size()));
+    const std::string other = "[dashboard]\nlaunch_dvd_at_boot = no\n";
+    EXPECT_TRUE(oxos::ini_file::ReadLaunchDvdAtBoot(other.data(), (uint32_t)other.size()));
 }
 
 // exFAT is shown as exFAT unless show_exfat_as_fatx is turned on.
