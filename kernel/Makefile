@@ -208,13 +208,14 @@ endif
 # the code least stepped through in it is built for size there: the disk formatter, the disk check, the extension list's parser, the status table's
 # lookup, the ini parsers, the crypto routines, the splash's renderer and the text formatter (all covered by the host unit tests), the modules that
 # only read and write settings files through those parsers, the two that set the disk's transfer mode and bring the sound back after a quick reboot,
-# the extension loader (this kernel debugs with its own stub, not with oxos_gdb.xos) and UDF (DVD-video discs only, covered by make test_udf). The debug
+# the extension loader (this kernel debugs with its own stub, not with oxos_gdb.xos), UDF (DVD-video discs only, covered by make test_udf), the File
+# Manager's web server (make test_upload) and the virtual disc device (make test_iso). The debug
 # kernel without the stub (make run_gdb) builds them unoptimised like everything else. A file added to the list is rebuilt only when it is touched: the
 # objects do not depend on this Makefile.
 SMALL_IN_GDB_DEBUG_SRCS := modules/disk_formatter.cpp modules/format_exfat.cpp modules/disk_check.cpp modules/extension_parser.cpp \
                            modules/status_errors.cpp modules/kernel_settings.cpp modules/boot_info.cpp modules/title_patcher.cpp \
                            modules/launch_redirect.cpp modules/dashboard_resolver.cpp modules/disk_transfer_mode.cpp modules/sound_recovery.cpp \
-                           modules/extension_loader.cpp src/filesystems/udf.cpp \
+                           modules/extension_loader.cpp src/filesystems/udf.cpp src/webserver/webserver.cpp src/storage/virtual_disc.cpp \
                            $(wildcard $(ROOT)/shared/ini_file/*.cpp) $(wildcard src/crypto/*.cpp) $(ROOT)/shared/graphics/vector_renderer.cpp \
                            src/runtime/sprintf.cpp
 ifeq ($(DEBUG)$(GDB),11)
