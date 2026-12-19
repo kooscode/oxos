@@ -1032,6 +1032,9 @@ def gone_client_checks(stub, net_port, discovery_port, step, crash_round, code, 
     rounds = [int(n) for n in re.findall(r"gdb test: round (\d+) ", text)]
     report("gdb gone without a detach: the title runs on past its breakpoint (its rounds, read with OXOS-LOG? while it runs)",
            len(rounds) >= 5, f"rounds {rounds[:3]}...{rounds[-3:]} in {len(text)} bytes, {headers[:2]}")
+    # The launch before this one printed rounds too: its last 2 KB are still in the ring, ahead of this launch's text (§4.6).
+    report("... and the last launch's end is still read: its rounds come before this launch's (round 0 twice)", rounds.count(0) >= 2,
+           f"rounds {rounds[:6]}, first answer {headers[:1]}")
     flags = re.findall(r"gdb test: round \d+ result \d+ kd (\d+) ", text)
     report("... and the title reads the kernel's debugger flags as no debugger again (KdDebuggerEnabled 0, KdDebuggerNotPresent 1)",
            len(flags) >= 2 and flags[-1] == "01", f"first {flags[:2]}, last {flags[-2:]}")

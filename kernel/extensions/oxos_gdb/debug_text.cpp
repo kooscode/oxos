@@ -28,6 +28,7 @@ static_assert(sizeof(MARK) == MARK_SIZE, "mark layout: spec/oxos_internal/52 §4
 PCHAR Ring;      // RING_SIZE bytes: byte N of the text is at Ring[N % RING_SIZE]
 ULONG *Next;     // Start's: the position of the next byte written, since the cold boot
 ULONG First;     // the position of the oldest byte still in the ring
+KEPT_TEXT *Kept; // Start's: the last launch's end, which Stop fills with this launch's
 PCHAR MarkRing;  // MARKS marks: mark N (since the cold boot) is at MarkRing[N % MARKS * MARK_SIZE]
 ULONG *MarksNext; // Start's: the sequence number of the next mark
 ULONG MarksFirst; // the sequence number of the oldest mark still in the ring
@@ -62,15 +63,22 @@ uint32_t AnswerTimes(const uint8_t *Text, uint32_t Length, uint8_t *Out, uint32_
 
 } // namespace
 
-bool Start(ULONG &NextPosition, ULONG &NextMark) {
+bool Start(ULONG &NextPosition, ULONG &NextMark, KEPT_TEXT &LastText) {
     Next = &NextPosition;
     First = NextPosition;
     MarksNext = &NextMark;
     MarksFirst = NextMark;
+    Kept = &LastText;
     Ring = (PCHAR)MmAllocateSystemMemory(RING_SIZE, PAGE_READWRITE);
     MarkRing = (PCHAR)MmAllocateSystemMemory(MARKS * MARK_SIZE, PAGE_READWRITE);
-    if (Ring && MarkRing)
+    if (Ring && MarkRing) {
+        // The last launch's end back at its positions (its marks are gone: OXOS-LOGTIMES? starts with this launch's).
+        ULONG kept = LastText.Length <= KEPT_TEXT_SIZE ? LastText.Length : 0;
+        First = NextPosition - kept;
+        for (ULONG i = 0; i < kept; i++)
+            Ring[(First + i) % RING_SIZE] = LastText.Text[i];
         return true;
+    }
     if (Ring)
         MmFreeSystemMemory(Ring, RING_SIZE);
     if (MarkRing)
@@ -153,6 +161,12 @@ void Stop() {
     PCHAR ring = Ring, marks = MarkRing;
     Ring = MarkRing = nullptr;
     RestoreInterrupts(flags);
+    if (ring && marks) { // without the rings nothing was kept this launch: the last launch's end stays
+        ULONG kept = *Next - First < KEPT_TEXT_SIZE ? *Next - First : KEPT_TEXT_SIZE;
+        for (ULONG i = 0; i < kept; i++)
+            Kept->Text[i] = ring[(*Next - kept + i) % RING_SIZE];
+        Kept->Length = kept;
+    }
     if (ring)
         MmFreeSystemMemory(ring, RING_SIZE);
     if (marks)

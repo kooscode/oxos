@@ -7,9 +7,16 @@
 
 namespace debug_text {
 
+// The end of the last launch's text, carried in the state page: what a title printed just before it ended is still read during the next launch.
+constexpr ULONG KEPT_TEXT_SIZE = 2048;
+struct KEPT_TEXT {
+    ULONG Length;              // bytes kept, the last ones before NextPosition
+    char Text[KEPT_TEXT_SIZE]; // in the order printed
+};
+
 // The rings for this launch, their numbering going on from NextPosition and NextMark (kept in the state page: a PC's position stays valid across
-// launches). False without memory.
-bool Start(ULONG &NextPosition, ULONG &NextMark);
+// launches), the text ring starting with LastText, which Stop fills again. False without memory.
+bool Start(ULONG &NextPosition, ULONG &NextMark, KEPT_TEXT &LastText);
 // Length bytes of Text into the ring (any IRQL, interrupts off while it copies); the oldest go once it is full. One mark (the text's position before the
 // write and the TSC) goes into the mark ring.
 void Keep(const char *Text, ULONG Length);
@@ -19,7 +26,7 @@ void Keep(const char *Text, ULONG Length);
 uint32_t Answer(const uint8_t *Query, uint32_t Length, uint8_t *Out, uint32_t Size);
 // Pages its rings hold while allocated (extension_rings in OXOS-MEMORY?, §4.15).
 ULONG RingPages();
-// The rings freed, the numbering kept in Start's references.
+// The rings freed, the numbering and the text ring's last KEPT_TEXT_SIZE bytes kept in Start's references.
 void Stop();
 
 } // namespace debug_text

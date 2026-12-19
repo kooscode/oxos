@@ -171,10 +171,12 @@ PC's position stays valid across launches). A PC reads it on the discovery port,
   asks for the position only.
 - **Answer:** the line `OXOS-LOG from=F next=X dropped=D`, a LF, then the text from position F up to X (raw bytes, as printed: lines may be cut between
   answers), at most one datagram (1464 bytes with the line). The PC asks again with `X`. F is N while the ring still holds N; older text is gone: F is the
-  oldest kept and D = F - N bytes were lost (a ring overrun, or text from an earlier launch that was not read before it ended). N past the end (the
+  oldest kept and D = F - N bytes were lost (a ring overrun, or text from an earlier launch beyond the 2 KB carried over). N past the end (the
   console booted again since): F is the oldest kept, D 0. With `OXOS-LOG?` alone F = X = the end, no text.
-- **What is kept:** from the extension's start at each launch (the ring itself does not outlive a launch; its numbering does). The serial log and gdb's `O`
-  packets still get every line as before.
+- **What is kept:** from the extension's start at each launch, and the last 2 KB of the launch before it (2026-12-18): the ring itself does not outlive a
+  launch, so the extension copies its end into the state page when the launch ends and starts the next ring with it, at the same positions. A title's last
+  lines before it exits are read during the next launch; their marks (§4.14) are not carried. The serial log and gdb's `O` packets still get every line
+  as before.
 - **Checked by** `test_gdb_network`: the title's rounds read this way while it runs on without gdb.
 
 ### 4.7 Remote pads: `OXOS-PAD` (2026-12-08)

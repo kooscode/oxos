@@ -35,6 +35,7 @@ struct GDB_STATE {
     bool GdbOnSerial;                            // transport = both: gdb last talked over the serial port (SerialActive, kept across launches)
     ULONG DebugTextNext;                         // the position of the next byte of debug text since the cold boot (debug_text.h)
     ULONG DebugTextMarks;                        // the sequence number of the next debug text mark since the cold boot (debug_text.h)
+    debug_text::KEPT_TEXT DebugTextEnd;          // the last launch's last debug text, read during this one (debug_text.h)
     cpu_sampler::SETTINGS Sampler;               // sampling profiler configuration and sequence number since cold boot (cpu_sampler.h)
     performance_counters::SETTINGS Counters;     // the performance counters' select values (performance_counters.h)
     thread_switches::SETTINGS Switches;          // thread-switch recording and its sequence number since cold boot (thread_switches.h)
@@ -577,7 +578,7 @@ static BOOLEAN ExtensionStart(void) {
     Hooks.WaitAfterBugCheck = WaitAfterBugCheckHook;
     Hooks.PrintDebugText = PrintDebugTextHook;
     Hooks.PollBreakIn = PollBreakInHook;
-    if (!debug_text::Start(state.DebugTextNext, state.DebugTextMarks))
+    if (!debug_text::Start(state.DebugTextNext, state.DebugTextMarks, state.DebugTextEnd))
         oxos_log("No memory for the debug text ring: OXOS-LOG? gets no answer.");
     cpu_sampler::Start(state.Sampler, *Port);
     gdb_stub::SetMonitorCommand("sample", "sample start HZ [WORDS] [title|all] [scan=N code=START-END [depth=KB]] [pmc] | stop | info",
