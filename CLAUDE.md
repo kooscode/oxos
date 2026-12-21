@@ -280,6 +280,10 @@ Each tool's invocation and options are in its README (folders) or its docstring 
   merged with a merge commit, and only on the maintainer's word. Never squash, rebase or cherry-pick into `main`: each writes new commits there, and the two
   branches diverge. The release is tagged on `main`'s merge commit and built from that tag (`make -C kernel release VERSION=X.Y.Z`), and `dev-main` is then
   fast-forwarded to `main`. Between releases, betas are tagged on `dev-main` (`vX.Y.Z-BETA`) and published as GitHub pre-releases.
+- **Delete your branches after the merge:** a session that created a branch deletes it on the remote once its work is on `dev-main`, CI probe branches
+  included (they hold nothing to merge: delete them when the work they tested is merged), and names the deleted branches in its report. A branch whose
+  work is not merged yet stays, and the report names it. Never delete `main`, `dev-main` or a branch the session did not create. When the remote refuses
+  the delete, the report says so, so that the maintainer can delete the branch.
 - **Tags and releases are final:** a `v*` tag is never moved or deleted and a published release's zips are never replaced, betas included, because consoles
   install them through the Boot Manager's live update and `xodk xemu setup` downloads them. Create the release as a draft, attach every zip, check each
   against its SHA-256 line in the notes, then publish. A fault found after publishing gets a new version (`-BETA2`, or the next patch version).
