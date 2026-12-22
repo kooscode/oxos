@@ -6,7 +6,7 @@ consoles, from a **fully open BIOS image**: no Microsoft code or boot-ROM dump i
 ## Try it
 
 **Flash to a modchip**
-1. Download `oxos_vX.Y.Z.zip` from the [latest release](https://github.com/kooscode/oxos/releases/latest) and unzip it.
+1. Download `oxos_vX.Y.Z.zip` from [releases](https://github.com/kooscode/oxos/releases) and unzip it.
 2. Flash `OXOS/bios/bios_vX.Y.Z_256k.bin` (or the 1 MB `bios_vX.Y.Z.bin`): every console, 1.0 to 1.6.
 3. Copy the `OXOS` folder to `C:\`: hold **X** at boot to upload it from a browser ([OXOS File Manager](#oxos-file-manager)), or use XODK Dash's FTP
    (`OXOS/apps/xodk_dash.xbe`).
