@@ -118,6 +118,11 @@ XK_VERSION_TEXT := $(if $(VERSION),v$(VERSION),DEV)
 XK_VERSION_HEADER := $(BUILD)/generated/xk_version.h
 # The open image's version record (tools/mkbios.py, spec/oxos_internal/54 §6): export 445's text without kfd, "0.6.7", "0.6.7+s" from a serial build.
 IMAGE_VERSION_TEXT := $(if $(VERSION),$(VERSION),DEV)$(if $(filter 1,$(SERIAL)),+s)
+# A numbered build is reproducible: its only clock is SOURCE_DATE_EPOCH (the times in the release zips, tools/reproducible_zip.py, and in the XBEs XODK
+# builds), by default the time of the commit it is built from. The same commit in an empty build folder gives the same files.
+ifneq ($(VERSION),)
+export SOURCE_DATE_EPOCH ?= $(shell git -C $(ROOT) log -1 --format=%ct)
+endif
 CXXFLAGS += -I$(BUILD)/generated
 # The kernel extensions' binary interface, shared with their SDK (spec/oxos_internal/34).
 CXXFLAGS += -I$(ROOT)/sdk/include -I$(ROOT)/sdk/src
@@ -239,7 +244,7 @@ $(XK_VERSION_HEADER): FORCE
 	    "$(if $(VERSION),$(VERSION),DEV)" "$(if $(VERSION),1,0)" | cmp -s - $@ || printf \
 	    '#define XK_VERSION_TEXT "%s"\n#define XK_VERSION_NUMBER "%s"\n#define XK_RELEASE_VERSION %s\n' "$(XK_VERSION_TEXT)" \
 	    "$(if $(VERSION),$(VERSION),DEV)" "$(if $(VERSION),1,0)" > $@
-$(BUILD)/graphics/text.obj $(BUILD)/storage/disk_layout.obj $(BUILD)/extensions/extension_runtime.obj: \
+$(BUILD)/graphics/text.obj $(BUILD)/storage/disk_layout.obj $(BUILD)/extensions/extension_runtime.obj $(BUILD)/core/startup.obj: \
     $(XK_VERSION_HEADER)
 FORCE:
 
@@ -428,7 +433,8 @@ release_zip: $(XODK_READY) $(XODK_DASH_XBE)
 	cp $(RELEASE_BUILD)/oxoskrnl.elf $(RELEASE_OXOS)/bios/debugger_symbols/oxoskrnl_v$(VERSION).elf
 	sed -e 's/@VERSION@/$(VERSION)/g' $(if $(findstring -BETA,$(VERSION)),-e 's/^@BETA@//',-e '/^@BETA@/d') -e 's/$$/\r/' settings/release_readme.txt \
 	    > $(RELEASE_DIST)/zip/README.txt
-	cd $(RELEASE_DIST)/zip && zip -q -X -r ../oxos_v$(VERSION).zip README.txt LICENSE OXOS THIRD_PARTY_NOTICES.md XODK_LICENSES
+	cd $(RELEASE_DIST)/zip && python3 -I $(abspath $(ROOT)/tools/reproducible_zip.py) ../oxos_v$(VERSION).zip README.txt LICENSE OXOS THIRD_PARTY_NOTICES.md \
+	    XODK_LICENSES
 	cp $(abspath $(ROOT)/build/sdk/oxos_sdk_v$(VERSION).zip) $(RELEASE_DIST)/
 	python3 -I $(ROOT)/tools/make_debug_symbols.py --version $(VERSION) --out $(RELEASE_DIST)/oxos_v$(VERSION)_debug_symbols.zip \
 	    --readme settings/debug_symbols_readme.md --tool $(ROOT)/tools/oxos_crash_dump.py \

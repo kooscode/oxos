@@ -13,7 +13,9 @@ no xemu run, and the same zip always gives the same disk.
 import argparse, os, re, sys, tempfile, zipfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from exfat import Builder, parse_size  # noqa: E402
+from reproducible_zip import add_file  # noqa: E402
 
 XODK_DASH = r"C:\OXOS\apps\xodk_dash.xbe"
 
@@ -56,8 +58,8 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         qcow2 = os.path.join(tmp, "oxos_xemu_disk.qcow2")
         disk.write(qcow2)
-        with zipfile.ZipFile(a.out_zip, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as out:
-            out.write(qcow2, "oxos_xemu_disk.qcow2")
+        with zipfile.ZipFile(a.out_zip, "w") as out:
+            add_file(out, qcow2, "oxos_xemu_disk.qcow2")
     print(f"{a.out_zip}: {os.path.getsize(a.out_zip)} bytes, {files} files in C:\\OXOS, {a.size} exFAT disk")
 
 

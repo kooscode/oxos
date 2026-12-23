@@ -15,6 +15,9 @@ The debug info names source files under /oxos (the repository's root, -fdebug-pr
 """
 import argparse, json, os, struct, sys, zipfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from reproducible_zip import add_data, add_file  # noqa: E402
+
 KERNEL_FILES = ["oxoskrnl.dwarf.elf", "oxoskrnl.map", "kernel_modules.dwarf.elf", "kernel_modules.map"]
 
 
@@ -36,7 +39,7 @@ def main():
     a = ap.parse_args()
     top = f"oxos_v{a.version}_debug_symbols"
     manifest = {"version": a.version, "source_root": "/oxos", "kernels": [], "extensions": {}}
-    with zipfile.ZipFile(a.out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+    with zipfile.ZipFile(a.out, "w") as z:
         for entry in a.kernel:
             image, build = entry.split("=", 1)
             missing = [f for f in KERNEL_FILES if not os.path.exists(os.path.join(build, f))]
@@ -45,15 +48,15 @@ def main():
             stamp, checksum = pe_stamp(os.path.join(build, "oxoskrnl.exe"))
             folder = f"kernels/{image}"
             for name in KERNEL_FILES:
-                z.write(os.path.join(build, name), f"{top}/{folder}/{name}")
+                add_file(z, os.path.join(build, name), f"{top}/{folder}/{name}")
             manifest["kernels"].append({"image": image, "time_stamp": f"{stamp:#010x}", "checksum": f"{checksum:#x}", "folder": folder})
         for path in a.extension:
             name = os.path.basename(path)[:-len(".dwarf.elf")]
-            z.write(path, f"{top}/extensions/{name}.dwarf.elf")
+            add_file(z, path, f"{top}/extensions/{name}.dwarf.elf")
             manifest["extensions"][name] = f"extensions/{name}.dwarf.elf"
-        z.writestr(f"{top}/symbols.json", json.dumps(manifest, indent=2) + "\n")
-        z.writestr(f"{top}/README.md", open(a.readme).read().replace("@VERSION@", a.version))
-        z.write(a.tool, f"{top}/oxos_crash_dump.py")
+        add_data(z, f"{top}/symbols.json", json.dumps(manifest, indent=2) + "\n")
+        add_data(z, f"{top}/README.md", open(a.readme).read().replace("@VERSION@", a.version), path=a.readme)
+        add_file(z, a.tool, f"{top}/oxos_crash_dump.py")
     print(f"{a.out}: {len(manifest['kernels'])} kernels, {len(manifest['extensions'])} extensions, {os.path.getsize(a.out) // 1024} KB")
 
 
