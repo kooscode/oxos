@@ -16,6 +16,7 @@ XODK_SOURCES := oxos_boot_video.cpp ../../shared/ini_file/ini_file.cpp ../../sha
 XODK_CXXFLAGS_EXTRA := -I$(OXOS_ROOT)/shared -I$(OXOS_BOOT_VIDEO_GENERATED)
 
 include $(XODK_SDK)/xodk.mk
+include $(OXOS_ROOT)/tools/xodk_pin.mk
 
 # The splash's scene, made before anything compiles (every object may include it).
 $(OXOS_BOOT_VIDEO_GENERATED)/oxos_splash.h: $(OXOS_ROOT)/kernel/splash/oxos_splash.svg $(OXOS_ROOT)/tools/svg_splash.py

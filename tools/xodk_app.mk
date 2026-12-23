@@ -26,3 +26,4 @@ XODK_CXXFLAGS_EXTRA += $(OXOS_APP_INCLUDES)
 XODK_CFLAGS_EXTRA += $(OXOS_APP_INCLUDES)
 
 include $(XODK_SDK)/xodk.mk
+include $(OXOS_ROOT)/tools/xodk_pin.mk

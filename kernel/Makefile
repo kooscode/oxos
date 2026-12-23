@@ -822,7 +822,7 @@ XODK_READY    := $(XODK_SDK)/xodk.mk
 # An XODK app: make -C DIR with the SDK and its own build folder under build/ (the apps' Makefiles name XODK_TITLE and XODK_SOURCES and include xodk.mk).
 XODK_ENV      := XODK_SDK=$(XODK_SDK) XODK_LLVM=$(abspath $(LLVM)/..)
 # What every XODK app is built from besides its own folder (tools/xodk_app.mk).
-XODK_APP_FILES := $(addprefix $(ROOT)/tools/,xodk_app.mk xodk_version.mk sdl_screen/sdl_screen.cpp sdl_screen/sdl_screen.h) $(ROOT)/sdk/include/oxos_kernel.h
+XODK_APP_FILES := $(addprefix $(ROOT)/tools/,xodk_app.mk xodk_pin.mk xodk_version.mk sdl_screen/sdl_screen.cpp sdl_screen/sdl_screen.h) $(ROOT)/sdk/include/oxos_kernel.h
 
 $(XODK_UNPACKED)/xodk/xodk.mk:
 	set -e; [ -f $(XODK_ZIP) ] || curl -fsSL --connect-timeout 20 --max-time 600 -o $(XODK_ZIP) $(XODK_URL) || \
@@ -1077,8 +1077,8 @@ test_gdb_network: $(GDB_TITLE_XBE) $(HDD_FETCH)
 # The boot video player (apps/oxos_boot_video, spec/oxos_internal/38): the kernel starts it before the first title when C:\OXOS\oxos_settings.ini asks.
 OXOS_BOOT_VIDEO_DIR := $(ROOT)/apps/oxos_boot_video
 OXOS_BOOT_VIDEO_XBE := $(APPS_BUILD)/apps/oxos_boot_video/xbox/default.xbe
-$(OXOS_BOOT_VIDEO_XBE): $(XODK_READY) $(OXOS_BOOT_VIDEO_DIR)/oxos_boot_video.cpp $(OXOS_BOOT_VIDEO_DIR)/Makefile $(wildcard $(ROOT)/shared/ini_file/*) \
-                        $(wildcard $(ROOT)/shared/graphics/*) splash/oxos_splash.svg
+# Always handed to the app's own Makefile, which knows what it is built from (its sources, the shared code, the XODK pin).
+$(OXOS_BOOT_VIDEO_XBE): $(XODK_READY) FORCE
 	$(XODK_ENV) $(MAKE) -C $(OXOS_BOOT_VIDEO_DIR) -j8
 oxos_boot_video: $(OXOS_BOOT_VIDEO_XBE)
 
