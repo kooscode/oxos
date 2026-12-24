@@ -68,6 +68,16 @@ Derived timing (VGA class and no encoder only; formerly every mode):
 - The full change also leaves PCRTC 0x600804 at 3 where the title's graphics library set 2 (bit 0 set on the hardware between #1 and #2, after port 0x80D3
   ← 5). It does not affect the pitch or the picture (observed), and OXOS leaves it as the reference does.
 
+## 2b. The mode word during a full change (2026-12-24)
+- The reference keeps the last mode word across quick reboots and records it once per full change: 4627 at the end (stock spec 22 §2.3 #21), 5838 at the
+  start. A change cut short by a quick reboot (a title that leaves while another of its threads is inside `AvSetDisplayMode`) leaves a word that does not
+  describe the hardware, and the next `AvSetDisplayMode` with that word takes the same-mode path (§2.2) on a half-programmed display.
+- **Deviation:** OXOS clears the word at the start of a full change and records it at the end, so the mode set after a cut-short change is always a full one.
+- Observed on a debug kit (Conexant), a title quick-rebooting 200 µs into a change from 720p (`0x880B0A02`) to 480p (`0x88070701`), the next title asking
+  for 720p. Without the deviation, in 16 starts: 1 with the encoder left in reset and no pixel clock, where the title's first palette write to the RAMDAC
+  never completed and the console stopped; 5 that scanned a 720p frame buffer with the 480p CRTC row. With it, in 60 starts: the word read 0 after every
+  cut-short change (47), a full change followed, and every start showed 720p.
+
 ## 3. Encoder options
 The option behaviour of stock spec 17 §5a and the encoder specs, except Macrovision: it stays off (options 1 and 0x0A do nothing; the CGMS-A word carries level
 0; the Xcalibur's mode change still writes its "Macrovision off"). Option 0x0F follows 4627 on the Conexant (register 6) and 5838 elsewhere (port 0x80C0).
