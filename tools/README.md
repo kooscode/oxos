@@ -56,5 +56,6 @@ Python scripts for the PC (the `kernel/Makefile` targets call them; details in e
 | `xodk_app.mk`, `xodk_version.mk` | the build rules every OXOS console app shares, on XODK's pinned release |
 | `unit_tests.sh` | builds and runs the host unit tests (`--coverage`) |
 | `mkxbe.py` | a PE at 0x10000 to an XBE (the kernel test title) |
+| `sign_xbe.py` | signs an XBE with the homebrew key, through XboxDev/xbedump at its pinned commit (`make -C kernel xbedump`); the release's `oxos_vX.Y.Z.xbe` is signed with it |
 
 The tests' own helpers (`boot_test.py`, `mkxiso.py`, `qcow2.py`, ...) are in `tests/`.

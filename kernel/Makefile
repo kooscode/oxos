@@ -1102,13 +1102,30 @@ OXOS_DISK_CHECK_XBE := $(APPS_BUILD)/apps/oxos_disk_check/xbox/default.xbe
 oxos_disk_check: $(XODK_READY)
 	$(XODK_ENV) $(MAKE) -C $(OXOS_DISK_CHECK_DIR) -j8
 
+# XboxDev/xbedump (GPL-2.0), fetched at a pinned commit and built for the PC: the XBE signer tools/sign_xbe.py runs. A build tool only: nothing of it ships.
+XBEDUMP_DIR     := $(abspath $(ROOT)/third_party/xbedump)
+XBEDUMP_COMMIT  := b8cd5cd0f8b1cbc4e64f41daf925a873d34dacf1
+XBEDUMP_SOURCES := main.c xbedump.c xboxlib.c xbevalidate.c giants.c sha1.c
+XBEDUMP         := $(abspath $(ROOT)/build/tools/xbedump/xbe_$(XBEDUMP_COMMIT))
+$(XBEDUMP_DIR)/main.c:
+	git clone -q https://github.com/XboxDev/xbedump $(XBEDUMP_DIR)
+	git -C $(XBEDUMP_DIR) checkout -q $(XBEDUMP_COMMIT)
+$(XBEDUMP): $(XBEDUMP_DIR)/main.c
+	git -C $(XBEDUMP_DIR) checkout -q $(XBEDUMP_COMMIT)
+	mkdir -p $(dir $@)
+	$(CXX) -std=gnu++14 -O2 -w -o $@ $(addprefix $(XBEDUMP_DIR)/,$(XBEDUMP_SOURCES)) -lm
+xbedump: $(XBEDUMP)
+
 # The OXOS Loader (apps/oxos_loader, spec/oxos_internal/55), OXOS\bios\oxos_vVERSION.xbe in the release zip: OXOS on a console without OXOS in its flash, the release
 # image built in. VERSION (make release) is the release it belongs to.
 OXOS_LOADER_DIR := $(ROOT)/apps/oxos_loader
-OXOS_LOADER_XBE := $(APPS_BUILD)/apps/oxos_loader/xbox/default.xbe
-oxos_loader: $(XODK_READY)
+OXOS_LOADER_UNSIGNED := $(APPS_BUILD)/apps/oxos_loader/xbox/default.xbe
+# What ships and what the tests start: the loader signed with the homebrew key (tools/sign_xbe.py), for softmods whose loader checks a signature.
+OXOS_LOADER_XBE := $(APPS_BUILD)/apps/oxos_loader/signed/default.xbe
+oxos_loader: $(XODK_READY) $(XBEDUMP)
 	$(MAKE) BUILD=$(RELEASE_BUILD) SELFTEST=0 $(RELEASE_BUILD)/bios_256k.bin
 	$(XODK_ENV) $(MAKE) -C $(OXOS_LOADER_DIR) -j8 LOADER_IMAGE=$(abspath $(RELEASE_BUILD)/bios_256k.bin) $(if $(VERSION),VERSION=$(VERSION))
+	python3 -I $(ROOT)/tools/sign_xbe.py $(XBEDUMP) $(OXOS_LOADER_UNSIGNED) $(OXOS_LOADER_XBE)
 apps: oxos_boot_video oxos_boot_manager oxos_disk_check oxos_loader xodk_dash
 
 # The OXOS test video (spec/oxos_internal/38 §6), made from OXOS's own boot splash: its picture (splash/oxos_splash.svg, drawn by tools/vsplash) fading in and
@@ -1182,4 +1199,4 @@ run_stock: $(PLAY_FETCH)
 clean:
 	rm -rf $(OUT)
 
-.PHONY: all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test_exfat_large test_crash_dump test_power_cut test_disk_check oxos_disk_check test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_usb test_memory test_conformance conformance_reference test_gdb test_gdb_extension test_gdb_network test_kernel_from_disk test_oxos_loader regression extensions release_zip xodk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher disk_report apps xodk_dash oxos_boot_video oxos_boot_manager oxos_loader oxos_intro_video test_boot_video test_iso iso_disc run_iso xodk_app_debug
+.PHONY: xbedump all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test_exfat_large test_crash_dump test_power_cut test_disk_check oxos_disk_check test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_usb test_memory test_conformance conformance_reference test_gdb test_gdb_extension test_gdb_network test_kernel_from_disk test_oxos_loader regression extensions release_zip xodk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher disk_report apps xodk_dash oxos_boot_video oxos_boot_manager oxos_loader oxos_intro_video test_boot_video test_iso iso_disc run_iso xodk_app_debug

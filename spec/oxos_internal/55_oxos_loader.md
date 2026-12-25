@@ -14,6 +14,10 @@ OXOS in its flash (user, 2026-12-08):
 - **What it is:** one file, `oxos_vX.Y.Z.xbe`, in the release's `OXOS\bios\` folder beside its BIOS images (user, 2026-12-09), with that release's 256 KB
   OXOS BIOS image built in. It runs as an ordinary title
   under the running kernel: it shows the image's splash picture at once and gives the console to the image's kernel with the picture on screen.
+- **Signed with the homebrew key** (user, 2026-12-24): the build signs the XBE with XboxDev/xbedump's `-habibi` option (`tools/sign_xbe.py`, xbedump at the
+  commit pinned in `kernel/Makefile`): every section's SHA-1 digest in its section header, all media types allowed, and an RSA-2048 signature of the header
+  made with the homebrew key, which a softmod's loader puts in the kernel's place before it starts an XBE. The entry point and kernel thunk keys stay
+  the retail ones (0xA8FC57AB, 0x5B6D40B6), so a kernel that checks no signature, OXOS included, starts it as before.
 - **The loader's kernel acts as the kernel in flash:** its splash continues the picture and reads X (File Manager, spec 32) and B (safe mode and the OXOS
   Boot Manager, spec 34 §3.3, spec 54 §12); it boots the image `[kernel_from_disk]` names, as a flashed kernel would (spec 54 §3), and writes the boot
   record. So Live Update (spec 54 §13) works too: the Boot Manager installs a newer release, and the loader's kernel boots it at every start. The XBE itself
