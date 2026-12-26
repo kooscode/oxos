@@ -483,6 +483,38 @@ void SaveReport(std::string &Text, const probe::RawDisk &Disk, const probe::IDEN
                 p.FirstSector.size() >= 512 ? probe::SectorKind(p.FirstSector.data()) : "(none)");
     }
     AddLine(Text, "");
+    AddLine(Text, "== Partition table request (device control 0xCAFEBABE on partition0, as XBMC sends it) ==");
+    {
+        char path[] = "\\Device\\Harddisk0\\partition0";
+        ANSI_STRING name;
+        RtlInitAnsiString(&name, path);
+        OBJECT_ATTRIBUTES attributes = {nullptr, &name, OBJ_CASE_INSENSITIVE};
+        IO_STATUS_BLOCK iosb = {};
+        HANDLE handle = nullptr;
+        NTSTATUS status = NtOpenFile(&handle, GENERIC_READ | SYNCHRONIZE, &attributes, &iosb, FILE_SHARE_READ | FILE_SHARE_WRITE, 0x10);
+        AddLine(Text, "open: %s", StatusText(status).c_str());
+        if (NT_SUCCESS(status)) {
+            static unsigned int query[100], answer[100];
+            memset(query, 0, sizeof(query));
+            memset(answer, 0, sizeof(answer));
+            status = NtDeviceIoControlFile(handle, nullptr, nullptr, nullptr, &iosb, 0xCAFEBABE, query, sizeof(query), answer, sizeof(answer));
+            NtClose(handle);
+            AddLine(Text, "request: %s answer: %08x %08x %08x %08x %08x %08x %08x", StatusText(status).c_str(), answer[0], answer[1], answer[2], answer[3],
+                    answer[4], answer[5], answer[6]);
+            if (status == 0 && answer[0] == 0xCAFEBABE && answer[1] == 0xBABEFACE) {
+                const unsigned char *table = reinterpret_cast<const unsigned char *>(answer[3] + answer[6]);
+                AddLine(Text, "table at 0x%08x: magic=\"%s\"", answer[3] + answer[6], AsciiBytes(table, 16).c_str());
+                for (int i = 0; i < 14; i++) {
+                    const unsigned char *entry = table + 0x30 + 0x20 * i;
+                    unsigned int words[3];
+                    memcpy(words, entry + 0x10, sizeof(words));
+                    AddLine(Text, "  entry[%d] partition%d: name=\"%s\" flags=0x%08x start_lba=%u length_sectors=%u", i, i + 1,
+                            AsciiBytes(entry, 16).c_str(), words[0], words[1], words[2]);
+                }
+            }
+        }
+    }
+    AddLine(Text, "");
     AddLine(Text, "== Sector 0 and PC partition tables ==");
     AddLine(Text, "sector0_kind: %s", Sector0.size() >= 512 ? probe::SectorKind(Sector0.data()) : "(unreadable)");
     if (Sector0.size() >= 64)

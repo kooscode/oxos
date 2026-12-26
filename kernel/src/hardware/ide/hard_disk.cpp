@@ -243,6 +243,12 @@ static NTSTATUS CompleteIrpWith(PIRP Irp, NTSTATUS Status, ULONG Information) {
     return Status;
 }
 
+// oz_paulb's LBA48 patch answers this request with the address of its partition table in kernel memory (spec/oxos_internal/45 §10): dashboards read the
+// table through it, and take a kernel that refuses it for one without a table, guessing F: and G: from the disk's size.
+constexpr ULONG IOCTL_DISK_PARTITION_TABLE_ADDRESS = 0xCAFEBABE;
+
+static PUCHAR BuildDiskPartitionTable();
+
 static NTSTATUS NTAPI DiskDeviceControl(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
     PIO_STACK_LOCATION s = IoGetCurrentIrpStackLocation(Irp);
     ULONG outLen = s->Parameters.DeviceIoControl.OutputBufferLength;
@@ -283,6 +289,22 @@ static NTSTATUS NTAPI DiskDeviceControl(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
         IoMarkIrpPending(Irp);
         IdexChannelObject.StartPacketRoutine(DeviceObject, Irp);
         return STATUS_PENDING;
+    }
+    case IOCTL_DISK_PARTITION_TABLE_ADDRESS: {
+        // Sub-command 0 only (the first input dword; no input reads as 0), into seven dwords or more.
+        auto in = (PULONG)s->Parameters.DeviceIoControl.InputBuffer;
+        if (outLen < 7 * sizeof(ULONG) || (s->Parameters.DeviceIoControl.InputBufferLength >= sizeof(ULONG) && in[0] != 0))
+            return CompleteIrpWith(Irp, STATUS_INVALID_PARAMETER, 0);
+        PUCHAR table = BuildDiskPartitionTable();
+        if (!table)
+            return CompleteIrpWith(Irp, STATUS_INSUFFICIENT_RESOURCES, 0);
+        auto out = (PULONG)Irp->UserBuffer;
+        memset(out, 0, 7 * sizeof(ULONG));
+        out[0] = 0xCAFEBABE;
+        out[1] = 0xBABEFACE;
+        out[2] = 3;            // the patch's version
+        out[3] = (ULONG)table; // the base the table's offset (dword 6: 0) is added to
+        return CompleteIrpWith(Irp, STATUS_SUCCESS, 7 * sizeof(ULONG));
     }
     default:
         return CompleteIrpWith(Irp, STATUS_INVALID_DEVICE_REQUEST, 0);
@@ -399,6 +421,48 @@ static void DiskFolderGeometry(ULONG Number, LONGLONG *Start, LONGLONG *Length) 
     case 3: case 4: case 5: *Length = 0x2EE00000; break;
     default: *Length = DiskExtension(storage::EXFATVolumeDevice)->PartitionInformation.PartitionLength.QuadPart;
     }
+}
+
+static PUCHAR DiskPartitionTableCopy; // the table handed to titles (IOCTL_DISK_PARTITION_TABLE_ADDRESS): pool memory, allocated at the first request
+
+// The partitions this boot has, as a PARTINFO table (spec/evox/03 §3): the magic, then 14 entries of a name, the in-use flag, the first sector and the sector
+// count (32 bits each, a larger count capped). An exFAT disk's folder partitions go in with the retail places they report.
+static PUCHAR BuildDiskPartitionTable() {
+    constexpr ULONG TABLE_SIZE = 0x30 + 14 * 0x20;
+    if (!DiskPartitionTableCopy)
+        DiskPartitionTableCopy = (PUCHAR)ExAllocatePoolWithTag(TABLE_SIZE, 'xedI');
+    PUCHAR table = DiskPartitionTableCopy;
+    if (!table)
+        return nullptr;
+    storage::DetectDiskLayout();
+    memset(table, 0, TABLE_SIZE);
+    memcpy(table, "****PARTINFO****", 16);
+    for (ULONG number = 1; number <= 14; number++) {
+        ULONGLONG start, length;
+        if (storage::DiskHasEXFATLayout) {
+            if (number > 6)
+                break;
+            LONGLONG startBytes, lengthBytes;
+            DiskFolderGeometry(number, &startBytes, &lengthBytes);
+            start = (ULONGLONG)startBytes >> 9;
+            length = (ULONGLONG)lengthBytes >> 9;
+        } else {
+            start = storage::DiskPartitions[number].Start;
+            length = storage::DiskPartitions[number].Length;
+        }
+        if (!length)
+            continue;
+        PUCHAR entry = table + 0x30 + 0x20 * (number - 1);
+        char name[17];
+        int nameLength = snprintf(name, sizeof(name), "XBOX %s %c", number == 1 ? "DATA" : number == 2 ? "SHELL" : number <= 5 ? "CACHE" : "EXTRA",
+                                  "ECXYZFGHIJKLMN"[number - 1]);
+        memset(entry, ' ', 16);
+        memcpy(entry, name, (ULONG)nameLength);
+        *(PULONG)(entry + 0x10) = 0x80000000;
+        *(PULONG)(entry + 0x14) = (ULONG)start;
+        *(PULONG)(entry + 0x18) = length > 0xFFFFFFFF ? 0xFFFFFFFF : (ULONG)length;
+    }
+    return table;
 }
 
 // Partition N of an exFAT disk is a folder of the volume: its name, or nullptr for any other device.

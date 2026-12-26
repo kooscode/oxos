@@ -228,3 +228,22 @@ from the disk image too.
 | 2 TB disk (0xE8E088B0 sectors), no table, one F: to the end at 256 KB with a file | F: at 0xEE8AB0, 0xE8E088B0 − 0xEE8AB0 sectors (0xE7F1FE00), no G: |
 | the same 2 TB disk freshly formatted empty | F: to the end, no G: |
 | 250 GB disk (0x1DCF32B0 sectors), empty short F: (to 0x0FFFFFFF), nothing at G: | default split: F: 0xF11754F sectors, G: 0xDCF32B1 sectors |
+
+## 10. The partition table request (2026-12-26)
+Dashboards built on XBMC ask the kernel for its partition table with a device control request that oz_paulb's LBA48 patch added (spec/evox/03 §4); the
+request and the answer's layout are in XBMC4Xbox's source (`xbmc/xbox/IoSupport.cpp`, `IoSupport.h`, GPL). A kernel that refuses it is taken for one
+without a table: XBMC then lists F: on a disk of 9 GB or more and G: on one of 150 GB or more, whatever the disk holds. Seen on a 480 GB FATX disk with a
+table and F: to its end: G: listed and its link refused (0xC0000034). OXOS answers the request (`kernel/src/hardware/ide/hard_disk.cpp`).
+
+| | |
+|---|---|
+| Request | device control 0xCAFEBABE on any disk device (`\Device\Harddisk0\partition0` is what XBMC opens); input: dword 0 the sub-command, 0; another sub-command: STATUS_INVALID_PARAMETER; no input reads as 0 |
+| Output | seven dwords or more, else STATUS_INVALID_PARAMETER: 0xCAFEBABE, 0xBABEFACE, the patch's version (OXOS: 3, not compared with a patched kernel; XBMC does not read it), the base address, 0, 0, the table's offset from the base (OXOS: 0) |
+| The table | 0x1F0 bytes at base + offset, read by the caller from kernel memory: `****PARTINFO****`, 32 zero bytes, 14 entries of 32 bytes (§8.4): the name (`XBOX DATA E`, `XBOX SHELL C`, `XBOX CACHE X` / `Y` / `Z`, `XBOX EXTRA F` ...), space padded to 16; flags 0x80000000 for a partition this boot has; the first sector; the sector count, capped at 0xFFFFFFFF; a partition OXOS does not have: all zero |
+| Its contents | the partitions of this boot (§5, §9), whatever the disk's own table says; on an exFAT disk partitions 1 to 6 with the places they report (spec 05) |
+| Memory | 0x1F0 bytes of pool, allocated at the first request and rebuilt at each; nothing for a title that never asks |
+
+Checked: the kernel self-test (`tests/kernel_self_tests/disk.cpp`: both marks, C: at its retail place, sub-command 1 refused); the disk report
+(`tools/disk_report`) sends the request as XBMC does and lists the answer; XBMC4Gamers (XBMC4Xbox 3.5.3) in xemu on a 480 GB disk with that table: F: and
+G: mapped without the answer, F: only with it; an exFAT disk: partitions 1 to 6. Not checked: other dashboards, and tools that take the answer for a
+patched kernel.
