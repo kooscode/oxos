@@ -241,7 +241,8 @@ drive from NKPatcher (GPL-2.0), Paul Bartholomew's (oz_paulb) LBA48 patch and pa
 [Hermes](https://github.com/Team-Resurgent/Hermes) mount request (GPL-3.0) and libCCI's CCI format (GPL-2.0), the scene's BIOS loaders (The PhoeniX Project's
 Phoenix Bios Loader, rmenhal's PBL Metoo Edition, Xbox-Linux's xbeboot, Cromwell's Xromwell, XBlast OS) as the prior art of Kernel From Disk, EvoX M8+ as the
 reference studied for large disks and the in-game reset, Intel's Pentium III microcode, [xemu-dashboard](https://github.com/xemu-project/xemu-dashboard)
-(MIT), [XboxDev/xbedump](https://github.com/XboxDev/xbedump) (GPL-2.0), which signs the OXOS Loader's XBE at build time, and for its console apps
+(MIT), [XboxDev/xbedump](https://github.com/XboxDev/xbedump) (GPL-2.0), which signs the OXOS Loader's XBE at build time, dot colon's
+[Vegur](https://dotcolon.net/fonts/vegur/) (CC0), the apps' font, and for its console apps
 [XODK](https://github.com/kooscode/xodk) (MIT), downloaded at build time, with SDL3 and the libraries its notices list. Full notices:
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 

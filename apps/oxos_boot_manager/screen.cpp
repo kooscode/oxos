@@ -64,7 +64,7 @@ constexpr float CARD_H = PANEL_BOTTOM - TABS_Y;
 constexpr float HINTS_Y = HEIGHT - 29;
 constexpr float ROW_H = 24;
 // A row of a list: its name and a line under it, in the small font.
-constexpr float ITEM_H = 28;
+constexpr float SMALLEST_ITEM_H = 28;
 // A source's heading among the BOOT tab's rows.
 constexpr float SOURCE_H = 22;
 
@@ -78,6 +78,26 @@ struct State {
 
 State state;
 
+// --- A list's rows
+
+// A row's height: its name and the line under it in the theme's font, a unit closer than two separate lines, and a unit above and below.
+float GetItemHeight()
+{
+    return std::max(SMALLEST_ITEM_H, 2 * ui::GetTextHeight() + 1);
+}
+
+// Where a row at y draws its name, the two lines together in the middle of the row's height.
+float GetNameY(float y)
+{
+    return y + (GetItemHeight() - (2 * ui::GetTextHeight() - 1)) / 2;
+}
+
+// Where it draws the line under the name.
+float GetDetailY(float y)
+{
+    return GetNameY(y) + ui::GetTextHeight() - 1;
+}
+
 // --- The logo
 
 void DrawLogo(float t)
@@ -88,16 +108,10 @@ void DrawLogo(float t)
     Rect where{(state.width - LOGO_WIDTH) / 2, 2, LOGO_WIDTH, LOGO_HEIGHT};
     float fadeIn = ui::SmoothStep(t / 0.6f);
     canvas::DrawTexture(state.logo, where, Colour{1, 1, 1, fadeIn}, Blend::BLEND);
-    ui::FillAcross(Rect{where.x + RULE_OUTER, where.y + RULE_Y, RULE_LEFT_END - RULE_OUTER, 1.4f}, ui::FadeColour(theme.accent, 0),
-                   ui::FadeColour(theme.accent, fadeIn));
-    ui::FillAcross(Rect{where.x + RULE_RIGHT_START, where.y + RULE_Y, LOGO_WIDTH - RULE_OUTER - RULE_RIGHT_START, 1.4f}, ui::FadeColour(theme.accent, fadeIn),
-                   ui::FadeColour(theme.accent, 0));
-    // The glow the SVG's filters would give: the logo added again, a little larger, breathing.
-    float breath = 0.10f + 0.06f * std::sin(t * 2.2f);
-    for (float grow : {3.0f, 6.0f}) {
-        Rect glow{where.x - grow, where.y - grow / 3, where.w + 2 * grow, where.h + 2 * grow / 3};
-        canvas::DrawTexture(state.logo, glow, Colour{1, 1, 1, fadeIn * breath}, Blend::ADD);
-    }
+    ui::FillAcross(Rect{where.x + RULE_OUTER, where.y + RULE_Y, RULE_LEFT_END - RULE_OUTER, 1}, ui::FadeColour(theme.accentDark, fadeIn),
+                   ui::FadeColour(theme.accentDark, fadeIn));
+    ui::FillAcross(Rect{where.x + RULE_RIGHT_START, where.y + RULE_Y, LOGO_WIDTH - RULE_OUTER - RULE_RIGHT_START, 1}, ui::FadeColour(theme.accentDark, fadeIn),
+                   ui::FadeColour(theme.accentDark, fadeIn));
 }
 
 // --- The console card, beside every tab
@@ -144,6 +158,20 @@ void DrawCard(const View &view, float slide)
     ui::Panel panel = ui::DrawPanel(Rect{x, CARD_Y, width, CARD_H});
     ui::DrawPanelHeading(panel, "KERNEL INFO");
     float y = panel.y;
+    // Every line of the card a font's height and a unit apart, and a gap after each kernel, so the card is evenly filled at 480p and 720p.
+    float textHeight = ui::GetTextHeight();
+    float lineStep = textHeight + 1;
+    // A kernel: its lamp and name, and the lines under the name; returns the y after it.
+    auto status = [&](float top, std::string_view name, Lamp lamp, const std::vector<ui::StatusLine> &lines) {
+        ui::DrawLamp(panel.x + 6, top + textHeight / 2, lamp);
+        ui::DrawText(panel.x + 20, top, name, lamp == Lamp::OFF ? theme.dimText : theme.text);
+        top += lineStep;
+        for (const ui::StatusLine &line : lines) {
+            ui::DrawText(panel.x + 20, top, ui::ShortenToWidth(line.text, panel.width - 20, 1, theme.font), line.colour);
+            top += lineStep;
+        }
+        return top + 5;
+    };
     const boot_data::Kernels &k = view.kernels;
     auto oxos = [](const std::string &version) {
         return version.empty() ? std::string("UNKNOWN") : "OXOS " + version;
@@ -151,7 +179,7 @@ void DrawCard(const View &view, float slide)
     // The kernel that started first: the one in flash, or the OXOS Loader's in its place (spec 55); active when it booted itself.
     bool fromLoader = k.bootedFrom == "loader";
     bool fromFlash = k.bootedFrom == "flash" || fromLoader;
-    y = ui::DrawStatus(panel.x, y, panel.width, k.flashIsLoader ? "LOADER KERNEL" : "FLASHED KERNEL", fromFlash ? Lamp::ON : Lamp::OFF,
+    y = status(y, k.flashIsLoader ? "LOADER KERNEL" : "FLASHED KERNEL", fromFlash ? Lamp::ON : Lamp::OFF,
                        {ui::StatusLine{oxos(k.flashVersion), fromFlash ? theme.text : theme.dimText}});
     std::string source = k.bootedFrom == "disk"      ? "DISK"
                          : k.bootedFrom == "netboot" ? "NETBOOT"
@@ -160,7 +188,7 @@ void DrawCard(const View &view, float slide)
                                                      : "UNKNOWN";
     if (k.bootedOnce)
         source += " (ONCE)";
-    y = ui::DrawStatus(panel.x, y, panel.width, "ACTIVE KERNEL", Lamp::ON,
+    y = status(y, "ACTIVE KERNEL", Lamp::ON,
                        {ui::StatusLine{oxos(k.running), theme.text}, ui::StatusLine{"SOURCE: " + source, theme.accentLight}});
     // The kernel at power up is the active one when the active one came from that image, or both are the flashed kernel.
     bool same = k.diskEnabled ? k.bootedFrom == "disk" && ui::UpperCase(k.bootedFile) == ui::UpperCase(k.diskFile) : fromFlash;
@@ -173,7 +201,7 @@ void DrawCard(const View &view, float slide)
                 atPowerUp = oxos(image.version);
         }
     }
-    y = ui::DrawStatus(panel.x, y, panel.width, "POWER UP KERNEL", same ? Lamp::ON : Lamp::WAITING,
+    y = status(y, "POWER UP KERNEL", same ? Lamp::ON : Lamp::WAITING,
                        {ui::StatusLine{atPowerUp, same ? theme.text : theme.warning},
                         ui::StatusLine{k.diskEnabled ? "SOURCE: DISK" : "SOURCE: FLASH", same ? theme.accentLight : theme.warning}});
     if (!k.problem.empty()) {
@@ -182,16 +210,18 @@ void DrawCard(const View &view, float slide)
         std::vector<ui::StatusLine> lines;
         for (const std::string &line : ui::WrapText("IMAGE NOT USED: " + reason, static_cast<size_t>((panel.width - 22) / 8)))
             lines.push_back(ui::StatusLine{line, theme.error});
-        y = ui::DrawStatus(panel.x, y, panel.width, "LAST POWER UP", Lamp::FAILED, lines);
+        y = status(y, "LAST POWER UP", Lamp::FAILED, lines);
     }
     // The console: a label and its value on each line.
-    ui::DrawHeading(panel.x, y - 6, panel.width, "CONSOLE INFO");
-    y += 20;
+    ui::DrawHeading(panel.x, y, panel.width, "CONSOLE INFO");
+    y += ui::GetHeadingHeight() + 5;
     const boot_data::Console &c = view.console;
+    // The lines' step and the values' column follow the theme's font: its height, and the longest label, ENCODER.
+    float valueX = ui::MeasureText("ENCODER") + 8;
     auto info = [&](const char *label, const std::string &value) {
         ui::DrawText(panel.x, y, label, theme.dimText);
-        ui::DrawText(panel.x + 64, y, ui::ShortenText(value, static_cast<size_t>((panel.width - 64) / 8)), theme.text); // after the longest label, ENCODER
-        y += 12;
+        ui::DrawText(panel.x + valueX, y, ui::ShortenToWidth(value, panel.width - valueX, 1, theme.font), theme.text);
+        y += lineStep;
     };
     info("MEMORY", c.memoryMb ? std::to_string(c.memoryMb) + " MB" : std::string("UNKNOWN"));
     if (c.hasTemperatures)
@@ -200,9 +230,9 @@ void DrawCard(const View &view, float slide)
     info("AV", c.avCable);
     info("VIDEO", c.tvStandard);
     info("REGION", c.region);
-    y += 6;
+    y += 3;
     for (const char *drive : {"C:\\", "E:\\", "F:\\", "G:\\"}) {
-        if (y > CARD_Y + CARD_H - 16)
+        if (y > CARD_Y + CARD_H - textHeight)
             break;
         if (!xodk::console::storage::IsDriveMounted(drive[0]))
             continue;
@@ -211,22 +241,24 @@ void DrawCard(const View &view, float slide)
             continue;
         std::string free = FormatBytes(static_cast<double>(space->freeBytes)) + " FREE";
         ui::DrawText(panel.x, y, std::string(1, drive[0]), theme.text);
-        float barX = panel.x + 14;
-        float barWidth = panel.width - 14 - ui::MeasureText(free) - 8;
+        // Every drive's bar as wide as the others: the room left of the widest free space there can be.
+        float barX = panel.x + ui::MeasureText("W") + 6;
+        float barWidth = panel.x + panel.width - ui::MeasureText("1023.9 MB FREE") - 8 - barX;
         double used = space->totalBytes > 0 ? 1.0 - static_cast<double>(space->freeBytes) / static_cast<double>(space->totalBytes) : 0;
-        ui::DrawProgressBar(Rect{barX, y, barWidth, 7}, static_cast<float>(used), used > 0.9);
+        ui::DrawProgressBar(Rect{barX, y + (textHeight - 7) / 2, barWidth, 7}, static_cast<float>(used), used > 0.9);
         ui::DrawText(panel.x + panel.width - ui::MeasureText(free), y, free, theme.dimText);
-        y += 13;
+        y += lineStep;
     }
 }
 
 // --- What the lists' rows are made of
 
 // A badge at a row's right, its right edge at *right, which moves left past it for the next one.
-void DrawBadgeAtRight(float *right, float y, const std::string &text, Colour colour)
+// A badge with its right end at *right, in the middle of row's height; *right moves left of it.
+void DrawBadgeAtRight(float *right, const Rect &row, const std::string &text, Colour colour)
 {
     float width = ui::MeasureBadge(text);
-    ui::DrawBadge(*right - width, y, text, colour);
+    ui::DrawBadge(*right - width, ui::CentreIn(row, ui::GetBadgeHeight()), text, colour);
     *right -= width + 6;
 }
 
@@ -251,7 +283,7 @@ void DrawKernelsTab(const View &view, const Rect &panel)
     // A heading's row is lower than a kernel's.
     std::vector<float> heights;
     for (const KernelRow &row : view.kernelRows)
-        heights.push_back(row.heading ? SOURCE_H : ITEM_H);
+        heights.push_back(row.heading ? SOURCE_H : GetItemHeight());
     ui::ListView rows = ui::BeginList(Rect{inner, panel.y + 8, innerWidth, panel.h - 16}, heights, selected, state.lists[static_cast<int>(Tab::BOOT)]);
     for (int index = 0; index < count; index++) {
         if (!ui::IsRowVisible(rows, index))
@@ -266,18 +298,18 @@ void DrawKernelsTab(const View &view, const Rect &panel)
         }
         const boot_data::Image *image = RowImage(view, index);
         bool isDefault = IsDefault(view, index);
-        ui::DrawLamp(inner + 16, y + ITEM_H / 2 - 1, isDefault ? Lamp::ON : Lamp::OFF);
+        ui::DrawLamp(inner + 16, y + GetItemHeight() / 2, isDefault ? Lamp::ON : Lamp::OFF);
         std::string version = image ? image->version : view.kernels.flashVersion;
         std::string name = "OXOS " + (version.empty() ? std::string("?") : version);
-        ui::DrawShadowedText(inner + 28, y + 4, ui::ShortenText(name, static_cast<size_t>(std::max(1.0f, (innerWidth - 150) / 8))), theme.text);
+        ui::DrawText(inner + 28, GetNameY(y), ui::ShortenText(name, static_cast<size_t>(std::max(1.0f, (innerWidth - 150) / 8))), theme.text);
         // The badges at the right: the default (green), the active one.
         float right = place.x + place.w - 4;
         if (isDefault)
-            DrawBadgeAtRight(&right, y + 6, "DEFAULT", theme.accent);
+            DrawBadgeAtRight(&right, place, "DEFAULT", theme.accent);
         if (IsBooted(view, index))
-            DrawBadgeAtRight(&right, y + 6, "ACTIVE", theme.accentLight);
+            DrawBadgeAtRight(&right, place, "ACTIVE", theme.accentLight);
         std::string detail = image ? image->name : std::string(view.kernels.flashIsLoader ? "kernel in the OXOS Loader" : "kernel saved in flash");
-        ui::DrawTextAsWritten(inner + 28, y + 15, ui::ShortenText(detail, room - 6), theme.dimText);
+        ui::DrawTextAsWritten(inner + 28, GetDetailY(y), ui::ShortenText(detail, room - 6), theme.dimText);
     }
     ui::EndList(rows);
 }
@@ -329,7 +361,7 @@ void DrawLiveUpdateTab(const View &view, const Rect &panel)
         if (!update.releases[static_cast<size_t>(index)].prerelease)
             newest = index;
     }
-    ui::ListView rows = ui::BeginList(Rect{inner, top, innerWidth, panel.y + panel.h - 8 - top}, count, ITEM_H, selected,
+    ui::ListView rows = ui::BeginList(Rect{inner, top, innerWidth, panel.y + panel.h - 8 - top}, count, GetItemHeight(), selected,
                                       state.lists[static_cast<int>(Tab::LIVE_UPDATE)]);
     for (int index = 0; index < count; index++) {
         if (!ui::IsRowVisible(rows, index))
@@ -338,22 +370,23 @@ void DrawLiveUpdateTab(const View &view, const Rect &panel)
         Rect place = ui::ListRow(rows, index);
         float y = place.y;
         bool installable = IsInstallable(release);
-        ui::DrawLamp(inner + 16, y + ITEM_H / 2 - 1, IsRunning(view, release) ? Lamp::ON : Lamp::OFF);
+        ui::DrawLamp(inner + 16, y + GetItemHeight() / 2, IsRunning(view, release) ? Lamp::ON : Lamp::OFF);
         std::string name = "OXOS " + release.version;
-        ui::DrawShadowedText(inner + 28, y + 4, ui::ShortenText(name, static_cast<size_t>(std::max(1.0f, (innerWidth - 200) / 8))),
+        ui::DrawText(inner + 28, GetNameY(y), ui::ShortenText(name, static_cast<size_t>(std::max(1.0f, (innerWidth - 200) / 8))),
                              installable ? theme.text : theme.dimText);
         float right = place.x + place.w - 4;
         if (index == newest)
-            DrawBadgeAtRight(&right, y + 6, "NEWEST", theme.accent);
+            DrawBadgeAtRight(&right, place, "NEWEST", theme.accent);
         if (release.prerelease)
-            DrawBadgeAtRight(&right, y + 6, "PRE-RELEASE", theme.warning);
+            DrawBadgeAtRight(&right, place, "PRE-RELEASE", theme.warning);
         if (IsRunning(view, release))
-            DrawBadgeAtRight(&right, y + 6, "ACTIVE", theme.accentLight);
+            DrawBadgeAtRight(&right, place, "ACTIVE", theme.accentLight);
         else if (IsOnDisk(view, release))
-            DrawBadgeAtRight(&right, y + 6, "ON DISK", theme.accentLight);
+            DrawBadgeAtRight(&right, place, "ON DISK", theme.accentLight);
         // Older than Kernel From Disk: only a reflash installs it.
         std::string detail = release.date + "  " + FormatBytes(static_cast<double>(release.zipBytes)) + (installable ? "" : "  flash only");
-        ui::DrawTextAsWritten(inner + 28, y + 15, ui::ShortenText(detail, room - 6), installable ? theme.accentLight : ui::FadeColour(theme.dimText, 0.6f));
+        ui::DrawTextAsWritten(inner + 28, GetDetailY(y), ui::ShortenText(detail, room - 6),
+                              installable ? theme.accentLight : ui::FadeColour(theme.dimText, 0.6f));
     }
     ui::EndList(rows);
 }
@@ -376,7 +409,7 @@ void DrawSwitchTab(Tab tab, const SwitchList &list, const char *heading, const c
     int count = static_cast<int>(list.rows.size());
     int selected = std::clamp(list.selected, 0, pending ? count : count - 1);
     float radiosWidth = 2 * (12 + 5 + 14) + ui::MeasureText("ON") + ui::MeasureText("OFF");
-    ui::ListView rows = ui::BeginList(Rect{inner, top, innerWidth, bottom - top}, count, ITEM_H, selected < count ? selected : -1,
+    ui::ListView rows = ui::BeginList(Rect{inner, top, innerWidth, bottom - top}, count, GetItemHeight(), selected < count ? selected : -1,
                                       state.lists[static_cast<int>(tab)]);
     for (int row = 0; row < count; row++) {
         if (!ui::IsRowVisible(rows, row))
@@ -393,28 +426,28 @@ void DrawSwitchTab(Tab tab, const SwitchList &list, const char *heading, const c
         int wanted = list.wanted[static_cast<size_t>(row)];
         bool lit = (selector || item.value != 0) && usable;
         bool on = wanted != 0 && usable;
-        ui::DrawLamp(inner + 16, y + ITEM_H / 2 - 1, lit ? Lamp::ON : Lamp::OFF);
+        ui::DrawLamp(inner + 16, y + GetItemHeight() / 2, lit ? Lamp::ON : Lamp::OFF);
         // A selector at the row's right: its value between arrows, placed by its widest choice so the name's room does not change as it steps.
         float selectorWidth = 0;
         for (const std::string &text : item.shown)
             selectorWidth = std::max(selectorWidth, ui::MeasureSelector(text));
         float controlsX = selector ? place.x + place.w - selectorWidth : radiosX;
         float nameRoom = controlsX - (inner + 28) - 8;
-        float nameY = item.detail.empty() ? y + ITEM_H / 2 - 5 : y + 4;
+        float nameY = item.detail.empty() ? y + (GetItemHeight() - ui::GetTextHeight()) / 2 : GetNameY(y);
         size_t nameChars = static_cast<size_t>(std::max(1.0f, nameRoom / 8));
         Colour greyed = ui::FadeColour(theme.dimText, 0.5f);
-        ui::DrawShadowedText(inner + 28, nameY, ui::ShortenText(item.label, nameChars), usable ? (lit ? theme.text : theme.dimText) : greyed);
+        ui::DrawText(inner + 28, nameY, ui::ShortenText(item.label, nameChars), usable ? (lit ? theme.text : theme.dimText) : greyed);
         if (selector) {
             const std::string &text = item.shown[static_cast<size_t>(wanted)];
             int last = static_cast<int>(item.shown.size()) - 1;
-            ui::DrawSelector(place.x + place.w - ui::MeasureSelector(text), ui::CentreIn(Rect{place.x, y, place.w, ITEM_H}, ui::GetSelectorHeight()), text,
+            ui::DrawSelector(place.x + place.w - ui::MeasureSelector(text), ui::CentreIn(place, ui::GetSelectorHeight()), text,
                              usable && wanted > 0, usable && wanted < last, usable ? std::nullopt : std::optional<Colour>(greyed));
         } else {
             int highlighted = row == selected && usable ? list.column : -1;
-            float radioX = ui::DrawRadio(radiosX, y + 9, "ON", on, highlighted == FIRST_COLUMN, usable, true);
-            ui::DrawRadio(radioX, y + 9, "OFF", !on, highlighted == SECOND_COLUMN, usable, false);
+            float radioX = ui::DrawRadio(radiosX, ui::CentreIn(place, ui::GetTextHeight()), "ON", on, highlighted == FIRST_COLUMN, usable, true);
+            ui::DrawRadio(radioX, ui::CentreIn(place, ui::GetTextHeight()), "OFF", !on, highlighted == SECOND_COLUMN, usable, false);
         }
-        ui::DrawTextAsWritten(inner + 28, y + 15, ui::ShortenText(item.detail, nameChars), usable ? (lit ? theme.accentLight : theme.dimText) : greyed);
+        ui::DrawTextAsWritten(inner + 28, GetDetailY(y), ui::ShortenText(item.detail, nameChars), usable ? (lit ? theme.accentLight : theme.dimText) : greyed);
     }
     ui::EndList(rows);
     if (pending)
@@ -479,7 +512,7 @@ void DrawUdmaTab(const View &view, const Rect &panel)
     if (!udma.diskKnown)
         return;
     // One list: the modes, the check box, START TEST, each row its own height. The button is lit when selected, with no bar behind it.
-    std::vector<float> heights(static_cast<size_t>(udma::MODE_ROWS), ITEM_H);
+    std::vector<float> heights(static_cast<size_t>(udma::MODE_ROWS), GetItemHeight());
     heights.push_back(24);
     heights.push_back(ROW_H + 10);
     float listTop = top + 18;
@@ -491,21 +524,21 @@ void DrawUdmaTab(const View &view, const Rect &panel)
         uint32_t mode = udma::FIRST_MODE + static_cast<uint32_t>(row);
         bool supported = oxos::disk_udma::IsChoosable(mode, udma.results);
         bool powerUp = udma.setting == mode;
-        ui::DrawLamp(place.x + 16, y + ITEM_H / 2 - 1, powerUp ? Lamp::ON : Lamp::OFF);
+        ui::DrawLamp(place.x + 16, y + GetItemHeight() / 2, powerUp ? Lamp::ON : Lamp::OFF);
         // An unsupported mode (untested, failed, froze, slower, not offered) is greyed out: the cursor passes it by.
-        ui::DrawShadowedText(place.x + 28, y + 4, "UDMA " + std::to_string(mode), supported ? theme.text : ui::FadeColour(theme.dimText, 0.6f));
+        ui::DrawText(place.x + 28, GetNameY(y), "UDMA " + std::to_string(mode), supported ? theme.text : ui::FadeColour(theme.dimText, 0.6f));
         // The badges at the right, level with the name: ENABLED (master_udma, the mode a power up switches to: green while it is the one running, grey
         // when another is, as in safe mode, which stays at UDMA 2), ACTIVE (the mode running now), DEFAULT (always UDMA 2, the stock mode). The lamp lit is
         // the enabled mode.
         float right = place.x + place.w - 4;
         if (powerUp)
-            DrawBadgeAtRight(&right, y + 1, "ENABLED", udma.runningMode == mode ? theme.accent : theme.metal);
+            DrawBadgeAtRight(&right, place, "ENABLED", udma.runningMode == mode ? theme.accent : theme.metal);
         if (udma.runningMode == mode)
-            DrawBadgeAtRight(&right, y + 1, "ACTIVE", theme.accentLight);
+            DrawBadgeAtRight(&right, place, "ACTIVE", theme.accentLight);
         if (mode == oxos::disk_udma::STOCK_MODE)
-            DrawBadgeAtRight(&right, y + 1, "DEFAULT", theme.metal);
+            DrawBadgeAtRight(&right, place, "DEFAULT", theme.metal);
         size_t detailRoom = static_cast<size_t>(std::max(1.0f, (place.w - 28 - 4) / 8));
-        ui::DrawTextAsWritten(place.x + 28, y + 15, ui::ShortenText(UdmaDetail(udma, mode), detailRoom),
+        ui::DrawTextAsWritten(place.x + 28, GetDetailY(y), ui::ShortenText(UdmaDetail(udma, mode), detailRoom),
                       supported ? theme.dimText : UdmaUnsupportedColour(udma, mode)); // its rates are "MB/s"
     }
     // The check box, always there and unticked at the start: START TEST also tests UDMA 6, last, even when the disk does not list it or refused it before
@@ -773,6 +806,7 @@ bool Open()
 {
     if (!ui::Open(oxos_theme::Make()))
         return false;
+    oxos_theme::LoadFonts();
     state.open = true;
     state.width = ui::GetScreenArea().w;
     MakeLogo(canvas::GetOutputHeight());

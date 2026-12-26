@@ -49,13 +49,12 @@ struct SPLASH {
 };
 
 // A problem: a text screen (XODK's ui::Screen in OXOS's look, opened now) says what, with the file, until A or B; then the dashboard starts. Its text
-// is shown as written, in the tall font, where OXOS's other screens are in capitals.
+// is shown as written, where OXOS's other screens are in capitals.
 [[noreturn]] void Fail(const char *line, const std::string &detail) {
     namespace ui = xodk::ui;
     namespace gamepad = xodk::input::gamepad;
-    ui::Theme theme = oxos_theme::Make();
-    theme.font = ui::Font::MODERN_DOS_8X16;
-    if (ui::Open(theme)) {
+    if (ui::Open(oxos_theme::Make())) {
+        oxos_theme::LoadFonts();
         ui::Screen screen("OXOS LOADER " OXOS_LOADER_VERSION);
         screen.SetTextAsWritten(true);
         screen.Print("%s\n%s\n\nA: back to the dashboard\n", line, detail.c_str());

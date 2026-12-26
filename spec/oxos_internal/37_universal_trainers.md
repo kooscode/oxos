@@ -107,9 +107,8 @@ An XODK app drawn with XODK's widgets in OXOS's theme (`kernel/extensions/oxos_t
 
 Measured on the console (2026-11-15, serial log): the decision in step 1 takes about 50 ms for a game with a section, in a 200 KB ini.
 
-**The look:** the OXOS letters over "UNIVERSAL TRAINERS" (`app/assets/oxos_trainers_logo.svg`, drawn by the kernel's vector renderer,
-`shared/graphics/vector_renderer.cpp`, from the scene `tools/svg_splash.py` makes at build time); the X turns from metal to green as in the boot splash. The
-theme's grid behind, the title image in a turning reticle, a "+N" badge (a trainer with N cheats), the cheats with switches, a KEY tag on in-game-key
+**The look:** the OXOS letters over "UNIVERSAL TRAINERS" (`app/assets/oxos_trainers_logo.svg`, drawn into PNG files at both screen sizes, `make logo`), in flat fills. The game's name in bold in a panel across
+the screen, the title image in a turning reticle, a "+N" badge (a trainer with N cheats), the cheats with switches, a KEY tag on in-game-key
 cheats. **Several trainers** (`trainer N` lines): beside the game's name `< 2 OF 8 >`, green when the trainer is made for the running game's build (its XBE
 timestamp, read with the title image; or any build, or not known), amber when it is made for another; LEFT and RIGHT (D-pad or left stick) switch, the card,
 cheats and keys follow, and each trainer keeps the switches set for it while the menu runs (one shown first starts with its file's defaults). An amber one gets

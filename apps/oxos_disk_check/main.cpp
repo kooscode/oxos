@@ -163,6 +163,8 @@ int main() {
     call.Report = {sizeof(call.Report)};
     bool required = call.Kernel(VOLUMES[0], DISK_CHECK_STATE_ONLY, &call.Report) >= 0 && call.Report.NotClosed;
     bool screenOpen = ui::Open(oxos_theme::Make());
+    if (screenOpen)
+        oxos_theme::LoadFonts();
     if (!screenOpen && !required)
         End(); // no screen to ask on
     // A required check has no way round it, and is made with or without a screen.

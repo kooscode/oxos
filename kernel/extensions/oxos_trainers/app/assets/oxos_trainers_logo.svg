@@ -1,51 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480" role="img" aria-label="OXOS Universal Trainers">
-<!-- oxos_trainers.xbe's logo: the OXOS letters and X of kernel/splash/oxos_splash.svg over "UNIVERSAL TRAINERS". tools/svg_splash.py turns it into the scene the app
-     draws with the kernel's vector renderer; the X starts in the letters' metal and turns into the green X, as in the boot splash (data-oxos-phase). -->
-<defs>
-<linearGradient id="metal" x1="0" y1="284" x2="0" y2="426" gradientUnits="userSpaceOnUse">
-<stop offset="0" stop-color="#C9D3C2"/><stop offset="0.45" stop-color="#5E6B58"/><stop offset="0.5" stop-color="#2A3326"/><stop offset="1" stop-color="#6F7D67"/>
-</linearGradient>
-<linearGradient id="xg" x1="0" y1="0" x2="0" y2="1">
-<stop offset="0" stop-color="#F4FFE6"/><stop offset="0.5" stop-color="#C9F58A"/><stop offset="0.5" stop-color="#8BE31F"/><stop offset="1" stop-color="#3C7A0C"/>
-</linearGradient>
-<linearGradient id="line" x1="0" y1="0" x2="1" y2="0">
-<stop offset="0" stop-color="#8BE31F" stop-opacity="0"/><stop offset="1" stop-color="#8BE31F" stop-opacity="1"/>
-</linearGradient>
-<linearGradient id="lineR" x1="0" y1="0" x2="1" y2="0">
-<stop offset="0" stop-color="#8BE31F" stop-opacity="1"/><stop offset="1" stop-color="#8BE31F" stop-opacity="0"/>
-</linearGradient>
-<filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
-<feGaussianBlur stdDeviation="9" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
-</filter>
-<filter id="softGlow" x="-50%" y="-50%" width="200%" height="200%">
-<feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
-</filter>
-<filter id="bigGlow" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="30"/></filter>
-</defs>
-<rect width="640" height="480" fill="#000000"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="104" viewBox="0 0 640 104" role="img" aria-label="OXOS Universal Trainers">
+<!-- oxos_trainers.xbe's logo: the OXOS letters and X of kernel/splash/oxos_splash.svg over "UNIVERSAL TRAINERS", in flat fills. Drawn into
+     oxos_trainers_logo_480.png (640x104) and _720.png (960x156) with XODK's svg_to_png, as the Boot Manager's logo is (Makefile: make logo). -->
 <g transform="translate(190.40 8) scale(0.36) translate(-278 -289)">
-<circle cx="540" cy="360" r="110" fill="#8BE31F" opacity="0.4" filter="url(#bigGlow)" data-oxos-phase="end"/>
-<g id="letters" fill="url(#metal)" stroke="#8BE31F" stroke-width="2" stroke-opacity="0.8">
+<g id="letters" fill="#C2CCC4">
 <path id="O1" d="M367.5 329.1Q367.5 317.7 356.1 317.7H323.8Q312.4 317.7 312.4 329.1V389.9Q312.4 401.3 323.8 401.3H356.1Q367.5 401.3 367.5 389.9ZM401.8 389.9Q401.8 409.9 392.7 418.9Q383.7 427.9 363.8 427.9H316.2Q296.3 427.9 287.3 418.9Q278.2 409.9 278.2 389.9V329.1Q278.2 309.1 287.3 300.1Q296.3 291.1 316.2 291.1H363.8Q383.7 291.1 392.7 300.1Q401.8 309.1 401.8 329.1Z"/>
 <path id="O2" d="M767.5 329.1Q767.5 317.7 756.1 317.7H723.9Q712.4 317.7 712.4 329.1V389.9Q712.4 401.3 723.9 401.3H756.1Q767.5 401.3 767.5 389.9ZM801.8 389.9Q801.8 409.9 792.7 418.9Q783.7 427.9 763.8 427.9H716.2Q696.3 427.9 687.3 418.9Q678.2 409.9 678.2 389.9V329.1Q678.2 309.1 687.3 300.1Q696.3 291.1 716.2 291.1H763.8Q783.7 291.1 792.7 300.1Q801.8 309.1 801.8 329.1Z"/>
 <path id="S" d="M883.8 398.4Q935.8 401.3 954.2 401.3Q958.6 401.3 961.2 398.7Q963.8 396.2 963.8 391.8V374.7H920.1Q900.1 374.7 891.1 365.7Q882.1 356.6 882.1 336.7V331Q882.1 311.1 891.1 302Q900.1 293 920.1 293H986.7V319.6H927.6Q916.2 319.6 916.2 331V334.8Q916.2 346.2 927.6 346.2H961.9Q980.5 346.2 989.2 354.9Q998 363.7 998 382.3V391.8Q998 410.4 989.2 419.2Q980.5 427.9 961.9 427.9Q952.2 427.9 941.3 427.5L923.9 426.8Q904.5 425.8 883.8 424.1Z"/>
 </g>
-<g id="X-metal" data-oxos-phase="start" fill="url(#metal)" stroke="#8BE31F" stroke-width="2" stroke-opacity="0.8">
-<polygon points="610.71,406.67 610.71,430.71 586.67,430.71 540,384.04 493.33,430.71 469.29,430.71 469.29,406.67 515.96,360 469.29,313.33 469.29,289.29 493.33,289.29 540,335.96 586.67,289.29 610.71,289.29 610.71,313.33 564.04,360"/>
-</g>
-<g id="X" data-oxos-phase="end" fill="url(#xg)" stroke="#0B1F04" stroke-width="3" stroke-linejoin="round" filter="url(#glow)">
+<g id="X" fill="#4CC538">
 <polygon transform="translate(540 360) rotate(45)" points="-100,0 -83,-17 83,-17 100,0 83,17 -83,17" stroke="none"/>
 <polygon transform="translate(540 360) rotate(-45)" points="-100,0 -83,-17 83,-17 100,0 83,17 -83,17" stroke="none"/>
 <polygon transform="translate(540 360)" points="70.71,46.67 70.71,70.71 46.67,70.71 0,24.04 -46.67,70.71 -70.71,70.71 -70.71,46.67 -24.04,0 -70.71,-46.67 -70.71,-70.71 -46.67,-70.71 0,-24.04 46.67,-70.71 70.71,-70.71 70.71,-46.67 24.04,0" fill="none"/>
 </g>
 </g>
-<g id="UNIVERSAL_TRAINERS" fill="url(#xg)" filter="url(#softGlow)">
+<g id="UNIVERSAL_TRAINERS" fill="#4CC538">
 <path transform="translate(134.45 70) scale(1.15)" d="M0.00 0.00 L4.60 0.00 L4.60 17.40 L10.40 17.40 L10.40 0.00 L15.00 0.00 L15.00 18.80 L11.80 22.00 L3.20 22.00 L0.00 18.80 Z M20.00 22.00 L20.00 3.20 L23.20 0.00 L30.88 0.00 L35.00 3.20 L35.00 22.00 L30.40 22.00 L30.40 4.60 L24.60 4.60 L24.60 22.00 Z M40.00 0.00 L44.60 0.00 L44.60 22.00 L40.00 22.00 Z M49.60 0.00 L54.20 0.00 L57.10 14.64 L60.00 0.00 L64.60 0.00 L64.60 1.38 L59.63 22.00 L54.57 22.00 L49.60 1.38 Z M72.80 0.00 L83.10 0.00 L83.10 4.60 L74.20 4.60 L74.20 8.70 L80.60 8.70 L80.60 13.30 L74.20 13.30 L74.20 17.40 L83.10 17.40 L83.10 22.00 L72.80 22.00 L69.60 18.80 L69.60 3.20 Z M88.10 22.00 L88.10 0.00 L99.90 0.00 L103.10 3.20 L103.10 8.80 L99.90 12.00 L99.10 12.00 L103.10 22.00 L97.90 22.00 L96.20 12.00 L92.70 12.00 L92.70 22.00 Z M92.70 7.40 L98.50 7.40 L98.50 4.60 L92.70 4.60 Z M123.10 0.00 L111.30 0.00 L108.10 3.20 L108.10 10.30 L111.30 13.30 L118.50 13.30 L118.50 17.40 L108.10 17.40 L108.10 22.00 L119.90 22.00 L123.10 18.80 L123.10 11.90 L119.90 8.70 L112.70 8.70 L112.70 4.60 L123.10 4.60 Z M128.10 22.00 L128.10 3.20 L131.30 0.00 L139.90 0.00 L143.10 3.20 L143.10 22.00 L138.50 22.00 L138.50 14.30 L132.70 14.30 L132.70 22.00 Z M132.70 9.70 L138.50 9.70 L138.50 4.60 L132.70 4.60 Z M148.10 0.00 L152.70 0.00 L152.70 17.40 L161.60 17.40 L161.60 22.00 L151.30 22.00 L148.10 18.80 Z M179.60 0.00 L194.60 0.00 L194.60 4.60 L189.40 4.60 L189.40 22.00 L184.80 22.00 L184.80 4.60 L179.60 4.60 Z M199.60 22.00 L199.60 0.00 L211.40 0.00 L214.60 3.20 L214.60 8.80 L211.40 12.00 L210.60 12.00 L214.60 22.00 L209.40 22.00 L207.70 12.00 L204.20 12.00 L204.20 22.00 Z M204.20 7.40 L210.00 7.40 L210.00 4.60 L204.20 4.60 Z M219.60 22.00 L219.60 3.20 L222.80 0.00 L231.40 0.00 L234.60 3.20 L234.60 22.00 L230.00 22.00 L230.00 14.30 L224.20 14.30 L224.20 22.00 Z M224.20 9.70 L230.00 9.70 L230.00 4.60 L224.20 4.60 Z M239.60 0.00 L244.20 0.00 L244.20 22.00 L239.60 22.00 Z M249.20 22.00 L249.20 3.20 L252.40 0.00 L260.08 0.00 L264.20 3.20 L264.20 22.00 L259.60 22.00 L259.60 4.60 L253.80 4.60 L253.80 22.00 Z M272.40 0.00 L282.70 0.00 L282.70 4.60 L273.80 4.60 L273.80 8.70 L280.20 8.70 L280.20 13.30 L273.80 13.30 L273.80 17.40 L282.70 17.40 L282.70 22.00 L272.40 22.00 L269.20 18.80 L269.20 3.20 Z M287.70 22.00 L287.70 0.00 L299.50 0.00 L302.70 3.20 L302.70 8.80 L299.50 12.00 L298.70 12.00 L302.70 22.00 L297.50 22.00 L295.80 12.00 L292.30 12.00 L292.30 22.00 Z M292.30 7.40 L298.10 7.40 L298.10 4.60 L292.30 4.60 Z M322.70 0.00 L310.90 0.00 L307.70 3.20 L307.70 10.30 L310.90 13.30 L318.10 13.30 L318.10 17.40 L307.70 17.40 L307.70 22.00 L319.50 22.00 L322.70 18.80 L322.70 11.90 L319.50 8.70 L312.30 8.70 L312.30 4.60 L322.70 4.60 Z"/>
 </g>
 <g id="rules">
-<polygon fill="url(#line)" points="25.45,82.20 120.45,82.20 120.45,83.60 25.45,83.60"/>
-<polygon fill="#C9F58A" points="124.45,82.90 128.45,78.90 132.45,82.90 128.45,86.90"/>
-<polygon fill="url(#lineR)" points="519.55,82.20 614.55,82.20 614.55,83.60 519.55,83.60"/>
-<polygon fill="#C9F58A" points="507.55,82.90 511.55,78.90 515.55,82.90 511.55,86.90"/>
+<polygon fill="#2E6A22" points="25.45,82.20 120.45,82.20 120.45,83.60 25.45,83.60"/>
+<polygon fill="#4CC538" points="124.45,82.90 128.45,78.90 132.45,82.90 128.45,86.90"/>
+<polygon fill="#2E6A22" points="519.55,82.20 614.55,82.20 614.55,83.60 519.55,83.60"/>
+<polygon fill="#4CC538" points="507.55,82.90 511.55,78.90 515.55,82.90 511.55,86.90"/>
 </g>
 </svg>

@@ -12,7 +12,9 @@
 #include <vector>
 
 #include "disk_probe.h"
-#include "sdl_screen.h"
+#include <xodk/ui/ui.hpp>
+
+#include "../../apps/oxos_theme/oxos_theme.hpp"
 
 namespace {
 
@@ -628,11 +630,13 @@ std::string SaveReportArchive(const std::string &ReportText, const std::vector<A
 } // namespace
 
 int main() {
-    const bool haveScreen = sdl_screen::Open(true);
+    namespace ui = xodk::ui;
+    const bool haveScreen = ui::Open(oxos_theme::Make());
+    ui::Screen screen(REPORT_TITLE);
+    screen.SetTextAsWritten(true);
     if (haveScreen) {
-        sdl_screen::Clear();
-        sdl_screen::Print("%s\n", REPORT_TITLE);
-        sdl_screen::Present();
+        oxos_theme::LoadFonts();
+        screen.Show();
     }
 
     std::string kernelText = "(export 445 absent)";
@@ -706,16 +710,9 @@ int main() {
     DbgPrint("disk report: %s\n", resultLine.c_str());
 
     if (haveScreen) {
-        sdl_screen::Clear();
-        sdl_screen::Print("%s\n\n%s\n\nPress A to exit\n", REPORT_TITLE, resultLine.c_str());
-        sdl_screen::Present();
-        for (;;) {
-            sdl_screen::Poll();
-            if (sdl_screen::Pressed(SDL_GAMEPAD_BUTTON_SOUTH))
-                break;
-            sdl_screen::Present();
-        }
-        sdl_screen::Close();
+        screen.Print("%s\n", resultLine.c_str());
+        static_cast<void>(screen.WaitForButton({xodk::input::gamepad::Button::A}, {{ui::GamepadGlyph(xodk::input::gamepad::Button::A), "EXIT"}}));
+        ui::Close();
         std::string caller = xodk::title::GetCallerPath();
         if (!caller.empty())
             xodk::title::ReturnToCaller();

@@ -2,7 +2,7 @@
 
 OXOS's console apps: `C:\OXOS\apps\`, one folder per app, built with [XODK](https://github.com/kooscode/xodk) 
 through [`../tools/xodk_app.mk`](../tools/xodk_app.mk). Their screens are XODK's widgets (`xodk::ui`) in OXOS's theme
-([`oxos_theme/`](oxos_theme/): OXOS's colours, the grid behind and the scanlines over every screen).
+([`oxos_theme/`](oxos_theme/): flat surfaces in OXOS's colours, in OXOS's font).
 
 ```sh
 make -C kernel apps              # every app: the boot video player into build/apps/oxos_boot_video/xbox/default.xbe, the Boot Manager, the disk check, the Loader, XODK Dash
@@ -39,6 +39,6 @@ A new XBE takes the next free number of its group. The XBE is not rebuilt when o
 
 The Boot Manager is spec 39's OXOS Setup ([spec 39](../spec/oxos_internal/39_oxos_setup.md)), grown.
 
-[`oxos_theme/`](oxos_theme/) is not an app: it is OXOS's theme for XODK's widgets (OXOS's colours, the grid behind every screen, the scanlines over it,
-labels in capitals), a header the apps drawn with them pass to the widgets (the Boot Manager, the disk check, the Loader's problem screen, Universal
+[`oxos_theme/`](oxos_theme/) is not an app: it is OXOS's theme for XODK's widgets (flat surfaces in the logo's green and white on a plain background, labels in
+capitals, the font XODK ships: Vegur by dot colon, CC0), a header the apps drawn with them pass to the widgets (the Boot Manager, the disk check, the Loader's problem screen, Universal
 Trainers' menu).

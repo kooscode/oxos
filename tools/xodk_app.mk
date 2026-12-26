@@ -5,7 +5,7 @@
 # The app builds in build/<its folder> at the repository root, e.g. build/apps/oxos_boot_video: xbox/default.xbe (with the title's data files), the .iso
 # (`make iso`), and bin/ with main.exe (the image with its debug information) and the objects; XODK_DEBUG=yes is a debug build in its own folder (XODK's
 # debug/). Its sources may use the kernel's functions (OXOS's SDK header, sdk/include/oxos_kernel.h) and OXOS's shared code (shared/, as
-# <ini_file/...>). An app that shows its text with OXOS's SDL text screen (tools/sdl_screen: the test titles and the launchers) sets
+# <ini_file/...>). An app that shows its text with OXOS's SDL text screen (tools/sdl_screen: the test titles) sets
 # OXOS_APP_TEXT_SCREEN := yes, which builds that screen into it; the apps drawn with XODK's widgets (xodk::ui) do not carry it. The SDK is XODK's pinned
 # release, unpacked in third_party/ by `make -C kernel xodk`, or XODK_SDK=DIR.
 OXOS_APP_DIR := $(abspath $(dir $(firstword $(MAKEFILE_LIST))))
@@ -23,6 +23,8 @@ XODK_SOURCES += $(OXOS_APP_UP)tools/sdl_screen/sdl_screen.cpp
 OXOS_APP_INCLUDES += -I$(OXOS_ROOT)/tools/sdl_screen
 endif
 XODK_CXXFLAGS_EXTRA += $(OXOS_APP_INCLUDES)
+# The apps' font (apps/oxos_theme) is XODK's share/fonts/vegur_*.otf, built in with #embed (C23, which clang takes in C++ as an extension).
+XODK_CXXFLAGS_EXTRA += -Wno-c23-extensions --embed-dir=$(XODK_SDK)/share/fonts
 XODK_CFLAGS_EXTRA += $(OXOS_APP_INCLUDES)
 
 include $(XODK_SDK)/xodk.mk
