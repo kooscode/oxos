@@ -11,7 +11,7 @@
 
 static BOOLEAN ExtensionStart(void);
 
-OXOS_DEFINE_EXTENSION(.Name = "oxos_trainers", .Version = "1.1.1", .Start = ExtensionStart);
+OXOS_DEFINE_EXTENSION(.Name = "oxos_trainers", .Version = "1.1.2", .Start = ExtensionStart);
 
 // --- The trainer file (.etm, trainer_file.h)
 
