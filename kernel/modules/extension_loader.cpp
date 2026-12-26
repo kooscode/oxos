@@ -38,6 +38,31 @@ static bool InImage(OXOS_CONTEXT **Slot, PUCHAR Image, ULONG ImageSize) {
     return at >= Image && at + sizeof(*Slot) <= Image + ImageSize;
 }
 
+// An extension's kernel API version as major.minor.patch (major << 16 | minor << 8 | patch). SDKs through 1.4 stored major << 16 | minor
+// (the low 16 bits at most 4); those are read as 1.x.0 so their extensions still load (§4.2).
+static void DecodeApiVersion(ULONG Version, ULONG &Major, ULONG &Minor, ULONG &Patch) {
+    Major = Version >> 16;
+    if (Version & 0xFF00) {
+        Minor = (Version >> 8) & 0xFF;
+        Patch = Version & 0xFF;
+    } else {
+        Minor = Version & 0xFFFF;
+        Patch = 0;
+    }
+}
+
+// Whether the kernel loads an extension built for API version Version: same major, at most the kernel's version and at least the oldest
+// (1.1.0).
+static bool ApiVersionAccepted(ULONG Version) {
+    ULONG major, minor, patch, ownMajor, ownMinor, ownPatch, oldestMajor, oldestMinor, oldestPatch;
+    DecodeApiVersion(Version, major, minor, patch);
+    DecodeApiVersion(OXOS_API_VERSION, ownMajor, ownMinor, ownPatch);
+    DecodeApiVersion(OXOS_API_OLDEST_VERSION, oldestMajor, oldestMinor, oldestPatch);
+    if (major != ownMajor || major != oldestMajor || minor < oldestMinor || (minor == oldestMinor && patch < oldestPatch))
+        return false;
+    return minor < ownMinor || (minor == ownMinor && patch <= ownPatch);
+}
+
 // --- State pages (§6): one persisted page per descriptor Name, found again through a persisted index page; zeroed again when the Version changes
 
 namespace {
@@ -428,9 +453,7 @@ static bool LoadExtension(const INI_EXTENSION_ENTRY &Entry, IMPORT_SLOTS *Slots,
                           : !descriptor             ? "no oxos_extension descriptor"
                           : descriptor->Magic != OXOS_EXTENSION_MAGIC || !descriptor->Start || !InImage(descriptor->Context, image, imageSize)
                               ? "a damaged descriptor"
-                          : (descriptor->ApiVersion >> 16) != (OXOS_API_VERSION >> 16) || (descriptor->ApiVersion & 0xFFFF) > (OXOS_API_VERSION & 0xFFFF) ||
-                                  (descriptor->ApiVersion & 0xFFFF) < OXOS_API_OLDEST_MINOR
-                              ? "built for another kernel API version"
+                          : !ApiVersionAccepted(descriptor->ApiVersion) ? "built for another kernel API version"
                               : nullptr;
     if (refused) {
         XK_SERIAL("extensions: [%s] %s refused: %s (%lu)\n", name, path, refused, (ULONG)error);

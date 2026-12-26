@@ -148,6 +148,7 @@ scripts, and on the Modxo rig:
 | `monitor wait on` / `off` | each title waits for gdb at its start, or not, until a cold boot (over `wait_for_gdb` in `oxos_gdb.ini`) |
 | `monitor display` | the frame buffer on screen: its physical address, size, pitch and pixel format |
 | `monitor firstchance on` / `off` | an exception stops in gdb before the title's handlers see it, or not (off at the start and after a detach) |
+| `monitor sample start 1000` / `stop` / `info` | Sampling profiler: eip, stack and thread at up to 1000 Hz, read over UDP while the title runs (XODK's `xodk profile`) |
 
 To find a value (the ammo in a game): `find` the number on screen, change it in the game, search the hits again, until one is left; then `watch` it.
 
@@ -160,7 +161,23 @@ To find a value (the ammo in a game): `find` the number on screen, change it in 
 - With gdb attached, a title's `DbgBreakPoint`, `RtlAssert` and `RtlRip` stop in gdb (without gdb they return and the title goes on), and a
   breakpoint in a section the title loads later goes in when it loads (spec/oxos_internal/51 §6.5).
 - The title's debug text without stopping it: `OXOS-LOG? N` on UDP 2161 (XODK's `xodk log`; spec/oxos_internal/52 §4.6).
+- Sampling profiler, target running: `OXOS-SAMPLE start 1000`, `OXOS-SAMPLES? N` on UDP 2161 (XODK's `xodk profile`; spec/oxos_internal/52 §4.8).
 - How it works: spec/oxos_internal/51 (the debugger) and 52 (the network).
+
+### Profiler queries
+On UDP 2161, with the title running; XODK's profiler reads them (spec/oxos_internal/52 §4.8–§4.16):
+
+| Query | Needs `oxos_gdb` | Gives |
+|---|---|---|
+| `OXOS-SAMPLE start HZ [WORDS] [title\|all] [scan=N code=START-END [depth=KB]] [pmc] [gpu]`, `stop`, `info`; `OXOS-SAMPLES? N` | 1.2.3 | sampling profiler: eip, thread and stack words per sample, with an optional stack scan for return addresses (§4.8) |
+| `OXOS-FEATURES?` | 1.2.3 | the loaded debugger's features and versions (§4.9) |
+| `OXOS-MEM? ADDRESS LENGTH`, `OXOS-MEMW ADDRESS VALUE` | 1.2.3 | memory read and one-word write while the title runs (§4.10) |
+| `OXOS-PMC set S0 S1`, `off`, `info`; `OXOS-SAMPLE ... pmc` | 1.2.3 | the Pentium III performance counters (§4.11) |
+| `OXOS-THREADS? [FROM]` | 1.2.3 | the thread list: state, priority, switches, wait, start, stack (§4.12) |
+| `OXOS-SWITCH start [pmc]`, `stop`, `info`; `OXOS-SWITCHES? N` | 1.2.3, kernel API 1.4.1 | thread-switch records (§4.13) |
+| `OXOS-NV2A? [tiles]` | 1.2.3 | GPU FIFO, PGRAPH status and PFB tile/compression registers (§4.16) |
+| `OXOS-LOGTIMES? N` | 1.2.3 | time marks for the debug text (§4.14) |
+| `OXOS-MEMORY?` | 1.2.3 | memory outside the title, in pages (§4.15) |
 
 ## Crash dumps: the console's memory at a crash
 A user who can reproduce a crash turns crash dumps on; the console then saves all of its memory when the kernel stops, and you read it on a PC back to the
@@ -326,11 +343,13 @@ Specs: `stock/NN` and `oxos/NN` in `../spec/stock/` and `../spec/oxos_internal/`
 | 65 | The hard disk at UDMA 3 to 6 (`master_udma`, the Boot Manager's UDMA tab) | oxos/57 | ✅ console (pilot) |
 | 66 | Kernel calls compared with the stock kernel's answers (`test_conformance`) | oxos/60 | ✅ xemu |
 | 67 | Writes ordered so a power cut leaves at worst lost clusters or a file under two names | oxos/07, stock/04b | ✅ xemu (`test_power_cut`) |
-| 68 | A disc in the tray starts at power-on only with `launch_dvd_at_boot = yes` | oxos/36 §2 | ✅ xemu |
+| 68 | A disc in the tray starts at power-on; the dashboard with `launch_dvd_at_boot = no` | oxos/36 §2 | ✅ xemu |
 | 69 | Power-off and restart with the disk flushed ("Powering Off - Please Wait") | oxos/58 | ✅ xemu |
 | 70 | The stock kernel's whole status-to-error table, outside the resident kernel | oxos/59 | ✅ xemu |
-| 71 | The disk check, first at a power-on after an unsafe shutdown (`oxos_disk_check`) | oxos/61 | ✅ xemu |
+| 71 | The disk check, first at a power-on after an unsafe shutdown (`oxos_disk_check`; off with `skip_disk_check = yes`) | oxos/61 | ✅ xemu |
 | 72 | exFAT volumes over 16 TiB | oxos/07 | ✅ xemu (`test_exfat_large`) |
+| 73 | Profiler queries in `oxos_gdb`: sampling profiler, memory access, threads, context switches, performance counters, GPU registers | oxos/52 §4.8–§4.16 | ✅ xemu, console |
+| 74 | FATX disks of 1 TB and 2 TB with a single F: to the end of the disk | oxos/45 §8–9 | ✅ xemu (`test_fatx_layouts`) |
 
 All 364 exports of the 4627 retail kernel are implemented.
 
@@ -345,7 +364,7 @@ Every deliberate difference and why: [spec oxos/60](../spec/oxos_internal/60_del
 - No DVD drive: the console boots with an empty drive instead of fatal error 10–12 (spec oxos/08).
 - The LZX compressor makes somewhat bigger streams than stock.
 - Video: OXOS's own NV2A timings; no vertical-blank wait before a mode change; Macrovision off (spec oxos/02).
-- A disc in the tray starts at power-on only with `[compatibility]` `launch_dvd_at_boot = yes`; the dashboard starts otherwise (spec oxos/36 §2).
+- A disc in the tray starts at power-on; with `[compatibility]` `launch_dvd_at_boot = no`, and in safe mode, the dashboard starts (spec oxos/36 §2).
 - A disc or disc image is not kept to the first title launched from it (spec oxos/16 §3).
 - Power-off: the file system's requests in progress are waited for instead of the stock kernel's must-complete count, and `IoMarkIrpMustComplete`
   does nothing (spec oxos/58).

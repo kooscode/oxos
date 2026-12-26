@@ -2,7 +2,7 @@
 
 OXOS's console apps: `C:\OXOS\apps\`, one folder per app, built with [XODK](https://github.com/kooscode/xodk) 
 through [`../tools/xodk_app.mk`](../tools/xodk_app.mk). Their screens are XODK's widgets (`xodk::ui`) in OXOS's theme
-([`oxos_theme/`](oxos_theme/): OXOS's colours, the grid behind and the scanlines over every screen).
+([`oxos_theme/`](oxos_theme/): flat surfaces in OXOS's colours, in OXOS's font).
 
 ```sh
 make -C kernel apps              # every app: the boot video player into build/apps/oxos_boot_video/xbox/default.xbe, the Boot Manager, the disk check, the Loader, XODK Dash
@@ -30,7 +30,7 @@ debugger or a tool reports. They are `OX-NNN` (0x4F58 and the number: `OX-001` i
 | OX-003 | the boot video player (`apps/oxos_boot_video`) |
 | OX-004 | the OXOS Loader (`apps/oxos_loader`); the kernel knows a loader by it and never starts one as its dashboard ([spec 55 §4](../spec/oxos_internal/55_oxos_loader.md)) |
 | OX-005 | Universal Trainers' menu (`kernel/extensions/oxos_trainers/app`) |
-| OX-101, OX-102 | the title launcher and the XBE launcher (`tools/`) |
+| OX-101, OX-102, OX-103 | the title launcher, the XBE launcher and the disk report (`tools/`) |
 | OX-201 to OX-207 | the test titles: conformance, controller, disk speed, gdb, image, memory, partition probe (`tests/`) |
 
 A new XBE takes the next free number of its group. The XBE is not rebuilt when only its title ID changes: delete its build folder. The kernel test title
@@ -39,6 +39,6 @@ A new XBE takes the next free number of its group. The XBE is not rebuilt when o
 
 The Boot Manager is spec 39's OXOS Setup ([spec 39](../spec/oxos_internal/39_oxos_setup.md)), grown.
 
-[`oxos_theme/`](oxos_theme/) is not an app: it is OXOS's theme for XODK's widgets (OXOS's colours, the grid behind every screen, the scanlines over it,
-labels in capitals), a header the apps drawn with them pass to the widgets (the Boot Manager, the disk check, the Loader's problem screen, Universal
+[`oxos_theme/`](oxos_theme/) is not an app: it is OXOS's theme for XODK's widgets (flat surfaces in the logo's green and white on a plain background, labels in
+capitals, the font XODK ships: Vegur by dot colon, CC0), a header the apps drawn with them pass to the widgets (the Boot Manager, the disk check, the Loader's problem screen, Universal
 Trainers' menu).

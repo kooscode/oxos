@@ -55,10 +55,17 @@ void AttachKernelDebugger(const OXOS_DEBUGGER *Debugger) {
     KernelDebugger = true;
 }
 
+void (*volatile ThreadSwitchHook)(PVOID Old, PVOID New);
+
+static void SetThreadSwitchHook(void (*Hook)(PVOID Old, PVOID New)) {
+    ThreadSwitchHook = Hook;
+}
+
 void ForgetExtensionDebugger() {
     if (!KernelDebugger)
         AttachedDebugger = nullptr;
     RegisteredTransport = nullptr;
+    ThreadSwitchHook = nullptr;
 }
 
 // --- Threads: the stopped thread is KiPcr's current one; another's registers are in its switch frame (arch/context_switch.S: ExceptionList, EFLAGS, edi,
@@ -144,7 +151,7 @@ static BOOLEAN IsDisplayModeChanging() {
 
 static const OXOS_DEBUG_PORT DEBUG_PORT = {sizeof(OXOS_DEBUG_PORT), AttachDebugger, DetachDebugger, RegisterTransport, UnregisterTransport, GetTransport,
                                            MmIsAddressValid, GetCurrentThread, ListThreads, ReadThreadRegisters, DescribeThread, GetFloatOwnerThread,
-                                           GetFloatArea, ListImages, IsDisplayModeChanging};
+                                           GetFloatArea, ListImages, IsDisplayModeChanging, SetThreadSwitchHook};
 
 const OXOS_DEBUG_PORT *GetDebugPort() {
     return &DEBUG_PORT;

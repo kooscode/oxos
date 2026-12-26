@@ -202,14 +202,15 @@ XBAPI void FASTCALL IofCompleteRequest(PIRP Irp, CCHAR PriorityBoost) {
     PFILE_OBJECT fo = Irp->Tail.Overlay.OriginalFileObject;
     // A request whose thread is ending (Cancel, WaitForThreadRequests) is looked at at DISPATCH_LEVEL, so the thread cannot give it up between the test
     // and the queuing. One it gave up on has no thread and is dropped: its references go and it is freed, with no status block, event or APC
-    // (spec/stock/11 §3).
-    KIRQL old = Irp->Cancel ? KeRaiseIrqlToDpcLevel() : KeGetCurrentIrql();
+    // (spec/stock/11 §3). Cancel is read once: below DISPATCH_LEVEL the APC can run inside KeInsertQueueApc and free the request.
+    BOOLEAN ending = Irp->Cancel;
+    KIRQL old = ending ? KeRaiseIrqlToDpcLevel() : KeGetCurrentIrql();
     PKTHREAD thread = Irp->Tail.Overlay.Thread;
     if (thread) {
         KeInitializeApc(&Irp->Tail.Apc, thread, CompleteRequest, nullptr, nullptr, KernelMode, nullptr);
         KeInsertQueueApc(&Irp->Tail.Apc, fo, nullptr, PriorityBoost);
     }
-    if (Irp->Cancel)
+    if (ending)
         KfLowerIrql(old);
     if (!thread) {
         if (Irp->UserEvent && fo && !(Irp->Flags & IRP_SYNCHRONOUS_API))

@@ -169,19 +169,23 @@ The macro fills `Magic`, `ApiVersion` and `Context`; the extension gives the res
 refuses a descriptor whose `Context` does not point inside the extension's own image.
 
 ### 4.2 Versions
-- `OXOS_API_VERSION` is `major << 16 | minor`. The kernel loads an extension whose major equals its own and whose minor is at most its own and at least
-  `OXOS_API_OLDEST_MINOR`.
+- `OXOS_API_VERSION` is `major.minor.patch`, encoded `major << 16 | minor << 8 | patch` (1.4.1 is `0x00010401`). The kernel loads an extension whose major
+  equals its own and whose version is at most its own and at least `OXOS_API_OLDEST_VERSION` (1.1.0). SDKs through 1.4 stored `major << 16 | minor`
+  (1.4 = `0x00010004`); the kernel reads those as `1.x.0`, so 1.1.0 to 1.4.0 extensions still load.
 - Within a major, the API only grows: new functions are added at the end of the context's tables, which carry their own size (§5), and existing ones keep their
   meaning.
 - A new major is needed only to change or remove something; extensions are then rebuilt with the new SDK.
-- **1.1 (2026-12-03):** the export ordinals were regrouped (§9.1), so an extension built with an SDK before 1.1 would call the wrong functions. The user chose a
-  minor step, not 2.0; `OXOS_API_OLDEST_MINOR` is 1, so the kernel refuses those extensions (`API_VERSION`, §4.5) and they are rebuilt with the new SDK.
-- **1.2 (2026-12-04):** export 442 `oxos_extension_set_status` and `OXOS_EXTENSION_INFO`'s `StatusText` (§4.5). 1.1 extensions still load; a 1.2 one needs a
-  1.2 kernel.
-- **1.3 (2026-12-07):** export 416 `oxos_title_pause` (§9.1), for `oxos_igs`'s screenshot (spec 48 §3.5). 1.1 and 1.2 extensions still load; a 1.3 one
-  (every extension built with this SDK, `oxos_gdb` included) needs a 1.3 kernel.
-- **1.4 (2026-12-11):** export 417 `oxos_disk_check` (§9.1): a hard disk volume checked for what a power cut leaves, and mended. 1.1 to 1.3 extensions
-  still load; one built with this SDK needs a 1.4 kernel.
+- **1.1.0 (2026-12-03):** the export ordinals were regrouped (§9.1), so an extension built with an SDK before 1.1.0 would call the wrong functions. The user
+  chose a minor step, not 2.0; `OXOS_API_OLDEST_VERSION` is 1.1.0, so the kernel refuses those extensions (`API_VERSION`, §4.5) and they are rebuilt with the
+  new SDK.
+- **1.2.0 (2026-12-04):** export 442 `oxos_extension_set_status` and `OXOS_EXTENSION_INFO`'s `StatusText` (§4.5). 1.1.0 extensions still load; a 1.2.0 one
+  needs a 1.2.0 kernel.
+- **1.3.0 (2026-12-07):** export 416 `oxos_title_pause` (§9.1), for `oxos_igs`'s screenshot (spec 48 §3.5). 1.1.0 and 1.2.0 extensions still load; a 1.3.0 one
+  (every extension built with this SDK, `oxos_gdb` included) needs a 1.3.0 kernel.
+- **1.4.0 (2026-12-11):** export 417 `oxos_disk_check` (§9.1): a hard disk volume checked for what a power cut leaves, and mended. 1.1.0 to 1.3.0 extensions
+  still load; one built with this SDK needs a 1.4.0 kernel.
+- **1.4.1 (2026-12-16):** `OXOS_DEBUG_PORT` gains `SetThreadSwitchHook` (spec 51 §2). 1.1.0 to 1.4.0 extensions still load; one built with this SDK needs a
+  1.4.1 kernel.
 
 ### 4.3 The order of calls in one launch
 1. The loader reads `oxos_extensions.ini`, loads each enabled extension's image (§8) in order, and fills an `OXOS_CONTEXT` for it (§5).
@@ -294,7 +298,7 @@ from it (spec/oxos_internal/51 §3.5). Titles find the exports by ordinal; a sto
 | `BAD_IMAGE` (2) | not a valid `.xos` image, no `oxos_extension` descriptor, or a damaged one |
 | `NO_MEMORY` (3) | no memory for its image or its state page |
 | `TOO_LARGE` (4) | the loaded images together would pass 512 KB |
-| `API_VERSION` (5) | built for another kernel API version: an SDK newer than the kernel, or one before `OXOS_API_OLDEST_MINOR` (§4.2) |
+| `API_VERSION` (5) | built for another kernel API version: an SDK newer than the kernel, or one before `OXOS_API_OLDEST_VERSION` (§4.2) |
 | `START_FALSE` (6) | its `Start` returned FALSE: it declined (its own log says why); its own bits are cleared |
 
 The high 16 bits belong to each extension, documented in its own spec: `oxos_gdb.xos` in spec/oxos_internal/51 §3.5.
@@ -680,8 +684,8 @@ ordinal gets an ordinal no earlier release used (v0.6.0-v0.6.4 used 400-444): on
 | 402-405 | `oxos_file_open`, `oxos_file_create`, `oxos_file_delete` and the SDK's renames' `oxos_handle_rename` (`cdecl`) | the kernel's own `io::OpenFile`, `io::CreateFile`, `io::DeleteFile` and `io::RenameFile`, exported as they are (user, 2026-11-14: the kernel's code unchanged). The SDK's other file and folder functions (§5.1) are built on them |
 | 406-413 | `oxos_title_launch`, `oxos_console_reset` (§7.3), `oxos_pad_state`, `oxos_pad_report` (§7.3, spec/oxos_internal/50 §4.2), `oxos_toast_enqueue`, `oxos_toast_enqueue_wait` (spec/oxos_internal/36), `oxos_debug_port` (spec/oxos_internal/51), `oxos_trap_handler` (spec/oxos_internal/50 §4.1) (`cdecl`) | the kernel's own functions, as above |
 | 414-415 | `oxos_bug_check_status`, `oxos_file_sectors` (`cdecl`) | for crash dumps: the bug-check screen's last two lines (`user_interface::ShowBugCheckStatus`), an open file's sectors on the disk (`filesystems::GetFileSectors`) |
-| 416 | `oxos_title_pause(Pause)` (`cdecl`, API 1.3, 2026-12-07) | `titles::PauseTitle`: the running title's threads suspended (as a launch suspends them, spec 22 §9.3; it returns after 50 ms) or resumed, not the caller's; for `oxos_igs`'s screenshot (spec 48 §3.5). Passive level only. Kernels after 0.6.8: the display lock held from the pause to the resume, so a mode change and the screenshot wait for each other |
-| 417 | `oxos_disk_check(Volume, Options, Report)` (`cdecl`, API 1.4, 2026-12-11) | `storage::CheckHardDiskVolume`: the disk check module's check of one hard disk volume, mapped for the call. Passive level only. A later spec has the check itself and the report; apps call it by this ordinal. |
+| 416 | `oxos_title_pause(Pause)` (`cdecl`, API 1.3.0, 2026-12-07) | `titles::PauseTitle`: the running title's threads suspended (as a launch suspends them, spec 22 §9.3; it returns after 50 ms) or resumed, not the caller's; for `oxos_igs`'s screenshot (spec 48 §3.5). Passive level only. Kernels after 0.6.8: the display lock held from the pause to the resume, so a mode change and the screenshot wait for each other |
+| 417 | `oxos_disk_check(Volume, Options, Report)` (`cdecl`, API 1.4.0, 2026-12-11) | `storage::CheckHardDiskVolume`: the disk check module's check of one hard disk volume, mapped for the call. Passive level only. A later spec has the check itself and the report; apps call it by this ordinal. |
 | 438 | `oxos_extension_log(Context, Text)` (`stdcall`) | `extensions::WriteExtensionLog`: one line of `oxos_log`, `[SECTION] Text`, to where `Context->LogTarget` says: the debug log (`diagnostics::LogLine`) and/or `C:\OXOS\log\extensions.log` (spec/oxos_internal/35); extensions name no file, so they cannot write outside it. The SDK's own: `oxos_kernel.h` leaves it out |
 | 439-441 | `oxos_extension_set_state`, `oxos_extension_count`, `oxos_extension_info` (`cdecl`) | the extension list (§4.5) |
 | 442 | `oxos_extension_set_status(Context, Text)` (`cdecl`, API 1.2) | `extensions::SetExtensionStatus`: the calling extension's status line in its list entry (§4.5) |

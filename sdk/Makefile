@@ -61,7 +61,7 @@ $(EXAMPLES): $(PACKAGE)/lib/oxos_sdk.lib $(PACKAGE)/include/oxos_sdk.h
 
 $(BUILD_DIR)/oxos_sdk_v$(VERSION).zip: $(PACKAGE)/lib/oxos_sdk.lib $(PACKAGE)/include/oxos_sdk.h $(EXAMPLES)
 	rm -f $@
-	cd $(BUILD_DIR) && zip -q -r -X oxos_sdk_v$(VERSION).zip oxos_sdk
+	cd $(BUILD_DIR) && python3 -I $(abspath ../tools/reproducible_zip.py) oxos_sdk_v$(VERSION).zip oxos_sdk
 
 .PHONY: all $(EXAMPLES)
 .DEFAULT_GOAL := all

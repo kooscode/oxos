@@ -29,6 +29,8 @@ Checks, in order (the boot stop's checks 1-3 only with a GDB_WAIT=1 kernel; the 
   with eip in the title's function and the stack pointer at the stack's end, registers and memory can still be read, and nothing resumes from it.
   5b. vRun with no path starts the title again: the stop reply comes at once, and after 'c' a library stop (T05 library:) as the console comes back with
       the title; then the title breakpoint, set again, is hit in the new launch (gdb follows the console from one title into the next)
+  5c. (--network) gdb gone without a detach: the title runs on, its debug text read with OXOS-LOG?; CPU samples (`monitor sample start` before gdb
+      went) read with OXOS-SAMPLES?, sampling restarted with fewer stack words and without the idle thread, then stopped, with OXOS-SAMPLE
   6. a write watchpoint (Z2 on GdbTestCounter) stops with its address
   7. the title's access violation stops as SIGSEGV in main; its DbgPrint lines came as O packets while it ran; the float registers from the processor
   8. after detaching, the bug check ends in the stub: '?' answers SIGABRT in WaitAfterBugCheck (attach after a crash)
@@ -38,7 +40,7 @@ usage: gdb_test.py --bios BIOS --map oxoskrnl.map --title DIR --hdd HDD [--exten
 DIR is the gdb test title's XODK debug build folder: xbox/default.xbe and bin/main.exe (with its symbol table). --bridge goes through
 tools/gdb_bridge.py, as gdb on the Modxo rig does (console.py log --gdb): the bridge passes gdb's bytes on only once the stub has said it is ready.
 """
-import argparse, os, re, shutil, socket, struct, subprocess, sys, tempfile, time
+import argparse, collections, os, re, shutil, socket, struct, subprocess, sys, tempfile, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
@@ -79,6 +81,15 @@ def first_section(exe):
     """The lowest section address of a PE file (where gdb relocates it from)."""
     out = subprocess.run(["objdump", "-h", exe], capture_output=True, text=True, check=True, timeout=60).stdout
     return min(int(f[3], 16) for f in (line.split() for line in out.splitlines()) if len(f) >= 7 and f[0].isdigit())
+
+
+def text_range(exe):
+    """A PE file's .text section: its start and end addresses."""
+    out = subprocess.run(["objdump", "-h", exe], capture_output=True, text=True, check=True, timeout=60).stdout
+    for f in (line.split() for line in out.splitlines()):
+        if len(f) >= 7 and f[0].isdigit() and f[1] == ".text":
+            return int(f[3], 16), int(f[3], 16) + int(f[2], 16)
+    sys.exit(f"  [FAIL] {exe} has no .text\nRESULT: FAIL")
 
 
 def without_preload(xbe, name):
@@ -282,8 +293,8 @@ class Stub:
         return bytes.fromhex(data.decode()) if re.fullmatch(rb"([0-9a-f]{2})+", data) else None
 
 
-def read_extension_status(stub, kernel_map, name):
-    """The status line of the extension list's entry called name (OXOS_EXTENSION_INFO, 208 bytes: Name at 4, StatusText at 144), read from the kernel's
+def read_extension_entry(stub, kernel_map, name):
+    """The extension list's entry called name (OXOS_EXTENSION_INFO, 208 bytes: Name at 4, Version at 100, StatusText at 144), read from the kernel's
     ExtensionList through gdb; None when there is no list or no such entry."""
     pointer = stub.memory(map_symbol(kernel_map, "?ExtensionList@extensions@xk@@3PAUXK_EXTENSION_LIST@@A"), 4)
     count = pointer and int.from_bytes(pointer, "little") and stub.memory(int.from_bytes(pointer, "little"), 4)
@@ -292,8 +303,15 @@ def read_extension_status(stub, kernel_map, name):
     for i in range(min(int.from_bytes(count, "little"), 32)):
         entry = stub.memory(int.from_bytes(pointer, "little") + 4 + i * 208, 208)
         if entry and entry[4:36].split(b"\0")[0].decode(errors="replace") == name:
-            return entry[144:208].split(b"\0")[0].decode(errors="replace")
+            return entry
     return None
+
+
+def read_extension_status(stub, kernel_map, name):
+    """The status line of the extension list's entry called name (OXOS_EXTENSION_INFO, StatusText at 144), read from the kernel's ExtensionList through
+    gdb; None when there is no list or no such entry."""
+    entry = read_extension_entry(stub, kernel_map, name)
+    return entry[144:208].split(b"\0")[0].decode(errors="replace") if entry else None
 
 
 def stop_eip(reply):
@@ -413,13 +431,13 @@ def extension_start_checks(stub, kernel_map, step, report):
     return {insert_dpc: dpc_code}
 
 
-def discover(port):
-    """The debugger's answer to "OXOS-GDB?" through xemu's UDP forward to its discovery port, or "" (spec/oxos_internal/52 §4.5)."""
+def discovery_query(port, query):
+    """The debugger's answer to `query` through xemu's UDP forward to its discovery port, or "" (spec/oxos_internal/52 §4.5)."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.settimeout(1.0)
     try:
         for _ in range(10):
-            s.sendto(b"OXOS-GDB?", ("127.0.0.1", port))
+            s.sendto(query, ("127.0.0.1", port))
             try:
                 return s.recvfrom(512)[0].decode("ascii", "replace")
             except socket.timeout:
@@ -427,6 +445,83 @@ def discover(port):
     finally:
         s.close()
     return ""
+
+
+def discover(port):
+    """The debugger's answer to "OXOS-GDB?" through xemu's UDP forward to its discovery port, or "" (spec/oxos_internal/52 §4.5)."""
+    return discovery_query(port, b"OXOS-GDB?")
+
+
+def discovery_datagram(port, query):
+    """One raw reply datagram to `query` from the debugger's discovery port, or b"" on timeout (spec/oxos_internal/52 §4.10)."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.settimeout(0.5)
+    try:
+        for _ in range(6):
+            s.sendto(query, ("127.0.0.1", port))
+            try:
+                return s.recvfrom(2048)[0]
+            except socket.timeout:
+                continue
+    finally:
+        s.close()
+    return b""
+
+
+def memory_read(port, address, length=1):
+    """Reads memory with "OXOS-MEM? ADDRESS LENGTH" on the discovery port (spec/oxos_internal/52 §4.10): the header text and (at, len, tsc, bytes), or
+    (header text, None) when the answer is not a valid read."""
+    answer = discovery_datagram(port, b"OXOS-MEM? %x %d" % (address, length))
+    header, newline, data = answer.partition(b"\n")
+    m = re.fullmatch(rb"OXOS-MEM at=([0-9a-f]{8}) len=(\d+) tsc=([0-9a-f]{16})", header)
+    if not newline or not m or int(m.group(2)) != len(data):
+        return header.decode("ascii", "replace"), None
+    return header.decode(), (int(m.group(1), 16), int(m.group(2)), int(m.group(3), 16), data)
+
+
+def memory_checks(discovery_port, title, xbe_header, kernel_head, scratch, scratch_old, report):
+    """Non-stop memory reads and one-word writes (spec/oxos_internal/52 §4.10) with the title running and no gdb attached: the same bytes as gdb's
+    reads of the XBE header (1,400 bytes), the kernel image and the GPU's view of the title; refusals; a short read at the RAM's end; one writable word."""
+    header, result = memory_read(discovery_port, 0x10000, 1400)
+    report("OXOS-MEM? at the title's XBE header: 1400 bytes, the header, the same bytes as gdb's read",
+           result is not None and result[0] == 0x10000 and result[1] == 1400 and result[3] == xbe_header, header)
+    first_tsc = result[2] if result else 0
+    header, result = memory_read(discovery_port, 0x10000, 16)
+    report("... at=, len= and a 16-digit TSC that advances between reads",
+           result is not None and result[1] == 16 and result[3] == xbe_header[:16] and result[2] > first_tsc, header)
+    header, result = memory_read(discovery_port, 0x80010000, 16)
+    report("OXOS-MEM? reads the kernel image at 0x80010000", result is not None and result[3] == kernel_head, header)
+    header, result = memory_read(discovery_port, 0xF0000000 + 0x10000, 16)
+    report("OXOS-MEM? reads RAM through the GPU's view (0xF0000000 + physical address: the kernel image at 0x10000)",
+           result is not None and result[3] == kernel_head, header)
+    refused = [memory_read(discovery_port, a, 32) for a in (0x00000000, 0x00000FFF, 0xFD000000, 0xF4000000)]
+    report("OXOS-MEM? refuses the low page, the I/O registers and the GPU's view past the 64 MB of RAM (len=0)",
+           all(r is not None and r[1] == 0 and r[3] == b"" for _, r in refused), str([h for h, _ in refused]))
+    header, result = memory_read(discovery_port, 0xF3FFFFF0, 32)
+    report("OXOS-MEM? stops at the end of the RAM in the GPU's view: 16 of 32 bytes", result is not None and result[1] == 16 and len(result[3]) == 16,
+           header)
+    errors = [discovery_datagram(discovery_port, q).decode("ascii", "replace") for q in
+              (b"OXOS-MEM? zz 10", b"OXOS-MEM? 10000 0", b"OXOS-MEM? 10000 1401", b"OXOS-MEM? 10000")]
+    report("OXOS-MEM? rejects a bad address, length 0, length 1401 and a missing length",
+           errors[0] == "OXOS-MEM error usage: OXOS-MEM? ADDRESS LENGTH" and errors[1] == "OXOS-MEM error length 1-1400" and
+           errors[2] == "OXOS-MEM error length 1-1400" and errors[3] == "OXOS-MEM error usage: OXOS-MEM? ADDRESS LENGTH", repr(errors))
+    value = 0x12345678
+    answer = discovery_datagram(discovery_port, b"OXOS-MEMW %x %x" % (scratch, value)).decode("ascii", "replace")
+    written = re.fullmatch(r"OXOS-MEMW at=([0-9a-f]{8}) old=([0-9a-f]{8}) new=([0-9a-f]{8})", answer)
+    header, result = memory_read(discovery_port, scratch, 4)
+    report("OXOS-MEMW writes one title word: the old and new values, and OXOS-MEM? reads the word back",
+           written is not None and int(written.group(1), 16) == scratch and int(written.group(2), 16) == int.from_bytes(scratch_old, "little")
+           and int(written.group(3), 16) == value and result is not None and result[3] == value.to_bytes(4, "little"), answer)
+    answer = discovery_datagram(discovery_port, b"OXOS-MEMW %x %x" % (scratch, int.from_bytes(scratch_old, "little"))).decode("ascii", "replace")
+    report("... and back: the word restored", answer == "OXOS-MEMW at=%08x old=%08x new=%08x" % (scratch, value, int.from_bytes(scratch_old, "little")),
+           answer)
+    read_only = (title["StepGdbTest"] & ~0xFFF) + 0x1000  # the .text page after the section's first (that one is left writable: shared pages)
+    refused = [discovery_datagram(discovery_port, q).decode("ascii", "replace") for q in
+               (b"OXOS-MEMW %x 1" % read_only, b"OXOS-MEMW 80010000 1", b"OXOS-MEMW %x 1" % (scratch + 1), b"OXOS-MEMW 10 1",
+                b"OXOS-MEMW zz 1")]
+    report("OXOS-MEMW refuses a read-only page, the kernel's space, a misaligned address, an absent page and malformed input",
+           all(r == "OXOS-MEMW error not an aligned writable word below 0x80000000" for r in refused[:4]) and
+           refused[4] == "OXOS-MEMW error usage: OXOS-MEMW ADDRESS VALUE", repr(refused))
 
 
 def read_debug_text(port, start, seconds):
@@ -457,7 +552,457 @@ def read_debug_text(port, start, seconds):
     return text.decode("ascii", "replace"), headers
 
 
-def gone_client_checks(stub, net_port, discovery_port, step, crash_round, report):
+def sampler_command(port, command):
+    """oxos_gdb's reply to "OXOS-SAMPLE COMMAND" on the discovery port (spec/oxos_internal/52 §4.8); "" on timeout."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.settimeout(1.0)
+    try:
+        for _ in range(5):
+            s.sendto(b"OXOS-SAMPLE " + command.encode(), ("127.0.0.1", port))
+            try:
+                return s.recvfrom(2048)[0].decode("ascii", "replace")
+            except socket.timeout:
+                continue
+    finally:
+        s.close()
+    return ""
+
+
+SAMPLE_HEADER = struct.Struct("<IIIIIIBBBB")  # TSC (low, high), eip, esp, ebp, thread, context, IRQL, words, flags; the stack words follow
+
+
+def read_samples(port, start, seconds):
+    """Reads sampling profiler records from sequence number `start` with "OXOS-SAMPLES? N" for `seconds` (spec/oxos_internal/52 §4.8). Returns the
+    records (sequence number, header fields, dense words, scan entries as (offset, value), scan matches not kept), the reply headers, the final position,
+    and whether every reply began at the requested position (or dropped= ahead of it) and held only whole records."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.settimeout(0.5)
+    samples, headers, position, deadline, consistent = [], [], start, time.time() + seconds, True
+    try:
+        while time.time() < deadline:
+            s.sendto(b"OXOS-SAMPLES? %d" % position, ("127.0.0.1", port))
+            try:
+                answer = s.recvfrom(2048)[0]
+            except socket.timeout:
+                continue
+            header, _, data = answer.partition(b"\n")
+            m = re.fullmatch(rb"OXOS-SAMPLES from=(\d+) next=(\d+) dropped=(\d+) size=(\d+)( scan=\d+)?", header)
+            headers.append(header.decode("ascii", "replace"))
+            if not m:
+                break
+            first, size, scan = int(m.group(1)), int(m.group(4)), m.group(5) is not None
+            at, count = 0, 0
+            while at + size <= len(data):  # with the scan, each record is followed by its kept entries
+                fields = SAMPLE_HEADER.unpack_from(data, at)
+                words = struct.unpack_from("<%dI" % ((size - SAMPLE_HEADER.size - (4 if scan else 0)) // 4), data, at + SAMPLE_HEADER.size)
+                entries, left_out = [], 0
+                if scan:
+                    kept, left_out = struct.unpack_from("<HH", data, at + size - 4)
+                    entries = [struct.unpack_from("<HI", data, at + size + 6 * i) for i in range(kept)]
+                    at += 6 * kept
+                at += size
+                samples.append((first + count, fields, words, entries, left_out))
+                count += 1
+            consistent = consistent and first == position + int(m.group(3)) and int(m.group(2)) - first == count and at == len(data)
+            position = int(m.group(2))
+            if not data:
+                time.sleep(0.05)
+    finally:
+        s.close()
+    return samples, headers, position, consistent
+
+
+def sampler_checks(discovery_port, code, report):
+    """Sampling profiler (spec/oxos_internal/52 §4.8) with the title running and no gdb attached: enabled with `monitor sample start 1000 32 all` before
+    gdb disconnected, read with OXOS-SAMPLES?, reconfigured, stopped and queried with OXOS-SAMPLE."""
+    started = time.time()
+    samples, headers, position, consistent = read_samples(discovery_port, 0, 1.5)
+    times = [f[0] | f[1] << 32 for _, f, *_ in samples]
+    where = collections.Counter(f[6] for _, f, *_ in samples)
+    report("OXOS-SAMPLES? while the title runs: 156-byte records, each reply at the requested position or dropped= ahead, TSC monotonic",
+           len(samples) >= 300 and all(" size=156" in h for h in headers) and consistent and times == sorted(times),
+           f"{len(samples)} samples in {time.time() - started:.1f} s, {headers[:1]}, where {dict(where)}")
+    print(f"    sampling profiler: {len(samples)} records in {time.time() - started:.1f} s, context {dict(sorted(where.items()))} (0 title, 1 kernel, 2 idle, "
+          f"3 other)", flush=True)
+    report("... sequence number 0 already overwritten: reported in dropped=", re.search(r" dropped=[1-9]", headers[0]) is not None
+           if headers else False, headers[:1])
+    well_formed = [f for _, f, *_ in samples if f[2] and f[3] and f[5] and f[6] <= 3 and f[8] <= 32 and f[9] == 0]
+    report("... each with eip, esp, thread, context (idle samples present in `all` mode) and up to 32 stack words",
+           len(well_formed) == len(samples) and where[2] > 0 and sum(1 for _, f, *_ in samples if f[8] == 32) > len(samples) // 2,
+           f"{len(well_formed)}/{len(samples)} well formed, {sum(1 for _, f, *_ in samples if f[8] == 32)} with 32 words")
+    answer = sampler_command(discovery_port, "start 500 8 title")
+    report("OXOS-SAMPLE start 500 8 title: enabled, 8 stack words, idle ticks counted only",
+           re.match(r"OXOS-SAMPLE on hz=500 words=8 mode=title size=60 ring=0/", answer) is not None, answer)
+    time.sleep(1.0)
+    samples, headers, position, _ = read_samples(discovery_port, position, 0.5)
+    info = sampler_command(discovery_port, "info")
+    idle = re.search(r" idle=(\d+) ", info)
+    report("... 60-byte records, no idle-thread samples (counted in idle=)", all(" size=60" in h for h in headers) and
+           all(f[6] != 2 for _, f, *_ in samples) and idle is not None and int(idle.group(1)) > 0,
+           f"{len(samples)} samples, {headers[:1]}, {info}")
+    # Stack scan (`scan=N code=START-END [depth=KB]`): code and stack addresses above the dense words, code addresses first. The title busy-loops
+    # 20 ms per round four calls deep (GdbTestBusy), so its return addresses lie beyond the 16 dense words.
+    answer = sampler_command(discovery_port, "start 1000 16 title scan=64 code=%x-%x depth=64" % code)
+    report("OXOS-SAMPLE start 1000 16 title scan=64 code=TEXT depth=64: enabled, 96-byte fixed record, ring capacity 546",
+           re.match(r"OXOS-SAMPLE on hz=1000 words=16 mode=title size=96 ring=0/546 .* scan=64 code=%08x-%08x depth=64$" % code, answer) is not None,
+           answer)
+    time.sleep(0.3)
+    samples, headers, position, consistent = read_samples(discovery_port, position, 1.5)
+
+    def is_code(value):
+        return code[0] <= value < code[1] or 0x80010000 <= value < 0x80400000
+
+    def well_scanned(sample, most):
+        """Code entries first, then stack entries pointing above their own slot; each run in ascending offset order, past the dense words."""
+        _, f, _, entries, _ = sample
+        kinds = [is_code(v) for _, v in entries]
+        code_run, stack_run = entries[:kinds.count(True)], entries[kinds.count(True):]
+        ascending = all([o for o, _ in run] == sorted({o for o, _ in run}) for run in (code_run, stack_run))
+        upward = all(f[3] + 4 * o < v < f[3] + 0x40000 for o, v in stack_run)
+        upward = upward and all(o + 1 in {c for c, _ in code_run} for o, _ in stack_run)  # each saved EBP just below a return address
+        first_title = min((o for o, v in code_run if code[0] <= v < code[1]), default=None)  # kernel addresses only before it
+        live_kernel = first_title is None or all(o < first_title for o, v in code_run if not code[0] <= v < code[1])
+        return all(kinds[:len(code_run)]) and ascending and upward and live_kernel and all(o >= 16 for o, _ in entries) and len(entries) <= most
+
+    title = [s for s in samples if s[1][6] == 0 and not s[1][9] & 2]
+    found = [s for s in title if any(is_code(v) for _, v in s[3]) and any(not is_code(v) for _, v in s[3])]
+    info = sampler_command(discovery_port, "info")
+    report("... return addresses (kernel only before the first title one), then saved EBPs below them, each run ascending; title samples hold both",
+           len(title) >= 50 and all(" size=96 scan=64" in h for h in headers) and consistent and all(well_scanned(s, 64) for s in samples)
+           and len(found) > len(title) * 3 // 4, f"{len(samples)} samples, {len(title)} of the title's, {len(found)} with a return and a stack address")
+    cycles = re.search(r" cycles=(\d+)", info)
+    print(f"    stack scan: {len(samples)} records, {len(title)} in title code, {sum(len(s[3]) for s in title) / max(len(title), 1):.1f} entries per title "
+          f"sample ({sum(sum(is_code(v) for _, v in s[3]) for s in title) / max(len(title), 1):.1f} code), "
+          f"{sum(1 for s in samples if s[1][9] & 1)} truncated, {sum(1 for s in samples if s[1][9] & 2)} not on a thread stack, "
+          f"{cycles.group(1) if cycles else '?'} cycles per sample (xemu)", flush=True)
+    answer = sampler_command(discovery_port, "start 1000 16 title scan=2 code=%x-%x" % code)
+    time.sleep(0.3)
+    samples, headers, position, consistent = read_samples(discovery_port, position, 1.0)
+    title = [s for s in samples if s[1][6] == 0 and not s[1][9] & 2]
+    code_only = [s for s in title if len(s[3]) == 2 and all(is_code(v) for _, v in s[3])]
+    report("... scan=2: at most 2 entries per record, further matches counted; title samples keep code addresses over stack addresses",
+           consistent and len(title) > 0 and all(len(s[3]) <= 2 and well_scanned(s, 2) for s in samples) and any(s[4] > 0 for s in samples)
+           and len(code_only) >= len(title) * 9 // 10, f"{len(samples)} samples, {len(code_only)}/{len(title)} title samples with 2 code entries")
+    errors = [sampler_command(discovery_port, c) for c in ("start 1000 16 scan=64", "start 1000 16 scan=201 code=1000-2000",
+                                                           "start 1000 128 scan=200 code=1000-2000", "start 1000 16 scan=8 code=1000-2000 depth=8",
+                                                           "start 1000 16 depth=32")]
+    report("OXOS-SAMPLE start rejects scan= without code=, N = 201, a record over 1360 bytes, depth=8, depth= without scan=",
+           errors[0].startswith("OXOS-SAMPLE error usage: start HZ [WORDS] [title|all] [scan=N code=START-END [depth=KB]]") and
+           errors[1] == "OXOS-SAMPLE error scan 1-200" and errors[2].startswith("OXOS-SAMPLE error record size over 1360 bytes") and
+           errors[3] == "OXOS-SAMPLE error depth 16-64" and errors[4].startswith("OXOS-SAMPLE error usage: "), repr(errors))
+    answer = sampler_command(discovery_port, "stop")
+    report("OXOS-SAMPLE stop: disabled", answer.startswith("OXOS-SAMPLE off hz=0 "), answer)
+    samples, headers, position, _ = read_samples(discovery_port, position, 0.3)
+    time.sleep(0.3)
+    info = sampler_command(discovery_port, "info")
+    report("... remaining records read, ring freed, no samples after stop", f" ring=0/0 next={position} " in info, info)
+    report("OXOS-SAMPLE with an unknown command: usage error", sampler_command(discovery_port, "go").startswith("OXOS-SAMPLE error usage: "), "")
+
+
+GPU_SAMPLES_HEADER = re.compile(rb"OXOS-SAMPLES from=(\d+) next=(\d+) dropped=(\d+) size=(\d+) gpu=1")
+
+
+def gpu_sampler_checks(discovery_port, report):
+    """The sampler's `gpu` option (spec/oxos_internal/52 §4.17): 8 GPU bytes after the header, flags 0x10/0x20, and the counters in `info`."""
+    answer = sampler_command(discovery_port, "start 1000 0 title gpu")
+    report("OXOS-SAMPLE start ... gpu: 36-byte records, gpu=on counters at zero",
+           re.match(r"OXOS-SAMPLE (on|starting) hz=1000 words=0 mode=title size=36 ring=0/0 .* "
+                    r"gpu=on gpu_ticks=0 gpu_busy=0 gpu_backlog=0 gpu_wrapped=0$", answer) is not None, answer)
+    time.sleep(0.8)
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.settimeout(0.5)
+    samples = []
+    raw_packet = b""
+    try:
+        s.sendto(b"OXOS-SAMPLES? 0", ("127.0.0.1", discovery_port))
+        data = s.recvfrom(2048)[0]
+        raw_packet = data
+        header, _, body = data.partition(b"\n")
+        m = GPU_SAMPLES_HEADER.fullmatch(header)
+        if m:
+            first, nxt, size = int(m.group(1)), int(m.group(2)), int(m.group(4))
+            if size == 36 and nxt - first == len(body) // 36:
+                for i in range(nxt - first):
+                    fields = SAMPLE_HEADER.unpack_from(body, 36 * i)
+                    get, put = struct.unpack_from("<II", body, 36 * i + 28)
+                    samples.append((fields, get, put))
+    finally:
+        s.close()
+    info = sampler_command(discovery_port, "info")
+    counters = re.search(r" gpu=on gpu_ticks=(\d+) gpu_busy=(\d+) gpu_backlog=(\d+) gpu_wrapped=(\d+)$", info)
+    ticks = int(counters.group(1)) if counters else -1
+    busy = int(counters.group(2)) if counters else -1
+    report("OXOS-SAMPLES? ... gpu=1: 36-byte records, flags 0x10, GpuGet and GpuPut after the header; info counts every tick",
+           len(samples) > 0 and all(f[9] & 0x10 and (f[9] & 0x20) in (0, 0x20) for f, _, _ in samples) and counters is not None and ticks > 0 and
+           0 <= busy <= ticks and len(samples) <= ticks,
+           f"{len(samples)} records, {info}")
+    print(f"    OXOS-SAMPLES? 0 gpu datagram: {raw_packet[:len(raw_packet.partition(b'\n')[0]) + 1 + 36].hex()}", flush=True)
+    print(f"    {info}", flush=True)
+    answer = sampler_command(discovery_port, "start 1000 0 title pmc gpu")
+    report("OXOS-SAMPLE start ... pmc gpu in xemu: pmc is off, refused", answer == "OXOS-SAMPLE error pmc is off", answer)
+    answer = sampler_command(discovery_port, "start 1000 0 title gpu scan=64 code=1000-2000")
+    report("OXOS-SAMPLE start ... gpu scan=64: 40-byte fixed record", " size=40 " in answer and
+           answer.endswith("gpu=on gpu_ticks=0 gpu_busy=0 gpu_backlog=0 gpu_wrapped=0"), answer)
+    answer = sampler_command(discovery_port, "start 1000 128 scan=200 code=1000-2000 gpu")
+    report("OXOS-SAMPLE start ... gpu with a scan over 1360 bytes: scan lowered to 134", " scan=134 " in answer and " size=552 " in answer, answer)
+    answer = sampler_command(discovery_port, "start 1000 0 title")
+    info = sampler_command(discovery_port, "info")
+    report("... without gpu the status line carries no gpu token (old hosts see the same bytes)", answer.startswith("OXOS-SAMPLE on ") and " gpu=" not in answer and
+           info.startswith("OXOS-SAMPLE on ") and " gpu=" not in info, f"{answer!r} / {info!r}")
+    print(f"    {info}", flush=True)
+    answer = sampler_command(discovery_port, "stop")
+    report("OXOS-SAMPLE stop after gpu: disabled", answer.startswith("OXOS-SAMPLE off hz=0 "), answer)
+
+
+def pmc_checks(discovery_port, report):
+    """Performance counters in xemu (spec/oxos_internal/52 §4.11): no counter registers (pmc=0), OXOS-PMC unsupported, the sampler's pmc option refused."""
+    answers = [discovery_datagram(discovery_port, q).decode("ascii", "replace") for q in
+               (b"OXOS-PMC set 4300c0 030079", b"OXOS-PMC off", b"OXOS-PMC info")]
+    report("OXOS-PMC set, off, info: unsupported in xemu (no P6 counter registers)",
+           answers == ["OXOS-PMC unsupported"] * 3, repr(answers))
+    answer = sampler_command(discovery_port, "start 1000 32 title pmc")
+    report("OXOS-SAMPLE start ... pmc while counting is off: refused with 'OXOS-SAMPLE error pmc is off'",
+           answer == "OXOS-SAMPLE error pmc is off", answer)
+    info = sampler_command(discovery_port, "info")
+    report("... the sampler stays off, its status line unchanged without pmc", " pmc=" not in info and info.startswith("OXOS-SAMPLE off "), info)
+
+
+THREAD_HEADER = re.compile(r"OXOS-THREADS from=(\d+) next=(\d+) count=(\d+) tsc=([0-9a-f]{16}) switches=(\d+)")
+
+
+def read_threads(port, start=None):
+    """Reads the thread list with "OXOS-THREADS? [FROM]" on the discovery port (spec/oxos_internal/52 §4.12): the header match, its text and the thread
+    lines as token dicts."""
+    query = b"OXOS-THREADS?" if start is None else b"OXOS-THREADS? %d" % start
+    answer = discovery_datagram(port, query).decode("ascii", "replace")
+    header, _, body = answer.partition("\n")
+    lines = [dict(word.split("=", 1) for word in line.split()) for line in body.splitlines() if line]
+    return THREAD_HEADER.fullmatch(header), header, lines
+
+
+def thread_checks(discovery_port, title, report):
+    """The thread list (spec/oxos_internal/52 §4.12) with the title running: idle first, every token, the two extra threads with their start routine,
+    rising switch counts, FROM paging."""
+    start = next(value for name, value in title.items() if name.startswith("GdbTestExtraThread"))  # NTAPI decorates the symbol with @4
+
+    def well_formed(line, index):
+        ok = re.fullmatch(r"[0-9a-f]{8}", line.get("t", "")) is not None and line.get("state") in set("012345") and \
+             re.fullmatch(r"-?\d+", line.get("pri", "")) is not None and line.get("sw", "").isdigit() and line.get("ktime", "").isdigit() and \
+             line.get("wait", "").isdigit() and re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{8}", line.get("stack", "")) is not None
+        if index == 0:
+            return ok and "start" not in line  # the idle thread is a bare KTHREAD
+        return ok and re.fullmatch(r"[0-9a-f]{8}", line.get("start", "")) is not None
+
+    header, raw, lines = read_threads(discovery_port)
+    report("OXOS-THREADS?: the idle thread first, then every thread's t/state/pri/sw/ktime/wait/start/stack",
+           header is not None and int(header.group(1)) == 0 and int(header.group(3)) == len(lines) and int(header.group(2)) == len(lines) and
+           bool(lines) and all(well_formed(line, i) for i, line in enumerate(lines)), raw)
+    extra = [line for line in lines if line.get("start") == "%08x" % start]
+    report("... the title's two extra threads are listed with their start routine (GdbTestExtraThread)",
+           len(extra) == 2 and len({line["t"] for line in extra}) == 2, f"{len(extra)} of {len(lines)} threads have that start")
+    time.sleep(0.15)
+    header2, raw2, lines2 = read_threads(discovery_port)
+    later = {line["t"]: int(line["sw"]) for line in lines2}
+    report("... their context switches rise between two queries, as do the header's switches and TSC",
+           header is not None and header2 is not None and int(header2.group(4), 16) > int(header.group(4), 16) and
+           int(header2.group(5)) > int(header.group(5)) and bool(extra) and all(later.get(line["t"], 0) > int(line["sw"]) for line in extra),
+           f"{[int(line['sw']) for line in extra]} -> {[later.get(line['t']) for line in extra]}")
+    header1, raw1, lines1 = read_threads(discovery_port, 1)
+    report("... FROM=1 starts at the second thread",
+           header1 is not None and int(header1.group(1)) == 1 and int(header1.group(2)) == 1 + int(header1.group(3)) and bool(lines1) and
+           [line["t"] for line in lines1] == [line["t"] for line in lines2][1:1 + len(lines1)], raw1)
+    end = len(lines2)
+    header_end, raw_end, lines_end = read_threads(discovery_port, end)
+    report("... FROM past the end: count=0, no lines", header_end is not None and int(header_end.group(1)) == end and
+           int(header_end.group(3)) == 0 and lines_end == [], raw_end)
+
+
+SWITCH_RECORD = struct.Struct("<IIIIBBbb")
+
+
+def switch_command(port, command):
+    """oxos_gdb's reply to "OXOS-SWITCH COMMAND" on the discovery port (spec/oxos_internal/52 §4.13)."""
+    return discovery_datagram(port, b"OXOS-SWITCH " + command.encode()).decode("ascii", "replace")
+
+
+def switches_at(port, position):
+    """One read of switch records from `position` on the discovery port: (first, next, dropped, size), the records, or (None, [], position)."""
+    answer = discovery_datagram(port, b"OXOS-SWITCHES? %d" % position)
+    header, newline, body = answer.partition(b"\n")
+    m = re.fullmatch(rb"OXOS-SWITCHES from=(\d+) next=(\d+) dropped=(\d+) size=(\d+)", header)
+    if not newline or not m:
+        return None, [], position
+    first, nxt, dropped, size = (int(group) for group in m.groups())
+    records = [SWITCH_RECORD.unpack_from(body, at) for at in range(0, len(body) - size + 1, size)] if size else []
+    if len(records) * size != len(body):
+        return None, [], position
+    return (first, nxt, dropped, size), records, nxt
+
+
+def switch_checks(discovery_port, title, report):
+    """Thread-switch records (spec/oxos_internal/52 §4.13) in xemu: start, records of the two extra threads handing an event back and forth 1,000 times
+    (alternating, old state waiting on each), the header's switches agreeing with OXOS-THREADS?, stop and the ring freed."""
+    handoff = title["GdbTestHandoff"]
+    start = next(value for name, value in title.items() if name.startswith("GdbTestExtraThread"))
+    answer = switch_command(discovery_port, "start")
+    m = re.fullmatch(r"OXOS-SWITCH starting size=20 ring=0/0 next=(\d+) taken=0 cycles=0", answer)
+    report("OXOS-SWITCH start: starting, 20-byte records", m is not None, answer)
+    position = int(m.group(1)) if m else 0
+    info = ""
+    for _ in range(100):
+        info = switch_command(discovery_port, "info")
+        if info.startswith("OXOS-SWITCH on "):
+            break
+        time.sleep(0.01)
+    report("... then on: 64 KB ring of 3,276 records, records kept", re.match(r"OXOS-SWITCH on size=20 ring=\d+/3276 next=\d+ taken=[1-9]\d* cycles=\d+$", info) is not None,
+           info)
+    # The handoff: the two extra threads hand an event back and forth 1,000 times (written by the host through OXOS-MEMW).
+    _, _, before = read_threads(discovery_port)
+    before_sw = {line["t"]: int(line["sw"]) for line in before}
+    extra = [line for line in before if line.get("start") == "%08x" % start]
+    report("... the title's two extra threads are in the thread list", len(extra) == 2, f"{len(extra)} of {len(before)}")
+    written = discovery_datagram(discovery_port, b"OXOS-MEMW %x 1" % handoff).decode("ascii", "replace")
+    done = False
+    deadline = time.time() + 3.0
+    while time.time() < deadline:
+        header, result = memory_read(discovery_port, handoff, 4)
+        if result is not None and result[3] == (2).to_bytes(4, "little"):
+            done = True
+            break
+        time.sleep(0.01)
+    report("... OXOS-MEMW starts the handoff; the title sets GdbTestHandoff to 2 when the 1,000 hand-offs are done",
+           written.startswith("OXOS-MEMW at=%08x old=00000000 new=00000001" % handoff) and done, written)
+    _, _, after = read_threads(discovery_port)
+    after_sw = {line["t"]: int(line["sw"]) for line in after}
+    stop = switch_command(discovery_port, "stop")
+    report("OXOS-SWITCH stop: off", stop.startswith("OXOS-SWITCH off size=20 ring="), stop)
+    records, pos, dropped, consistent = [], position, 0, True
+    for _ in range(16):
+        header, page, nxt = switches_at(discovery_port, pos)
+        if header is None:
+            consistent = False
+            break
+        first, next_pos, page_dropped, size = header
+        consistent = consistent and first == pos and size == 20 and next_pos - first == len(page)
+        dropped += page_dropped
+        records.extend(page)
+        if next_pos == pos:
+            break
+        pos = next_pos
+    times = [r[0] | r[1] << 32 for r in records]
+    report("OXOS-SWITCHES?: whole 20-byte records from the requested position, dropped=0, TSC monotonic",
+           consistent and dropped == 0 and len(records) >= 1000 and times == sorted(times), f"{len(records)} records, dropped {dropped}, first {header}")
+    ids = [int(line["t"], 16) for line in extra]
+    names = [line["t"] for line in extra]
+    pair = [r for r in records if r[2] in ids and r[3] in ids]
+    handoff_records = [r for r in pair if r[5] == 6]  # the event waits; the 2 ms sleeps are wait reason 4 (delay execution)
+    mismatches = [i for i in range(1, len(handoff_records)) if not (handoff_records[i][2] == handoff_records[i - 1][3] and
+                                                                   handoff_records[i][2] != handoff_records[i][3])]
+    directions = [sum(1 for r in handoff_records if r[2] == ids[0] and r[3] == ids[1]), sum(1 for r in handoff_records if r[2] == ids[1] and r[3] == ids[0])]
+    report("... the two threads' event hand-offs alternate between them: old state 5 (waiting), wait reason 6 (user request) on each",
+           len(handoff_records) >= 990 and len(mismatches) <= 4 and min(directions) >= 490 and all(r[4] == 5 for r in pair),
+           f"{len(handoff_records)} event records of {len(pair)} between them, states {sorted({(r[4], r[5]) for r in pair})}, "
+           f"directions {directions}, mismatches {mismatches}")
+    switches_in = [sum(1 for r in records if r[3] == ids[i]) for i in range(2)]
+    deltas = [after_sw.get(names[i], 0) - before_sw.get(names[i], 0) for i in range(2)]
+    report("... the switch-in counts agree with OXOS-THREADS?' sw counts (within a few switches read before/after)",
+           all(abs(switches_in[i] - deltas[i]) <= 8 for i in range(2)), f"records {switches_in}, sw delta {deltas}")
+    time.sleep(0.3)
+    info = switch_command(discovery_port, "info")
+    report("... the ring freed after the last record was read", " ring=0/0 " in info, info)
+    errors = [switch_command(discovery_port, command) for command in ("start pmc", "bogus")]
+    report("OXOS-SWITCH start pmc while counting is off: refused; an unknown command: usage error",
+           errors[0] == "OXOS-SWITCH error pmc is off" and errors[1] == "OXOS-SWITCH error usage: OXOS-SWITCH start [pmc], stop, info", repr(errors))
+
+
+def read_logtimes(port, position=0):
+    """Reads debug text marks with "OXOS-LOGTIMES? N" on the discovery port (spec/oxos_internal/52 §4.14): header fields, raw header, marks."""
+    query = b"OXOS-LOGTIMES?" if position is None else b"OXOS-LOGTIMES? %d" % position
+    answer = discovery_datagram(port, query)
+    header, newline, body = answer.partition(b"\n")
+    m = re.fullmatch(rb"OXOS-LOGTIMES from=(\d+) next=(\d+) dropped=(\d+) size=(\d+)", header)
+    marks = [struct.unpack_from("<III", body, at) for at in range(0, len(body) - 11, 12)] if m else []
+    if m and len(marks) * 12 != len(body):
+        m = None
+    return m, header.decode("ascii", "replace"), marks
+
+
+def info_checks(discovery_port, report):
+    """The log time marks and the memory line (spec/oxos_internal/52 §4.14, §4.15) with the title running and no gdb attached."""
+    # Log time marks: one per piece of text kept; its position in the OXOS-LOG? stream and the TSC then.
+    m, raw, marks = read_logtimes(discovery_port, 0)
+    positions = [mark[0] for mark in marks]
+    times = [mark[1] | mark[2] << 32 for mark in marks]
+    text, headers = read_debug_text(discovery_port, 0, 0.4)
+    text_first, text_next = 0, 0
+    if headers:
+        tm = re.match(rb"OXOS-LOG from=(\d+) next=(\d+) dropped=(\d+)", headers[0])
+        te = re.match(rb"OXOS-LOG from=(\d+) next=(\d+) dropped=(\d+)", headers[-1])
+        if tm and te:
+            text_first, text_next = int(tm.group(1)), int(te.group(2))
+    starts_at_round = False
+    for position in positions[-5:]:
+        if 0 <= position:
+            answer = discovery_datagram(discovery_port, b"OXOS-LOG? %d" % position)
+            h, _, body = answer.partition(b"\n")
+            if re.fullmatch(rb"OXOS-LOG from=%d next=\d+ dropped=0" % position, h) and body.startswith(b"gdb test: round "):
+                starts_at_round = True
+                break
+    report("OXOS-LOGTIMES? 0: one 12-byte mark per piece of kept text, increasing positions and TSC, within the text ring, a mark at a line's start",
+           m is not None and m.group(4) == b"12" and len(marks) >= 10 and positions == sorted(positions) and len(set(positions)) == len(positions) and
+           times == sorted(times) and positions[-1] <= text_next and positions[0] >= text_first and starts_at_round,
+           f"{raw}, {len(marks)} marks, text from={text_first} next={text_next}, pos0={positions[:2]}, posN={positions[-2:]}, "
+           f"round={starts_at_round}, sorted={positions == sorted(positions)}, tsc={times == sorted(times)}")
+    m_end, raw_end, marks_end = read_logtimes(discovery_port, None)
+    report("... OXOS-LOGTIMES? without N: the position only (from=next, no marks)",
+           m_end is not None and m_end.group(1) == m_end.group(2) and marks_end == [], raw_end)
+    last_mark = int(m_end.group(1)) if m_end else 0
+    one = discovery_datagram(discovery_port, b"OXOS-LOGTIMES? %d" % (last_mark - 1)) if last_mark else b""
+    oh, _, ob = one.partition(b"\n")
+    om = re.fullmatch(rb"OXOS-LOGTIMES from=(\d+) next=(\d+) dropped=(\d+) size=12", oh)
+    report("... OXOS-LOGTIMES? before the end: from=last-1 next=last, one 12-byte mark",
+           om is not None and int(om.group(1)) == last_mark - 1 and int(om.group(2)) == last_mark and len(ob) == 12, one.hex())
+    print(f"    {one.hex()}", flush=True)
+    # Memory outside the title (OXOS-MEMORY?): one line of pages.
+    line = discovery_datagram(discovery_port, b"OXOS-MEMORY?").decode("ascii", "replace")
+    fields = dict(word.split("=", 1) for word in line.split() if "=" in word)
+    numbers = {key: int(value) for key, value in fields.items() if value.isdigit()}
+    required = ("total", "free", "kernel", "extensions", "extension_rings")
+    report("OXOS-MEMORY?: total, free, kernel, extensions, extension_rings (in 4 KB pages) and the kernel's usage breakdown",
+           line.startswith("OXOS-MEMORY ") and all(key in numbers for key in required) and all(key in numbers for key in ("cache", "pool", "image", "virtual"))
+           and numbers["total"] == 16384 and 0 < numbers["free"] <= numbers["total"] and 0 < numbers["kernel"] and numbers["extensions"] >= 2 and
+           numbers["extension_rings"] >= 5 and numbers["free"] + numbers["kernel"] + numbers["extensions"] + numbers["extension_rings"] <= numbers["total"],
+           line)
+    print(f"    {line}", flush=True)
+
+
+def nv2a_checks(discovery_port, report):
+    """The GPU register snapshot (spec/oxos_internal/52 §4.16) with the title running: the short line, the tile tokens and the usage error."""
+    short = discovery_datagram(discovery_port, b"OXOS-NV2A?").decode("ascii", "replace")
+    m = re.fullmatch(r"OXOS-NV2A tsc=([0-9a-f]{16}) put=([0-9a-f]{8}) get=([0-9a-f]{8}) status=([0-9a-f]{8}) idle=([01])", short)
+    ok_short = m is not None and int(m.group(5)) == int(int(m.group(3), 16) == int(m.group(2), 16) and int(m.group(4), 16) == 0)
+    report("OXOS-NV2A?: tsc, put, get, status and idle (get == put and status 0)", ok_short, short)
+    full = discovery_datagram(discovery_port, b"OXOS-NV2A? tiles").decode("ascii", "replace")
+    tile = re.compile(r"tile([0-7])=([0-9a-f]{8}),([0-9a-f]{8}),([0-9a-f]{8})")
+    zcomp = re.compile(r"zcomp([0-7])=([0-9a-f]{8})")
+    prefix, tail = full.split(" tile0=", 1) if " tile0=" in full else (full, "")
+    tail = " tile0=" + tail if tail else ""
+    tiles = tile.findall(tail)
+    zcomps = zcomp.findall(tail)
+    rest = re.search(r" zoffset=([0-9a-f]{8}) cfg0=([0-9a-f]{8}) cfg1=([0-9a-f]{8})$", full)
+    report("OXOS-NV2A? tiles: same line, tile0..tile7 (tile, tlimit, tsize), zcomp0..zcomp7, zoffset, cfg0, cfg1",
+           all(re.fullmatch(r"OXOS-NV2A tsc=[0-9a-f]{16} put=[0-9a-f]{8} get=[0-9a-f]{8} status=[0-9a-f]{8} idle=[01]", prefix) for _ in (0,)) and
+           len(tiles) == 8 and len(zcomps) == 8 and rest is not None and
+           [int(t[0]) for t in tiles] == list(range(8)) and [int(z[0]) for z in zcomps] == list(range(8)), full)
+    bad = discovery_datagram(discovery_port, b"OXOS-NV2A? bogus").decode("ascii", "replace")
+    report("OXOS-NV2A? bogus: usage error", bad == "OXOS-NV2A error usage: OXOS-NV2A? [tiles]", bad)
+    print(f"    {short}", flush=True)
+    print(f"    {short.encode().hex()}", flush=True)
+    print(f"    {full}", flush=True)
+    print(f"    {full.encode().hex()}", flush=True)
+
+
+def gone_client_checks(stub, net_port, discovery_port, step, crash_round, code, title, report):
     """A gdb that goes without detaching (killed, a tool that gives up: its connection reset) while it waits for the title with a breakpoint set: the session
     detaches, so the title runs on past the breakpoint instead of stopping for nobody; the debug text can be read meanwhile without stopping the console;
     `monitor wait off` held over oxos_gdb.ini's wait_for_gdb. Then a new connection takes the console, with the crash round brought back. Returns its
@@ -469,6 +1014,17 @@ def gone_client_checks(stub, net_port, discovery_port, step, crash_round, report
     stub.command(b"M%x,4:%s" % (crash_round, (1000).to_bytes(4, "little").hex().encode()))  # no access violation while gdb is gone
     stub.command(b"s")  # off the breakpoint's address: the title hits it again in its next round, 100 ms on, after the connection is gone
     stub.command(b"Z0,%x,1" % step)
+    # What memory_checks compares its non-stop reads and writes with: gdb's reads of the same addresses while the title is stopped.
+    xbe_header = stub.memory(0x10000, 1400)
+    kernel_head = stub.memory(0x80010000, 16)
+    scratch = title["GdbTestOnDemandResult"]
+    scratch_old = stub.memory(scratch, 4)
+    # Sampling profiler from gdb (spec/oxos_internal/52 §4.8): `monitor sample start`; it stays enabled after gdb disconnects (sampler_checks).
+    lines_before = len(stub.lines)
+    answer = stub.command(b"qRcmd," + b"sample start 1000 32 all".hex().encode())
+    shown = [line for line in stub.lines[lines_before:] if line.startswith("OXOS-SAMPLE ")]
+    report("monitor sample start 1000 32 all: starting (ring allocated once the title resumes)", answer == b"OK" and bool(shown) and
+           re.match(r"OXOS-SAMPLE starting hz=1000 words=32 mode=all size=156 ring=0/0 ", shown[-1]) is not None, shown[-1] if shown else "no line")
     stub.send(b"c")
     stub.sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))  # closed with a reset, no D
     stub.sock.close()
@@ -476,11 +1032,22 @@ def gone_client_checks(stub, net_port, discovery_port, step, crash_round, report
     rounds = [int(n) for n in re.findall(r"gdb test: round (\d+) ", text)]
     report("gdb gone without a detach: the title runs on past its breakpoint (its rounds, read with OXOS-LOG? while it runs)",
            len(rounds) >= 5, f"rounds {rounds[:3]}...{rounds[-3:]} in {len(text)} bytes, {headers[:2]}")
+    # The launch before this one printed rounds too: its last 2 KB are still in the ring, ahead of this launch's text (§4.6).
+    report("... and the last launch's end is still read: its rounds come before this launch's (round 0 twice)", rounds.count(0) >= 2,
+           f"rounds {rounds[:6]}, first answer {headers[:1]}")
     flags = re.findall(r"gdb test: round \d+ result \d+ kd (\d+) ", text)
     report("... and the title reads the kernel's debugger flags as no debugger again (KdDebuggerEnabled 0, KdDebuggerNotPresent 1)",
            len(flags) >= 2 and flags[-1] == "01", f"first {flags[:2]}, last {flags[-2:]}")
     answer = discover(discovery_port)
     report("discovery after it: attached=0 peer= held=0", " attached=0 peer= waiting=0 held=0 " in answer, answer)
+    sampler_checks(discovery_port, code, report)
+    gpu_sampler_checks(discovery_port, report)
+    memory_checks(discovery_port, title, xbe_header, kernel_head, scratch, scratch_old, report)
+    pmc_checks(discovery_port, report)
+    thread_checks(discovery_port, title, report)
+    switch_checks(discovery_port, title, report)
+    info_checks(discovery_port, report)
+    nv2a_checks(discovery_port, report)
     stub = Stub(net_port, network=True)
     stop = stub.command(b"?")
     report("a new connection stops the running title (SIGINT)", stop.startswith(b"T02"), stop[:40].decode(errors="replace"))
@@ -507,6 +1074,7 @@ def run(a, work, report):
     title = title_symbols(os.path.join(a.title, "bin", "main.exe"), work)
     step, counter, main_at, crash_round = title["StepGdbTest"], title["GdbTestCounter"], title["main"], title["GdbTestCrashRound"]
     text_start = first_section(os.path.join(a.title, "bin", "main.exe"))
+    title_code = text_range(os.path.join(a.title, "bin", "main.exe"))  # .text range for the stack scan's code= argument
 
     iso, cfg, hdd = (os.path.join(work, n) for n in ("test.iso", "xemu.toml", "hdd.qcow2"))
     mkxiso.write_image(iso, {"default.xbe": without_preload(open(os.path.join(a.title, "xbox", "default.xbe"), "rb").read(), "ondem")})
@@ -540,6 +1108,9 @@ def run(a, work, report):
                    " attached=0 peer= waiting=1 held=1 " in answer, answer)
             report("discovery: the video mode, before the title's words (video=... video_aspect=..., spec/oxos_internal/52 §4.5)",
                    re.search(r" video=(off|(480i|576i|480p|720p|1080i|vga) video_aspect=(16:9|4:3))( widescreen_setting=(on|off))? title_id=", answer) is not None, answer)
+            features = discovery_query(discovery_port, b"OXOS-FEATURES?")
+            report("discovery: 'OXOS-FEATURES?' on UDP 2161 lists the debugger's features (spec/oxos_internal/52 §4.9)",
+                   re.fullmatch(r"OXOS-FEATURES gdb=\d+\.\d+\.\d+ sample=2 mem=2 pmc=0 threads=1 switch=1 logtimes=1 memory=1 nv2a=1 gpusample=1 tsc_khz=733333", features) is not None, features)
         elif a.bridge:  # gdb's side as on the Modxo rig: gdb_bridge.py between gdb and the serial port
             gdb_port, bridge_log = free_port(), os.path.join(work, "bridge.log")
             bridge = subprocess.Popen([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "gdb_bridge.py"),
@@ -668,6 +1239,20 @@ def run(a, work, report):
                     reply = stub.command(b"x%x,%x" % (base + offset, min(0x2000, total - offset)))
                     offset += len(reply) - 1 - reply.count(b"}")
                 print(f"    'x' reads: {total // 1024 / (time.time() - started):.0f} KB/s", flush=True)
+        if a.network:  # late ACK over TCP: no retransmission, which a pipelining client would take as the next reply (XODK under xemu, 2026-12-14)
+            stub.send(b"x80010000,1000")  # read the raw socket: the splitter treats the PE header's \r\n as text
+            time.sleep(1.5)               # identical copies are retransmissions of one reply, not replies to other requests
+            raw = bytearray()
+            stub.sock.settimeout(0.5)
+            try:
+                while chunk := stub.sock.recv(65536):
+                    raw += chunk
+            except socket.timeout:
+                pass
+            copies = re.findall(rb"\$([^#]*)#[0-9a-f]{2}", bytes(raw))
+            after = stub.command(b"m80010000,2")
+            report("late ACK over TCP: reply sent once, next request answered", len(copies) == 1 and copies[0][:3] == b"bMZ"
+                   and after == b"4d5a", f"{len(copies)} copies ({len(set(copies))} different), then {after!r}")
         pieces = stub.command(b"Z2,%x,4" % (counter + 1))
         too_long = stub.command(b"Z2,%x,10" % (counter + 1))
         removed = stub.command(b"z2,%x,4" % (counter + 1))
@@ -692,7 +1277,7 @@ def run(a, work, report):
                f"{stop[:60]!r}, eip {eip and hex(eip)}")
         stub.command(b"z0,%x,1" % step)
         if a.network:
-            stub = gone_client_checks(stub, net_port, discovery_port, step, crash_round, report)
+            stub = gone_client_checks(stub, net_port, discovery_port, step, crash_round, title_code, title, report)
 
         # 6. A write watchpoint.
         answer = stub.command(b"Z2,%x,4" % counter)
@@ -726,9 +1311,13 @@ def run(a, work, report):
                    (state & 0x00400000 == 0) == a.network, line or "no round 2 line")
         if a.network:  # oxos_gdb's status line for dashboards (export 442, spec/oxos_internal/52 §8): its name and address, read from the kernel's list
             address = re.search(r" ip=(\S+)", discovered)
-            status = read_extension_status(stub, kernel_map, "oxos_gdb")
+            entry = read_extension_entry(stub, kernel_map, "oxos_gdb")
+            version = entry[100:124].split(b"\0")[0].decode(errors="replace") if entry else ""
+            status = entry[144:208].split(b"\0")[0].decode(errors="replace") if entry else ""
             report("extension list: oxos_gdb's status line is its name and address (oxos_extension_set_status)",
                    address is not None and status == f"oxos-gdb.local {address.group(1)}:2159", repr(status))
+            report("discovery: OXOS-FEATURES gdb= is the loaded extension's version (spec/oxos_internal/52 §4.9)",
+                   bool(version) and features == f"OXOS-FEATURES gdb={version} sample=2 mem=2 pmc=0 threads=1 switch=1 logtimes=1 memory=1 nv2a=1 gpusample=1 tsc_khz=733333", f"{features!r} vs {version!r}")
         float_checks(stub, "float registers of the FPU's owner (processor)", report)
 
         # 8. Detach: the bug check ends in the stub, which answers a debugger that comes afterwards (a release kernel prints no bug-check line: wait).

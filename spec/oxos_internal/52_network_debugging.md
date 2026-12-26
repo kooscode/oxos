@@ -171,10 +171,12 @@ PC's position stays valid across launches). A PC reads it on the discovery port,
   asks for the position only.
 - **Answer:** the line `OXOS-LOG from=F next=X dropped=D`, a LF, then the text from position F up to X (raw bytes, as printed: lines may be cut between
   answers), at most one datagram (1464 bytes with the line). The PC asks again with `X`. F is N while the ring still holds N; older text is gone: F is the
-  oldest kept and D = F - N bytes were lost (a ring overrun, or text from an earlier launch that was not read before it ended). N past the end (the
+  oldest kept and D = F - N bytes were lost (a ring overrun, or text from an earlier launch beyond the 2 KB carried over). N past the end (the
   console booted again since): F is the oldest kept, D 0. With `OXOS-LOG?` alone F = X = the end, no text.
-- **What is kept:** from the extension's start at each launch (the ring itself does not outlive a launch; its numbering does). The serial log and gdb's `O`
-  packets still get every line as before.
+- **What is kept:** from the extension's start at each launch, and the last 2 KB of the launch before it (2026-12-18): the ring itself does not outlive a
+  launch, so the extension copies its end into the state page when the launch ends and starts the next ring with it, at the same positions. A title's last
+  lines before it exits are read during the next launch; their marks (§4.14) are not carried. The serial log and gdb's `O` packets still get every line
+  as before.
 - **Checked by** `test_gdb_network`: the title's rounds read this way while it runs on without gdb.
 
 ### 4.7 Remote pads: `OXOS-PAD` (2026-12-08)
@@ -188,6 +190,343 @@ A PC presses a pad's buttons on the console with nothing stopped (spec 50 §8.4:
 - **State, not events:** each request is the pad's whole state; a PC sends it again to hold it (every 50 ms), and a pad with no request for 5 s unplugs.
   A press is a state with the button, then one without it. A new remote pad is a new controller to the title: plug it in with a neutral state 2 s before
   the first press (spec 50 §8.4).
+
+### 4.8 Sampling profiler: `OXOS-SAMPLE`, `OXOS-SAMPLES?` (2026-12-14, `oxos_gdb` 1.2.3)
+Statistical PC sampling for XODK's profiler (`xodk profile`; user, 2026-12-14). Samples are taken in the clock interrupt and read by the host over UDP
+while the title runs; the target is never stopped and no gdb session is required (`kernel/extensions/oxos_gdb/cpu_sampler.cpp`).
+- **Rate:** the 1 ms clock interrupt (the debug port's `PollBreakIn`, spec 51 §2.2) takes a sample every N ticks, N = round(1000 / HZ): 1000 Hz maximum,
+  300 Hz requested gives 333 Hz. Higher rates would require reprogramming the system timer.
+- **Sample:** interrupted eip; esp (end of the interrupt frame: all code runs in ring 0 on its own stack); ebp (from the IRQ entry's saved registers,
+  spec 51 §2.2); current thread; IRQL; TSC; WORDS stack words from esp up, bounded by present pages. The host unwinds from these with frame pointers or
+  the title's unwind tables.
+- **Stack scan** (`scan=N code=START-END [depth=KB]`; user, 2026-12-14, chosen over frame pointers, which cost XODK titles 4-7 % CPU): the dense words
+  do not reach frames below functions that reserve kilobytes of stack. The scan continues from esp + 4 × WORDS to the thread's stack top (FS:4, as titles
+  read it: below the FX save area), capped at `depth=` KB from esp (16-64, default 16), and keeps {offset from esp in words, value} entries, at most N;
+  further matches are counted only. No scan when esp is outside the current thread's stack (a DPC stack, spec 51) or misaligned; a non-present page ends
+  it. Without `scan`, records are unchanged.
+- **Selection** (user, 2026-12-15, from a 3D title's raw captures and the host walker's stop report):
+
+| Kept | Rule | Reason |
+|---|---|---|
+| Return-address candidates | value in the title's .text (`code=`, supplied by the host) or in the kernel image | the return address at CFA-4 of every frame |
+| ... kernel image | only before the first title-code match | live kernel frames lie between esp and the title's frames; deeper kernel addresses were stale (99.6 % of those kept, ~26 slots per sample) |
+| Saved-EBP candidates | an upward stack pointer (above its slot, below the stack top) in the word just below a return-address candidate | a function that pushes ebp first saves it at CFA-8; the walker needs it for frames whose CFA is EBP-based. Other stack pointers point to locals: they filled 47 % of 160 slots |
+| Priority | return addresses fill the slots from the front, saved EBPs from the back; with every slot taken a return address evicts the latest saved EBP | |
+| Order | the return-address run, then the saved-EBP run, each ascending by offset | the host merges both with the dense words into one sparse stack image |
+
+- **Excluded:** ticks in the debugger's own image (network DPC, stub), counted as `skipped`; in `title` mode (default), idle-thread ticks, counted as
+  `idle`.
+- **Ring buffer:** 256 KB (64 pages), allocated from title memory only while sampling is enabled (user, 2026-12-14): at extension start if sampling is
+  enabled (before the title claims memory), otherwise by the run loop within 1 ms of `start`. On allocation failure the state is `no_memory` and the run
+  loop retries every second. After `stop` the ring is freed once the host has read the last sample, or after 5 s; it is always freed at title exit.
+  Settings and the sample sequence number live in the state page: a title launched with sampling enabled is sampled from its first tick, and host read
+  positions stay valid across launches. When full, the oldest sample is overwritten; a host that falls behind sees `dropped=`.
+- **Control:** `monitor sample ARGS` (gdb, target stopped) or `OXOS-SAMPLE ARGS` to UDP 2161 at the debug address. Both reply with one status line.
+
+| ARGS | Effect |
+|---|---|
+| `start HZ [WORDS] [title\|all] [scan=N code=START-END [depth=KB]] [pmc] [gpu]` | Enable from the next tick. HZ 1-1000; WORDS 0-128 (default 32); `all` also keeps idle-thread samples; `scan=N` (1-200) with `code=START-END` (hex, optional `0x`) enables the stack scan, `depth=KB` (16-64, default 16) sets its depth. Options after WORDS in any order. Maximum record size 1360 bytes (32 + 4 × WORDS + 6 × N with the scan). Clears the ring (sequence numbers continue) and resets the counters |
+| `stop` | Disable; samples in the ring stay readable |
+| `info`, or none | Status line only |
+
+- **Status line:** `OXOS-SAMPLE STATE hz=H words=W mode=title|all size=S ring=USED/CAPACITY next=N taken=T idle=I skipped=K missed=M tsc_khz=733333
+  cycles=C`, plus ` scan=N code=START-END depth=KB` (8 hex digits each) with the scan enabled. STATE: `on`; `starting` (ring not yet allocated: a `start` from a
+  stopped gdb allocates it once the title resumes); `no_memory`; `off`. S: fixed record size, 28 + 4 × W bytes, +4 with the scan, +8 with `pmc`, +8 with `gpu` (§4.11, §4.17). CAPACITY = 256 KB /
+  (S + 6 × N): 1680 records at 32 words, 546 at 16 words with `scan=64`. N: next sequence number. T, I, K, M since `start`: samples kept, idle ticks
+  discarded, ticks in debugger code, samples due while no ring was allocated. `tsc_khz`: TSC rate (733 MHz). C: sampling overhead per kept sample in CPU
+  cycles, moving average over ~16 samples. Errors: `OXOS-SAMPLE error hz 1-1000`, `OXOS-SAMPLE error words 0-128`, `OXOS-SAMPLE error scan 1-200`,
+  `OXOS-SAMPLE error record size over 1360 bytes (32 + 4 x WORDS + 6 x N)`, `OXOS-SAMPLE error depth 16-64`, `OXOS-SAMPLE error usage: start HZ
+  [WORDS] [title|all] [scan=N code=START-END [depth=KB]], stop, info` (also for `scan=` without `code=` and the reverse, and `depth=` without `scan=`).
+- **Readout:** `OXOS-SAMPLES? N` (N decimal; omitted: position only) returns `OXOS-SAMPLES from=F next=X dropped=D size=S` (+ ` scan=N` with the scan),
+  LF, then records F to X - 1, as many as fit one datagram (1464 bytes including the header: 9 records at 32 words, 2 at 128). Without the scan records
+  are S bytes; with it each is S + 6 × K bytes, K its entry count. F and D as for `OXOS-LOG?` (§4.6). The host continues from X. At 1000 Hz that is
+  ~110 requests/s at 32 words and ~500/s at 128 words: keep several requests in flight.
+- **Record layout** (little-endian):
+
+| Offset | Bytes | Field |
+|---|---|---|
+| 0 | 8 | TSC (`rdtsc`) |
+| 8 | 4 | eip |
+| 12 | 4 | esp: address of the first stack word |
+| 16 | 4 | ebp |
+| 20 | 4 | current thread (KTHREAD address) |
+| 24 | 1 | context: 0 title (eip < 0x80000000), 1 kernel image, 2 idle thread, 3 other (an extension, the kernel modules) |
+| 25 | 1 | IRQL |
+| 26 | 1 | stack words copied: fewer than W where present pages end |
+| 27 | 1 | scan flags: 1 truncated (depth limit or non-present page), 2 esp not on the current thread's stack (not scanned); 0 without the scan |
+| 28 | 4 × W | stack words at esp, esp + 4, ...; zero beyond those copied |
+| 28 + 4 × W | 2 | scan: entries kept, K ≤ N |
+| 30 + 4 × W | 2 | scan: matches beyond N, not kept |
+| 32 + 4 × W | 6 × K | scan: return-address entries, then saved-EBP entries, each run in ascending offset order: offset from esp in words (u16), value (u32) |
+
+- **Overhead:** disabled, one compare per tick. Enabled, one record copy per sample (156 bytes at 32 words) and the 64-page ring. The scan reads every
+  word from the end of the dense words to the stack top (a few KB on a typical title thread: ~1000 words) with three range compares per word, checks page
+  presence once per page, and stops at the depth limit (16 KB, 4096 words, by default; at most 64 KB); it runs with interrupts disabled, so its cost
+  adds to interrupt latency and grows with `depth=`. Measured on the 1.4
+  (`cycles=`): XODK Dash, `scan=160`, ~180 matches per sample: 11 100 cycles (15 µs) against 870 without the scan, ~1 % CPU at 1000 Hz in `title` mode.
+  An XODK 3D title whose main reserves 3.6 KB of stack: 21 200 cycles (29 µs), ~2 % CPU; 96.5 % of main-thread stacks unwind to the thread entry point
+  (7 % with 64 dense words and no scan).
+- **Tests** (`test_gdb_network`): started from gdb before it detaches; read while the title runs (each reply at the requested position or `dropped=`
+  ahead; TSC monotonic; idle samples present in `all` mode); restarted over UDP with 8 words in `title` mode (idle ticks counted, not kept); stack scan
+  of the test title's busy loop, 4 calls deep with 256-byte frames (every title sample holds a return address into .text and a saved frame pointer,
+  return-address run then saved-EBP run (each just below a return address), each ascending past the dense words; with `scan=2` at least 90 % of title
+  samples keep 2 return addresses and the rest is counted; rejected: `scan=` without `code=`, N = 201, a record over 1360 bytes, `depth=8`, `depth=`
+  without `scan=`); stopped (remaining samples read, ring freed).
+
+### 4.9 Feature probe: `OXOS-FEATURES?` (2026-12-16)
+A PC finds out what the loaded debugger can do before it uses a newer query or option (`kernel/extensions/oxos_gdb/oxos_gdb.cpp` `AnswerFeatures`):
+- **Query:** `OXOS-FEATURES?` (a trailing CR or LF is allowed) to UDP 2161, like `OXOS-GDB?`. Only while the network transport runs (§4.5).
+- **Answer:** one line of `key=value` tokens, single spaces between them, no LF. A 1.2.3 build on a kernel with API 1.4.1 answers
+  `OXOS-FEATURES gdb=1.2.3 sample=2 mem=2 pmc=1 threads=1 switch=1 logtimes=1 memory=1 nv2a=1 gpusample=1 tsc_khz=733333` (on a machine without counters
+  `pmc=0`; on a kernel without the switch hook `switch=0`; `irqs` is absent: §4.15). `gdb` is the extension's version (`OXOS_DEFINE_EXTENSION`; its last
+  digit only, once per release), `sample` the sampler contract revision (2: §4.8 with `pmc`, §4.11), `mem` the memory-access revision (2: §4.10), `pmc` the
+  counters revision (1: §4.11; `0` when the probe finds no counters, as in xemu), `threads` the thread-list revision (1: §4.12), `switch` the switch-record
+  revision (1: §4.13), `logtimes` the log-mark revision (1: §4.14), `memory` the memory-line revision (1: §4.15), `nv2a` the GPU register snapshot revision
+  (1: §4.16), `gpusample` the sampler's GPU-field revision (1: §4.17), `tsc_khz` the nominal TSC rate as in `OXOS-SAMPLE info` (733333: the 733 MHz core
+  clock). A feature is tested by its key (or its revision), not by the extension's version.
+- **Rules:** readers parse the tokens in any order and ignore keys they do not know; new keys are added at the end (before `tsc_khz`), each in the same change
+  that adds the feature it names. A key that is absent means the feature is not there; `0` means the feature is compiled in but cannot work on this console
+  or kernel (the counters on a machine without them, the switch records on a kernel without the hook). A revision number goes up only when an answer changes
+  in a way an older reader would misparse; an optional token at the end of another answer does not raise it. No answer after three tries: the debugger is older
+  than 1.2.3; a PC then probes `OXOS-SAMPLE info` (`sample=1` if it answers).
+- **Checked by** `test_gdb_network`: the line answers with the extension list's version and the keys above (xemu: `pmc=0`, `switch=1`); `OXOS-GDB?` is
+  unchanged.
+
+### 4.10 Non-stop memory access: `OXOS-MEM?`, `OXOS-MEMW` (2026-12-16)
+A PC reads the title's memory (its state block, event ring, names, pictures) and writes one word of it (the recorder's request word) while the title runs,
+with no gdb session and nothing stopped (`kernel/extensions/oxos_gdb/memory_read.cpp`; for XODK's profiler):
+- **Query:** `OXOS-MEM? ADDRESS LENGTH` to UDP 2161 at the debug address, only while the network transport runs (§4.5). ADDRESS: hex, optional `0x`, at most 8
+  digits; LENGTH: decimal 1 to 1,400, one to 1,400 bytes. Trailing CR/LF ignored.
+- **Answer:** the line `OXOS-MEM at=AAAAAAAA len=N tsc=TTTTTTTTTTTTTTTT`, a LF, then the N bytes as they are (no NUL): at most 1,451 bytes (51 for the longest
+  header, 1,400 bytes). Lowercase hex; `at` the address asked; `tsc` the 64-bit time-stamp counter (high word then low word) read just before the copy. N may be
+  less than asked: the copy stops at the first page that fails the test below; `len=0` is a valid answer. Errors (no LF): `OXOS-MEM error usage: OXOS-MEM?
+  ADDRESS LENGTH` (malformed, missing or extra tokens, bad address), `OXOS-MEM error length 1-1400`.
+- **Where it may read:** the same test as gdb's memory reads (`shared/gdb_stub/gdb_stub.cpp` `IsAccessible`, the check gdb's `m` uses), so a read cannot touch
+  what gdb may not: the address at least 0x1000; below 0xFD000000 (the NV2A, MCPX and flash registers are refused: reads there can have side effects); in
+  the GPU's view of RAM (0xF0000000-0xF7FFFFFF) only below the console's RAM (64 or 128 MB: past it a read never completes); and the page present in the page
+  tables (`Port->IsAddressValid`). Title memory, the kernel image, the 0x80000000+physical mapping of RAM and RAM through the GPU's view are readable; the
+  first page, the I/O registers and the GPU's view past the RAM are not. The test is per page; each page that passes once is copied in one `memcpy` to its
+  end, not byte by byte through the stub's fault recovery: the network DPC runs at dispatch level (and, queued from the clock tick's break-in poll, inside
+  that interrupt), so no title thread runs while it copies and a page it found present cannot go away.
+- **Consistency:** the copy is not atomic against the title (a thread interrupted during the copy resumes after it). A reader that needs a consistent block
+  checks it itself: XODK's event ring uses its `sequence` and `check` bytes and reads again (contract C2).
+- **Write:** `OXOS-MEMW ADDRESS VALUE`, both hex (optional `0x`, at most 8 digits), writes one aligned 32-bit word below 0x80000000 with interrupts off, and
+  answers `OXOS-MEMW at=AAAAAAAA old=XXXXXXXX new=XXXXXXXX` (no LF): the word before the write and as read back after it. The page must be present and
+  writable by the processor's page tables: the page directory's and page table's write bits set (or a large page in the directory; read at 0xC0300000 and
+  0xC0000000 + address >> 10, as the kernel's own page-table code does). It does not switch CR0.WP off: unlike the stub's writes, a read-only page is
+  refused, not written. A section's first or last page can be writable where the XBE loader shares it with another section. Errors (no LF): `OXOS-MEMW error
+  usage: OXOS-MEMW ADDRESS VALUE`, `OXOS-MEMW error not an aligned writable word below 0x80000000` (misaligned, 0x80000000 or above, not present, or
+  read-only).
+- **Cost and safe rate** (measured on the Conexant debug kit: 1.4, 128 MB, 733 MHz, XODK Dash running; `QueryReceived` entry through the frame queued in
+  `SendIp` for a 1,400-byte `OXOS-MEM?` read of the title's XBE header, 256-query windows, all replies received):
+
+| Rate | Cycles per query, average | Max | Time per query | CPU time |
+|---|---|---|---|---|
+| 20 queries/s | 13,600-27,300 (caches cold between queries) | 31,300 | 18.5-37 µs | 0.07 % |
+| 200 queries/s | 16,600 | 26,100 | 22.6 µs | 0.45 % |
+| 1,000 queries/s | 12,750 | 23,000 | 17.4 µs | 1.7 % (peak 3 %) |
+
+  The DPC is queued from the clock tick's break-in poll and delivered at once inside the clock interrupt when the interrupted code is below dispatch level,
+  so each query delays the interrupted title thread by its own cycles: at 60 frames/s, 0.33 queries a frame add ~12 µs to a frame's time at 20 queries/s,
+  3.3 add ~75 µs at 200/s and 16.7 add ~290 µs (1.7 % of a 16.7 ms frame) at 1,000/s. **Recommended ceiling: 1,000 queries/s sustained** (the worst case
+  is a 1,400-byte read; a shorter read costs no more), about 20/s for a live monitor that reads only a state block and frame summaries. The host stays
+  under it and leaves a few events behind `written` (contract C2).
+- **Checked by** `test_gdb_network` (in xemu): 1,400 bytes at the title's XBE header equal gdb's read of the title while stopped; a second read's TSC is later;
+  the kernel image at 0x80010000 and the RAM through the GPU's view (0xF0000000 + 0x10000 equals 0x80010000); `len=0` for 0, 0xFFF, 0xFD000000 and
+  0xF4000000; 16 of 32 bytes at 0xF3FFFFF0 (the 64 MB RAM's end through the GPU's view); bad address, length 0, length 1401 and missing length rejected;
+  `OXOS-MEMW` writes a title word and reads it back, restores it, and refuses a read-only `.text` page (the page after a section's first), the kernel space,
+  a misaligned address, an absent page and malformed input. On the console: `OXOS-FEATURES?` reports `mem=2` and the reads above answer.
+
+### 4.11 Pentium III performance counters: `OXOS-PMC`, the sampler's `pmc` option (2026-12-16)
+The processor's two general-purpose performance counters for XODK's profiler (`kernel/extensions/oxos_gdb/performance_counters.cpp`, `cpu_sampler.cpp`). Only
+this extension writes the select registers.
+- **Registers:** event-select MSRs 0x186 and 0x187 (`IA32_PERFEVTSEL0/1`), counters 0xC1 and 0xC2 (`IA32_PERFCTR0/1`, 40 bits). Select bits: 0-7 event, 8-15
+  unit mask, 16 count in user mode, 17 in ring 0, 18 edge, 19 pin control, 20 interrupt on overflow, 22 enable (in select 0 it enables both counters), 23
+  invert, 24-31 counter mask. All code runs in ring 0, so bit 17 must be set for anything to count.
+- **Probe:** at extension start, write 0x00430079 (enable, user and ring 0, event 0x79 cycles not halted) to 0x186, read it back and clear it; a machine that
+  returns it has the registers. Then zero counter 0, program the select, spin 10,000 TSC cycles, and require counter 0 (read with `rdmsr`) to have advanced.
+  Read with `rdmsr`, never `rdpmc`. **In xemu** writing 0x186 does not fault and is ignored: 0x186, 0x187 and 0xC1 read 0, so the probe fails and
+  `OXOS-FEATURES?` reports `pmc=0`; a throwaway build that executed `rdpmc` there stopped the boot before the network answered, so OXOS never executes `rdpmc`
+  unless the probe passed. **On the Conexant debug kit** the probe passed (`pmc=1`).
+- **Command:** `OXOS-PMC set S0 S1` | `OXOS-PMC off` | `OXOS-PMC info` to UDP 2161 (network DPC).
+  - `set`: S0/S1 hex select values (optional 0x, at most 8 digits, the whole token). OXOS clears bits 19 and 20 in both, sets bit 22 in select 0 when either is
+    non-zero, writes 0 to select 0, zeroes both counters, then writes select 1 and select 0. The masked values live in the extension's state page and are
+    programmed again at extension start (counting survives a quick reboot); the extension clears the select registers at its end. `set 0 0` turns counting
+    off.
+  - `info`: both counters and the TSC, read with interrupts off.
+  - **Answer** while on (set or info): `OXOS-PMC on sel0=XXXXXXXX sel1=XXXXXXXX c0=HHHHHHHHLLLLLLLL c1=HHHHHHHHLLLLLLLL tsc=HHHHHHHHLLLLLLLL` (lowercase
+    hex; 16 digits, high word then low word, for the 40-bit counters and the TSC; sel0/sel1 after the mask). Off (`off`, or `info` while off): `OXOS-PMC off`.
+    No counters on the machine: `OXOS-PMC unsupported`. Errors: `OXOS-PMC error usage: OXOS-PMC set S0 S1 | off | info`.
+- **Sampler option:** `OXOS-SAMPLE start HZ [WORDS] [title|all] [scan=N code=START-END [depth=KB]] [pmc]`; refused with `OXOS-SAMPLE error pmc is off` unless
+  counting is on. Without `pmc` every byte of every answer is unchanged (and the error text still says `32 + 4 x WORDS + 6 x N`).
+  - A sampling tick reads both counters (`rdpmc`, low 32 bits) every time its countdown runs out, before the decisions that skip a record (debugger code, idle,
+    no ring), keeping the previous values; each record's delta covers exactly one interval. The first tick since `start` writes deltas 0 with flag 0x08.
+  - **Record with `pmc`:** the 28-byte header (§4.8), then `Counter0` and `Counter1` (32-bit deltas, between the previous tick and this one), then the WORDS
+    stack words and, with the scan, its head and entries as before. `size=` grows by 8: 36 + 4 x WORDS, +4 with the scan; largest record still 1,360 bytes
+    (error text `OXOS-SAMPLE error record size over 1360 bytes (40 + 4 x WORDS + 6 x N)` with `pmc`, `(32 + ...)` without). Flags: 0x04 counters present,
+    0x08 first sample since `start` (deltas 0).
+  - The `OXOS-SAMPLES` answer header gains ` pmc=1` as its last token, after ` scan=N`: `OXOS-SAMPLES from=F next=X dropped=D size=S[ scan=N][ pmc=1]`.
+  - A status line (`start`, `stop`, `info`) ends with ` pmc=on` (after the scan fields) only when the sampler was started with `pmc`; without `pmc` it is
+    unchanged (absent = not counting counters; older hosts see byte-identical answers).
+  - Meaning: a delta is what happened in the interval that ended at the sample; attributing it to the sampled function is statistical at the interval's
+    resolution, and the counters are global, not per thread.
+- **Measured on the console** (2.001 s with XODK Dash running, `INST_RETIRED` 0xC0, `CPU_CLK_UNHALTED` 0x79): 713,420,799 instructions against
+  1,467,406,343 cycles and the same TSC count: instructions per cycle 0.486, core cycles per TSC 1.000. With `pmc`, `cycles=` at 0 words was 860-929 against
+  863-950 without: the two `rdpmc` reads add nothing measurable to the moving average. Counter 1 read ~733,670 cycles per millisecond (the 733 MHz core).
+- **Checked by** `test_gdb_network` (xemu): `pmc=0`, `OXOS-PMC set/off/info` answer `unsupported`, `start ... pmc` is refused, the sampler's answers without
+  `pmc` are unchanged. On the console: the probe, the mask, the IPC figures and the sample records above.
+
+### 4.12 Thread list: `OXOS-THREADS?` (2026-12-16)
+Each running thread's record for XODK's profiler (`kernel/extensions/oxos_gdb/thread_list.cpp`), while the title runs and with nothing stopped:
+- **Query:** `OXOS-THREADS? [FROM]` to UDP 2161 at the debug address (network DPC), FROM decimal: the index of the first thread wanted, default 0. Trailing
+  CR/LF ignored. Malformed FROM: `OXOS-THREADS error usage: OXOS-THREADS? [FROM]`.
+- **Answer:** the header line `OXOS-THREADS from=F next=X count=C tsc=TTTTTTTTTTTTTTTT switches=S`, a LF, then C thread lines, each ending with a LF:
+  `t=AAAAAAAA[ state=STATE pri=PRI] sw=SW ktime=KTIME wait=WAIT[ start=SSSSSSSS] stack=BBBBBBBB-LLLLLLLL`. `count` is the number of lines in this answer,
+  `next` = from + count (the next FROM to ask); FROM at or past the end gives count=0 and next=from. As many lines as fit one datagram (the header's longest
+  form, 103 bytes, is reserved; at most 64 threads are listed).
+  | Token | Meaning |
+  |---|---|
+  | `t` | the thread's KTHREAD address (8 lowercase hex digits), the same value as `Thread` in samples |
+  | `state`, `pri` | from `DescribeThread`: 0 new, 1 ready, 2 running, 3 standby, 4 ended, 5 waiting; priority signed decimal (both left out if DescribeThread fails) |
+  | `sw` | `ContextSwitches`, decimal |
+  | `ktime` | `KernelTime` in 1 ms clock ticks (milliseconds), decimal |
+  | `wait` | `WaitReason` while state is 5 (waiting), else 0 |
+  | `start` | an ETHREAD's `StartAddress` (8 lowercase hex digits); left out for the idle thread (the first line: a bare KTHREAD) and when the field is unreadable |
+  | `stack` | `StackBase-StackLimit` (8 lowercase hex digits each) |
+- **Where the fields are:** the SDK keeps KTHREAD opaque; the extension reads the stock layout `kernel/src/core/core.h` (which titles' libraries depend on):
+  KernelTime 0x18, StackBase 0x1C, StackLimit 0x20, ContextSwitches 0x4C, WaitReason 0x57; ETHREAD StartAddress 0x130 (past KTHREAD's 0x110). The header's
+  `switches` total is KPRCB.KeContextSwitches (`kernel/src/core/core.h`: KPCR.PrcbData at FS:0x28, the field at +0x20 = FS:0x48). No resident kernel code.
+- **Snapshot:** not atomic against the title; `tsc` is read (`rdtsc`) at its start. The idle thread is first (`ListThreads`).
+- **Checked by** `test_gdb_network` (xemu): the idle thread first without `start`, every token well-formed, the test title's two extra threads listed with
+  `start=` their start routine, their switches rising between two queries, FROM=1 and FROM past the end. On the console: the list above (XODK Dash).
+
+### 4.13 Thread switches: `OXOS-SWITCH`, `OXOS-SWITCHES?` (2026-12-16)
+Every context switch for XODK's profiler (`kernel/extensions/oxos_gdb/thread_switches.cpp`; the kernel hook is spec 51 §2):
+- **The hook:** `OXOS_DEBUG_PORT` gains `SetThreadSwitchHook` as its last member (API 1.4.1). `SwapToThread` (`kernel/src/core/scheduler.cpp`) calls the hook,
+  when set, just before `KiSwapContext`, after the caller has set the old thread's state; `ForgetExtensionDebugger` and the extension's end clear it. The
+  extension installs it only between `start` and `stop`, and checks that the port's `Size` covers the member (on an older kernel `OXOS-SWITCH` answers
+  `unsupported` and `OXOS-FEATURES?` reports `switch=0`). The hook runs at dispatch level inside the scheduler and must not wait, allocate or switch threads.
+- **Command:** `OXOS-SWITCH start [pmc]` | `OXOS-SWITCH stop` | `OXOS-SWITCH info` to UDP 2161 (network DPC), answered with one status line:
+  `OXOS-SWITCH STATE size=S ring=USED/CAP next=N taken=T cycles=C[ pmc=on]`. STATE: `on`; `starting` (ring or hook not in place yet); `no_memory`;
+  `off`; `unsupported` (no hook in the kernel). S = 20, or 28 with `pmc`; the ring is 64 KB (3,276 records of 20 bytes, 2,340 of 28). `start` clears the
+  ring (sequence numbers continue) and the counters; the run loop allocates the ring (16 pages from title memory) within 1 ms and retries every second after
+  a failure, frees it after `stop` once the host has read the last record or after 5 s, and always at title exit. Settings and the sequence number live in
+  the state page. `pmc` stores both counters' low words at each switch; refused with `OXOS-SWITCH error pmc is off` unless counting is on (OXOS-PMC). Usage
+  error: `OXOS-SWITCH error usage: OXOS-SWITCH start [pmc], stop, info`.
+- **Query:** `OXOS-SWITCHES? N` (N decimal; omitted: position only) answers `OXOS-SWITCHES from=F next=X dropped=D size=S`, LF, then whole records F to
+  X - 1, as many as fit one datagram (about 68 at 20 bytes); the position rules are those of `OXOS-SAMPLES?` (§4.8).
+- **Record** (little-endian), `size=20`, or 28 with `pmc`:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | TSC low word (`rdtsc`) |
+| 4 | 4 | TSC high word |
+| 8 | 4 | thread switched out (KTHREAD address) |
+| 12 | 4 | thread switched in |
+| 16 | 1 | state the old thread was left in: 1 ready (preempted or yielded), 5 waiting, 4 ended, 2 running when the old thread is the idle thread |
+| 17 | 1 | old thread's wait reason when waiting, else 0 |
+| 18 | 1 | old thread's priority (signed) |
+| 19 | 1 | new thread's priority (signed) |
+| 20 | 4 | with `pmc`: counter 0's low 32 bits at the switch, free-running |
+| 24 | 4 | with `pmc`: counter 1's low 32 bits |
+
+  Switches to and from the idle thread are recorded. The old thread's state, wait reason and priority and the new thread's priority are read at their KTHREAD
+  offsets (0x2C, 0x57, 0x32); the record is stored with interrupts off (the clock interrupt and the reading DPC touch the ring too).
+- **Cost:** measured on the console (XODK Dash, ~800 switches/s): 80-82 cycles per switch (0.11 µs) for a 20-byte record, 209-246 cycles (0.28-0.34 µs)
+  with `pmc` (the two `rdpmc` reads add ~130-165 cycles). The kernel hook costs one pointer test per switch; `test_memory` stays at 16,212 pages given to
+  the title (the kernel keeps 172).
+- **Checked by** `test_gdb_network` (xemu): the test title's two extra threads hand an event back and forth 1,000 times (OXOS-MEMW starts it): 999 event
+  records alternate between the two threads with old state 5 and wait reason 6, the switch-in counts agree with `OXOS-THREADS?`' `sw` deltas within a few
+  switches, the header's records are whole and their TSC monotonic, `stop` and the ring freed after the last record, `start pmc` refused without counters.
+  On the console: records, the `pmc` variant and the cost above.
+
+### 4.14 Log time marks: `OXOS-LOGTIMES?` (2026-12-16)
+The debug text ring (§4.6) with times, so kernel, extension and other lines land on the profiler's timeline (`kernel/extensions/oxos_gdb/debug_text.cpp`). XODK
+titles get their own log track; this adds the rest.
+- **Query:** `OXOS-LOGTIMES? N` to UDP 2161 at the debug address (N decimal: the first mark wanted, in the marks' sequence since the cold boot; omitted:
+  position only; trailing CR/LF ignored).
+- **Answer:** the line `OXOS-LOGTIMES from=F next=X dropped=D size=12`, a LF, then as many whole 12-byte marks as fit one datagram, from mark F to X - 1. F, X
+  and D follow the rules of `OXOS-LOG?` (§4.6), counted in marks.
+- **Mark** (little-endian): `{Position u32, TimeLow u32, TimeHigh u32}`: `Position` is the place in the `OXOS-LOG?` byte stream where this piece of text
+  starts (its position before the write), and the TSC is the raw time-stamp counter read as it was kept. One mark goes with each piece `Keep` stores (a
+  `DbgPrint` line, an `oxos_log` line, a chunk of debug text).
+- **Ring:** 256 marks (3 KB, one page, allocated with the 16 KB text ring; 5 pages together). The mark sequence (`DebugTextMarks`, the next mark since the
+  cold boot) lives in the state page beside the text position, so a PC's mark position stays valid across launches. `OXOS-LOG?` itself is unchanged.
+- **Checked by** `test_gdb_network` (xemu): marks are 12 bytes, positions and TSC increase, they lie inside the text ring and a mark's position is a line's
+  start in `OXOS-LOG?`; without N the position only.
+
+### 4.15 Memory outside the title: `OXOS-MEMORY?` (2026-12-16)
+One line of the console's memory in 4 KB pages for XODK's memory map (`kernel/extensions/oxos_gdb/memory_info.cpp`), with the title running:
+- **Query:** `OXOS-MEMORY?` to UDP 2161 at the debug address (trailing CR/LF ignored). Answer: one line, no LF:
+  `OXOS-MEMORY total=T free=F kernel=K extensions=E extension_rings=R cache=C pool=P stacks=S image=I virtual=V contiguous=G system=Y title_pagetables=Q
+  unlisted=U saved_display=D`.
+- **Required tokens:** `total` (`MmQueryStatistics.TotalPhysicalPages`), `free` (`AvailablePages`), `kernel`, `extensions`, `extension_rings`; others are extra
+  (readers ignore unknown tokens).
+  - `kernel`: the kernel's own resident pages, from the kernel's page counts by usage (export 102 `MmGlobalData.AllocatedPagesByUsage`, the stock layout):
+    stacks + system page tables + pool + file cache + debugger + unknown + the system memory that is neither the loaded extensions' images nor the
+    extension rings below. Contiguous pages are left out (`contiguous=`) because a title's GPU memory is contiguous and XODK counts that itself.
+  - `extensions`: for each loaded extension in the extension list (`oxos_extension_info`), its image in the code window (ceil(ImageSize / 4096)) plus its
+    one state page.
+  - `extension_rings`: the rings this extension holds from title memory while allocated: debug text 4 pages + log marks 1 page, the sampler's 64 pages while
+    a sample ring is allocated, the switches' 16 pages while a switch ring is allocated.
+  - Extras: `cache`, `pool`, `stacks`, `image` (the title's image pages), `virtual` (the title's committed virtual memory pages), `system` (all system-memory
+    pages), `title_pagetables` (the title's page tables), `contiguous` (all contiguous pages: title GPU memory, the saved display, the kernel's own),
+    `saved_display` (the saved display's pages, `AvGetSavedDataAddress` + `MmQueryAllocationSize`), `unlisted` = total - free - all usage counts (the free
+    upper 64 MB a 64 MB-limited title cannot get on a 128 MB console; 0 on 64 MB).
+- **Adding up:** with the title's image, virtual memory and page tables, `free + kernel + extensions + extension_rings + image + virtual + title_pagetables +
+  contiguous` is the total within a few pages (the extension state pages also sit in the contiguous class; xemu: 16,385 against 16,384). On the 128 MB debug
+  kit `unlisted` holds the upper 64 MB the 64 MB-limited title does not see.
+- **Not built:** `OXOS-IRQS?` (C7, optional): the kernel's per-line interrupt counts (`IrqCounts`) are not reachable from an extension without new resident
+  kernel code, and this phase adds none; the `irqs` key is absent from `OXOS-FEATURES?`. XODK's interrupt split by IRQL from samples (its X1.6) covers the
+  common question.
+- **Checked by** `test_gdb_network` (xemu): the line carries the required and extra tokens; total 16,384 pages on 64 MB, free <= total, kernel > 0,
+  extensions >= 2 (the test's oxos_gdb image and state page), extension_rings >= 5, and their sum fits the total. XODK confirms its map against this on the
+  console (S6).
+
+### 4.16 GPU register snapshot: `OXOS-NV2A?` (2026-12-16)
+The NV2A's FIFO pointers, PGRAPH status and (with `tiles`) its PFB tile and compression registers, read while the title runs for XODK's profiler
+(`kernel/extensions/oxos_gdb/nv2a_query.cpp`; registers through `oxos::screen_capture::ReadGpuState` and `ReadGpuRegister`, spec 51 §6.3):
+- **Query:** `OXOS-NV2A?` or `OXOS-NV2A? tiles` to UDP 2161 at the debug address (trailing CR/LF ignored), only while the network transport runs (§4.5).
+  Fixed read-only registers from the NV2A's base `0xFD000000` (mapped by the kernel; never an address from the query). Reads only; no writes.
+- **Answer (short form):** one line, no LF, lowercase hex:
+  `OXOS-NV2A tsc=TTTTTTTTTTTTTTTT put=PPPPPPPP get=GGGGGGGG status=SSSSSSSS idle=I`. `tsc`: 64-bit time-stamp counter (high word then low word); `put`,
+  `get`: `NV_PFIFO_CACHE1_DMA_PUT` (`0x3240`) and `NV_PFIFO_CACHE1_DMA_GET` (`0x3244`); `status`: `NV_PGRAPH_STATUS` (`0x400700`); `idle`: 1 when `get == put`
+  and `status == 0`, else 0.
+- **Answer with `tiles`:** the same line, then on the same line:
+  ` tileN=TTTTTTTT,LLLLLLLL,SSSSSSSS` for N = 0 to 7 (`NV_PFB_TILE`, `NV_PFB_TLIMIT`, `NV_PFB_TSIZE` at `0x100240`, `0x100244`, `0x100248`, plus 16 per
+  tile), then ` zcompN=ZZZZZZZZ` for N = 0 to 7 (`NV_PFB_ZCOMP` at `0x100300` plus 4 per tile), then ` zoffset=OOOOOOOO cfg0=CCCCCCCC cfg1=DDDDDDDD`
+  (`NV_PFB_ZCOMP_OFFSET` `0x100324`, `NV_PFB_CFG0` `0x100200`, `NV_PFB_CFG1` `0x100204`). Readers ignore unknown tokens; new ones go at the end.
+- **Errors (no LF):** `OXOS-NV2A error usage: OXOS-NV2A? [tiles]` for any other argument.
+- **Checked by** `test_gdb_network` (xemu): the short line's fields and `idle`; the `tiles` line has the same prefix, tile0..tile7, zcomp0..zcomp7,
+  `zoffset`, `cfg0`, `cfg1`; the usage error.
+- **On the console** (1.6, gpu_overdraw running): `OXOS-NV2A?` returned real FIFO positions (`put=03daf490 get=03daf490`, later `put=03debf40 get=03deacb0
+  status=1e806c07 idle=0`); `OXOS-NV2A? tiles` returned `tile0=03a04001,03d87fff,00000a00`, `tile1=038d8003,03a03fff,00000a00`, tiles 2-7 empty, `zcomp1=84000000`,
+  `cfg0=03070003`, `cfg1=11448000` (SN1). AN2: polling `OXOS-NV2A?` at 20/s and `tiles` at 2/s for 10 s (220 queries) gave 0 malformed answers or timeouts, PGRAPH
+  status took 9 values, the FIFO kept advancing, and the serial log had no GPU or error lines; XODK's frame-time comparison uses the same slot.
+
+### 4.17 Sampler GPU fields: `OXOS-SAMPLE start ... gpu` (2026-12-16)
+GPU utilisation and push-buffer backlog over a whole run for XODK's profiler (`kernel/extensions/oxos_gdb/cpu_sampler.cpp`):
+- **Option:** `gpu` in `OXOS-SAMPLE start` (or `monitor sample start`), after the other options in any order. Composes with `pmc`: the counter bytes come
+  first, then the GPU bytes. Without `gpu` every answer is byte-identical to before (`pmc` included); absent means off.
+- **Counters:** each sampling tick, before the idle and own-code tests, reads `NV_PFIFO_CACHE1_DMA_PUT`, `NV_PFIFO_CACHE1_DMA_GET` and `NV_PGRAPH_STATUS`
+  (three register reads through `oxos::screen_capture::ReadGpuState`). Every sampling tick counts in `gpu_ticks` (including ticks that write no record).
+  `gpu_busy` counts ticks where `get != put` or PGRAPH status is not 0. `gpu_backlog` is the sum of `put - get` in bytes over ticks where `put >= get`;
+  ticks with `put < get` (the ring wrapped) are counted in `gpu_wrapped` and left out of the sum. All four reset on `start`.
+- **Record with `gpu`:** 8 bytes after the 28-byte header (after the 8 counter bytes when `pmc` is also on): `GpuGet` (u32), `GpuPut` (u32). `Flags` gains
+  `0x10` (GPU fields present) and `0x20` (PGRAPH busy at the tick). `size=` grows by 8. The record-size limit stays 1,360 bytes; with `gpu`, a scan whose
+  records would pass it has N lowered to what fits (`start 1000 128 scan=200 ... gpu` gives `scan=134`, size 552). Without `gpu`, the answer is unchanged.
+- **Answer header:** `OXOS-SAMPLES from=F next=X dropped=D size=S[ scan=N][ pmc=1][ gpu=1]`, `gpu=1` after `pmc=1`.
+- **Status line:** `OXOS-SAMPLE info` appends ` gpu=on gpu_ticks=N gpu_busy=B gpu_backlog=W gpu_wrapped=R` at the end when started with `gpu` (after
+  `pmc=on` when both); without `gpu` there is no `gpu` token.
+- **Checked by** `test_gdb_network` (xemu): 36-byte records with `gpu=1`, flags `0x10`/`0x20`, the `info` counters, `gpu` with `scan=64` gives 40-byte
+  records, and a run without `gpu` carries no `gpu` token.
+- **On the console** (1.6, 16 words at 1000 Hz, SN2): under gpu_overdraw, `start 1000 16 title gpu` gave `size=100 gpu=1` with flags `0x10` and `GpuGet`/`GpuPut`
+  after the header; `info` showed `gpu_ticks=1202 gpu_busy=642 gpu_backlog=2581160 gpu_wrapped=23`, `cycles=2322`. With `OXOS-PMC set 4300c0 030079` and
+  `start 1000 16 title pmc gpu`, `size=108 pmc=1 gpu=1`, flags `0x34` (counters, GPU fields, busy), `Counter0`/`Counter1` then `GpuGet`/`GpuPut`; `info`
+  `cycles=2420 gpu_ticks=1202 gpu_busy=649 gpu_backlog=2583428 gpu_wrapped=23`. Under XODK Dash the same sampler gave `gpu_busy=1151/1201`
+  (`gpu_backlog=6338468`, `gpu_wrapped=22`). Whole-tick cost with a temporary instrumented build over 1501 ticks under gpu_overdraw: 571 cycles plain, 1952
+  with `gpu`, of which the three GPU register reads average 1321 cycles (~1.8 µs at 733 MHz, ~440 each); the option adds ~1381 cycles per tick (0.19 % of a
+  core at 1 kHz, 0.019 % at 100 Hz).
 
 ### 4.4 The log
 The kernel's log lines and the title's debug text go to gdb as console output (`O` packets) while gdb is attached, as the serial bridge does today. Without gdb
@@ -303,6 +642,8 @@ Both are below `test_memory`'s 15 960 limit, as `oxos_gdb.xos` already was: a de
 | 6 | **Docs:** `kernel/README.md` debugging section, `oxos_gdb.ini`, VS Code configuration, the release notes | |
 
 ## 12. Open questions
+- Sampling on performance counter overflow would need the local APIC interrupt, which the kernel switches off at start-up (`kernel/src/hardware/chipset/init.cpp:31`):
+  out of scope; the counters are read at the 1 ms clock tick instead (§4.11).
 - Whether the DPC polling once per millisecond gives XDK titles enough throughput for online play (Halo 2's menus and DHCP work; a full online match is
   untested), or the transport also needs the card's interrupt while the title runs.
 - Security: the debugger on the LAN can do anything to the console. Off unless enabled; a password setting is open.

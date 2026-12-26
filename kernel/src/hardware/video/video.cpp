@@ -928,7 +928,9 @@ static bool ReferenceDisplayMode(volatile UCHAR *regs, ULONG Mode, ULONG Format,
         AvSendTVEncoderOption((PVOID)regs, 0x0E, 0, nullptr);
         return true;
     }
-    // §2.3: the full change.
+    // §2.3: the full change. The mode word is forgotten until the change is done (spec/oxos_internal/02_display_modes.md §2b): one cut short by a quick
+    // reboot leaves the encoder off and the NV2A half-programmed, and the same word again must not take §2.2's short path.
+    CurrentMode = 0;
     EncoderOff();    // 0: Focus / Xcalibur outputs off (5838)
     outb(0x80D3, 5); // 1
     ULONG v = reg32(0x6806A0);
@@ -1054,6 +1056,7 @@ static ULONG ChangeDisplayMode(volatile UCHAR *regs, ULONG Mode, ULONG Format, U
     ULONG pitch8 = Pitch >> 3;
     if (Mode != CurrentMode) {
         bool encoder = EncoderAddress && EncoderMode(Mode);
+        CurrentMode = 0; // forgotten until the change is done, as in ReferenceDisplayMode
         if (encoder)
             EncoderOff();
         outb(0x80D3, 5);

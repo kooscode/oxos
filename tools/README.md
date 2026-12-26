@@ -17,6 +17,7 @@ Python scripts for the PC (the `kernel/Makefile` targets call them; details in e
 | `vscode/` | `launch.json`, `tasks.json`, `settings.json` for an XODK app's `.vscode/` ([`kernel/README.md`](../kernel/README.md), "Debugging with gdb or VS Code") |
 | `sdl_screen/` | the SDL3 text screen, buttons and shutdown before a launch of the test titles and the launchers (`OXOS_APP_TEXT_SCREEN := yes` in their Makefile builds it in); OXOS's apps draw with XODK's widgets instead |
 | `title_launcher/` | console app: lists and starts the images, game folders and XBEs in `F:\games`, `F:\titles`, `F:\Applications` |
+| `disk_report/` | console app: reads the hard disk's sectors and structures, lists the kernel's partitions and mounts, and writes `OXOS_disk_report.zip` for diagnosing a disk OXOS does not mount (`make -C kernel disk_report`) |
 | `mkcci/` | ISO to CCI: `make -C tools/mkcci`, then `build/tools/mkcci/mkcci IN.iso OUT [--split]` (checks what it wrote) |
 | `vsplash/` | previews the boot splash scene: `build/tools/vsplash/vsplash SCENE.bin OUT` |
 | `xbe_launcher/` | starts the XBE in its disc's `launch.txt` as a dashboard does (`make run_xbe XBE=...`) |
@@ -55,5 +56,6 @@ Python scripts for the PC (the `kernel/Makefile` targets call them; details in e
 | `xodk_app.mk`, `xodk_version.mk` | the build rules every OXOS console app shares, on XODK's pinned release |
 | `unit_tests.sh` | builds and runs the host unit tests (`--coverage`) |
 | `mkxbe.py` | a PE at 0x10000 to an XBE (the kernel test title) |
+| `sign_xbe.py` | signs an XBE with the homebrew key, through XboxDev/xbedump at its pinned commit (`make -C kernel xbedump`); the release's `oxos_vX.Y.Z.xbe` is signed with it |
 
 The tests' own helpers (`boot_test.py`, `mkxiso.py`, `qcow2.py`, ...) are in `tests/`.

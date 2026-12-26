@@ -182,6 +182,18 @@ static void NTAPI IdexControllerThread(PVOID) {
                                              pi.PartitionNumber == 2;
     ok &= IoSynchronousDeviceIoControlRequest(IOCTL_DISK_GET_DRIVE_GEOMETRY, parts[0], nullptr, 0, &g, sizeof(g), &ret, FALSE) == 0 &&
                                               (ULONGLONG)g.Cylinders.QuadPart == hardware::ide::DiskLengthInSectors && g.BytesPerSector == 512;
+    // The partition table request dashboards send (0xCAFEBABE, sub-command 0): both marks, then the table at dword 3 + dword 6 with C: in use at its
+    // retail place; another sub-command is refused.
+    ULONG query[100] = {}, answer[100] = {};
+    ok &= IoSynchronousDeviceIoControlRequest(0xCAFEBABE, parts[0], query, sizeof(query), answer, sizeof(answer), &ret, FALSE) == 0 &&
+          answer[0] == 0xCAFEBABE && answer[1] == 0xBABEFACE;
+    if (ok) {
+        PUCHAR table = (PUCHAR)(answer[3] + answer[6]), shell = table + 0x30 + 0x20;
+        ok = memcmp(table, "****PARTINFO****", 16) == 0 && memcmp(shell, "XBOX SHELL C    ", 16) == 0 && *(PULONG)(shell + 0x10) == 0x80000000 &&
+             *(PULONG)(shell + 0x14) == 0x465400 && *(PULONG)(shell + 0x18) == 0xFA000;
+    }
+    query[0] = 1;
+    ok &= IoSynchronousDeviceIoControlRequest(0xCAFEBABE, parts[0], query, sizeof(query), answer, sizeof(answer), &ret, FALSE) == STATUS_INVALID_PARAMETER;
     KiTestIdexIoctlOk = ok;
 
     // Parameter errors: unaligned length/offset, past the end of a partition.

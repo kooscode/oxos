@@ -527,7 +527,8 @@ EXTENSIONS_INI = ("; boot_test.py --extensions\r\n"
                   "[oldversion]\r\nextension = oldversion.xos\r\nenabled = yes\r\n"
                   "[switched off]\r\nextension = disabled.xos\r\nenabled = no\r\n"
                   "[no enabled line]\r\nextension = notenabled.xos\r\n"
-                  "[oxos_trainers]\r\nextension = oxos_trainers.xos\r\nenabled = yes\r\nlogging_enabled = yes\r\n")
+                  "[oxos_trainers]\r\nextension = oxos_trainers.xos\r\nenabled = yes\r\nlogging_enabled = yes\r\n"
+                  "[legacyversion]\r\nextension = legacyversion.xos\r\nenabled = yes\r\n")
 # The extensions' own ini files, next to them (spec/oxos_internal/34 §3.1): settings at the top, data sections after them. extension_test's has 300 sections
 # of padding before the one it reads (past the first 16 KB, many 4 KB reads); its "both" is also in its oxos_extensions.ini section, where it must lose.
 OWN_INI_FILES = {
@@ -641,7 +642,7 @@ def write_extensions(hdd_copy, folder, title_map=None):
             text = text.replace("trainer_title = ", f"trainer_mark = {mark:X}\r\ntrainer_title = ")
         w.write_file(f"OXOS\\extensions\\{name}.ini", text.encode())
     for name in ("extension_test", "chain", "plain_c", "example_run_loop", "example_kernel_hook", "example_title_event", "slow_loop", "failload",
-                 "badversion", "oldversion", "oxos_trainers"):
+                 "badversion", "oldversion", "legacyversion", "oxos_trainers"):
         w.write_file(f"OXOS\\extensions\\{name}.xos", open(os.path.join(folder, f"{name}.xos"), "rb").read())
     for name in ("disabled", "unlisted"):
         w.write_file(f"OXOS\\extensions\\{name}.xos", open(os.path.join(folder, "failload.xos"), "rb").read())
@@ -724,9 +725,9 @@ def extension_checks(mon, launches, hdd, other_build=False):
         return {"extensions loaded (extensions::LoadedExtensions)": False}
     print(f"  (slow_loop: {s[1]} Loads, {s[2]} slow calls of {s[3]}; extensions.log: {len(lines) - 1} lines, {[l for l in lines if l.startswith('extension ')]})")
     return {
-        "extension_test, chain, plain_c, the three examples, slow_loop and oxos_trainers loaded; failload unloaded, badversion and oldversion refused; "
-        "disabled, the one without enabled = yes and unlisted not loaded":
-            count == 8 and s[0] == 0x574F4C53 and x[0] == 0x54534F58 and c[0] == 0x4E414843 and p[0] == 0x434E4C50,
+        "extension_test, chain, plain_c, the three examples, slow_loop, oxos_trainers and legacyversion loaded; failload unloaded, badversion and "
+        "oldversion refused; disabled, the one without enabled = yes and unlisted not loaded":
+            count == 9 and s[0] == 0x574F4C53 and x[0] == 0x54534F58 and c[0] == 0x4E414843 and p[0] == 0x434E4C50,
         f"state page kept across the quick reboots: {launches} Loads, Generation {launches}": x[1] == launches and x[2] == launches and x[3] == 0 and
             c[1] == launches,
         "RunLoop called while the titles ran, never after Terminate": x[5] > 0 and x[6] == 0,

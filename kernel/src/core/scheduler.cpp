@@ -5,6 +5,7 @@
 #include <arch/arch.h>
 #include <hardware/chipset/chipset.h>
 #include <memory/memory.h>
+#include <debugger/debug_port.h>
 
 namespace xk::core {
 
@@ -122,6 +123,8 @@ static void SwapToThread(PKTHREAD Old, PKTHREAD Next) {
     // it drops below APC_LEVEL.
     if (Next->ApcState.KernelApcPending)
         HalRequestSoftwareInterrupt(APC_LEVEL);
+    if (debugger::ThreadSwitchHook)
+        debugger::ThreadSwitchHook(Old, Next);
     KiSwapContext(Old, Next);
     // Back on Old's stack. Free stacks of threads that terminated (we're no longer running on them).
     ReapDeadThreads();

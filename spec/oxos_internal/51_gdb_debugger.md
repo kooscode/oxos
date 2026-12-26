@@ -48,12 +48,15 @@ Each place calls the attached debugger's function, and returns at once without o
 | `StopOnUnhandledException(Frame)` | the exception dispatch, when no handler took the exception, before the unhandled-exception lines and the bug check | TRUE: resume the frame (gdb changed it); FALSE: the bug check follows |
 | `StopOnBugCheck(Code)` | `KeBugCheckEx`, after the last-words record, before the screen | returns when gdb resumes |
 | `WaitAfterBugCheck()` | after the bug-check screen, again and again (without a debugger: `hlt`) | serves gdb: a debugger that connects after the crash looks at the console as it was |
-| `PollBreakIn(InterruptedFrame)` | the clock interrupt (IRQ 0), every millisecond: the interrupted eip, cs, eflags | a byte from gdb (Ctrl-C 0x03, or the `$` of an attaching gdb's first packet) sets the interrupted code's trap flag; its single-step trap is the stop |
+| `PollBreakIn(InterruptedFrame)` | the clock interrupt (IRQ 0), every millisecond: the interrupted eip, cs, eflags, pushed on the interrupted code's own stack (all code runs in ring 0), so its esp was InterruptedFrame + 3 words; below them the IRQ number (-1) and the IRQ entry's `pushal` frame: eax -2, ecx -3, edx -4, ebx -5, ebp -7, esi -8, edi -9 (2026-12-14: `oxos_gdb`'s sampling profiler reads ebp there) | a byte from gdb (Ctrl-C 0x03, or the `$` of an attaching gdb's first packet) sets the interrupted code's trap flag; its single-step trap is the stop |
 | `TitleLoaded(Path)` | the title launcher, after the extensions' title-loaded event, before the title's entry point | breakpoints set in the title before it was there go in |
 | `PrintDebugText(Text, Length)` | the debug log: a title's `DbgPrint` and `OutputDebugString`, an extension's `oxos_log`; in a `SERIAL=1` kernel also the kernel's own lines | TRUE when it sent the text to gdb (O packets) |
 
 The trap frame is the kernel's (`OXOS_TRAP_FRAME`: edi esi ebp esp-slot ebx edx ecx eax, vector, error code, eip cs eflags; the stopped stack pointer is the
 address after eflags, no privilege change). A release kernel keeps no debug log (spec 03): it formats a debug line only while a debugger is attached.
+API 1.4.1 adds the debugger's thread-switch hook (§2.3): `SwapToThread` tests it and calls it just before `KiSwapContext`, after the caller has set the old
+thread's state. The hook is null unless a debugger installed one, so a switch costs one pointer test; with `test_memory` the kernel still keeps 172 pages
+(16,212 given to the title).
 
 ### 2.3 What the port tells a debugger
 Threads are KTHREAD addresses; the stub's thread ids are those / 4 (1 before the scheduler runs).
@@ -68,6 +71,7 @@ Threads are KTHREAD addresses; the stub's thread ids are those / 4 (1 before the
 | `FloatOwnerThread()`, `FloatArea(Thread)` | the thread whose x87/SSE state is in the processor (lazy switching), and where another thread's FXSAVE image is (StackBase − 0x210) |
 | `ListImages(Images, Max)` | the images besides the kernel and the title (`OXOS_DEBUG_IMAGE`: name, base, kind): the kernel modules while mapped (`kernel_modules`, 0xB0000000, only during a launch), then each loaded extension (its `oxos_extensions.ini` section), in load order. Their PE headers are at their bases |
 | `IsDisplayModeChanging()` | kernels after 0.6.8 (`Size` covers it): a mode change (`AvSetDisplayMode`) holds the display lock (spec 48 §3.5), so the display's registers may be half set |
+| `SetThreadSwitchHook(Hook)` | API 1.4.1 (`Size` covers it, the last member of `OXOS_DEBUG_PORT`): the debugger's thread-switch hook, called at every switch just before the context switch with the thread switched out (its state already set: 1 ready, 4 ended, 5 waiting, 2 when the old thread is the idle thread) and the thread switched in; null clears it. It runs at dispatch level inside `SwapToThread` (`kernel/src/core/scheduler.cpp`) with interrupts off: it must not wait, allocate or call anything that can switch threads. `ForgetExtensionDebugger` clears it, as does the extension's end; the kernel keeps the pointer in `ThreadSwitchHook` (`debug_port.cpp`). `oxos_gdb`'s `OXOS-SWITCH` uses it (spec 52 §4.13) |
 
 ## 3. `oxos_gdb.xos`
 `C:\OXOS\extensions\oxos_gdb.xos`, shipped off (`[oxos_gdb] enabled = no` in `oxos_extensions.ini`). Its own `oxos_gdb.ini`:
@@ -176,7 +180,9 @@ interrupts off, on the stub's own 8 KB stack (so gdb may write below the stopped
   the page table once a page, 2026-12-07), `x` (binary reads, over the network only: `b` and the bytes, `#$}*` escaped), `Z0`-`Z4`/`z0`-`z4`, `c`, `s`, `C`,
   `S`, `D`, `k`, `!` (extended-remote mode), `vRun` (§6.3), `vKill`. Anything else gets the empty reply. Over the serial port nothing binary (`X`, `x`) is
   offered: the Modxo's stream carries its own marker bytes (0xFC, 0xFE, 0xFD), so everything there is plain ASCII. Acks stay on: a packet emptied by a boot
-  (the SuperIO's set-up empties the Modxo's buffers) is sent again (eight tries, 330 ms apart).
+  (the SuperIO's set-up empties the Modxo's buffers) is sent again (eight tries, 330 ms apart). Over TCP the stub retransmits only on a NAK (`-`)
+  (2026-12-14): TCP already guarantees delivery, and a retransmission triggered by a late ACK desynchronises a client that pipelines requests (it takes
+  the duplicate as the reply to its next request; seen with XODK's profiler under xemu). A late ACK is discarded before the next packet.
 - **Stops:** `T05` with `swbreak:`, `hwbreak:`, `watch:ADDR`, `rwatch:`, `awatch:`, `library:`, the thread, and esp, ebp, eip expedited; `T02` for a
   break-in; `T0b`, `T04`, `T07`, `T08` for the unhandled exceptions (by vector), and for every exception with first-chance stops on (§6.5); `T06` after
   a bug check.

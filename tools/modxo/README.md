@@ -40,7 +40,7 @@ python3 tools/modxo/console.py on 5303284748C4721C
 Log lines:
 ```
 20:01:10.989 post 20
-20:01:13.149 uart OXOS kernel (Oct 25 2026 19:59:11): cold boot
+20:01:13.149 uart OXOS kernel (v0.6.10): cold boot
 20:01:59.471 pico 3v3=1 lreset=1 d0=0 ior=24525/03fd iow=28572/03f8 memw=4696/04000ff3 memr=235889/ffffd533 ...
 ```
 

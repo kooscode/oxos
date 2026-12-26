@@ -9,14 +9,13 @@
 // renderer (shared/graphics/vector_renderer.cpp) into canvas textures; the reticle, the "+N" badge and the incompatible band are the menu's own drawing.
 #include <oxos_kernel.h>
 #include <xodk/graphics/canvas.hpp>
+#include <xodk/graphics/image.hpp>
 #include <xodk/input/gamepad.hpp>
 #include <xodk/title/title.hpp>
 #include <xodk/ui/ui.hpp>
 
 #include "../../../../apps/oxos_theme/oxos_theme.hpp"
 #include "../trainer_file.h"
-#include "oxos_trainers_logo.h" // generated from assets/oxos_trainers_logo.svg (Makefile)
-#include <graphics/vector_renderer.h>
 
 #include <algorithm>
 #include <chrono>
@@ -1135,54 +1134,63 @@ void StrokeArc(float cx, float cy, float r, float width, float a0, float a1, Col
     canvas::DrawGeometry(nullptr, vertices.data(), static_cast<int>(vertices.size()), indexes.data(), static_cast<int>(indexes.size()), Blend::ADD);
 }
 
-// --- The logo: assets/oxos_trainers_logo.svg's two pictures (the X in metal, then green), the top LOGO_HEIGHT rows of the 640x480 scene
+// --- Large text: the theme's large font at its own size
+
+float MeasureLargeText(std::string_view text) {
+    return ui::MeasureText(text, 1, oxos_theme::GetLargeFont());
+}
+
+// text in the large font from x, its capitals in the middle of a row from top, height tall.
+void DrawLargeText(float x, float top, float height, std::string_view text, Colour colour) {
+    ui::DrawTextInFont(x, oxos_theme::CentreCapitals(top, height, oxos_theme::LARGE_TEXT_SIZE), text, colour, 1, oxos_theme::GetLargeFont());
+}
+
+// --- The logo: assets/oxos_trainers_logo.svg drawn into PNG files at 480p's and 720p's sizes (Makefile: make logo), built into the XBE
 
 constexpr float LOGO_WIDTH = 640;
 constexpr int LOGO_HEIGHT = 104;
 
-canvas::Texture *LogoStart, *LogoEnd; // the logo's two pictures, added to what is under them
+constexpr unsigned char LOGO_480[] = {
+#embed "assets/oxos_trainers_logo_480.png"
+};
+constexpr unsigned char LOGO_720[] = {
+#embed "assets/oxos_trainers_logo_720.png"
+};
+
+canvas::Texture *Logo; // the logo at the screen's resolution
 
 void MakeLogo() {
-    namespace vr = oxos::graphics::vector_renderer;
-    unsigned scratchBytes = 0;
-    if (vr::Check(OXOS_TRAINERS_LOGO_SCENE, sizeof(OXOS_TRAINERS_LOGO_SCENE), &scratchBytes))
+    namespace image = xodk::graphics::image;
+    bool large = canvas::GetOutputHeight() > 480;
+    image::Image picture;
+    image::LoadResult loaded = large ? image::LoadFromMemory(LOGO_720, sizeof(LOGO_720), &picture)
+                                     : image::LoadFromMemory(LOGO_480, sizeof(LOGO_480), &picture);
+    if (loaded != image::LoadResult::SUCCESS)
         return;
-    std::vector<unsigned> scratch(scratchBytes / 4 + 1), frame(vr::W * vr::H);
-    std::vector<uint32_t> picture(vr::W * LOGO_HEIGHT);
-    for (vr::Phase phase : {vr::START, vr::END}) {
-        vr::Render(OXOS_TRAINERS_LOGO_SCENE, sizeof(OXOS_TRAINERS_LOGO_SCENE), phase, frame.data(), scratch.data());
-        for (std::size_t i = 0; i < picture.size(); i++)
-            picture[i] = frame[i] | 0xFF000000u;
-        (phase == vr::START ? LogoStart : LogoEnd) = canvas::CreateTexture(vr::W, LOGO_HEIGHT, picture.data(), canvas::Filter::LINEAR);
-    }
+    Logo = canvas::CreateTexture(static_cast<int>(picture.width), static_cast<int>(picture.height), picture.pixels.data(), canvas::Filter::LINEAR);
 }
 
-// The logo at the top: the metal X fades in, turns green (as the boot splash does), then breathes.
+// The logo at the top, fading in.
 void DrawLogo() {
-    float t = ui::GetTime(), fadeIn = ui::SmoothStep(t / 0.5f), toGreen = ui::SmoothStep((t - 0.5f) / 1.0f);
+    if (Logo == nullptr)
+        return;
     Rect where{(ui::GetScreenArea().w - LOGO_WIDTH) / 2, 2, LOGO_WIDTH, static_cast<float>(LOGO_HEIGHT)};
-    if (LogoStart && toGreen < 1)
-        canvas::DrawTexture(LogoStart, where, Colour{1, 1, 1, fadeIn * (1 - toGreen)}, Blend::ADD);
-    if (LogoEnd && toGreen > 0) {
-        float breath = t > 1.5f ? 0.12f * (1 + std::sin((t - 1.5f) * 2.2f)) : 0;
-        canvas::DrawTexture(LogoEnd, where, Colour{1, 1, 1, std::min(1.0f, toGreen + breath)}, Blend::ADD);
-        if (breath > 0)
-            canvas::DrawTexture(LogoEnd, where, Colour{1, 1, 1, breath}, Blend::ADD);
-    }
+    canvas::DrawTexture(Logo, where, Colour{1, 1, 1, ui::SmoothStep(ui::GetTime() / 0.5f)}, Blend::BLEND);
 }
 
 // --- The menu
 
 constexpr float EDGE = 22; // the screen's edge to the card, and the list to the other edge
-constexpr float CARD_Y = 136, CARD_W = 186, CARD_H = 306, GAP = 12;
-constexpr float LIST_Y = 136, LIST_H = 306;
-constexpr float START_Y = LIST_Y + 12, START_H = 42;
-constexpr float TRAINER_Y = START_Y + START_H + 12, ROW_H = 26;
+constexpr float GAP = 8; // between panels, across and down
+constexpr float TITLE_Y = 106, TITLE_H = 34; // the game's name, in its panel under the logo
+constexpr float CARD_Y = TITLE_Y + TITLE_H + GAP, CARD_W = 186, CARD_H = 294;
+constexpr float LIST_Y = CARD_Y, LIST_H = CARD_H;
+constexpr float START_Y = LIST_Y + 10, START_H = 36;
+constexpr float TRAINER_Y = START_Y + START_H + 10, ROW_H = 26;
 constexpr float CHEATS_Y = TRAINER_Y + ROW_H + 26; // the first cheat row
 constexpr int MOST_VISIBLE_CHEATS = 7; // one fewer when the trainer has in-game keys: the keys strip takes the last row
 constexpr float IMAGE_SIZE = 128;
 constexpr float SWITCH_FROM_END = 38; // the switches (26 wide), from the list's inner end
-constexpr float SWITCH_Y = 7;         // and from a row's top (12 tall)
 constexpr float HINTS_Y = HEIGHT - 32;
 
 enum ITEM { START_ITEM = 0, TRAINER_ITEM = 1, FIRST_CHEAT = 2 };
@@ -1344,7 +1352,7 @@ void DrawCard(float slide) {
     float t = ui::GetTime();
     Rect card{EDGE - (1 - slide) * 240, CARD_Y, CARD_W, CARD_H};
     ui::DrawPanel(card);
-    float cx = card.x + CARD_W / 2, cy = CARD_Y + 18 + IMAGE_SIZE / 2;
+    float cx = card.x + CARD_W / 2, cy = CARD_Y + 28 + IMAGE_SIZE / 2; // the reticle's ticks stay inside the card
     // The reticle: an outer ring in four arcs turning one way, an inner one the other way, tick marks.
     float spin = t * 0.6f;
     for (int i = 0; i < 4; i++) {
@@ -1363,13 +1371,12 @@ void DrawCard(float slide) {
     // The image, popping in, with a glow and corner brackets.
     float pop = ui::SmoothStep((t - 0.3f) / 0.5f), size = IMAGE_SIZE * (0.6f + 0.4f * pop);
     float ix = cx - size / 2, iy = cy - size / 2;
-    ui::DrawGlow(Rect{ix, iy, size, size}, 4, ui::FadeColour(theme.accent, 0.18f * pop * (0.8f + 0.2f * std::sin(t * 3))), 14);
     ui::FillRounded(Rect{ix - 2, iy - 2, size + 4, size + 4}, 4, ui::MakeColour(0x000000, pop), ui::MakeColour(0x000000, pop));
     if (Menu.Image) {
         canvas::DrawTexture(Menu.Image, Rect{ix, iy, size, size}, Colour{1, 1, 1, pop}, Blend::BLEND);
     } else {
-        ui::FillDown(Rect{ix, iy, size, size}, ui::MakeColour(0x14301A, pop), ui::MakeColour(0x06100A, pop));
-        ui::DrawText(cx - 12, cy - 12, "?", ui::FadeColour(theme.accent, pop), 3);
+        ui::FillDown(Rect{ix, iy, size, size}, ui::FadeColour(theme.plateTop, pop), ui::FadeColour(theme.plateTop, pop));
+        DrawLargeText(cx - MeasureLargeText("?") / 2, iy, size, "?", ui::FadeColour(theme.accent, pop));
     }
     float b = 6 + 2 * std::sin(t * 2.5f), arm = 16;
     const float corners[4][4] = {{ix - b, iy - b, 1, 1}, {ix + size + b, iy - b, -1, 1}, {ix - b, iy + size + b, 1, -1},
@@ -1381,38 +1388,36 @@ void DrawCard(float slide) {
     }
     canvas::FillRects(arms.data(), static_cast<int>(arms.size()), ui::FadeColour(theme.accentLight, pop), Blend::BLEND);
     // The badge: a hexagon with +N, the classic name of a trainer with N cheats.
-    float by = CARD_Y + IMAGE_SIZE + 52;
+    float by = CARD_Y + IMAGE_SIZE + 56;
     if (Menu.HaveTrainer) {
         char count[8];
         std::snprintf(count, sizeof(count), "+%u", static_cast<unsigned>(Menu.On.size()));
-        float w = std::max(64.0f, ui::MeasureText(count, 3) + 30), hx = cx - w / 2;
+        float w = std::max(64.0f, MeasureLargeText(count) + 30), hx = cx - w / 2;
         bool on = IsTrainerOn();
         ui::FillPolygon({{hx + 12, by}, {hx + w - 12, by}, {hx + w, by + 17}, {hx + w - 12, by + 34}, {hx + 12, by + 34}, {hx, by + 17}},
-                        ui::FadeColour(on ? theme.accent : theme.metal, 0.9f), ui::FadeColour(on ? theme.accentDark : ui::MakeColour(0x2A3326), 0.9f));
-        if (on)
-            ui::DrawGlow(Rect{hx + 6, by + 2, w - 12, 30}, 8, ui::FadeColour(theme.accent, 0.12f), 10);
-        ui::DrawShadowedText(cx - ui::MeasureText(count, 3) / 2, by + 6, count, on ? theme.accentPale : ui::MakeColour(0xC9D3C2), 3);
-        ui::DrawCentredText(cx, by + 40, "CHEATS", theme.dimText);
-        float ty = by + 58;
+                        ui::MakeColour(oxos_theme::TAB_FILL), ui::MakeColour(oxos_theme::TAB_FILL));
+        DrawLargeText(cx - MeasureLargeText(count) / 2, by, 34, count, on ? theme.accentLight : theme.text);
+        ui::DrawCentredText(cx, by + 38, "CHEATS", theme.dimText);
+        float ty = by + 42 + ui::GetTextHeight() + 2;
         ui::AsWrittenScope asWritten; // the trainer's name and author as its file has them
         for (const std::string &line : ui::WrapText(Menu.Trainer.Name, 21)) {
-            if (ty > CARD_Y + CARD_H - 40)
+            if (ty > CARD_Y + CARD_H - 18 - 2 * ui::GetTextHeight())
                 break;
             ui::DrawCentredText(cx, ty, line, theme.text);
-            ty += 11;
+            ty += ui::GetTextHeight();
         }
         ty += 2;
         for (const std::string &line : ui::WrapText(Menu.Trainer.Author, 21)) {
-            if (ty > CARD_Y + CARD_H - 30)
+            if (ty > CARD_Y + CARD_H - 18 - ui::GetTextHeight())
                 break;
             ui::DrawCentredText(cx, ty, line, theme.dimText);
-            ty += 11;
+            ty += ui::GetTextHeight();
         }
     }
     if (Menu.Game.TitleId) {
         char id[24];
         std::snprintf(id, sizeof(id), "TITLE ID %08lX", Menu.Game.TitleId);
-        ui::DrawCentredText(cx, CARD_Y + CARD_H - 16, id, ui::FadeColour(theme.accent, 0.7f));
+        ui::DrawCentredText(cx, CARD_Y + CARD_H - 4 - ui::GetTextHeight(), id, ui::FadeColour(theme.accent, 0.7f));
     }
 }
 
@@ -1433,21 +1438,21 @@ void DrawCheat(int cheat, const Rect &row, float switchX, float dim) {
     float x = row.x + 12, y = row.y;
     char number[4];
     std::snprintf(number, sizeof(number), "%02d", cheat + 1);
-    ui::DrawText(x, y + 9, number, ui::FadeColour(selected ? theme.accentLight : theme.metal, dim));
+    ui::DrawText(x, oxos_theme::CentreCapitals(y, ROW_H, oxos_theme::TEXT_SIZE), number, ui::FadeColour(selected ? theme.accentLight : theme.metal, dim));
     float badgeX = switchX - 4 - ui::MeasureBadge("KEY"), nameX = x + 22, nameW = badgeX - 8 - nameX;
     std::size_t characters = std::max<std::size_t>(16, static_cast<std::size_t>(nameW / 16));
     if (name.size() > characters && selected) {
         // Too long for its room: it scrolls.
-        float offset = ui::FindMarqueeOffset(ui::MeasureText(name, 2) - nameW, ui::GetTime() - Menu.CheatList.selectedSince);
+        float offset = ui::FindMarqueeOffset(MeasureLargeText(name) - nameW, ui::GetTime() - Menu.CheatList.selectedSince);
         ui::ClipScope clip(Rect{nameX, y, nameW, ROW_H});
-        ui::DrawShadowedText(nameX - offset, y + 5, name, ui::FadeColour(theme.text, dim), 2);
+        DrawLargeText(nameX - offset, y, ROW_H, name, ui::FadeColour(theme.text, dim));
     } else {
-        ui::DrawShadowedText(nameX, y + 5, ui::ShortenText(name, characters), ui::FadeColour(selected ? theme.accentPale : theme.text, dim), 2);
+        DrawLargeText(nameX, y, ROW_H, ui::ShortenText(name, characters), ui::FadeColour(selected ? theme.accentPale : theme.text, dim));
     }
     if (key)
         ui::DrawBadge(badgeX, y + 6, "KEY", ui::FadeColour(theme.warning, 0.85f * dim));
     bool fits = CanSwitchOn();
-    ui::DrawSwitch(switchX, y + SWITCH_Y, Menu.On[cheat], selected && fits, fits && Menu.Enabled);
+    ui::DrawSwitch(switchX, y + (ROW_H - ui::GetSwitchHeight()) / 2, Menu.On[cheat], selected && fits, fits && Menu.Enabled);
 }
 
 // The keys strip under the cheats, its top at y: the selected cheat's in-game keys as button caps ("RIGHT STICK + D-PAD DOWN", combinations side by side,
@@ -1490,23 +1495,23 @@ void DrawKeys(float x, float w, float y) {
     }
 }
 
-// The trainer is made for another build of the game: a red band across the cheats' area, rising to the right, "[ VERSION NOT COMPATIBLE ]" along it in
-// white (each letter upright, stepped along the band).
+// The trainer is made for another build of the game: a flat red band across the cheats' area, rising to the right, "[ VERSION NOT COMPATIBLE ]" along it
+// in white (each letter upright in the large font, stepped along the band by its own width).
 void DrawIncompatible(const Rect &area) {
     constexpr char TEXT_ACROSS[] = "[ VERSION NOT COMPATIBLE ]";
-    constexpr float SCALE = 1.5f, RISE = 60, HALF = 15;
+    constexpr float RISE = 60, HALF = 15, LETTER_HEIGHT = 20;
+    const Colour band = ui::MakeColour(0xC0342A, 0.94f);
     float x = area.x, w = area.w, middle = area.y + area.h / 2;
     auto bandY = [&](float at) {
         return middle + RISE / 2 - RISE * (at - x) / w;
     };
-    ui::FillPolygon({{x, bandY(x) - HALF + 3}, {x + w, bandY(x + w) - HALF + 3}, {x + w, bandY(x + w) + HALF + 3}, {x, bandY(x) + HALF + 3}},
-                    ui::MakeColour(0x000000, 0.45f), ui::MakeColour(0x000000, 0.45f));
-    ui::FillPolygon({{x, bandY(x) - HALF}, {x + w, bandY(x + w) - HALF}, {x + w, bandY(x + w) + HALF}, {x, bandY(x) + HALF}}, ui::MakeColour(0xE0342A, 0.92f),
-                    ui::MakeColour(0x9A1410, 0.92f));
-    float step = 8 * SCALE, start = x + (w - ui::MeasureText(TEXT_ACROSS, SCALE)) / 2;
+    ui::FillPolygon({{x, bandY(x) - HALF}, {x + w, bandY(x + w) - HALF}, {x + w, bandY(x + w) + HALF}, {x, bandY(x) + HALF}}, band, band);
+    float at = x + (w - MeasureLargeText(TEXT_ACROSS)) / 2;
     for (std::size_t i = 0; TEXT_ACROSS[i]; i++) {
-        float at = start + static_cast<float>(i) * step;
-        ui::DrawShadowedText(at, bandY(at + step / 2) - 4 * SCALE, std::string(1, TEXT_ACROSS[i]), ui::MakeColour(0xFFFFFF), SCALE);
+        std::string_view letter(&TEXT_ACROSS[i], 1);
+        float letterWidth = MeasureLargeText(letter);
+        DrawLargeText(at, bandY(at + letterWidth / 2) - LETTER_HEIGHT / 2, LETTER_HEIGHT, letter, ui::MakeColour(0xFFFFFF));
+        at += letterWidth;
     }
 }
 
@@ -1521,7 +1526,7 @@ void DrawList(float slide) {
     if (!Menu.HaveTrainer && Menu.Problem)
         ui::DrawTextAsWritten(inner + 8, TRAINER_Y + 20, Menu.Problem, theme.warning);
     ui::BoxButtonOptions start;
-    start.textScale = 3;
+    start.textScale = 1;
     start.shine = true;
     start.chevron = true;
     ui::DrawBoxButton(Rect{inner, START_Y, innerW, START_H}, Menu.HaveGame ? "START GAME" : "DASHBOARD", Menu.Selected == START_ITEM, start);
@@ -1531,9 +1536,10 @@ void DrawList(float slide) {
     bool trainerSelected = Menu.Selected == TRAINER_ITEM, trainerOn = IsTrainerOn();
     if (trainerSelected)
         ui::DrawSelectionBar(Rect{inner, TRAINER_Y, innerW, ROW_H}, Menu.CheatList);
-    ui::DrawShadowedText(inner + 12, TRAINER_Y + 5, "TRAINER", trainerSelected ? theme.accentPale : theme.text, 2);
-    ui::DrawText(inner + 140, TRAINER_Y + 9, trainerOn ? "ON IN THE GAME" : "OFF", trainerOn ? theme.accent : theme.dimText);
-    ui::DrawSwitch(switchX, TRAINER_Y + SWITCH_Y, trainerOn, trainerSelected && CanSwitchOn(), CanSwitchOn());
+    DrawLargeText(inner + 12, TRAINER_Y, ROW_H, "TRAINER", trainerSelected ? theme.accentPale : theme.text);
+    ui::DrawText(inner + 140, oxos_theme::CentreCapitals(TRAINER_Y, ROW_H, oxos_theme::TEXT_SIZE), trainerOn ? "ON IN THE GAME" : "OFF",
+                 trainerOn ? theme.accent : theme.dimText);
+    ui::DrawSwitch(switchX, TRAINER_Y + (ROW_H - ui::GetSwitchHeight()) / 2, trainerOn, trainerSelected && CanSwitchOn(), CanSwitchOn());
     unsigned on = static_cast<unsigned>(std::count(Menu.On.begin(), Menu.On.end(), true));
     char heading[40];
     std::snprintf(heading, sizeof(heading), "CHEATS  %u OF %u ON", on, static_cast<unsigned>(Menu.On.size()));
@@ -1583,7 +1589,11 @@ void DrawHints() {
 // out).
 void DrawGameName() {
     const ui::Theme &theme = ui::GetTheme();
-    float t = ui::GetTime(), appear = ui::SmoothStep((t - 0.2f) / 0.5f), y = LOGO_HEIGHT + 4, width = ui::GetScreenArea().w;
+    float t = ui::GetTime(), appear = ui::SmoothStep((t - 0.2f) / 0.5f), width = ui::GetScreenArea().w;
+    // The game's name in bold in a panel of its own across the screen, between the logo and the two panels under it; with several trainers for the
+    // game, which one this is at the panel's right end.
+    Rect bar{EDGE, TITLE_Y, width - 2 * EDGE, TITLE_H};
+    ui::DrawPanel(bar);
     bool choosing = Menu.HaveTrainer && Menu.Choices.size() > 1;
     std::string tag;
     if (choosing) {
@@ -1591,18 +1601,19 @@ void DrawGameName() {
         std::snprintf(text, sizeof(text), "%d OF %d", Menu.Choice + 1, static_cast<int>(Menu.Choices.size()));
         tag = text;
     }
-    float tagW = choosing ? ui::MeasureSelector(tag) : 0;
-    std::size_t characters = static_cast<std::size_t>((width - 40 - tagW - 12) / 16);
+    float tagW = choosing ? ui::MeasureSelector(tag) + 12 : 0;
     ui::AsWrittenScope asWritten; // the name as the game's XBE has it
-    std::string name = ui::ShortenText(Menu.Game.Name, std::min<std::size_t>(36, characters));
-    float w = ui::MeasureText(name, 2), x = (width - w - (choosing ? 12 + tagW : 0)) / 2;
-    ui::DrawGlowingText(x, y, name, ui::FadeColour(theme.accentPale, appear), ui::FadeColour(theme.accent, 0.12f * appear), 2);
+    ui::Font bold = oxos_theme::GetBoldFont();
+    std::string name = ui::ShortenToWidth(Menu.Game.Name, bar.w - 24 - 2 * tagW, 1, bold);
+    ui::DrawTextInFont(bar.x + (bar.w - ui::MeasureText(name, 1, bold)) / 2, oxos_theme::CentreCapitals(bar.y, bar.h, oxos_theme::TITLE_TEXT_SIZE), name,
+                       ui::FadeColour(ui::MakeColour(oxos_theme::LOGO_WHITE), appear), 1, bold);
     if (!choosing)
         return;
     std::optional<Colour> colour;
     if (!FitsGame(Menu.Choices[Menu.Choice]))
         colour = theme.warning;
-    ui::DrawSelector(x + w + 12, y, tag, true, true, colour); // the trainers go round: both arrows always lead to another
+    // The trainers go round: both arrows always lead to another.
+    ui::DrawSelector(bar.x + bar.w - tagW, ui::CentreIn(bar, ui::GetSelectorHeight()), tag, true, true, colour);
 }
 
 // The whole menu, as a frame shows it and as it stands behind the launch animation.
@@ -1704,8 +1715,15 @@ void ShowRefresh(std::size_t done, std::size_t total) {
 int main() {
     // The screen first, for the refresh screen; then the scan for new trainers, before the game's section is read (spec/oxos_internal/37 §7.3).
     bool screen = ui::Open(oxos_theme::Make());
-    if (screen)
+    if (screen) {
+        oxos_theme::LoadFonts();
+        // START GAME, the menu's one box button, in the large font at its own size.
+        ui::Theme theme = ui::GetTheme();
+        theme.ownButtonFont = true;
+        theme.buttonFont = oxos_theme::GetLargeFont();
+        ui::SetTheme(theme);
         MakeLogo();
+    }
     ScanTrainers(screen ? ShowRefresh : nullptr);
     LoadMenu();
     if (!screen || (Menu.HaveGame && !Menu.HaveSection))

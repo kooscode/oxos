@@ -31,6 +31,7 @@ constexpr ULONG XK_VIDEO_MODE_TOAST_OFF = 8; // [toasts] show_video_mode = no
 constexpr ULONG XK_EXFAT_AS_FATX = 16;       // [compatibility] show_exfat_as_fatx = yes (spec/oxos_internal/05 §3.1)
 constexpr ULONG XK_LAUNCH_DVD_AT_BOOT = 32;  // [compatibility] launch_dvd_at_boot = yes (spec/oxos_internal/36 §2)
 constexpr ULONG XK_ALLOW_BROKEN_XBE = 64;    // [compatibility] allow_broken_xbe = yes (spec/stock/05 §7)
+constexpr ULONG XK_SKIP_DISK_CHECK = 128;    // [compatibility] skip_disk_check = yes (spec/oxos_internal/61 §4c)
 
 struct KERNEL_FROM_DISK_SETTINGS; // shared/ini_file/settings_ini.h
 struct OXOS_DISK_CHECK_REPORT;    // oxos_sdk.h

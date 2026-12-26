@@ -6,7 +6,7 @@ consoles, from a **fully open BIOS image**: no Microsoft code or boot-ROM dump i
 ## Try it
 
 **Flash to a modchip**
-1. Download `oxos_vX.Y.Z.zip` from the [latest release](https://github.com/kooscode/oxos/releases/latest) and unzip it.
+1. Download `oxos_vX.Y.Z.zip` from [releases](https://github.com/kooscode/oxos/releases) and unzip it.
 2. Flash `OXOS/bios/bios_vX.Y.Z_256k.bin` (or the 1 MB `bios_vX.Y.Z.bin`): every console, 1.0 to 1.6.
 3. Copy the `OXOS` folder to `C:\`: hold **X** at boot to upload it from a browser ([OXOS File Manager](#oxos-file-manager)), or use XODK Dash's FTP
    (`OXOS/apps/xodk_dash.xbe`).
@@ -96,7 +96,7 @@ Flash OXOS **0.6.7 or newer once**: later releases boot from the hard disk and i
 - **Video mode toast:** each title's video mode shows briefly ("Video Mode: 720p"; `show_video_mode = no` under `[toasts]` turns it off).
 - **Toasts where and how you like them:** `toast_location` (`TopLeft`, `TopRight`, `BottomLeft`, `BottomRight`, `TopCenter`, `BottomCenter`) and
   `text_color`, `bg_color`, `border_color` (red,green,blue) under `[toasts]`.
-- **Compatibility settings:** `[compatibility]` in `C:\OXOS\oxos_settings.ini`: reported kernel version, disc at power-on, cut-short XBEs, UDMA mode.
+- **Compatibility settings:** `[compatibility]` in `C:\OXOS\oxos_settings.ini`: reported kernel version, disc at power-on, cut-short XBEs, disk check at power-on, UDMA mode.
 - **Saves, System Link, Xbox Live:** compatible with stock consoles and XB Live / Insignia.
 - **Error screens that explain themselves:** what happened and what to try; a kernel crash shows its code for a bug report.
 - **Crash dumps:** a kernel crash saves the console's memory for a bug report, read back to the exact line of code ([how](kernel/README.md#crash-dumps-the-consoles-memory-at-a-crash)).
@@ -104,6 +104,7 @@ Flash OXOS **0.6.7 or newer once**: later releases boot from the hard disk and i
 - **GDB debugger:** Remotely debug homebrew, any running title or even the kernel on a real console from gdb or VS Code via LAN or Serial, and take screenshots from XODK's tools. ([how](kernel/README.md#debugging-with-gdb-or-vs-code)).
   - **Remote pads:** a PC presses a pad's buttons over the network, in any title, with no controller plugged in (with modern controllers on).
   - **Debug text from a PC:** a title's debug output read over the network without stopping the console.
+  - **Profiler:** sampling profiler (up to 1000 Hz), context-switch records, CPU performance counters and GPU state for XODK's profiler, read over the network while the title runs.
 - **Release testing:** about 2,200 automated tests (host + xemu) plus hardware boots.
 
 ## OXOS File Manager
@@ -211,6 +212,8 @@ OXOS includes no games: make the images from discs you own.
   - **Your XODK app:** F5 in VS Code builds it, copies it to the console or xemu and debugs it.
 - **Virtual pads** (`oxos_usb`): press a console's controller buttons from the PC, in any title, with no controller plugged in.
 - **Screenshots** of any title from the PC, and its debug text without stopping it.
+- **Profiling** (`oxos_gdb`): a sampling profiler with stack capture, the thread list, context-switch records, Pentium III performance counters and
+  NV2A FIFO/PGRAPH snapshots, over UDP with the title running; XODK's profiler reads them ([queries](kernel/README.md#profiler-queries)).
 - Crash reports: [crash dumps](kernel/README.md#crash-dumps-the-consoles-memory-at-a-crash), read with each release's debug symbols.
 - Specifications: [`spec/`](spec/README.md); what OXOS adds and plans: [`spec/oxos_features.md`](spec/oxos_features.md).
 - Real-console testing: the [hardware-in-the-loop rig](docs/hwitl.md).
@@ -238,8 +241,10 @@ drive from NKPatcher (GPL-2.0), Paul Bartholomew's (oz_paulb) LBA48 patch and pa
 [Hermes](https://github.com/Team-Resurgent/Hermes) mount request (GPL-3.0) and libCCI's CCI format (GPL-2.0), the scene's BIOS loaders (The PhoeniX Project's
 Phoenix Bios Loader, rmenhal's PBL Metoo Edition, Xbox-Linux's xbeboot, Cromwell's Xromwell, XBlast OS) as the prior art of Kernel From Disk, EvoX M8+ as the
 reference studied for large disks and the in-game reset, Intel's Pentium III microcode, [xemu-dashboard](https://github.com/xemu-project/xemu-dashboard)
-(MIT), and for its console apps [XODK](https://github.com/kooscode/xodk) (MIT), downloaded at build time, with SDL3 and the libraries its notices list. Full
-notices: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+(MIT), [XboxDev/xbedump](https://github.com/XboxDev/xbedump) (GPL-2.0), which signs the OXOS Loader's XBE at build time, dot colon's
+[Vegur](https://dotcolon.net/fonts/vegur/) (CC0), the apps' font, and for its console apps
+[XODK](https://github.com/kooscode/xodk) (MIT), downloaded at build time, with SDL3 and the libraries its notices list. Full notices:
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 **Thank you, Roasted,** for [OG-AmpJack](https://github.com/Roasted-Codes/OG-AmpJack), the Xbox Series X controller driver for the original Xbox: it
 showed how to start a wired Xbox One / Series pad on the console, and the Series X support of [modern controllers](#modern-controllers) follows it.

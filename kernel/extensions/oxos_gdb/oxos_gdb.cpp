@@ -11,6 +11,13 @@
 #include "crash_dump.h"
 #include "debug_text.h"
 #include "remote_pad.h"
+#include "cpu_sampler.h"
+#include "memory_read.h"
+#include "performance_counters.h"
+#include "thread_list.h"
+#include "thread_switches.h"
+#include "memory_info.h"
+#include "nv2a_query.h"
 #include <gdb_stub/serial_transport.h>
 
 using namespace oxos;
@@ -19,7 +26,7 @@ static BOOLEAN ExtensionStart(void);
 static void ExtensionRunLoop(void);
 static void ExtensionTerminate(void);
 
-OXOS_DEFINE_EXTENSION(.Name = "oxos_gdb", .Version = "1.2.2", .Start = ExtensionStart, .RunLoop = ExtensionRunLoop, .Terminate = ExtensionTerminate);
+OXOS_DEFINE_EXTENSION(.Name = "oxos_gdb", .Version = "1.2.3", .Start = ExtensionStart, .RunLoop = ExtensionRunLoop, .Terminate = ExtensionTerminate);
 
 // The state page: what outlives a launch.
 struct GDB_STATE {
@@ -27,6 +34,11 @@ struct GDB_STATE {
     gdb_stub::network_transport::STATE Network; // the network connection and address
     bool GdbOnSerial;                            // transport = both: gdb last talked over the serial port (SerialActive, kept across launches)
     ULONG DebugTextNext;                         // the position of the next byte of debug text since the cold boot (debug_text.h)
+    ULONG DebugTextMarks;                        // the sequence number of the next debug text mark since the cold boot (debug_text.h)
+    debug_text::KEPT_TEXT DebugTextEnd;          // the last launch's last debug text, read during this one (debug_text.h)
+    cpu_sampler::SETTINGS Sampler;               // sampling profiler configuration and sequence number since cold boot (cpu_sampler.h)
+    performance_counters::SETTINGS Counters;     // the performance counters' select values (performance_counters.h)
+    thread_switches::SETTINGS Switches;          // thread-switch recording and its sequence number since cold boot (thread_switches.h)
 };
 static_assert(sizeof(GDB_STATE) <= 4096, "the session and the connection live in the state page");
 
@@ -210,7 +222,9 @@ static void RequestService() {
 }
 
 // Discovery (spec/oxos_internal/52 §4.5): "OXOS-GDB?" to UDP 2161 (a broadcast, the port XODK Dash answers too) gets one line of facts back,
-// for PCs that cannot resolve NAME.local; "OXOS-LOG? N" the debug text (§4.6), "OXOS-PAD ..." a remote pad (§4.7). From the network's DPC.
+// for PCs that cannot resolve NAME.local; "OXOS-LOG? N" the debug text (§4.6), "OXOS-PAD ..." a remote pad (§4.7), "OXOS-SAMPLES? N" and
+// "OXOS-SAMPLE ..." the sampling profiler (§4.8), "OXOS-MEM? ..." and "OXOS-MEMW ..." memory without stopping (§4.10), "OXOS-FEATURES?" what this
+// build offers (§4.9). Called from the network DPC.
 constexpr USHORT DISCOVERY_PORT = 2161;
 static UCHAR DebugMac[6];      // the debugger's MAC address
 static bool BothTransports;    // transport = both (else network alone)
@@ -299,6 +313,18 @@ static uint32_t BuildStatusLine(char *Out, uint32_t Size) {
     return n > 0 && (uint32_t)n < Size ? (uint32_t)n : 0;
 }
 
+// "OXOS-FEATURES?": one line of key=value tokens saying what this build offers (spec/oxos_internal/52 §4.9, the shared profiler contract C0). Keys are
+// only added at the end; an absent key means the feature is not there, and 0 means it is compiled in but cannot work on this console or kernel.
+constexpr char FEATURES_QUERY[] = "OXOS-FEATURES?";
+constexpr uint32_t FEATURES_QUERY_LENGTH = sizeof(FEATURES_QUERY) - 1;
+
+static uint32_t AnswerFeatures(uint8_t *Answer, uint32_t Size) {
+    int n = snprintf((char *)Answer, Size, "OXOS-FEATURES gdb=%s sample=2 mem=2 pmc=%u threads=1 switch=%u logtimes=1 memory=1 nv2a=1 gpusample=1 tsc_khz=%lu",
+                     oxos_extension.Version, performance_counters::IsSupported() ? performance_counters::REVISION : 0u,
+                     thread_switches::IsSupported() ? thread_switches::REVISION : 0u, cpu_sampler::TSC_KHZ);
+    return n > 0 && (uint32_t)n < Size ? (uint32_t)n : 0;
+}
+
 static uint32_t AnswerDiscovery(const uint8_t *Query, uint32_t Length, uint8_t *Answer, uint32_t Size) {
     while (Length && (Query[Length - 1] == '\n' || Query[Length - 1] == '\r'))
         Length--;
@@ -308,6 +334,29 @@ static uint32_t AnswerDiscovery(const uint8_t *Query, uint32_t Length, uint8_t *
     uint32_t pad = remote_pad::Answer(Query, Length, Answer, Size); // "OXOS-PAD ...": a remote pad (§4.7)
     if (pad)
         return pad;
+    uint32_t samples = cpu_sampler::Answer(Query, Length, Answer, Size); // "OXOS-SAMPLES? N", "OXOS-SAMPLE ...": sampling profiler (§4.8)
+    if (samples)
+        return samples;
+    uint32_t memory = memory_read::Answer(Query, Length, Answer, Size); // "OXOS-MEM? ...", "OXOS-MEMW ...": memory while the title runs (§4.10)
+    if (memory)
+        return memory;
+    uint32_t counters = performance_counters::Answer(Query, Length, Answer, Size); // "OXOS-PMC ...": performance counters (§4.11)
+    if (counters)
+        return counters;
+    uint32_t threads = thread_list::Answer(Query, Length, Answer, Size); // "OXOS-THREADS? [FROM]": the threads (§4.12)
+    if (threads)
+        return threads;
+    uint32_t switches = thread_switches::Answer(Query, Length, Answer, Size); // "OXOS-SWITCH ...", "OXOS-SWITCHES? N": switch records (§4.13)
+    if (switches)
+        return switches;
+    uint32_t memoryInfo = memory_info::Answer(Query, Length, Answer, Size); // "OXOS-MEMORY?": the memory outside the title (§4.15)
+    if (memoryInfo)
+        return memoryInfo;
+    uint32_t nv2a = nv2a_query::Answer(Query, Length, Answer, Size); // "OXOS-NV2A? [tiles]": the GPU's state (§4.16)
+    if (nv2a)
+        return nv2a;
+    if (Length == FEATURES_QUERY_LENGTH && memcmp(Query, FEATURES_QUERY, FEATURES_QUERY_LENGTH) == 0)
+        return AnswerFeatures(Answer, Size);
     if (Length != 9 || memcmp(Query, "OXOS-GDB?", 9) != 0)
         return 0;
     return BuildStatusLine((char *)Answer, Size);
@@ -418,6 +467,12 @@ static BOOLEAN PrintDebugTextHook(const char *Text, ULONG Length) {
     return StubHooks.PrintDebugText(Text, Length);
 }
 
+// Every clock tick: the profiler sample when due (cpu_sampler.h), then the stub's break-in poll.
+static void PollBreakInHook(PULONG InterruptedFrame) {
+    cpu_sampler::Tick(InterruptedFrame);
+    StubHooks.PollBreakIn(InterruptedFrame);
+}
+
 static void TitleLoadedHook(const char *Path) {
     GrowFrameBuffers();
     gdb_stub::Debugger().TitleLoaded(Path);
@@ -522,15 +577,23 @@ static BOOLEAN ExtensionStart(void) {
     Hooks.StopOnBugCheck = StopOnBugCheckHook;
     Hooks.WaitAfterBugCheck = WaitAfterBugCheckHook;
     Hooks.PrintDebugText = PrintDebugTextHook;
-    if (!debug_text::Start(state.DebugTextNext))
+    Hooks.PollBreakIn = PollBreakInHook;
+    if (!debug_text::Start(state.DebugTextNext, state.DebugTextMarks, state.DebugTextEnd))
         oxos_log("No memory for the debug text ring: OXOS-LOG? gets no answer.");
+    cpu_sampler::Start(state.Sampler, *Port);
+    gdb_stub::SetMonitorCommand("sample", "sample start HZ [WORDS] [title|all] [scan=N code=START-END [depth=KB]] [pmc] | stop | info",
+                                cpu_sampler::Command);
     if (!NT_SUCCESS(Port->AttachDebugger(&Hooks))) {
+        cpu_sampler::Stop();
         debug_text::Stop();
         ShowDebugger(false);
         gdb_stub::PrepareForUnload();
         oxos_log("Another debugger is attached (a GDB=1 kernel's own).");
         return FALSE;
     }
+    performance_counters::Start(state.Counters);
+    thread_list::Start(*Port);
+    thread_switches::Start(state.Switches, *Port);
     gdb_stub::AnnounceReady();
     SerialUsed = !networkOnly;
     OwnState = ~0UL;
@@ -580,6 +643,8 @@ static void UpdateNetworkStatus() {
 // While the title runs: the XBE gdb asked for (vRun, `monitor launch`) starts from here, at passive level.
 static void ExtensionRunLoop(void) {
     UpdateOwnState();
+    cpu_sampler::RunLoop();
+    thread_switches::RunLoop();
     if (NetworkRunning)
         UpdateNetworkStatus();
     if (NetworkRunning && !TrafficLogged) { // a title sharing the card (title_network.h): once when it attaches, once its frames go both ways
@@ -606,6 +671,9 @@ static void ExtensionTerminate(void) {
     static_cast<GDB_STATE *>(oxos_state())->GdbOnSerial = SerialActive;
     crash_dump::Release();
     debug_text::Stop();
+    cpu_sampler::Stop();
+    thread_switches::Stop();
+    performance_counters::Stop();
     ShowDebugger(false); // no stub from here to the next title: a breakpoint export must not break into nothing
     gdb_stub::PrepareForUnload();
     if (NetworkRunning) {

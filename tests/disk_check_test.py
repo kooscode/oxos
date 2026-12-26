@@ -2,7 +2,7 @@
 """The disk check from a power-on (spec/oxos_internal/61): an exFAT disk as a power cut during a write leaves it (its dirty flag set, a cluster marked
 used that nothing owns) with the disk check's app on C:, booted in xemu with a serial-log kernel and a virtual controller.
 
-Five rounds, each on a fresh copy of a disk:
+Six rounds, each on a fresh copy of a disk:
   A        the kernel starts the app before the dashboard; A at its notice that a check is required; the check mends the disk; A again; the dashboard
            starts. The disk then has no lost cluster, and nothing else wrong.
   B, then  B at the notice does nothing: a required check cannot be declined. With no further press the check starts by itself, mends the disk, and
@@ -13,6 +13,8 @@ Five rounds, each on a fresh copy of a disk:
            is whole afterwards, the file one cluster long.
   leave    the same disk; B at the question leaves the file as it is: nothing is freed, the file keeps its length, and the disk's flag is cleared all
            the same: the check was made, and the next power-on does not ask again.
+  skip     the first disk with [compatibility] skip_disk_check = yes in C:\OXOS\oxos_settings.ini: the app does not start, the dashboard does, and the
+           disk is left as it was (the lost cluster and the flag).
 The app says what it does on the debug log (the serial port of a SERIAL=1 kernel), which is what the test follows.
 
 usage: disk_check_test.py --bios SERIAL_BIOS --app oxos_disk_check.xbe [--hdd FATX_DISK.qcow2] [--keep DIR] [--xemu PATH]
@@ -34,18 +36,25 @@ REPAIRED = b"disk check app: disk repaired"
 DAMAGED, TRUNCATING, LEAVING, LEFT = (b"disk check app: 1 damaged files", b"disk check app: truncating \\E\\oxos_broken.frag",
                                       b"disk check app: leaving \\E\\oxos_broken.frag", b"disk check app: not repaired")
 ENDED = b"disk check app: ended"
+SKIPPED = b"; disk check skipped"  # the end of the kernel settings module's line for skip_disk_check = yes
 DASHBOARD = b"xboxdash.xbe: 0"  # the kernel's line as the dashboard loads (\Device\Harddisk0\Partition2\xboxdash.xbe)
 CLUSTER = 16 << 10  # the test disk's cluster size
 BROKEN = "/E/oxos_broken.frag"  # the file whose chain the test breaks (.frag: tests/exfat.py gives it a FAT chain over every other cluster)
 
 
-def make_disk(args, work, broken=False):
+def make_disk(args, work, broken=False, settings=None):
     """An exFAT disk laid out as OXOS formats one, with xemu's dashboard and the app on C:, then: a free cluster marked used in the allocation bitmap and
     the volume's dirty flag set, as a power cut between a file's bitmap write and its entry leaves them. With broken, a file of three clusters on E:
-    as well, whose chain is then ended after its first. Returns the raw image and the cluster marked."""
-    name = "broken" if broken else "exfat"
+    as well, whose chain is then ended after its first. settings: the text of C:\OXOS\oxos_settings.ini (default none). Returns the raw image and the
+    cluster marked."""
+    name = "broken" if broken else "settings" if settings else "exfat"
     image = os.path.join(work, name + ".qcow2")
     files = [("/C/OXOS/apps/oxos_disk_check.xbe", args.app)]
+    if settings:
+        path = os.path.join(work, "oxos_settings.ini")
+        with open(path, "w", newline="") as f:
+            f.write(settings)
+        files.append(("/C/OXOS/oxos_settings.ini", path))
     if broken:
         data = os.path.join(work, "broken.bin")
         with open(data, "wb") as f:
@@ -221,6 +230,16 @@ def main():
     report("the disk afterwards: the file as it was, nothing freed, and the flag clear: the next power-on does not ask again",
            file_size(disk, BROKEN) == 3 * CLUSTER and lost in after and bool(other) and not is_marked_dirty(disk),
            f"length {file_size(disk, BROKEN)}, lost {after}, {other}, dirty {is_marked_dirty(disk)}")
+
+    # skip_disk_check = yes: no app, the dashboard, the disk as it was.
+    base, lost = make_disk(args, work, settings="[compatibility]\r\nskip_disk_check = yes\r\n")
+    disk, log, missing = run_round(args, work, base, [(DASHBOARD, None)])
+    report("skip_disk_check = yes: the kernel reads it, does not start the app, and starts the dashboard",
+           missing is None and SKIPPED in log and STARTED not in log and REQUIRED not in log,
+           f"not seen: {missing}; setting read: {SKIPPED in log}; app started: {STARTED in log}")
+    after, other = lost_clusters(disk)
+    report("the disk afterwards: as it was, the lost cluster still there and the flag still set", after == [lost] and is_marked_dirty(disk),
+           f"lost {after}, {other}, dirty {is_marked_dirty(disk)}")
 
     ok = all(results.values())
     print(f"RESULT: {'PASS' if ok else 'FAIL'} ({sum(results.values())}/{len(results)} checks; logs in {work})")

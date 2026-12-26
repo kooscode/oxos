@@ -44,7 +44,18 @@ void ReadDisplayRegisters(DISPLAY_REGISTERS &Registers) {
     __asm__ volatile("pushl %0; popfl" ::"r"(flags) : "memory", "cc");
 }
 
+uint32_t ReadGpuRegister(uint32_t Offset) {
+    return NV2A[Offset / 4];
+}
+
 // The command FIFO's DMA_PUT and DMA_GET (PFIFO CACHE1, 0x3240 / 0x3244, as XODK's GPU code reads them) and PGRAPH's status (0x400700, spec/oxos_internal/24).
+void ReadGpuState(GPU_STATE &State) {
+    State.Put = NV2A[0x3240 / 4];
+    State.Get = NV2A[0x3244 / 4];
+    State.Status = NV2A[0x400700 / 4];
+    State.Idle = State.Get == State.Put && State.Status == 0;
+}
+
 bool WaitForGpu(GPU_STATE &State, const GPU_WAIT_CLOCK &Clock, uint32_t LimitMs, uint32_t StuckMs, uint32_t SettleMs) {
     uint32_t start = Clock.Now(), moved = start;
     State.Get = NV2A[0x3244 / 4];

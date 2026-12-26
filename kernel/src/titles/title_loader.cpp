@@ -668,8 +668,8 @@ constexpr char BOOT_VIDEO_PLAYER[] = "\\Device\\Harddisk0\\Partition2\\OXOS\\app
 
 // [boot_video]'s switches (XK_BOOT_VIDEO_*), read at the cold boot by the kernel settings module; 0 in safe mode. They survive quick reboots.
 XK_PERSIST volatile ULONG BootVideoSwitches;
-// [compatibility] launch_dvd_at_boot = yes: a launch that names no title tries the disc before the dashboard (spec/oxos_internal/36 §2). Off by default, in
-// safe mode and without the kernel modules (user, 2026-12-10). Kept across quick reboots.
+// A launch that names no title tries the disc before the dashboard (spec/oxos_internal/36 §2): on unless [compatibility] launch_dvd_at_boot = no; off in
+// safe mode and without the kernel modules (user, 2026-12-18). Kept across quick reboots.
 XK_PERSIST volatile bool LaunchDvdAtBoot;
 
 // What the player runs in place of; it survives the player's quick reboot.
@@ -1007,8 +1007,8 @@ static void WaitForTray() {
 
 // The switches of oxos_settings.ini read at the cold boot (the kernel settings module), for this cold boot and its quick reboots: the boot video's
 // ([boot_video], spec/oxos_internal/38 §1) and whether toasts, and the video mode's, are off ([toasts], spec/oxos_internal/36 §2). None in safe mode or
-// without the kernel modules.
-static void ReadColdBootSwitches() {
+// without the kernel modules. Returns them all, for the ones only this cold boot uses (XK_SKIP_DISK_CHECK).
+static ULONG ReadColdBootSwitches() {
     ULONG switches = !extensions::SafeMode && kernel_modules::Modules ? kernel_modules::Modules->ReadColdBootSwitches() : 0;
     BootVideoSwitches = switches & (XK_BOOT_VIDEO_ENABLED | XK_BOOT_VIDEO_ALWAYS);
     toasts::ToastsOff = (switches & XK_TOASTS_OFF) != 0;
@@ -1016,9 +1016,10 @@ static void ReadColdBootSwitches() {
     filesystems::ExfatShownAsFatx = (switches & XK_EXFAT_AS_FATX) != 0;
     LaunchDvdAtBoot = (switches & XK_LAUNCH_DVD_AT_BOOT) != 0;
     AllowBrokenXbe = (switches & XK_ALLOW_BROKEN_XBE) != 0;
+    return switches;
 }
 
-// Cold boot with launch_dvd_at_boot = yes, unless the eject button opened the tray at power-on (boot flag 0x40; spec/stock/04 §3 step 5): waits for a
+// Cold boot with launch_dvd_at_boot on, unless the eject button opened the tray at power-on (boot flag 0x40; spec/stock/04 §3 step 5): waits for a
 // disc in the tray to spin up before the launch opens it. The drive's check request (TEST UNIT READY, through its request queue: the disk shares the
 // channel) every 200 ms while it answers NOT READY, at most 5 more after other errors (UNIT ATTENTION: the disc changed), any other answer ends it (a disc
 // ready, unreadable, or none); 30 s at most, where the reference waits as long as the drive says NOT READY. "Loading Disc" on the splash meanwhile
@@ -1071,8 +1072,9 @@ static void LaunchAfterSoundRecovery() {
 
 // The disk check's app, C:\OXOS\apps\oxos_disk_check.xbe (spec/oxos_internal/61 §4c): at a cold boot that finds the exFAT disk's dirty flag set by
 // someone else (the disk was in use as the power went), it is loaded before whatever the cold boot would start (user, 2026-12-12: the check comes first,
-// whatever the clock, the region or the settings say), as the boot video's player is, and asks whether to check and mend the disk. Its quick reboot goes
-// on with what the cold boot chose (Place, LaunchAfterQuickReboot). Not in safe mode; false also when the app is not on the disk.
+// whatever the clock, the region or the settings say; [compatibility] skip_disk_check = yes is the one setting that keeps it from starting, user,
+// 2026-12-14), as the boot video's player is, and asks whether to check and mend the disk. Its quick reboot goes on with what the cold boot chose (Place,
+// LaunchAfterQuickReboot). Not in safe mode; false also when the app is not on the disk.
 constexpr char DISK_CHECK_APP[] = "\\Device\\Harddisk0\\Partition2\\OXOS\\apps\\oxos_disk_check.xbe";
 
 static bool LoadDiskCheckApp(ULONG Place) {
@@ -1111,7 +1113,7 @@ void LaunchAtColdBoot() {
         return;
     // The settings, none in safe mode: the cold boot's switches, the kernel version titles read (spec/oxos_internal/56) and the hard disk's UDMA mode (only
     // the kernel that runs titles, spec/oxos_internal/57 §4).
-    ReadColdBootSwitches();
+    ULONG switches = ReadColdBootSwitches();
     if (LaunchDvdAtBoot)
         WaitForDiscAtColdBoot();
     if (!extensions::SafeMode && kernel_modules::Modules) {
@@ -1135,8 +1137,8 @@ void LaunchAtColdBoot() {
     bool anyTitle = (flags & 4) || (ConsoleGameRegion & 0x80000000);
     // The disk check first, when the exFAT disk was in use as the power went; its quick reboot then starts what this cold boot chooses below: a title
     // (boot flag 4, a manufacturing unit, a tray opened at power-on: the disc, else the dashboard), the first-boot reason's title, the dashboard with
-    // reason 5 (boot flag 0x80), else the cold boot's title. Not when netboot brought a title: the way past a required check (spec/oxos_internal/61
-    // §4c). Such a power-on has no boot video.
+    // reason 5 (boot flag 0x80), else the cold boot's title. Not when netboot brought a title, the way past a required check, nor with skip_disk_check
+    // = yes (spec/oxos_internal/61 §4c). Such a power-on has no boot video.
     ULONG next = BOOT_VIDEO_COLD_BOOT; // what follows the disk check's app
     if (anyTitle || (!reason && (flags & 0xC0) == 0x40))
         next = BOOT_VIDEO_TITLE;
@@ -1144,7 +1146,7 @@ void LaunchAtColdBoot() {
         next = BOOT_VIDEO_TITLE | reason << 8;
     else if (flags & 0x80)
         next = BOOT_VIDEO_DASHBOARD | 5 << 8;
-    if (!HasNetbootTitle() && LoadDiskCheckApp(next))
+    if (!HasNetbootTitle() && !(switches & XK_SKIP_DISK_CHECK) && LoadDiskCheckApp(next))
         return;
     if (anyTitle)
         return LaunchTitleAfterBootVideo(0);

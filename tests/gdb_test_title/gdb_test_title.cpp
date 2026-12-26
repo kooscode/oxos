@@ -2,7 +2,7 @@
 // xemu's serial port. A function to break in, a variable to watch, floating-point work, a debug line per round, and an access violation at the end of the
 // fourth round (GdbTestCrashRound). On the test's request (GdbTestRequest) it also calls the kernel's breakpoint export, makes an access violation that its
 // own handler takes, loads and unloads a section that is not preloaded, and calls itself until its stack is used up. The names are C names (extern "C"), so the test finds them in the symbol table
-// as _StepGdbTest and _GdbTestCounter.
+// as _StepGdbTest and _GdbTestCounter. Each round also busy-loops 20 ms in a nested call chain for the sampling profiler's tests.
 #include <oxos_kernel.h>
 
 extern "C" {
@@ -40,6 +40,19 @@ __attribute__((noinline)) int GdbTestOverflow(int Depth) {
     volatile char frame[1024];
     frame[0] = static_cast<char>(Depth);
     return GdbTestRequest == -1 ? 0 : GdbTestOverflow(Depth + 1) + frame[0];
+}
+
+// Busy-loops ~20 ms, four calls deep with 256-byte frames: title-code samples for the sampling profiler, with return addresses beyond the dense stack
+// words (stack scan, spec/oxos_internal/52 §4.8).
+__attribute__((noinline)) int GdbTestBusy(int Depth) {
+    volatile char frame[256];
+    frame[0] = static_cast<char>(Depth);
+    if (Depth > 0)
+        return GdbTestBusy(Depth - 1) + frame[0];
+    unsigned long long end = __builtin_ia32_rdtsc() + 20 * 733333ULL;
+    while (__builtin_ia32_rdtsc() < end)
+        frame[1] = 0;
+    return frame[0];
 }
 
 // Called after every request: where the test's breakpoint waits for the title to be through with one.
@@ -150,7 +163,48 @@ static int KernelDebuggerFlags() {
     return enabled && notPresent ? *enabled * 10 + *notPresent : 99;
 }
 
+alignas(8) static UCHAR GdbTestEvents[2][16]; // KEVENT is opaque in the SDK; the kernel's is 16 bytes (kernel/src/core/core.h)
+
+// Two more threads for the thread list and switch records (OXOS-THREADS?, OXOS-SWITCHES?): each wakes every 2 ms, so its context switches rise. Written
+// by the test (OXOS-MEMW) to 1, they hand an event back and forth 1,000 times, then set it to 2. The start routine is a C symbol, so the test finds its
+// address in the title's symbol table (the threads' start= token).
+extern "C" {
+volatile int GdbTestThreadTicks[2];
+volatile int GdbTestHandoff; // 1: hand the event back and forth; 2 when both threads are done
+volatile int GdbTestHandoffDone;
+void NTAPI GdbTestExtraThread(PVOID Context) {
+    int index = (int)(ULONG_PTR)Context, other = index ^ 1;
+    auto mine = reinterpret_cast<PKEVENT>(GdbTestEvents[index]);
+    auto theirs = reinterpret_cast<PKEVENT>(GdbTestEvents[other]);
+    LARGE_INTEGER wait;
+    wait.QuadPart = -2 * 10000LL; // 2 ms
+    bool handedOff = false;
+    for (;;) {
+        if (GdbTestHandoff == 1 && !handedOff) {
+            handedOff = true;
+            if (index == 1)
+                KeSetEvent(theirs, 0, FALSE); // wake thread 0 first
+            for (int n = 0; n < 500; n++) {
+                KeWaitForSingleObject(mine, (KWAIT_REASON)6 /* UserRequest */, KernelMode, FALSE, nullptr);
+                KeSetEvent(theirs, 0, FALSE);
+            }
+            if (__atomic_add_fetch(&GdbTestHandoffDone, 1, __ATOMIC_SEQ_CST) == 2)
+                GdbTestHandoff = 2;
+            continue;
+        }
+        GdbTestThreadTicks[index]++;
+        KeDelayExecutionThread(KernelMode, FALSE, &wait);
+    }
+}
+}
+
 int main() {
+    for (int index = 0; index < 2; index++)
+        KeInitializeEvent(reinterpret_cast<PKEVENT>(GdbTestEvents[index]), (EVENT_TYPE)1 /* SynchronizationEvent */, FALSE);
+    for (int index = 0; index < 2; index++) {
+        HANDLE thread = nullptr;
+        PsCreateSystemThread(&thread, nullptr, reinterpret_cast<PVOID>(GdbTestExtraThread), reinterpret_cast<PVOID>((ULONG_PTR)index), FALSE);
+    }
     for (int round = 0;; round++) {
         int result = StepGdbTest(round);
         DbgPrint("gdb test: round %d result %d kd %02d debugger %08lx\n", round, result, KernelDebuggerFlags(), DebuggerState());
@@ -163,6 +217,7 @@ int main() {
             volatile int *nothing = reinterpret_cast<volatile int *>(0x10);
             *nothing = 1; // an access violation: the stub's exception stop
         }
+        GdbTestBusy(3);
         LARGE_INTEGER wait;
         wait.QuadPart = -100 * 10000LL; // 100 ms
         KeDelayExecutionThread(KernelMode, FALSE, &wait);

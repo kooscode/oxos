@@ -110,13 +110,14 @@ Each part is explained where `include/oxos_sdk.h` declares it.
 | Title events | `oxos_on_title_loading`, `oxos_on_title_loaded`, `oxos_on_title_exiting` (in `ExtensionStart`); `oxos_title_redirect` starts another XBE instead |
 | Toasts | `oxos_toast_enqueue` (any IRQL, hooks too; never waits), `oxos_toast_enqueue_wait`, `oxos_toast("...")`, `oxos_on_toast` (C++; `examples/example_toast`); the default place and colours follow the user's `[toasts]` settings |
 | Pads, launches, resets | `oxos_on_pad_changed`, `oxos_pad_state`, `oxos_pad_report` (a virtual USB controller's report); `oxos_title_launch` (an XBE or the dashboard), `oxos_console_reset`, `oxos_title_pause` (hold the title still a moment) (C++; used by `oxos_igs` and `oxos_usb`) |
-| Debuggers | `oxos_debug_port()`: attach a debugger to the kernel's traps, or register a debug transport for `oxos_gdb.xos`; polled, interrupts off (`oxos_sdk.h` §9); `oxos_trap_handler` (sees page faults and debug traps first); for a crash dump, `oxos_bug_check_status` (the bug-check screen's status lines) and `oxos_file_sectors` (a file's sectors on the disk) |
-| Disk check | `oxos_disk_check(Volume, Options, Report)`: checks a hard disk volume after a power cut, repairs it with `OXOS_DISK_CHECK_REPAIR` (API 1.4; spec/oxos_internal/61) |
+| Debuggers | `oxos_debug_port()`: attach a debugger to the kernel's traps, or register a debug transport for `oxos_gdb.xos`; polled, interrupts off (`oxos_sdk.h` §9); its `SetThreadSwitchHook` calls a hook at every context switch (API 1.4.1); `oxos_trap_handler` (sees page faults and debug traps first); for a crash dump, `oxos_bug_check_status` (the bug-check screen's status lines) and `oxos_file_sectors` (a file's sectors on the disk) |
+| Disk check | `oxos_disk_check(Volume, Options, Report)`: checks a hard disk volume after a power cut, repairs it with `OXOS_DISK_CHECK_REPAIR` (API 1.4.0; spec/oxos_internal/61) |
 | Extension list | `oxos_extension_count()`, `oxos_extension_info()`: every extension of this launch with its state bits; `oxos_extension_set_state()` sets your own (high 16) bits, `oxos_extension_set_status()` your status line |
 | The C library | `strlen`, `strcmp`, `strcasecmp`, `strchr`, `strstr`, `strlcpy`, `snprintf`, `strtoul`, `memcpy`, `memset`, `toupper`, `isdigit`, ... |
 | The kernel | every Xbox kernel function by name, as `include/oxos_kernel.h` declares it (`NtReadFile`, `KeTickCount`, `HalWriteSMBusValue`, ...) |
 
 ## 7. Things to know
+- **API version:** this SDK builds for API 1.4.1 (`OXOS_API_VERSION`). A kernel loads extensions built for API 1.1.0 up to its own version.
 - **Each launch starts afresh:** extensions are reloaded before each title, so globals start over. Only the state page carries over.
 - **`ExtensionRunLoop` returns quickly:** one thread calls every extension's, about every millisecond. Do a little per call, time it with `KeTickCount`; a call
   over 500 ms is logged.

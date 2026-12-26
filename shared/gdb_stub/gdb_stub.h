@@ -75,6 +75,9 @@ void SetTransportFacts(const TRANSPORT_FACTS &Facts);
 // The console's RAM in bytes: no memory read through the GPU's view of it (0xF0000000 + an address) past its end, and no `monitor display` frame buffer
 // that ends past it (a read there locks the console up: screen_capture.h FitsInMemory).
 void SetMemorySize(uint32_t Bytes);
+// Whether gdb may read Address: not below 0x1000, not the I/O registers (0xFD000000 and up: reads can have side effects), not the GPU's view past the
+// console's RAM, and a present page (Port->IsAddressValid). Shared with oxos_gdb's non-stop reads (spec/oxos_internal/52 §4.10).
+bool IsAccessible(uint32_t Address);
 // The console's widescreen setting (the EEPROM's video flags), read before any stop: a stop cannot use the SMBus. `monitor display` reports it, so a
 // screenshot tool can show 16:9 a 480-line frame a title draws anamorphic: a 480p mode word says nothing about it (spec/oxos_internal/51 §6.3).
 void SetWidescreenSetting(bool Widescreen);
@@ -92,6 +95,9 @@ const char *TakeLaunchRequest();
 // The status line `monitor info` answers with (oxos_gdb.xos: its discovery answer, spec/oxos_internal/52 §4.5): Build writes it into Out (Size bytes with
 // its zero) and returns its length, 0 when it does not fit. Without one (a GDB=1 kernel's own stub) `monitor info` says there is none.
 void SetStatusLine(uint32_t (*Build)(char *Out, uint32_t Size));
+// Registers a caller-defined monitor command (oxos_gdb.xos: `sample`, spec/oxos_internal/52 §4.8): `monitor NAME ARGUMENTS` calls Handle with the target
+// stopped; Handle writes one line without LF into Out (Size bytes including the NUL). Usage is the command's entry in the help line.
+void SetMonitorCommand(const char *Name, const char *Usage, void (*Handle)(const char *Arguments, char *Out, uint32_t Size));
 // Notice is told whether gdb is attached: now, and whenever gdb attaches or detaches. The caller sets the kernel's debugger flags with it
 // (KdDebuggerEnabled, KdDebuggerNotPresent), so the kernel's breakpoint exports stop in gdb and a title sees a debugger while one is there.
 void SetAttachNotice(void (*Notice)(bool Attached));

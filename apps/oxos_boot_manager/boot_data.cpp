@@ -252,8 +252,9 @@ std::vector<Switch> ReadSettingSwitches() {
                      {"TopLeft", "TopCenter", "TopRight", "BottomLeft", "BottomCenter", "BottomRight"},
                      {"TOP LEFT", "TOP CENTER", "TOP RIGHT", "BOTTOM LEFT", "BOTTOM CENTER", "BOTTOM RIGHT"}, 4, TOASTS_ROW),
         MakeSwitch(file, loaded, "EXFAT SHOWN AS FATX", "for games that need FATX", SETTINGS_INI, "compatibility", "show_exfat_as_fatx", false),
-        MakeSwitch(file, loaded, "LAUNCH DVD AT BOOT", "start a disc at power on", SETTINGS_INI, "compatibility", "launch_dvd_at_boot", false),
+        MakeSwitch(file, loaded, "LAUNCH DVD AT BOOT", "start a disc at power on", SETTINGS_INI, "compatibility", "launch_dvd_at_boot", true),
         MakeSwitch(file, loaded, "ALLOW BROKEN XBE", "start incomplete XBEs", SETTINGS_INI, "compatibility", "allow_broken_xbe", false),
+        MakeSwitch(file, loaded, "SKIP DISK CHECK", "no check after a power cut", SETTINGS_INI, "compatibility", "skip_disk_check", false),
         MakeSelector(file, loaded, "KERNEL VERSION", "version reported to titles", SETTINGS_INI, "compatibility", "reported_kernel_version",
                      {"1.0.9000.0", "1.0.5838.1", "1.0.4627.1"}, {"1.0.9000.0", "1.0.5838.1", "1.0.4627.1"}, 0),
     };

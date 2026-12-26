@@ -269,6 +269,8 @@ static ULONG CheckExtensionList(void) {
         return 4;
     if (!FindListed("oldversion", &info) || info.State != (ALL | OXOS_EXTENSION_FAILED) || info.Reason != OXOS_EXTENSION_FAILED_API_VERSION || info.Base)
         return 9;
+    if (!FindListed("legacyversion", &info) || info.State != (ALL | OXOS_EXTENSION_LOADED) || !info.Base)
+        return 14;
     if (!FindListed("switched off", &info) || info.State != (OXOS_EXTENSION_INSTALLED | OXOS_EXTENSION_LISTED) || strcmp(info.File, "disabled.xos") != 0)
         return 5;
     if (!FindListed("unlisted", &info) || info.State != OXOS_EXTENSION_INSTALLED || strcmp(info.File, "unlisted.xos") != 0)

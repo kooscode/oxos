@@ -118,6 +118,11 @@ XK_VERSION_TEXT := $(if $(VERSION),v$(VERSION),DEV)
 XK_VERSION_HEADER := $(BUILD)/generated/xk_version.h
 # The open image's version record (tools/mkbios.py, spec/oxos_internal/54 §6): export 445's text without kfd, "0.6.7", "0.6.7+s" from a serial build.
 IMAGE_VERSION_TEXT := $(if $(VERSION),$(VERSION),DEV)$(if $(filter 1,$(SERIAL)),+s)
+# A numbered build is reproducible: its only clock is SOURCE_DATE_EPOCH (the times in the release zips, tools/reproducible_zip.py, and in the XBEs XODK
+# builds), by default the time of the commit it is built from. The same commit in an empty build folder gives the same files.
+ifneq ($(VERSION),)
+export SOURCE_DATE_EPOCH ?= $(shell git -C $(ROOT) log -1 --format=%ct)
+endif
 CXXFLAGS += -I$(BUILD)/generated
 # The kernel extensions' binary interface, shared with their SDK (spec/oxos_internal/34).
 CXXFLAGS += -I$(ROOT)/sdk/include -I$(ROOT)/sdk/src
@@ -208,13 +213,14 @@ endif
 # the code least stepped through in it is built for size there: the disk formatter, the disk check, the extension list's parser, the status table's
 # lookup, the ini parsers, the crypto routines, the splash's renderer and the text formatter (all covered by the host unit tests), the modules that
 # only read and write settings files through those parsers, the two that set the disk's transfer mode and bring the sound back after a quick reboot,
-# the extension loader (this kernel debugs with its own stub, not with oxos_gdb.xos) and UDF (DVD-video discs only, covered by make test_udf). The debug
+# the extension loader (this kernel debugs with its own stub, not with oxos_gdb.xos), UDF (DVD-video discs only, covered by make test_udf), the File
+# Manager's web server (make test_upload) and the virtual disc device (make test_iso). The debug
 # kernel without the stub (make run_gdb) builds them unoptimised like everything else. A file added to the list is rebuilt only when it is touched: the
 # objects do not depend on this Makefile.
 SMALL_IN_GDB_DEBUG_SRCS := modules/disk_formatter.cpp modules/format_exfat.cpp modules/disk_check.cpp modules/extension_parser.cpp \
                            modules/status_errors.cpp modules/kernel_settings.cpp modules/boot_info.cpp modules/title_patcher.cpp \
                            modules/launch_redirect.cpp modules/dashboard_resolver.cpp modules/disk_transfer_mode.cpp modules/sound_recovery.cpp \
-                           modules/extension_loader.cpp src/filesystems/udf.cpp \
+                           modules/extension_loader.cpp src/filesystems/udf.cpp src/webserver/webserver.cpp src/storage/virtual_disc.cpp \
                            $(wildcard $(ROOT)/shared/ini_file/*.cpp) $(wildcard src/crypto/*.cpp) $(ROOT)/shared/graphics/vector_renderer.cpp \
                            src/runtime/sprintf.cpp
 ifeq ($(DEBUG)$(GDB),11)
@@ -238,7 +244,7 @@ $(XK_VERSION_HEADER): FORCE
 	    "$(if $(VERSION),$(VERSION),DEV)" "$(if $(VERSION),1,0)" | cmp -s - $@ || printf \
 	    '#define XK_VERSION_TEXT "%s"\n#define XK_VERSION_NUMBER "%s"\n#define XK_RELEASE_VERSION %s\n' "$(XK_VERSION_TEXT)" \
 	    "$(if $(VERSION),$(VERSION),DEV)" "$(if $(VERSION),1,0)" > $@
-$(BUILD)/graphics/text.obj $(BUILD)/storage/disk_layout.obj $(BUILD)/extensions/extension_runtime.obj: \
+$(BUILD)/graphics/text.obj $(BUILD)/storage/disk_layout.obj $(BUILD)/extensions/extension_runtime.obj $(BUILD)/core/startup.obj: \
     $(XK_VERSION_HEADER)
 FORCE:
 
@@ -427,7 +433,8 @@ release_zip: $(XODK_READY) $(XODK_DASH_XBE)
 	cp $(RELEASE_BUILD)/oxoskrnl.elf $(RELEASE_OXOS)/bios/debugger_symbols/oxoskrnl_v$(VERSION).elf
 	sed -e 's/@VERSION@/$(VERSION)/g' $(if $(findstring -BETA,$(VERSION)),-e 's/^@BETA@//',-e '/^@BETA@/d') -e 's/$$/\r/' settings/release_readme.txt \
 	    > $(RELEASE_DIST)/zip/README.txt
-	cd $(RELEASE_DIST)/zip && zip -q -X -r ../oxos_v$(VERSION).zip README.txt LICENSE OXOS THIRD_PARTY_NOTICES.md XODK_LICENSES
+	cd $(RELEASE_DIST)/zip && python3 -I $(abspath $(ROOT)/tools/reproducible_zip.py) ../oxos_v$(VERSION).zip README.txt LICENSE OXOS THIRD_PARTY_NOTICES.md \
+	    XODK_LICENSES
 	cp $(abspath $(ROOT)/build/sdk/oxos_sdk_v$(VERSION).zip) $(RELEASE_DIST)/
 	python3 -I $(ROOT)/tools/make_debug_symbols.py --version $(VERSION) --out $(RELEASE_DIST)/oxos_v$(VERSION)_debug_symbols.zip \
 	    --readme settings/debug_symbols_readme.md --tool $(ROOT)/tools/oxos_crash_dump.py \
@@ -821,7 +828,7 @@ XODK_READY    := $(XODK_SDK)/xodk.mk
 # An XODK app: make -C DIR with the SDK and its own build folder under build/ (the apps' Makefiles name XODK_TITLE and XODK_SOURCES and include xodk.mk).
 XODK_ENV      := XODK_SDK=$(XODK_SDK) XODK_LLVM=$(abspath $(LLVM)/..)
 # What every XODK app is built from besides its own folder (tools/xodk_app.mk).
-XODK_APP_FILES := $(addprefix $(ROOT)/tools/,xodk_app.mk xodk_version.mk sdl_screen/sdl_screen.cpp sdl_screen/sdl_screen.h) $(ROOT)/sdk/include/oxos_kernel.h
+XODK_APP_FILES := $(addprefix $(ROOT)/tools/,xodk_app.mk xodk_pin.mk xodk_version.mk sdl_screen/sdl_screen.cpp sdl_screen/sdl_screen.h) $(ROOT)/sdk/include/oxos_kernel.h
 
 $(XODK_UNPACKED)/xodk/xodk.mk:
 	set -e; [ -f $(XODK_ZIP) ] || curl -fsSL --connect-timeout 20 --max-time 600 -o $(XODK_ZIP) $(XODK_URL) || \
@@ -924,6 +931,14 @@ TITLE_LAUNCHER_XBE := $(APPS_BUILD)/tools/title_launcher/xbox/default.xbe
 $(TITLE_LAUNCHER_XBE): $(XODK_READY) $(XODK_APP_FILES) $(TITLE_LAUNCHER_DIR)/title_launcher.cpp $(TITLE_LAUNCHER_DIR)/Makefile
 	$(XODK_ENV) $(MAKE) -C $(TITLE_LAUNCHER_DIR) -j8
 title_launcher: $(TITLE_LAUNCHER_XBE)
+
+# Disk report (tools/disk_report, XODK): reads the hard disk's sectors and writes OXOS_disk_report.zip for diagnosing a disk OXOS does not mount.
+# make disk_report builds build/tools/disk_report/xbox/default.xbe.
+DISK_REPORT_DIR := $(ROOT)/tools/disk_report
+DISK_REPORT_XBE := $(APPS_BUILD)/tools/disk_report/xbox/default.xbe
+$(DISK_REPORT_XBE): $(XODK_READY) $(XODK_APP_FILES) $(DISK_REPORT_DIR)/disk_report.cpp $(DISK_REPORT_DIR)/disk_probe.cpp $(DISK_REPORT_DIR)/disk_probe.h $(DISK_REPORT_DIR)/Makefile
+	$(XODK_ENV) $(MAKE) -C $(DISK_REPORT_DIR) -j8
+disk_report: $(DISK_REPORT_XBE)
 
 # OXOS's apps (apps/, XODK; C:\OXOS\apps\ on the console, OXOS\apps\ in the release zip). make apps builds them all.
 # XODK Dash, the FTP server and debug dashboard (C:\OXOS\apps\xodk_dash.xbe, from the pinned XODK download: its tools/xodk_dash/): make xodk_dash puts it
@@ -1068,8 +1083,8 @@ test_gdb_network: $(GDB_TITLE_XBE) $(HDD_FETCH)
 # The boot video player (apps/oxos_boot_video, spec/oxos_internal/38): the kernel starts it before the first title when C:\OXOS\oxos_settings.ini asks.
 OXOS_BOOT_VIDEO_DIR := $(ROOT)/apps/oxos_boot_video
 OXOS_BOOT_VIDEO_XBE := $(APPS_BUILD)/apps/oxos_boot_video/xbox/default.xbe
-$(OXOS_BOOT_VIDEO_XBE): $(XODK_READY) $(OXOS_BOOT_VIDEO_DIR)/oxos_boot_video.cpp $(OXOS_BOOT_VIDEO_DIR)/Makefile $(wildcard $(ROOT)/shared/ini_file/*) \
-                        $(wildcard $(ROOT)/shared/graphics/*) splash/oxos_splash.svg
+# Always handed to the app's own Makefile, which knows what it is built from (its sources, the shared code, the XODK pin).
+$(OXOS_BOOT_VIDEO_XBE): $(XODK_READY) FORCE
 	$(XODK_ENV) $(MAKE) -C $(OXOS_BOOT_VIDEO_DIR) -j8
 oxos_boot_video: $(OXOS_BOOT_VIDEO_XBE)
 
@@ -1087,13 +1102,30 @@ OXOS_DISK_CHECK_XBE := $(APPS_BUILD)/apps/oxos_disk_check/xbox/default.xbe
 oxos_disk_check: $(XODK_READY)
 	$(XODK_ENV) $(MAKE) -C $(OXOS_DISK_CHECK_DIR) -j8
 
+# XboxDev/xbedump (GPL-2.0), fetched at a pinned commit and built for the PC: the XBE signer tools/sign_xbe.py runs. A build tool only: nothing of it ships.
+XBEDUMP_DIR     := $(abspath $(ROOT)/third_party/xbedump)
+XBEDUMP_COMMIT  := b8cd5cd0f8b1cbc4e64f41daf925a873d34dacf1
+XBEDUMP_SOURCES := main.c xbedump.c xboxlib.c xbevalidate.c giants.c sha1.c
+XBEDUMP         := $(abspath $(ROOT)/build/tools/xbedump/xbe_$(XBEDUMP_COMMIT))
+$(XBEDUMP_DIR)/main.c:
+	git clone -q https://github.com/XboxDev/xbedump $(XBEDUMP_DIR)
+	git -C $(XBEDUMP_DIR) checkout -q $(XBEDUMP_COMMIT)
+$(XBEDUMP): $(XBEDUMP_DIR)/main.c
+	git -C $(XBEDUMP_DIR) checkout -q $(XBEDUMP_COMMIT)
+	mkdir -p $(dir $@)
+	$(CXX) -std=gnu++14 -O2 -w -o $@ $(addprefix $(XBEDUMP_DIR)/,$(XBEDUMP_SOURCES)) -lm
+xbedump: $(XBEDUMP)
+
 # The OXOS Loader (apps/oxos_loader, spec/oxos_internal/55), OXOS\bios\oxos_vVERSION.xbe in the release zip: OXOS on a console without OXOS in its flash, the release
 # image built in. VERSION (make release) is the release it belongs to.
 OXOS_LOADER_DIR := $(ROOT)/apps/oxos_loader
-OXOS_LOADER_XBE := $(APPS_BUILD)/apps/oxos_loader/xbox/default.xbe
-oxos_loader: $(XODK_READY)
+OXOS_LOADER_UNSIGNED := $(APPS_BUILD)/apps/oxos_loader/xbox/default.xbe
+# What ships and what the tests start: the loader signed with the homebrew key (tools/sign_xbe.py), for softmods whose loader checks a signature.
+OXOS_LOADER_XBE := $(APPS_BUILD)/apps/oxos_loader/signed/default.xbe
+oxos_loader: $(XODK_READY) $(XBEDUMP)
 	$(MAKE) BUILD=$(RELEASE_BUILD) SELFTEST=0 $(RELEASE_BUILD)/bios_256k.bin
 	$(XODK_ENV) $(MAKE) -C $(OXOS_LOADER_DIR) -j8 LOADER_IMAGE=$(abspath $(RELEASE_BUILD)/bios_256k.bin) $(if $(VERSION),VERSION=$(VERSION))
+	python3 -I $(ROOT)/tools/sign_xbe.py $(XBEDUMP) $(OXOS_LOADER_UNSIGNED) $(OXOS_LOADER_XBE)
 apps: oxos_boot_video oxos_boot_manager oxos_disk_check oxos_loader xodk_dash
 
 # The OXOS test video (spec/oxos_internal/38 §6), made from OXOS's own boot splash: its picture (splash/oxos_splash.svg, drawn by tools/vsplash) fading in and
@@ -1167,4 +1199,4 @@ run_stock: $(PLAY_FETCH)
 clean:
 	rm -rf $(OUT)
 
-.PHONY: all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test_exfat_large test_crash_dump test_power_cut test_disk_check oxos_disk_check test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_usb test_memory test_conformance conformance_reference test_gdb test_gdb_extension test_gdb_network test_kernel_from_disk test_oxos_loader regression extensions release_zip xodk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher apps xodk_dash oxos_boot_video oxos_boot_manager oxos_loader oxos_intro_video test_boot_video test_iso iso_disc run_iso xodk_app_debug
+.PHONY: xbedump all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test_exfat_large test_crash_dump test_power_cut test_disk_check oxos_disk_check test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_usb test_memory test_conformance conformance_reference test_gdb test_gdb_extension test_gdb_network test_kernel_from_disk test_oxos_loader regression extensions release_zip xodk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher disk_report apps xodk_dash oxos_boot_video oxos_boot_manager oxos_loader oxos_intro_video test_boot_video test_iso iso_disc run_iso xodk_app_debug

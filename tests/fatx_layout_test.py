@@ -3,9 +3,10 @@
 partition probe title (tests/partition_probe_title) on a disc. The title reports where the kernel puts every partition, reads oxos_probe.txt on F: and G:
 and writes and reads back oxos_probe_write.bin there; the test then reads the written file from the disk image as well.
 
-Cases: tables with 48-bit entries on a 4 TB disk and clusters of 64 KB to 1 MB; F: over a whole 4 TB disk without a table; G: to the end of a 1.2 TB disk
-without a table, and spec 45's capped G: on the same disk; a stale table left at the disk's end, and one that fits; a small F: below spec 45's minimum (the
-space after E: on xemu's 8 GiB dashboard disk), and the same disk with nothing at F:.
+Cases: tables with 48-bit entries on a 4 TB disk and clusters of 64 KB to 1 MB; F: over a whole 4 TB disk without a table; single-F-to-end volumes on 1 TB
+and 2 TB disks (and the 1 TB trap whose default-length root reads 0xFF); G: to the end of a 1.2 TB disk without a table, and spec 45's capped G: on the same
+disk; a stale table left at the disk's end, and one that fits; a 250 GB disk with an empty short F: and no G: volume; a small F: below spec 45's minimum
+(the space after E: on xemu's 8 GiB dashboard disk), and the same disk with nothing at F:.
 
 usage: fatx_layout_test.py --bios BIOS --xbe PROBE.xbe --hdd DASHBOARD.qcow2 [--mcpx-rom MCPX] [--only NAME,...] [--keep] [--xemu PATH]
 """
@@ -19,6 +20,8 @@ from controller_test import qmp, xemu_env  # noqa: E402  (fails the test when xe
 from virtual_gamepad import XEMU_NO_PAD_BINDING  # noqa: E402
 
 RETAIL_END, LBA28_END = 0xEE8AB0, 0x0FFFFFFF
+TB1 = 1953525168  # 0x74706DB0 sectors of a 1 TB disk (the reporter's WD10EZEX, 2026-12-16)
+TB2 = 3907029168  # 0xE8E088B0 sectors of a 2 TB disk
 TB4 = 7814037168  # sectors of a 4 TB disk
 LBA_DISK = 0x9001FFFF  # the largest disk a formatter lays out without a table with G: to its end (spec/oxos_internal/45 §8.2): G: 0x80020000 sectors
 RETAIL = {1: (0x55F400, 0x9896B0), 2: (0x465400, 0xFA000), 3: (0x400, 0x177000), 4: (0x177400, 0x177000), 5: (0x2EE400, 0x177000)}
@@ -97,6 +100,26 @@ def case_disks(base):
     def small_f(q):
         format_volume(q, RETAIL_END, small, 0x4000, "F")
 
+    def single_f(sectors, cluster, ff_default_root=False):
+        def make(q):
+            format_volume(q, RETAIL_END, sectors - RETAIL_END, cluster, "F")
+            if ff_default_root:  # a 0xFF sector where the 129 GB default F: computes its root: passes as an empty root (the reporter's disk)
+                short_length = LBA28_END - RETAIL_END
+                entries = (short_length * 512) // cluster + 1
+                esize = 2 if entries < 0xFFF0 else 4
+                fat = (entries * esize + 4095) & ~4095
+                root_lba = RETAIL_END + (0x1000 + fat) // 512
+                q.write(root_lba * 512, b"\xff" * 512)
+        return make
+
+    def short_f_empty(q):
+        format_partition(q, RETAIL_END, f_lba28, cluster=0x4000)
+
+    def single_f_empty(sectors, cluster):
+        def make(q):
+            format_partition(q, RETAIL_END, sectors - RETAIL_END, cluster=cluster, zero_fat=False)
+        return make
+
     return [
         ("table_4tb_64k_256k", TB4, table_4tb, f_issue, g_issue),
         ("table_4tb_f_1m", TB4, table_f_all, f_all, None),
@@ -107,6 +130,12 @@ def case_disks(base):
         ("fitting_table_at_end", LBA_DISK, fitting_end_table, (RETAIL_END, 0x1000000), (RETAIL_END + 0x1000000, 0x2000000)),
         ("small_f", base, small_f, (RETAIL_END, small), None),
         ("small_f_unformatted", base, lambda q: None, None, None),
+        ("no_table_1tb_f_to_end_64k", TB1, single_f(TB1, 0x10000), (RETAIL_END, TB1 - RETAIL_END), None),
+        ("no_table_1tb_f_to_end_64k_ff_default_root", TB1, single_f(TB1, 0x10000, True), (RETAIL_END, TB1 - RETAIL_END), None),
+        ("no_table_2tb_f_to_end_256k", TB2, single_f(TB2, 0x40000), (RETAIL_END, TB2 - RETAIL_END), None),
+        ("no_table_1tb_f_to_end_64k_empty", TB1, single_f_empty(TB1, 0x10000), (RETAIL_END, TB1 - RETAIL_END), None, ""),
+        ("no_table_2tb_f_to_end_256k_empty", TB2, single_f_empty(TB2, 0x40000), (RETAIL_END, TB2 - RETAIL_END), None, ""),
+        ("no_table_250gb_f_short_empty", 500118192, short_f_empty, (RETAIL_END, f_lba28), (LBA28_END, 500118192 - LBA28_END), ""),
     ]
 
 
@@ -130,7 +159,9 @@ def probe_result(sock, work):
     return None
 
 
-def run_case(a, xbe, name, sectors, make, expected_f, expected_g):
+def run_case(a, xbe, name, sectors, make, expected_f, expected_g, probe=None):
+    if probe is None:
+        probe = ("F" if expected_f else "") + ("G" if expected_g else "")
     work = tempfile.mkdtemp(prefix="xk-fatx-")
     sock, cfg, hdd, iso = (os.path.join(work, n) for n in ("qmp.sock", "xemu.toml", "hdd.qcow2", "probe.iso"))
     q = Qcow2(a.hdd)
@@ -176,7 +207,7 @@ def run_case(a, xbe, name, sectors, make, expected_f, expected_g):
             got = (start // 512, length // 512) if opened >= 0 and info >= 0 else None
             checks[f"{letter}: " + (f"at sector {want[0]:#x}, {want[1]:#x} sectors" if want else "none") +
                    ("" if got == want else f" (got {'none' if got is None else f'{got[0]:#x}, {got[1]:#x}'})")] = got == want
-            if want:
+            if want and letter in probe:
                 marker_ok = r["marker_status"][number] >= 0 and r["markers"][number].rstrip(b"\0") == f"OXOS PROBE {letter}".encode()
                 checks[f"{letter}: oxos_probe.txt read" + ("" if marker_ok else f" (status {r['marker_status'][number] & 0xFFFFFFFF:#x})")] = marker_ok
                 write_ok = r["write_status"][number] == 0

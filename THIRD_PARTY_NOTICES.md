@@ -8,6 +8,7 @@ material. This file is also inside every `oxos_vX.Y.Z.zip` (from v0.4.9), as the
 | `OXOS/bios/bios_*.bin` (in `oxos_vX.Y.Z.zip`) | Intel's CPU microcode; Cromwell's X-codes and EEPROM key states; rmenhal's in-game reset (its button combination, now the kernel's last resort); the interfaces and formats it follows (below); hardware tables | [BIOS images](#bios-images) |
 | `OXOS/apps/oxos_boot_video.xbe`, `OXOS/extensions/oxos_trainers.xbe` (in `oxos_vX.Y.Z.zip`) | XODK's libraries, SDL 3 and what XODK links (`XODK_LICENSES/XODK_THIRD_PARTY.md`) | [The programs built with XODK](#the-programs-built-with-xodk-oxos_boot_videoxbe-oxos_trainersxbe-xodk_dashxbe) |
 | `OXOS/apps/xodk_dash.xbe` and `.ini` (in `oxos_vX.Y.Z.zip`, from v0.6.0; the FTP server, `oxos_ftp.xbe` before it) | XODK's own program, unchanged | [The programs built with XODK](#the-programs-built-with-xodk-oxos_boot_videoxbe-oxos_trainersxbe-xodk_dashxbe) |
+| `OXOS/bios/oxos_vX.Y.Z.xbe` (the OXOS Loader) | XODK's libraries, as the other programs; its signature is made by XboxDev/xbedump with the homebrew key | [XboxDev/xbedump](#xboxdevxbedump) |
 | `OXOS/trainers/*.etm` (in `oxos_vX.Y.Z.zip`, from v0.4.10) | game trainers by members of the Xbox scene | [Game trainers](#game-trainers-oxostrainers) |
 | `OXOS/extensions/oxos_usb.xos` (modern controllers) | none; its Xbox One / Series pad support follows Roasted's OG-AmpJack and the Linux xpad driver | [Modern controllers](#modern-controllers-oxos_usbxos) |
 | `OXOS/oxos_title_patches.ini`, `OXOS/oxos_extensions.ini`, `OXOS/extensions/oxos_trainers.xos` and `.ini` | none: OXOS's own | |
@@ -69,6 +70,11 @@ Intel does not endorse OXOS.
 The X-code table and the EEPROM key states come from [XboxDev/cromwell](https://github.com/XboxDev/cromwell) (GPL-2.0, the same licence as OXOS), at the commit
 pinned in `kernel/Makefile`.
 
+### XboxDev/xbedump
+
+`OXOS/bios/oxos_vX.Y.Z.xbe` is signed with the homebrew key by [XboxDev/xbedump](https://github.com/XboxDev/xbedump) (GPL-2.0), built at the commit pinned in
+`kernel/Makefile`. XboxDev's xbedump continues the Xbox Linux project's xbedump. It is a build tool: none of its code is in the XBE.
+
 ### rmenhal's NKPatcher (in-game reset)
 
 The in-game reset (spec/oxos_internal/22, until 2026-11-23 a hook on `XInputGetState`; now in-game shortcuts, spec/oxos_internal/48, whose default
@@ -122,6 +128,9 @@ The OXOS Boot Manager's screen ([`apps/oxos_boot_manager`](apps/oxos_boot_manage
 (Copyright 2026 XODK contributors; MIT, XODK's licence above), so it looks and works as XODK Dash does; the two files keep their licence and copyright
 lines. It and the disk check app ([`apps/oxos_disk_check`](apps/oxos_disk_check)) are drawn with XODK's widgets, linked from XODK as its other
 libraries are: OXOS holds no copy of XODK's drawing or controller code.
+
+Their text is set in [Vegur](https://dotcolon.net/fonts/vegur/) by dot colon (Sora Sagano), released under CC0 1.0 (public domain): XODK ships the
+font's files (`share/fonts`, its notice in `XODK_LICENSES\third_party\vegur.txt`), and each program has the regular and the bold one built in.
 
 ## Game trainers (`OXOS/trainers/`)
 
