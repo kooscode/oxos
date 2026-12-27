@@ -1,7 +1,9 @@
-<p align="center">
-  <a href="https://discord.gg/8zApSbvTpZ"><img src="docs/discord_oxos_xodk.png" width="112" alt="OXOS and XODK"></a>
-  <br><b><a href="https://discord.gg/8zApSbvTpZ">Join the OXOS and XODK Discord server</a></b>
-</p>
+> [!IMPORTANT]
+> <a href="https://discord.gg/8zApSbvTpZ"><img align="left" width="76" hspace="14" src="docs/discord_oxos_xodk.png" alt="OXOS and XODK"></a>
+>
+> - **[Join the OXOS and XODK Discord server](https://discord.gg/8zApSbvTpZ)**
+> - **One BIOS image for everything:** `bios_vX.Y.Z_256k.bin` (or the 1 MB `bios_vX.Y.Z.bin`) runs on every console from 1.0 to 1.6, in xemu, and as a Kernel From Disk image.
+> - OXOS 0.6.7 or newer already flashed? Use the Boot Manager's UPDATE tab: it installs a new release as Kernel From Disk, no re-flash needed.
 
 # OXOS = Open Xbox Operating System
 
