@@ -2,6 +2,8 @@ OXOS @VERSION@ - Open Xbox Operating System
 @BETA@BETA: a pre-release from the development branch, for trying new features
 @BETA@early; it can change before the release.
 
+Discord server (OXOS and XODK): https://discord.gg/8zApSbvTpZ
+
 FLASH TO A MODCHIP
 1. Flash OXOS\bios\bios_v@VERSION@_256k.bin (or the 1 MB bios_v@VERSION@.bin):
    every console, 1.0 to 1.6.

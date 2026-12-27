@@ -1,3 +1,8 @@
+<p align="center">
+  <a href="https://discord.gg/8zApSbvTpZ"><img src="docs/discord_oxos_xodk.png" width="112" alt="OXOS and XODK"></a>
+  <br><b><a href="https://discord.gg/8zApSbvTpZ">Join the OXOS and XODK Discord server</a></b>
+</p>
+
 # OXOS = Open Xbox Operating System
 
 OXOS is an open-source replacement for the original Xbox's kernel and BIOS. It runs retail games and dashboards in [xemu](https://xemu.app) and on real

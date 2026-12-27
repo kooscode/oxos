@@ -1,3 +1,8 @@
+<p align="center">
+  <a href="https://discord.gg/8zApSbvTpZ"><img src="https://raw.githubusercontent.com/kooscode/oxos/dev-main/docs/discord_oxos_xodk.png" width="112" alt="OXOS and XODK"></a>
+  <br><b><a href="https://discord.gg/8zApSbvTpZ">Join the OXOS and XODK Discord server</a></b>
+</p>
+
 # OXOS kernel extension SDK
 
 Builds kernel extensions (`.xos` files, small DLLs) for the OXOS kernel, in C++ or C.
