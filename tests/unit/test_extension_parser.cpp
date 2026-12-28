@@ -197,3 +197,24 @@ TEST(PeImage, HighLowRelocations) {
     Put32(f, Raw(RELOCATIONS_RVA) + 4, 0x2000); // a block running past the directory
     EXPECT_EQ(extensions::MapImage(f.data(), (ULONG)f.size(), image.data(), IMAGE_SIZE, IMAGE_BASE + 0x1000), XK_PE_ERROR::BAD_RELOCATION);
 }
+
+// The pages after the one a last relocation section starts in are not kept.
+TEST(PeImage, KeptImageSize) {
+    std::vector<UCHAR> f = TestDll();
+    std::vector<UCHAR> image(0x4000);
+    Put32(f, OPTIONAL + 56, 0x4000); // SizeOfImage
+    ASSERT_EQ(extensions::MapImage(f.data(), (ULONG)f.size(), image.data(), 0x4000, IMAGE_BASE), XK_PE_ERROR::NONE);
+    EXPECT_EQ(extensions::GetKeptImageSize(image.data(), 0x4000), 0x4000u); // the table lies inside the data section
+    Put16(image, NT + 6, 2); // a second section, holding the table
+    Put32(image, SECTIONS + 40 + 12, 0x1F40);
+    SetDirectory(image, 5, 0x1F40, 0x2000);
+    EXPECT_EQ(extensions::GetKeptImageSize(image.data(), 0x4000), 0x2000u);
+    Put32(image, SECTIONS + 40 + 12, 0x3F40); // starting in the image's last page: nothing to give back
+    SetDirectory(image, 5, 0x3F40, 0x40);
+    EXPECT_EQ(extensions::GetKeptImageSize(image.data(), 0x4000), 0x4000u);
+    Put16(image, NT + 6, 3); // a section after the table
+    Put32(image, SECTIONS + 40 + 12, 0x1F40);
+    Put32(image, SECTIONS + 80 + 12, 0x3000);
+    SetDirectory(image, 5, 0x1F40, 0x100);
+    EXPECT_EQ(extensions::GetKeptImageSize(image.data(), 0x4000), 0x4000u);
+}

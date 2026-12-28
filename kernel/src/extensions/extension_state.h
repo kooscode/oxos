@@ -46,7 +46,7 @@ struct XK_EXTENSIONS_STATE {
     ULONG Count;
     XK_EXTENSION Extensions[XK_EXTENSIONS_MAX]; // at +4 (tests/boot_test.py)
     ULONG HookCount;
-    XK_EXTENSION_HOOK Hooks[XK_EXTENSION_HOOKS_MAX];
+    XK_EXTENSION_HOOK *Hooks; // HookCount of them in a pool block of that size (XK_EXTENSION_HOOKS_MAX while the extensions start); null when none
     ULONG EventCount;
     XK_EXTENSION_EVENT Events[XK_EXTENSION_EVENTS_MAX];
     OXOS_KERNEL_INFO Kernel;

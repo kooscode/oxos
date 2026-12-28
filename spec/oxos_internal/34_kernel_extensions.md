@@ -518,6 +518,20 @@ keep exactly the memory they had (the parity rule, spec/oxos_internal/18): the l
 created for the first extension). With extensions, titles lose their size, and a title that needs nearly all of its 64 MB can fail to start. The serial log
 reports each extension's image size after its start; *open:* its pool, threads and state page too, and showing it in the File Manager.
 
+What stays while the title runs, and what the loader gives back before it starts (2026-12-27):
+| Memory | Kept | Given back |
+|---|---|---|
+| The image (code window, §8.2) | up to the end of the page its relocation table starts in | the pages after it: the table is the image's last section (the SDK's link order) and is not read again once applied; an image whose table is not last keeps every page |
+| The hooks (§7.1) | a pool block of the registered hooks' size; none when no extension registered one | the table of `XK_EXTENSION_HOOKS_MAX` (256) entries the extensions fill while they start, one page |
+| An extension's settings (§3.1) | a pool block of its settings' count, and their texts | the lists the loader parses them from |
+| The loader's own lists (the list file's text, its parsed sections, the import slots) | nothing | all of it |
+| One page table for the code window, the run loop's 16 KB stack, the state index page and one state page per extension (§6) | all | at a quick reboot |
+
+Measured on a 64 MB console with a title at its menu (free pages, each extension alone against none; `oxos_igs` 1.1.3, `oxos_usb` 1.0.2, `oxos_gdb` 1.2.3):
+`oxos_igs` 13 pages (its image 5), `oxos_usb` 20 (image 10, 2 for its USB buffers), `oxos_gdb` 59 (image 32, 11 more of its own, 8 for its network
+buffers); the three together 78. About 8 of each figure are paid once however many extensions load: the stack (4), the pool blocks (1), the page table (1)
+and the state index page with the first state page (2).
+
 ### 8.3 C++ in an extension (2026-12-03)
 What the compiler calls by itself for C++ and for large functions, found by building a test file with the SDK's flags (user, 2026-12-03: needed, but in the SDK,
 not as kernel exports, so titles pay nothing):

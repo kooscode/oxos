@@ -336,17 +336,28 @@ OXOS_SETTING *PoolSettings(const INI_EXTENSION_ENTRY &Entry, const INI_TEXT *Own
     *Count = 0;
     if (!OwnCount && !Entry.SettingCount)
         return nullptr;
-    auto settings = (OXOS_SETTING *)ExAllocatePoolWithTag(INI_EXTENSION_SETTINGS_MAX * sizeof(OXOS_SETTING), POOL_TAG);
-    if (!settings)
-        return nullptr;
-    for (ULONG i = 0; i < OwnCount; i++)
-        settings[(*Count)++] = {PoolText(OwnKeys[i]), PoolText(OwnValues[i])};
-    for (ULONG i = 0; i < Entry.SettingCount && *Count < INI_EXTENSION_SETTINGS_MAX; i++) {
-        bool own = false;
-        for (ULONG j = 0; j < OwnCount && !own; j++)
-            own = oxos::ini_file::SameText(Entry.Keys[i], OwnKeys[j]);
-        if (!own)
-            settings[(*Count)++] = {PoolText(Entry.Keys[i]), PoolText(Entry.Values[i])};
+    // Counted first (settings null), then copied into a block of that size.
+    OXOS_SETTING *settings = nullptr;
+    for (ULONG pass = 0; pass < 2; pass++) {
+        ULONG count = 0;
+        for (ULONG i = 0; i < OwnCount; i++, count++) {
+            if (settings)
+                settings[count] = {PoolText(OwnKeys[i]), PoolText(OwnValues[i])};
+        }
+        for (ULONG i = 0; i < Entry.SettingCount && count < INI_EXTENSION_SETTINGS_MAX; i++) {
+            bool own = false;
+            for (ULONG j = 0; j < OwnCount && !own; j++)
+                own = oxos::ini_file::SameText(Entry.Keys[i], OwnKeys[j]);
+            if (own)
+                continue;
+            if (settings)
+                settings[count] = {PoolText(Entry.Keys[i]), PoolText(Entry.Values[i])};
+            count++;
+        }
+        if (settings)
+            *Count = count;
+        else if (!(settings = (OXOS_SETTING *)ExAllocatePoolWithTag(count * sizeof(OXOS_SETTING), POOL_TAG)))
+            return nullptr;
     }
     return settings;
 }
@@ -446,6 +457,11 @@ static bool LoadExtension(const INI_EXTENSION_ENTRY &Entry, IMPORT_SLOTS *Slots,
     if (image && error == XK_PE_ERROR::NONE)
         error = BindImports(image, imageSize, ResolveImport, Slots);
     bool bound = image && error == XK_PE_ERROR::NONE;
+    if (bound) { // the relocation table is applied: its pages go back to titles (§8.1)
+        ULONG kept = GetKeptImageSize(image, imageSize);
+        memory::FreeCodePages(image + kept, imageSize - kept);
+        imageSize = kept;
+    }
     ULONG descriptorRva = bound ? FindExport(image, imageSize, OXOS_EXTENSION_EXPORT_NAME) : 0;
     auto descriptor = descriptorRva ? (const OXOS_EXTENSION *)(image + descriptorRva) : nullptr;
     const char *refused = error != XK_PE_ERROR::NONE ? "not a valid .xos image"
@@ -614,6 +630,20 @@ static void LinkChains(const IMPORT_SLOTS *Slots) {
     }
 }
 
+// Moves the hooks the extensions registered from the full table they start with (Table, one page) into a block of their own size (§8.1). Returns the
+// table to free: Table, or null when it stays in use (no memory for the smaller block).
+static XK_EXTENSION_HOOK *KeepRegisteredHooks(XK_EXTENSION_HOOK *Table) {
+    XK_EXTENSIONS_STATE *state = LoadedExtensions;
+    ULONG bytes = state->HookCount * sizeof(XK_EXTENSION_HOOK);
+    auto kept = bytes ? (XK_EXTENSION_HOOK *)ExAllocatePoolWithTag(bytes, POOL_TAG) : nullptr;
+    if (bytes && !kept)
+        return nullptr;
+    if (kept)
+        memcpy(kept, Table, bytes);
+    state->Hooks = kept;
+    return Table;
+}
+
 // --- Loading the list
 
 void LoadListedExtensions() {
@@ -632,8 +662,10 @@ void LoadListedExtensions() {
     auto entries = (INI_EXTENSION_ENTRY *)ExAllocatePoolWithTag(entriesBytes, POOL_TAG);
     auto slots = (IMPORT_SLOTS *)ExAllocatePoolWithTag(sizeof(IMPORT_SLOTS), POOL_TAG);
     LoadedExtensions = (XK_EXTENSIONS_STATE *)ExAllocatePoolWithTag(sizeof(XK_EXTENSIONS_STATE), POOL_TAG);
-    if (entries && slots && LoadedExtensions) {
+    auto hooks = (XK_EXTENSION_HOOK *)ExAllocatePoolWithTag(XK_EXTENSION_HOOKS_MAX * sizeof(XK_EXTENSION_HOOK), POOL_TAG);
+    if (entries && slots && LoadedExtensions && hooks) {
         memset(LoadedExtensions, 0, sizeof(XK_EXTENSIONS_STATE));
+        LoadedExtensions->Hooks = hooks;
         KeInitializeEvent(&LoadedExtensions->LoopStop, NotificationEvent, FALSE);
         LoadedExtensions->LoopExtension = XK_NO_EXTENSION;
         LoadedExtensions->Kernel.Size = sizeof(OXOS_KERNEL_INFO);
@@ -654,7 +686,13 @@ void LoadListedExtensions() {
         }
         TidyStateIndex();
         LinkChains(slots);
+        hooks = KeepRegisteredHooks(hooks);
+    } else if (LoadedExtensions) {
+        ExFreePool(LoadedExtensions);
+        LoadedExtensions = nullptr;
     }
+    if (hooks)
+        ExFreePool(hooks);
     ExFreePool(text);
     if (entries)
         ExFreePool(entries);
