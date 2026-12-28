@@ -1265,6 +1265,7 @@ def upload_checks(mon, port, xbe, fs="exFAT"):
     an upload read back through a listing, deleting a file and an empty folder, creating a folder, and a launch.
     fs="FATX" (--hdd instead of --blank-hdd): a FATX disk; its C: is not empty."""
     import http.client, json
+    from urllib.parse import quote
     def request(method, path, body=None, timeout=30):
         c = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
         c.request(method, path, body=body)
@@ -1327,6 +1328,23 @@ def upload_checks(mon, port, xbe, fs="exFAT"):
     _, listing = request("GET", "/api/list?path=%2FE")
     gone = not any(e["name"] == "delete test" for e in json.loads(listing))
     checks[f"the empty folder deleted ({status})"] = status == 200 and gone
+    # A folder deleted with everything in it (recursive=yes): files over several directory reads, folders in folders, an empty one; the folder beside it stays.
+    tree = [f"a file with a longer name {i}.bin" for i in range(60)] + ["one/two/three/x.bin", "one/two/y.bin", "one/z.bin", "four/x.bin"]
+    sent = [request("PUT", "/api/file?path=" + quote(f"/E/tree/{name}"), b"x" * 100)[0] for name in tree]
+    sent += [request("PUT", "/api/folder?path=" + quote("/E/tree/empty"))[0], request("PUT", "/api/file?path=" + quote("/E/tree beside/x.bin"), b"x")[0]]
+    refused, _ = request("DELETE", "/api/file?path=%2FE%2Ftree")
+    wrong, _ = request("DELETE", "/api/file?path=%2FE%2Ftree&recursive=no")
+    _, listing = request("GET", "/api/list?path=%2FE%2Ftree")
+    kept = len(json.loads(listing)) == 63
+    checks[f"a full folder stays without recursive=yes (409: {refused}, {wrong})"] = set(sent) == {201} and refused == wrong == 409 and kept
+    status, text = request("DELETE", "/api/file?path=%2FE%2Ftree&recursive=yes")
+    _, listing = request("GET", "/api/list?path=%2FE")
+    names = [e["name"] for e in json.loads(listing)]
+    _, beside = request("GET", "/api/list?path=%2FE%2Ftree%20beside")
+    checks[f"with it the folder goes with everything in it ({status} {text!r}), the one beside it stays"] = \
+        status == 200 and "tree" not in names and [e["name"] for e in json.loads(beside)] == ["x.bin"]
+    status, _ = request("DELETE", "/api/file?path=%2FE&recursive=yes")
+    checks[f"a drive is not deleted with it either (403: {status})"] = status == 403
     status, text = request("DELETE", "/api/file?path=%2FE")
     said = b"Cannot delete /E (a top-level folder)" if fs == "exFAT" else b"Cannot delete E:\\ (a drive)"
     checks[f"a drive is not deleted (403: {status} {text!r})"] = status == 403 and text == said
