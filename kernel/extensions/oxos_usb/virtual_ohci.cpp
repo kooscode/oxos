@@ -30,7 +30,7 @@ constexpr ULONG HC_REVISION = 0x00, HC_CONTROL = 0x04, HC_COMMAND_STATUS = 0x08,
                 HC_FM_NUMBER = 0x3C, HC_PERIODIC_START = 0x40, HC_LS_THRESHOLD = 0x44, HC_RH_DESCRIPTOR_A = 0x48, HC_RH_DESCRIPTOR_B = 0x4C,
                 HC_RH_STATUS = 0x50, HC_RH_PORT_STATUS = 0x54;
 constexpr ULONG CONTROL_PLE = 0x04, CONTROL_CLE = 0x10, CONTROL_HCFS_SHIFT = 6, HCFS_OPERATIONAL = 2, HCFS_SUSPEND = 3;
-constexpr ULONG STATUS_HCR = 0x01;
+constexpr ULONG STATUS_HCR = 0x01, RH_STATUS_LPS = 0x01;
 constexpr ULONG INT_WDH = 0x02, INT_SF = 0x04, INT_FNO = 0x20, INT_RHSC = 0x40, INT_MIE = 0x80000000;
 constexpr ULONG PORT_CCS = 0x01, PORT_PES = 0x02, PORT_PRS = 0x10, PORT_PPS = 0x100, PORT_CSC = 0x10000, PORT_PRSC = 0x100000;
 constexpr ULONG PORT_CHANGES = 0x1F0000;
@@ -540,6 +540,19 @@ void UpdatePlugs() {
     }
 }
 
+// The title turned the root ports' power off (HcRhStatus LPS, as a driver does when it stops the controller): everything is unplugged, and UpdatePlugs plugs
+// it in again with a connect change, as on a first start. A driver that looks only at ports with a change would otherwise find nothing after a restart.
+void PowerOffPorts() {
+    ResetPorts();
+    InternalHubPlugged = false;
+    for (DEVICE *&child : InternalHub.Child) {
+        child = nullptr;
+    }
+    for (CONTROLLER &controller : Controllers) {
+        controller.Connected = false;
+    }
+}
+
 void RunFrame() {
     real_usb::Poll();
     ULONG flags = DisableInterrupts();
@@ -669,7 +682,10 @@ void WriteRegister(ULONG Offset, ULONG Value) {
     case HC_LS_THRESHOLD: Hc.LsThreshold = Value; return;
     case HC_RH_DESCRIPTOR_A: Hc.RhDescriptorA = (Value & ~0xFFu) | PORTS; return;
     case HC_RH_DESCRIPTOR_B: Hc.RhDescriptorB = Value; return;
-    case HC_RH_STATUS: return;
+    case HC_RH_STATUS:
+        if (Value & RH_STATUS_LPS)
+            PowerOffPorts();
+        return;
     }
     if (Offset >= HC_RH_PORT_STATUS && Offset < HC_RH_PORT_STATUS + 4 * PORTS)
         WritePort((Offset - HC_RH_PORT_STATUS) / 4, Value);
