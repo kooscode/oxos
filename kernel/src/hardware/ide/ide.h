@@ -115,6 +115,7 @@ void StartIdeReset(bool Dvd);
 #if XK_BOOT_SELFTEST
 extern volatile ULONG KiTestIdeResets;                                // resets after which the request ran again
 extern volatile ULONG KiTestForceDiskTimeouts, KiTestForceDvdTimeouts; // the next commands to take as timed out
+extern volatile ULONG KiTestDvdTrayEmpty;                             // the DVD drive answers as one with an empty tray
 #endif
 void NTAPI StartIdePacket(PDEVICE_OBJECT DeviceObject, PIRP Irp);
 void NTAPI StartNextIdePacket();

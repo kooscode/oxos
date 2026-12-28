@@ -21,6 +21,7 @@ static_assert(sizeof(XBE_SECTION_HEADER) == 0x38);
 
 extern ULONG ConsoleGameRegion;      // the console's game region (from the EEPROM; all regions until it is read)
 extern UCHAR TitleDiscAuthenticated; // the disc in the drive passed the DVD authentication
+extern UCHAR TitleOnHardDisk;        // the running title was started from the hard disk (not the dashboard)
 
 // Whether a launch through the launch page leaves the disc, so that a mounted disc image is unmounted first (spec/oxos_internal/16 §5): the image asked for
 // (Path, the page's path) is neither on the disc (\Device\CdRom0) nor in E:\TDATA, where a disc title keeps its title update (TDATA\<title ID>\$u), which

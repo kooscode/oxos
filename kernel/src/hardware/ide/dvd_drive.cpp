@@ -93,6 +93,7 @@ static void AtapiRequestSense() {
 
 #if XK_BOOT_SELFTEST
 volatile ULONG KiTestForceDvdTimeouts; // the next packet commands (not REQUEST SENSE) to take as timed out
+volatile ULONG KiTestDvdTrayEmpty;     // the drive answers as an Xbox drive with an empty tray
 #endif
 
 // A drive that does not take the command within its waits, or stays busy in the data phase, has timed out (STATUS_IO_TIMEOUT: no REQUEST SENSE).
@@ -156,6 +157,10 @@ static NTSTATUS AtapiPioOnce(const UCHAR *cdb, PUCHAR data, ULONG length, bool t
 }
 
 static NTSTATUS AtapiPio(const UCHAR *cdb, PUCHAR data, ULONG length, bool toDevice, ULONG *transferred) {
+#if XK_BOOT_SELFTEST
+    if (KiTestDvdTrayEmpty)
+        return STATUS_NO_MEDIA_IN_DEVICE;
+#endif
     for (ULONG retries = 0;; retries++) {
         NTSTATUS status = AtapiPioOnce(cdb, data, length, toDevice, transferred);
         if (status != STATUS_IO_DEVICE_ERROR || cdb[0] == 0x03)
@@ -222,13 +227,14 @@ static NTSTATUS NTAPI DvdRead(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
 }
 
 static NTSTATUS DvdAuthenticate();
+static NTSTATUS DvdControlWithoutDrive(PIRP Irp);
 
 static NTSTATUS NTAPI DvdDeviceControl(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
     NTSTATUS served;
     if (storage::ServeVirtualDvd(Irp, &served))
         return served;
     if (DvdAbsentReason) // no drive: an empty tray
-        return DvdComplete(Irp, STATUS_NO_MEDIA_IN_DEVICE, 0);
+        return DvdComplete(Irp, DvdControlWithoutDrive(Irp), 0);
     switch (IoGetCurrentIrpStackLocation(Irp)->Parameters.DeviceIoControl.IoControlCode) {
     case IOCTL_CDROM_CHECK_VERIFY:
     case IOCTL_CDROM_GET_DRIVE_GEOMETRY:
@@ -284,6 +290,10 @@ static bool DvdIsSecurityRead(const UCHAR *cdb) {
 }
 
 static bool DvdEmulatingSecurity() {
+#if XK_BOOT_SELFTEST
+    if (KiTestDvdTrayEmpty)
+        return false;
+#endif
     if (!DvdSecurityMode) {
         static const UCHAR sense[12] = {0x5A, 0, 0x3E, 0, 0, 0, 0, 0, 0x1C};
         UCHAR page[28];
@@ -375,6 +385,25 @@ static bool DvdEmulateSecurity(const UCHAR *cdb, PUCHAR data, ULONG length, NTST
     return true;
 }
 
+// A title started from the hard disk may still check for its disc. With none in the drive (status: how the command failed) its security commands get the
+// emulated answers, as from a disc image (spec/oxos_internal/25 §8); a disc in the drive answers for itself.
+static void DvdAnswerWithoutDisc(const UCHAR *cdb, PUCHAR data, ULONG length, NTSTATUS *status, ULONG *got) {
+    if ((*status == STATUS_NO_MEDIA_IN_DEVICE || *status == STATUS_UNRECOGNIZED_MEDIA_) && titles::TitleOnHardDisk &&
+        IsDvdSecurityCommand(cdb, data, length))
+        EmulatedDvdSecurityReply(cdb, data, length, status, got);
+}
+
+// A request on a console without a DVD drive: an empty tray's answer.
+static NTSTATUS DvdControlWithoutDrive(PIRP Irp) {
+    PIO_STACK_LOCATION s = IoGetCurrentIrpStackLocation(Irp);
+    auto p = (SCSI_PASS_THROUGH_DIRECT_ *)s->Parameters.DeviceIoControl.InputBuffer;
+    NTSTATUS status = STATUS_NO_MEDIA_IN_DEVICE;
+    ULONG got;
+    if (s->Parameters.DeviceIoControl.IoControlCode == IOCTL_SCSI_PASS_THROUGH_DIRECT && s->Parameters.DeviceIoControl.InputBufferLength >= sizeof(*p))
+        DvdAnswerWithoutDisc(p->Cdb, (PUCHAR)p->DataBuffer, p->DataTransferLength, &status, &got);
+    return status;
+}
+
 static void DvdControl(PIRP Irp) {
     PIO_STACK_LOCATION s = IoGetCurrentIrpStackLocation(Irp);
     ULONG outLen = s->Parameters.DeviceIoControl.OutputBufferLength;
@@ -438,6 +467,7 @@ static void DvdControl(PIRP Irp) {
         if (!DvdEmulateSecurity(cdb, (PUCHAR)p->DataBuffer, p->DataTransferLength, &status, &got)) {
             status = AtapiPio(cdb, (PUCHAR)p->DataBuffer, p->DataTransferLength,
                               p->DataIn == 0 /*SCSI_IOCTL_DATA_OUT*/, &got);
+            DvdAnswerWithoutDisc(cdb, (PUCHAR)p->DataBuffer, p->DataTransferLength, &status, &got);
         }
         if (NT_SUCCESS(status) && got >= 0x4E3 + 256 && DvdIsSecurityRead(cdb))
             DvdSignSecuritySector((PUCHAR)p->DataBuffer);

@@ -54,6 +54,7 @@ static ULONG XbeField(ULONG offset) {
 #ifndef XK_RETAIL_MEDIA_POLICY
 #define XK_RETAIL_MEDIA_POLICY 0
 #endif
+UCHAR TitleOnHardDisk;                   // the title was loaded from the hard disk (LoadImageFile; not the dashboard)
 XK_PERSIST UCHAR TitleDiscAuthenticated; // set by the DVD authentication (src/hardware/ide/dvd_drive.cpp)
 
 // --- Exported state
@@ -417,6 +418,7 @@ static NTSTATUS LoadImageFile(PCSZ Path, BOOLEAN Dashboard) {
         if (NT_SUCCESS(status) && !(*(ULONG *)(cert + 0x9C) & media) && XK_RETAIL_MEDIA_POLICY)
             status = STATUS_MEDIA_MISMATCH;
     }
+    TitleOnHardDisk = media == 1;
     auto sec = (XBE_SECTION_HEADER *)sections;
     if (NT_SUCCESS(status))
         LoadPatches(*(ULONG *)(cert + 8), *(ULONG *)(cert + 0xAC), sec, count);
