@@ -227,7 +227,11 @@ static void NTAPI FATXControllerThread(PVOID) {
     bool tripled = Open(&hx, "\\Device\\Harddisk0\\Partition1\\XkTest\\\\\\keep.bin", GENERIC_READ, FILE_OPEN, 0) == STATUS_SUCCESS;
     if (tripled)
         NtClose(hx);
-    ok &= doubled && tripled;
+    // And at the end of a folder's name.
+    bool trailing = Open(&hx, "\\Device\\Harddisk0\\Partition1\\XkTest\\\\", GENERIC_READ, FILE_OPEN, FILE_DIRECTORY_FILE) == STATUS_SUCCESS;
+    if (trailing)
+        NtClose(hx);
+    ok &= doubled && tripled && trailing;
     KiTestFATXErrorsOk = ok;
 
     // Volume information; every cluster used above came back except keep.bin's one.

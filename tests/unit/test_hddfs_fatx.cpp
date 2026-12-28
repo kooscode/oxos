@@ -559,6 +559,18 @@ TEST_F(HddfsFatx, DoubledSeparator) {
     ExpectFileHolds(E + "\\save\\\\\\Profiles", data); // three in a row too
 }
 
+// Doubled separators at the end of a name: a title opens its save folders as "U:\<save>\\". A file named so is still not a folder.
+TEST_F(HddfsFatx, TrailingSeparators) {
+    MakeFolder(E + "\\save");
+    MakeFile(E + "\\a.bin", MakePatternData(100, 1));
+    HANDLE file;
+    for (const char *end : {"\\", "\\\\", "\\\\\\"}) {
+        ASSERT_EQ(CreateFile(E + "\\save" + end, FILE_OPEN, &file, 0), STATUS_SUCCESS) << end;
+        NtClose(file);
+        EXPECT_EQ(CreateFile(E + "\\a.bin" + end, FILE_OPEN, &file, 0), (NTSTATUS)0xC0000103) << end; // STATUS_NOT_A_DIRECTORY
+    }
+}
+
 // Rename to an empty name: refused, the file as it was.
 TEST_F(HddfsFatx, RenameEmptyName) {
     std::vector<UCHAR> data = MakePatternData(Cluster, 1);
