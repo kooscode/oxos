@@ -2,9 +2,11 @@
 #include "live_update.hpp"
 
 #include "boot_data.hpp"
+#include "settings_merge.hpp"
 
 #include <xodk/network/network.hpp>
 #include <xodk/network/tls.hpp>
+#include <xodk/runtime/files/ini.hpp>
 #include <xodk/runtime/files/json.hpp>
 #include <xodk/runtime/files/zip.hpp>
 
@@ -27,6 +29,7 @@ namespace boot_manager::live_update {
 namespace {
 
 namespace tls = xodk::network::tls;
+namespace ini = xodk::runtime::files::ini;
 namespace json = xodk::runtime::files::json;
 namespace zip = xodk::runtime::files::zip;
 
@@ -41,6 +44,7 @@ constexpr size_t MOST_LIST_BYTES = 4u << 20; // the releases' list with their no
 constexpr char UPDATE_ZIP[] = "C:\\oxos_update.zip";
 constexpr char BACKUP_ZIP[] = "C:\\oxos_backup.zip";
 constexpr char OXOS_FOLDER[] = "C:\\OXOS";
+constexpr char RELEASE_INI[] = "C:\\oxos_update.ini"; // a release's ini file while the console's settings go into it
 constexpr char ZIP_OXOS_FOLDER[] = "OXOS/"; // the release zip's C:\OXOS (its other top-level files are for the PC)
 // Not backed up: the crash dumps (67 MB each, for debugging, not settings; spec/oxos_internal/53), the kernel's cache (made again at every cold boot) and
 // the trainers (a thousand files the install leaves alone; user, 2026-12-05).
@@ -214,8 +218,30 @@ void MakeFolders(const std::string &path)
     }
 }
 
-// The zip's OXOS folder over C:\OXOS, file by file (each checked against its CRC-32 before it replaces the old one); an error to show, empty when done.
-std::string Unpack(zip::Reader &reader)
+// The release's ini file over the console's at target, with the console's settings in it. The console's file stays whole until the merged one replaces it.
+// An error to show, empty when done.
+std::string UnpackSettings(zip::Reader &reader, const zip::Entry &entry, const std::string &target)
+{
+    ini::Document console;
+    ini::Result read = ini::Document::LoadFile(target.c_str(), &console);
+    if (read != ini::Result::SUCCESS)
+        return target + ": " + ini::DescribeResult(read);
+    zip::Result written = reader.ExtractEntry(entry.path, RELEASE_INI);
+    if (written != zip::Result::SUCCESS)
+        return target + ": " + zip::DescribeResult(written);
+    ini::Document release;
+    ini::Result merged = ini::Document::LoadFile(RELEASE_INI, &release);
+    std::remove(RELEASE_INI);
+    if (merged == ini::Result::SUCCESS)
+        merged = settings_merge::MergeSettings(target, console, &release);
+    if (merged == ini::Result::SUCCESS)
+        merged = release.SaveFile(target.c_str());
+    return merged == ini::Result::SUCCESS ? std::string() : target + ": " + ini::DescribeResult(merged);
+}
+
+// The zip's OXOS folder over C:\OXOS, file by file (each checked against its CRC-32 before it replaces the old one), the console's settings kept with
+// keepSettings; an error to show, empty when done.
+std::string Unpack(zip::Reader &reader, bool keepSettings)
 {
     const std::vector<zip::Entry> &entries = reader.ListEntries();
     size_t done = 0;
@@ -231,7 +257,15 @@ std::string Unpack(zip::Reader &reader)
                 c = '\\';
         }
         MakeFolders(entry.isFolder ? target + "\\" : target);
-        if (!entry.isFolder) {
+        settings_merge::Action action = settings_merge::Action::REPLACE;
+        struct stat info{};
+        if (keepSettings && !entry.isFolder && stat(target.c_str(), &info) == 0)
+            action = settings_merge::ChooseAction(target);
+        if (action == settings_merge::Action::MERGE) {
+            std::string error = UnpackSettings(reader, entry, target);
+            if (!error.empty())
+                return error;
+        } else if (!entry.isFolder && action == settings_merge::Action::REPLACE) {
             zip::Result written = reader.ExtractEntry(entry.path, target.c_str());
             if (written != zip::Result::SUCCESS)
                 return target + ": " + zip::DescribeResult(written);
@@ -305,7 +339,7 @@ zip::Result BackUp(zip::Writer &backup)
     return zip::Result::SUCCESS;
 }
 
-void Install(Release release)
+void Install(Release release, bool keepSettings)
 {
     std::string error = StartNetwork();
     if (error.empty())
@@ -372,7 +406,7 @@ void Install(Release release)
     SetStep(InstallStage::UNPACKING, 0);
     // The console's repository stays (the release's oxos_settings.ini names OXOS's own).
     std::string repo = boot_data::ReadLiveUpdateRepo();
-    error = Unpack(reader);
+    error = Unpack(reader, keepSettings);
     reader = zip::Reader();
     std::remove(UPDATE_ZIP);
     if (!error.empty()) {
@@ -402,7 +436,7 @@ void StartListing()
     std::thread(ListReleases).detach();
 }
 
-void StartInstall(const Release &release)
+void StartInstall(const Release &release, bool keepSettings)
 {
     {
         std::lock_guard<std::mutex> guard(lock);
@@ -417,7 +451,7 @@ void StartInstall(const Release &release)
         status.backedUp = false;
     }
     cancelled = false;
-    std::thread(Install, release).detach();
+    std::thread(Install, release, keepSettings).detach();
 }
 
 void CancelInstall()

@@ -60,8 +60,9 @@ struct Status {
 // Asks GitHub for the releases (again, after a failure or a list). Nothing happens while a list or an install is under way.
 void StartListing();
 
-// Installs release (its bios_vX.Y.Z_256k.bin, on every console). Nothing happens while a list or an install is under way.
-void StartInstall(const Release &release);
+// Installs release (its bios_vX.Y.Z_256k.bin, on every console). keepSettings: the console's settings go into the release's ini files; without it they are
+// the release's again, apart from the repository. Nothing happens while a list or an install is under way.
+void StartInstall(const Release &release, bool keepSettings);
 
 // Stops the download (nothing has been changed by then); later steps run to their end.
 void CancelInstall();

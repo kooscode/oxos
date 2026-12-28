@@ -263,7 +263,9 @@ The Boot Manager's first tab, labelled UPDATE (LIVE UPDATE until 2026-12-11: the
 
 ### 13.2 Installing (A on a release)
 A release that is ACTIVE or ON DISK is reinstalled the same way, a fresh copy from GitHub (the legend says REINSTALL, the question "Reinstall OXOS
-X.Y.Z?"; user, 2026-12-05: to repair a `C:\OXOS` that was changed). The question (user, 2026-12-05: no paths): "Install OXOS X.Y.Z?", "This overwrites your current settings." and "New trainers are not installed."
+X.Y.Z?"; user, 2026-12-05: to repair a `C:\OXOS` that was changed). It puts every
+setting back to the release's; any other release keeps the console's settings (§13.3; user, 2026-12-28). The question (user, 2026-12-05: no paths): "Install OXOS
+X.Y.Z?", "Your settings are kept." and "New trainers are not installed."; for a reinstall "This overwrites your current settings." in place of the first line.
 Then, with a progress box over the tab (each step's share done):
 
 | Step | What | On failure |
@@ -275,5 +277,23 @@ Then, with a progress box over the tab (each step's share done):
 | 5 default | `[kernel_from_disk]` in the release's own `oxos_settings.ini`: enabled, the image of step 2 | the notice says so |
 | 6 | the zip deleted; "Restart with OXOS X.Y.Z now?" (A restarts through the SMC, as Boot once) | |
 
-- The release's ini files replace the console's: every setting and extension switch is back to the release's.
+- The ini files: §13.3.
 - To go back: unpack `C:\oxos_backup.zip`'s `OXOS` folder over `C:\OXOS` (FTP from a PC), or choose another kernel in BOOT.
+
+### 13.3 The console's settings (user, 2026-12-28)
+Step 4 of an install, for each ini file of the release that the console has already (`apps/oxos_boot_manager/settings_merge.cpp`). A reinstall takes the
+release's files as they are, apart from `live_update_repo`.
+
+| File | Result |
+|---|---|
+| `oxos_settings.ini` | merged; `[dashboard]` and `[launch_redirect]` are lists: the console's section as a whole |
+| `extensions\oxos_igs.ini` | merged; each shortcut's section is the console's as a whole |
+| `oxos_extensions.ini`, `apps\xodk_dash.ini`, every other ini file | merged |
+| `extensions\oxos_trainers.ini` | the console's file, untouched: it lists the trainers on the console, which an install leaves alone |
+| `oxos_title_patches.ini` | the release's file: fixes, not settings (one a release dropped must not come back) |
+
+- Merged: the release's file with its comments and new keys; each key the console has takes the console's value; keys and sections only the console has are
+  added at the end of their section or of the file. Comments the owner added are not carried over (they are in the backup).
+- A default a release changes does not reach a console that has the key: its value counts as the owner's.
+- The merged file replaces the console's through a temporary file and a rename, so a power cut leaves the old settings or the new ones.
+- The Boot Manager that installs does the merge: updates started from OXOS 0.6.11 or older still replace the settings.

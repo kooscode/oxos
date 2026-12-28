@@ -6,8 +6,8 @@
 XODK_TITLE := OXOS Boot Manager
 # Its own title ID: every XBE OXOS builds has one (OX-NNN, listed in apps/README.md).
 XODK_TITLE_ID := OX-001
-APP_SOURCES := main.cpp boot_data.cpp screen.cpp live_update.cpp udma_tab.cpp ../../shared/disk_udma/disk_udma.cpp \
-               ../../shared/disk_udma/udma_tests.cpp
+APP_SOURCES := main.cpp boot_data.cpp screen.cpp live_update.cpp settings_merge.cpp udma_tab.cpp \
+               ../../shared/disk_udma/disk_udma.cpp ../../shared/disk_udma/udma_tests.cpp
 # The OXOS release it belongs to (make release passes VERSION): older images get the extensions turned off. It goes into boot_manager_version.h in the
 # build folder, written only when it changes, so a new version rebuilds what includes it.
 BOOT_MANAGER_VERSION ?= $(if $(VERSION),$(VERSION),DEV)
