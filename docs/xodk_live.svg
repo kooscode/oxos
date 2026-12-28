@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="320" height="120" viewBox="0 0 320 120" role="img" aria-label="XODK LIVE">
+<svg xmlns="http://www.w3.org/2000/svg" width="238" height="88" viewBox="41 13.5 238 88" role="img" aria-label="XODK LIVE">
 <title>XODK LIVE</title>
 <defs>
 <filter id="glow" x="-20%" y="-40%" width="140%" height="180%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
