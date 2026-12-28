@@ -1,8 +1,8 @@
 # The XODK release OXOS's console apps are built with (github.com/kooscode/xodk): a third-party download at build time, never committed, shipped or put into
 # OXOS's release zip (user, 2026-11-30). kernel/Makefile's `make xodk` fetches and checks it; tools/xodk_app.mk builds the apps with it. A new version: both
 # lines here, then `make -C kernel xodk`.
-XODK_VERSION := 0.1.15
-XODK_SHA256  := 4185eae4f49e46b1494b00a445d6bc84c3fcfe87b679d30bd54646ff30fa51a9
+XODK_VERSION := 0.1.16-BETA
+XODK_SHA256  := 51cc60ad94f0220dd2d61898f1df1991ea58297e23594d6cbb66c81cc1b3c5b2
 XODK_PACKAGE := xodk_v$(XODK_VERSION)_linux_x86_64
 # The release's zip: the package's name, with a letter after a replaced zip (v0.1.8's was xodk_v0.1.8_linux_x86_64b); the folder inside keeps XODK_PACKAGE.
 XODK_ASSET   := $(XODK_PACKAGE)
