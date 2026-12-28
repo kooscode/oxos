@@ -11,7 +11,9 @@
 #include <xodk/runtime/files/zip.hpp>
 
 #include <xodk/crypto/hash.hpp>
+#include <xodk/title/title.hpp>
 
+#include <malloc.h>
 #include <strings.h>
 #include <sys/stat.h>
 
@@ -23,6 +25,7 @@
 #include <mutex>
 #include <span>
 #include <thread>
+#include <vector>
 
 namespace boot_manager::live_update {
 
@@ -33,10 +36,10 @@ namespace ini = xodk::runtime::files::ini;
 namespace json = xodk::runtime::files::json;
 namespace zip = xodk::runtime::files::zip;
 
-// The Mozilla certificate authorities XODK ships (its share/certificates, MPL-2.0), built into the XBE; PEM text ends in a NUL for the parser.
-constexpr unsigned char CA_BUNDLE[] = {
-#embed "mozilla_ca_bundle.pem"
-    , 0};
+// The XBE's section with the Mozilla certificate authorities XODK ships (its share/certificates, MPL-2.0; the Makefile's XODK_XBE_FILES). It is not loaded
+// with the title: 200 KB, read from the XBE's file when the network is used.
+constexpr char CA_SECTION[] = "ca_bundle";
+constexpr size_t MOST_CA_BYTES = 1u << 20;
 
 constexpr char RELEASES_API[] = "https://api.github.com/repos/"; // + OWNER/NAME (the live_update_repo setting) + RELEASES_LIST
 constexpr char RELEASES_LIST[] = "/releases?per_page=30";
@@ -56,31 +59,45 @@ std::mutex lock;              // guards status and busy
 Status status;
 bool busy = false;            // a list or an install is under way
 std::atomic<bool> cancelled;  // B during the download
+// The certificate authorities, while a list or an install needs them (used by its thread alone).
+tls::CertificateAuthorities authorities;
+tls::ClientSettings clientSettings; // its authorities: null when they are not loaded
+bool filesReplaced = false;         // an install has begun to replace C:\OXOS, this XBE's file included: the authorities stay loaded from then on
+
+// The client settings with the certificate authorities, read from this XBE's file when they are not loaded; nullptr when they cannot be.
+const tls::ClientSettings *GetClientSettings()
+{
+    if (clientSettings.authorities)
+        return &clientSettings;
+    std::vector<uint8_t> bundle;
+    if (xodk::title::ReadOwnSection(CA_SECTION, MOST_CA_BYTES, &bundle) != xodk::title::SectionResult::SUCCESS)
+        return nullptr;
+    if (tls::AddCertificateAuthorities(authorities, std::as_bytes(std::span(bundle))) != tls::Result::SUCCESS)
+        return nullptr;
+    clientSettings.authorities = &authorities;
+    return &clientSettings;
+}
+
+// Frees the authorities at the end of a list or an install, before the next one can start. Once the files are replaced they stay: the XBE's file is then
+// the release's, which may not have the section.
+void FreeClientSettings()
+{
+    if (filesReplaced)
+        return;
+    clientSettings.authorities = nullptr;
+    authorities = {};
+    malloc_trim(0); // the heap keeps freed memory: 640 KB after the certificates
+}
 
 void FinishList(ListStage stage, std::vector<Release> releases, const std::string &error)
 {
+    FreeClientSettings();
     std::lock_guard<std::mutex> guard(lock);
     status.list = stage;
     if (stage == ListStage::LISTED)
         status.releases = std::move(releases);
     status.listError = error;
     busy = false;
-}
-
-// The client settings with the built-in certificate authorities (loaded once); nullptr when they cannot be loaded.
-const tls::ClientSettings *GetClientSettings()
-{
-    static tls::CertificateAuthorities authorities;
-    static tls::ClientSettings settings;
-    static bool loaded = false;
-    if (!loaded) {
-        std::span<const std::byte> bundle(reinterpret_cast<const std::byte *>(CA_BUNDLE), sizeof(CA_BUNDLE));
-        if (tls::AddCertificateAuthorities(authorities, bundle) != tls::Result::SUCCESS)
-            return nullptr;
-        settings.authorities = &authorities;
-        loaded = true;
-    }
-    return &settings;
 }
 
 // The network with the console's settings; an error to show, empty when it runs.
@@ -172,6 +189,7 @@ void SetStep(InstallStage stage, float progress)
 
 void FinishInstall(InstallStage stage, const std::string &error, const std::string &image = {})
 {
+    FreeClientSettings();
     std::lock_guard<std::mutex> guard(lock);
     status.install = stage;
     status.installError = error;
@@ -404,6 +422,7 @@ void Install(Release release, bool keepSettings)
         status.backedUp = true;
     }
     SetStep(InstallStage::UNPACKING, 0);
+    filesReplaced = true;
     // The console's repository stays (the release's oxos_settings.ini names OXOS's own).
     std::string repo = boot_data::ReadLiveUpdateRepo();
     error = Unpack(reader, keepSettings);

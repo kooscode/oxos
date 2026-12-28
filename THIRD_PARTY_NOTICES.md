@@ -132,6 +132,9 @@ libraries are: OXOS holds no copy of XODK's drawing or controller code.
 Their text is set in [Vegur](https://dotcolon.net/fonts/vegur/) by dot colon (Sora Sagano), released under CC0 1.0 (public domain): XODK ships the
 font's files (`share/fonts`, its notice in `XODK_LICENSES\third_party\vegur.txt`), and each program has the regular and the bold one built in.
 
+`oxos_boot_manager.xbe` carries [Mozilla's root certificates](https://curl.se/docs/caextract.html) as curl publishes them (MPL-2.0,
+`XODK_LICENSES\MPL-2.0.txt`), for Live Update's HTTPS: XODK's `share/certificates/mozilla_ca_bundle.pem`, unchanged.
+
 ## Game trainers (`OXOS/trainers/`)
 
 From v0.4.10 the release zip holds the trainers of `third_party/xbox_trainers/trainers/` in `OXOS/trainers/`, for Universal Trainers; up to v0.4.9 the

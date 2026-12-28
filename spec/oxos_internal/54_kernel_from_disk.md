@@ -257,7 +257,7 @@ The Boot Manager's first tab, labelled UPDATE (LIVE UPDATE until 2026-12-11: the
 | when | the first time the tab is shown; Y asks again |
 | network | started with the console's own network settings (XODK); a failure is shown with the reason ("No network: no DHCP address") |
 | repository | `oxos_settings.ini`'s `[live_update]` `live_update_repo`, a GitHub address (`https://github.com/OWNER/NAME`; `http`, `www.`, a trailing `/` or `.git` taken), so a fork's consoles update from the fork (user, 2026-12-05); `https://github.com/kooscode/oxos` when it is not there. An install carries the console's value into the release's `oxos_settings.ini` |
-| request | `GET https://api.github.com/repos/OWNER/NAME/releases?per_page=30`, certificates checked against the Mozilla bundle XODK ships, built into the XBE |
+| request | `GET https://api.github.com/repos/OWNER/NAME/releases?per_page=30`, certificates checked against the Mozilla bundle XODK ships: the XBE's section `ca_bundle`, not loaded with the title, read from the XBE's file when it connects and freed after the list or the install. Once an install replaces files the certificates stay loaded: the XBE on disk is then the release's, which may not have the section |
 | rows | each release that is not a draft and has its `oxos_vX.Y.Z.zip`, newest first: OXOS X.Y.Z, its date and the zip's size; badges NEWEST (the newest that is not a pre-release), PRE-RELEASE, ACTIVE (the running kernel's release, flavour ignored) or ON DISK (an image of that release in `C:\OXOS\bios\`) |
 | too old | releases before 0.6.7 have no version record (§6) and cannot boot from disk: greyed, "flash only", A does nothing |
 
