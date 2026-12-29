@@ -106,21 +106,21 @@ static FSC_ELEMENT *LookUpCacheBlock(FSCACHE_EXTENSION *ext, ULONGLONG block) {
     return nullptr;
 }
 
-// The least recently used unmapped element; waits (lock dropped) while every buffer is mapped.
+// The least recently used unmapped element. Null while every buffer is mapped, after a wait (lock dropped) for one to become idle: the caller looks its block
+// up again, as another thread may have read it in meanwhile (a second copy would undo the first one's changes). Null at once when the cache has no pages.
 static FSC_ELEMENT *TakeIdleCacheBlock() {
-    for (;;) {
-        if (!CachePages)
-            return nullptr;
-        for (PLIST_ENTRY l = CacheLruList.Flink; l != &CacheLruList; l = l->Flink) {
-            auto e = CONTAINING_RECORD(l, FSC_ELEMENT, ListEntry);
-            if (!CacheUsage(e) && !(e->CacheBuffer & (FSC_READ_IN_PROGRESS | FSC_DISCARDING)))
-                return e;
-        }
+    for (PLIST_ENTRY l = CacheLruList.Flink; l != &CacheLruList; l = l->Flink) {
+        auto e = CONTAINING_RECORD(l, FSC_ELEMENT, ListEntry);
+        if (!CacheUsage(e) && !(e->CacheBuffer & (FSC_READ_IN_PROGRESS | FSC_DISCARDING)))
+            return e;
+    }
+    if (CachePages) {
         KeResetEvent(&CacheBufferFree);
         Unlock();
         core::WaitForObject(&CacheBufferFree);
         Lock();
     }
+    return nullptr;
 }
 
 static NTSTATUS CacheDeviceIo(FSCACHE_EXTENSION *ext, UCHAR major, LONGLONG offset, PVOID buffer, ULONG length) {
@@ -146,6 +146,8 @@ NTSTATUS MapCacheBuffer(FSCACHE_EXTENSION *ext, LONGLONG offset, BOOLEAN writabl
             e->CacheBuffer++;
         } else {
             e = TakeIdleCacheBlock();
+            if (!e && CachePages)
+                continue;
             if (!e) {
                 Unlock();
                 return STATUS_NO_MEMORY;
@@ -187,23 +189,25 @@ NTSTATUS MapCacheBuffer(FSCACHE_EXTENSION *ext, LONGLONG offset, BOOLEAN writabl
 NTSTATUS MapEmptyCacheBuffer(FSCACHE_EXTENSION *ext, LONGLONG offset, PVOID *buffer) {
     ULONGLONG block = (ULONGLONG)offset >> PAGE_SHIFT;
     Lock();
-    FSC_ELEMENT *e = LookUpCacheBlock(ext, block);
-    if (e && (e->CacheBuffer & FSC_READ_IN_PROGRESS)) {
-        Unlock();
-        return MapCacheBuffer(ext, offset & ~(LONGLONG)(PAGE_SIZE - 1), TRUE, buffer); // rare: let the read finish
-    }
-    if (e) {
-        e->CacheBuffer++;
-    } else {
-        e = TakeIdleCacheBlock();
-        if (!e) {
+    FSC_ELEMENT *e;
+    do {
+        e = LookUpCacheBlock(ext, block);
+        if (e && (e->CacheBuffer & FSC_READ_IN_PROGRESS)) {
             Unlock();
-            return STATUS_NO_MEMORY;
+            return MapCacheBuffer(ext, offset & ~(LONGLONG)(PAGE_SIZE - 1), TRUE, buffer); // rare: let the read finish
         }
-        e->BlockNumber = block;
-        e->CacheExtension = ext;
-        e->CacheBuffer = CacheVirtualAddress(e) | 1;
-        MoveToCacheTail(e);
+        if (e) {
+            e->CacheBuffer++;
+        } else if ((e = TakeIdleCacheBlock())) {
+            e->BlockNumber = block;
+            e->CacheExtension = ext;
+            e->CacheBuffer = CacheVirtualAddress(e) | 1;
+            MoveToCacheTail(e);
+        }
+    } while (!e && CachePages);
+    if (!e) {
+        Unlock();
+        return STATUS_NO_MEMORY;
     }
     SetCacheWritable(CacheVirtualAddress(e), true);
     memset((PVOID)CacheVirtualAddress(e), 0xFF, PAGE_SIZE);

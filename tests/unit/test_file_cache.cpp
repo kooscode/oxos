@@ -1,5 +1,5 @@
-// The file system cache (kernel/src/filesystems/cache.cpp) around its waits, which drop its lock: a shrink waits for blocks in use and for reads under way. A
-// block has one copy whatever another thread does in that time, and an invalidation reaches it.
+// The file system cache (kernel/src/filesystems/cache.cpp) around its waits, which drop its lock: a shrink waits for blocks in use and for reads under way, and
+// a caller waits for a buffer when all are in use. A block has one copy whatever another thread does in that time, and an invalidation reaches it.
 #include "kernel_test.h"
 
 #include <filesystems/filesystems.h>
@@ -114,6 +114,43 @@ TEST_F(FileCache, ShrinkInvalidate) {
     Join(shrinker);
     UnmapCacheBuffer(oldest);
     EXPECT_EQ(ReadBlock(0), 0x66) << "the invalidation did not reach the block";
+}
+
+// Two threads that wait for a buffer for the same block get the same one: what the first writes, the second has.
+TEST_F(FileCache, WaitersShareBlock) {
+    ASSERT_EQ(FscSetCacheSize(2), STATUS_SUCCESS);
+    PUCHAR a = MapBlock(0), b = MapBlock(1), first = nullptr, second = nullptr; // every buffer is in use
+    PKTHREAD one = Spawn([&] { first = MapBlock(5, TRUE); });
+    PKTHREAD two = Spawn([&] { second = MapBlock(5, TRUE); });
+    SleepMs(1);
+    UnmapCacheBuffer(a);
+    UnmapCacheBuffer(b);
+    Join(one);
+    Join(two);
+
+    first[0] = 0x55;
+    EXPECT_EQ(WriteCacheBuffer(&Extension, 5 << PAGE_SHIFT, PAGE_SIZE, first), STATUS_SUCCESS);
+    EXPECT_EQ(second[0], 0x55) << "the second thread has its own copy";
+    second[1] = 0x77; // a change elsewhere in the block, written back whole
+    EXPECT_EQ(WriteCacheBuffer(&Extension, 5 << PAGE_SHIFT, PAGE_SIZE, second), STATUS_SUCCESS);
+    EXPECT_EQ(DeviceBlocks[5], 0x55) << "the first thread's write was undone on the device";
+}
+
+// The same for a block to be written whole (MapEmptyCacheBuffer) that another thread read in while the caller waited.
+TEST_F(FileCache, EmptyWaiterShares) {
+    ASSERT_EQ(FscSetCacheSize(2), STATUS_SUCCESS);
+    PUCHAR a = MapBlock(0), b = MapBlock(1), read = nullptr;
+    PVOID empty = nullptr;
+    PKTHREAD one = Spawn([&] { read = MapBlock(5); });
+    PKTHREAD two = Spawn([&] { EXPECT_EQ(MapEmptyCacheBuffer(&Extension, 5 << PAGE_SHIFT, &empty), STATUS_SUCCESS); });
+    SleepMs(1);
+    UnmapCacheBuffer(a);
+    UnmapCacheBuffer(b);
+    Join(one);
+    Join(two);
+    EXPECT_EQ(read, empty);
+    UnmapCacheBuffer(read);
+    UnmapCacheBuffer(empty);
 }
 
 } // namespace
