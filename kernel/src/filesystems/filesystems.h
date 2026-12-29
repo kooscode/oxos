@@ -42,6 +42,11 @@ void InitFileSystems();
 
 // The file systems' set-up and mount routines (filesystems/hddfs/volume.cpp, filesystems/raw.cpp, udf.cpp, xdvdfs.cpp).
 void HDDFSInitialize();
+// Coordinate shared file system readers with cache resizes (filesystems/cache.cpp, filesystems/hddfs/volume.cpp): shrinking drains active readers and caps
+// their concurrency to half the cache pages so readers holding one block cannot deadlock waiting for a second.
+void HDDFSLimitShared(ULONG CachePages);
+void HDDFSShrinkBegin();
+void HDDFSShrinkEnd(ULONG CachePages);
 NTSTATUS RawMountVolume(PDEVICE_OBJECT TargetDevice);
 NTSTATUS UdfMountVolume(PDEVICE_OBJECT TargetDevice);
 extern DRIVER_OBJECT UdfDriverObject; // a volume it drives is a DVD-video's (the launch's "DVD Movie Disc", spec/oxos_internal/36 §2)

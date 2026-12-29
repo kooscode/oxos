@@ -1,6 +1,7 @@
 // Thread and process objects (spec/stock/07 "Thread creation").
 #include <core/core.h>
 #include <core/scheduler.h>
+#include <core/priority_floor.h>
 #include <arch/arch.h>
 #include <hardware/chipset/chipset.h>
 #include <memory/memory.h>
@@ -15,6 +16,55 @@ namespace xk::core {
 extern "C" void KiThreadStartup();
 
 KPROCESS IdleProcess, SystemProcess;
+
+// Temporary priority floors for holders of the file system lock (priority_floor.h): one slot per concurrent holder (one writer, or shared readers).
+// Every call runs at DISPATCH_LEVEL.
+constexpr ULONG FLOOR_SLOTS = 6;
+static PRIORITY_FLOOR_SET<FLOOR_SLOTS> Floor;
+
+struct FloorSetPriority {
+    void operator()(PKTHREAD t, SCHAR p) const {
+        SetPriorityThread(t, p);
+    }
+};
+
+template <class SETPRIORITY>
+static inline void PriorityFloorSuspend(PRIORITY_FLOOR_SET<FLOOR_SLOTS> &S, PKTHREAD T, SETPRIORITY SetPriority) {
+    if (PRIORITY_FLOOR *f = PriorityFloorFind(S, T))
+        PriorityFloorSuspend(*f, T, SetPriority);
+}
+
+template <class SETPRIORITY>
+static inline void PriorityFloorResume(PRIORITY_FLOOR_SET<FLOOR_SLOTS> &S, PKTHREAD T, SETPRIORITY SetPriority) {
+    if (PRIORITY_FLOOR *f = PriorityFloorFind(S, T))
+        PriorityFloorResume(*f, T, SetPriority);
+}
+
+static inline void PriorityFloorEnded(PRIORITY_FLOOR_SET<FLOOR_SLOTS> &S, PKTHREAD T) {
+    if (PRIORITY_FLOOR *f = PriorityFloorFind(S, T))
+        PriorityFloorEnded(*f, T);
+}
+
+static inline SCHAR PriorityFloorRealBase(PRIORITY_FLOOR_SET<FLOOR_SLOTS> &S, PKTHREAD T) {
+    PRIORITY_FLOOR *f = PriorityFloorFind(S, T);
+    return f ? PriorityFloorRealBase(*f, T) : T->BasePriority;
+}
+
+void FloorEnter(PKTHREAD Thread, SCHAR Level) {
+    PRIORITY_FLOOR *f = PriorityFloorTake(Floor, Thread);
+    if (f)
+        PriorityFloorEnter(*f, Thread, Level, FloorSetPriority());
+}
+
+void FloorEnsure(PKTHREAD Thread, SCHAR Level) {
+    if (!PriorityFloorFind(Floor, Thread))
+        FloorEnter(Thread, Level);
+}
+
+void FloorLeave(PKTHREAD Thread) {
+    if (PRIORITY_FLOOR *f = PriorityFloorFind(Floor, Thread))
+        PriorityFloorLeave(*f, Thread, FloorSetPriority());
+}
 
 static void InitializeProcess(PKPROCESS p, SCHAR basePriority, LONG quantum);
 
@@ -129,6 +179,7 @@ void TerminateThread() {
     XkTraceThreadExit(t); // it may have ended inside a traced call that will never return
 #endif
     t->HasTerminated = TRUE;
+    PriorityFloorEnded(Floor, t);
     // Leave its queue (spec/stock/07): release the concurrency slot, and do not stay on the queue's thread list after the thread object is freed.
     if (PKQUEUE q = t->Queue) {
         RemoveEntryList(&t->QueueListEntry);
@@ -152,11 +203,13 @@ void TerminateThread() {
 
 XBAPI LONG NTAPI KeSetPriorityThread(PKTHREAD Thread, LONG Priority) {
     KIRQL old = KeRaiseIrqlToDpcLevel();
+    PriorityFloorSuspend(Floor, Thread, FloorSetPriority());
     LONG previous = Thread->Priority;
     Thread->Saturation = 0;
     Thread->PriorityDecrement = 0;
     Thread->Quantum = Thread->ApcState.Process->ThreadQuantum;
     SetPriorityThread(Thread, (SCHAR)Priority);
+    PriorityFloorResume(Floor, Thread, FloorSetPriority());
     KiUnlockDispatcherDatabase(old);
     return previous;
 }
@@ -168,13 +221,14 @@ constexpr LONG BASE_PRIORITY_SATURATION = 16;
 XBAPI LONG NTAPI KeQueryBasePriorityThread(PKTHREAD Thread) {
     if (Thread->Saturation)
         return BASE_PRIORITY_SATURATION * Thread->Saturation;
-    return Thread->BasePriority - Thread->ApcState.Process->BasePriority;
+    return PriorityFloorRealBase(Floor, Thread) - Thread->ApcState.Process->BasePriority;
 }
 
 // Base priority = process base + increment, kept inside the thread's class; +/-16 or beyond saturates to the top/bottom of the class. Returns what
 // KeQueryBasePriorityThread gave before.
 XBAPI LONG NTAPI KeSetBasePriorityThread(PKTHREAD Thread, LONG Increment) {
     KIRQL old = KeRaiseIrqlToDpcLevel();
+    PriorityFloorSuspend(Floor, Thread, FloorSetPriority());
     LONG previous = KeQueryBasePriorityThread(Thread);
     LONG processBase = Thread->ApcState.Process->BasePriority;
     LONG base = processBase + Increment;
@@ -198,6 +252,7 @@ XBAPI LONG NTAPI KeSetBasePriorityThread(PKTHREAD Thread, LONG Increment) {
     if (base < 16 && priority > 15)
         priority = 15;
     SetPriorityThread(Thread, (SCHAR)priority);
+    PriorityFloorResume(Floor, Thread, FloorSetPriority());
     KiUnlockDispatcherDatabase(old);
     return previous;
 }
@@ -233,6 +288,7 @@ XBAPI KPRIORITY NTAPI KeSetPriorityProcess(PKPROCESS Process, KPRIORITY BasePrio
     Process->BasePriority = (SCHAR)BasePriority;
     for (PLIST_ENTRY e = Process->ThreadListHead.Flink; e != &Process->ThreadListHead; e = e->Flink) {
         PKTHREAD t = CONTAINING_RECORD(e, KTHREAD, ThreadListEntry);
+        PriorityFloorSuspend(Floor, t, FloorSetPriority());
         LONG low = BasePriority >= 16 ? 16 : 1, high = BasePriority >= 16 ? 31 : 15;
         LONG base = t->BasePriority + delta;
         base = base < low ? low : base > high ? high : base;
@@ -240,6 +296,7 @@ XBAPI KPRIORITY NTAPI KeSetPriorityProcess(PKPROCESS Process, KPRIORITY BasePrio
         t->Quantum = Process->ThreadQuantum;
         t->PriorityDecrement = 0;
         SetPriorityThread(t, (SCHAR)base);
+        PriorityFloorResume(Floor, t, FloorSetPriority());
     }
     KiUnlockDispatcherDatabase(old);
     return previous;

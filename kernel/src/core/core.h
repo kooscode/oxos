@@ -491,6 +491,10 @@ void SleepMilliseconds(ULONG Milliseconds);
 // time limit, in kernel mode, that nothing alerts; and Event set with no priority boost.
 NTSTATUS WaitForObject(PVOID Object);
 void SignalEvent(PKEVENT Event);
+// Bounded temporary priority floor for threads holding the file system lock (core/thread.cpp, core/priority_floor.h). Caller is at DISPATCH_LEVEL.
+void FloorEnter(PKTHREAD Thread, SCHAR Level);
+void FloorEnsure(PKTHREAD Thread, SCHAR Level);
+void FloorLeave(PKTHREAD Thread);
 } // namespace xk::core
 extern "C" void KiThreadReturned(); // a system thread's routine returned instead of terminating the thread
 

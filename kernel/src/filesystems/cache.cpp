@@ -442,13 +442,23 @@ XBAPI NTSTATUS NTAPI FscSetCacheSize(ULONG NumberOfCachePages) {
     if (NumberOfCachePages > 0x800)
         return STATUS_INVALID_PARAMETER;
     core::WaitForObject(&CacheSizeLock);
+    // A shrink waits for shared file system readers to leave (each holds a block and may wait for a second) and holds the volume lock until the reader limit
+    // reflects the new size; a growth only raises the limit. Both run under CacheSizeLock so concurrent resizes cannot update the limit out of order.
+    bool shrinking = NumberOfCachePages < CachePages;
+    if (shrinking)
+        HDDFSShrinkBegin();
     Lock();
     NTSTATUS status = STATUS_SUCCESS;
     if (NumberOfCachePages > CachePages)
         status = GrowCache(NumberOfCachePages);
     else if (NumberOfCachePages < CachePages)
         status = ShrinkCache(NumberOfCachePages);
+    ULONG pages = CachePages;
     Unlock();
+    if (shrinking)
+        HDDFSShrinkEnd(pages);
+    else
+        HDDFSLimitShared(pages);
     core::SignalEvent(&CacheSizeLock);
     return status;
 }

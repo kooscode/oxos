@@ -172,6 +172,10 @@ extern volatile LONG HDDFSCallsInProgress; // requests inside the driver now (di
 void HDDFSForgetVolume(HDDFS_VOLUME *v);
 void HDDFSAcquireVolume(HDDFS_VOLUME *v);
 void HDDFSReleaseVolume(HDDFS_VOLUME *v);
+// Shared lock for read-only calls (file reads and metadata queries): multiple readers overlap across disk waits, queue behind waiting writers, and keep at
+// most two cache blocks mapped per reader.
+void HDDFSAcquireShared(HDDFS_VOLUME *v);
+void HDDFSReleaseShared(HDDFS_VOLUME *v);
 NTSTATUS HDDFSDeviceIo(HDDFS_VOLUME *v, UCHAR Major, LONGLONG Offset, PVOID Buffer, ULONG Length);
 NTSTATUS HDDFSMapBlock(HDDFS_VOLUME *v, LONGLONG Offset, PUCHAR *Data);
 NTSTATUS HDDFSWriteBlockRange(HDDFS_VOLUME *v, LONGLONG BlockOffset, ULONG Start, ULONG Length);
