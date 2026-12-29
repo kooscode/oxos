@@ -100,3 +100,92 @@ TEST(CLibrary, Snprintf) {
     EXPECT_EQ(Xk_snprintf(exact, sizeof(exact), "abc"), 3);
     EXPECT_STREQ(exact, "abc");
 }
+
+// --- Memory: dword fast paths across alignments, lengths and overlaps
+
+TEST(CLibrary, MemoryFillAndCopy) {
+    UCHAR buf[96], ref[96];
+    for (size_t align = 0; align < 4; align++) {
+        for (size_t len = 0; len <= 40; len++) {
+            memset(buf, 0xCC, sizeof(buf));
+            memset(ref, 0xCC, sizeof(ref));
+            EXPECT_EQ(Xk_memset(buf + 4 + align, 0xA5, len), buf + 4 + align);
+            memset(ref + 4 + align, 0xA5, len);
+            ASSERT_EQ(memcmp(buf, ref, sizeof(buf)), 0) << align << "/" << len;
+        }
+    }
+    UCHAR src[96];
+    for (size_t i = 0; i < sizeof(src); i++)
+        src[i] = (UCHAR)(i * 37 + 11);
+    for (size_t da = 0; da < 4; da++) {
+        for (size_t sa = 0; sa < 4; sa++) {
+            for (size_t len = 0; len <= 40; len++) {
+                memset(buf, 0xEE, sizeof(buf));
+                memset(ref, 0xEE, sizeof(ref));
+                EXPECT_EQ(Xk_memcpy(buf + 4 + da, src + 4 + sa, len), buf + 4 + da);
+                memcpy(ref + 4 + da, src + 4 + sa, len);
+                ASSERT_EQ(memcmp(buf, ref, sizeof(buf)), 0) << da << "/" << sa << "/" << len;
+            }
+        }
+    }
+}
+
+TEST(CLibrary, MemoryMoveOverlap) {
+    UCHAR buf[96], ref[96];
+    const size_t shifts[] = {0, 1, 2, 3, 4, 5, 7, 8, 13, 16};
+    for (size_t shift : shifts) {
+        for (size_t len = 0; len <= 45; len++) {
+            for (size_t i = 0; i < sizeof(buf); i++) {
+                buf[i] = (UCHAR)(i * 19 + 3);
+                ref[i] = buf[i];
+            }
+            EXPECT_EQ(Xk_memmove(buf + 8 + shift, buf + 8, len), buf + 8 + shift);
+            memmove(ref + 8 + shift, ref + 8, len);
+            ASSERT_EQ(memcmp(buf, ref, sizeof(buf)), 0) << "fwd shift=" << shift << " len=" << len;
+
+            for (size_t i = 0; i < sizeof(buf); i++) {
+                buf[i] = (UCHAR)(i * 23 + 7);
+                ref[i] = buf[i];
+            }
+            EXPECT_EQ(Xk_memmove(buf + 8, buf + 8 + shift, len), buf + 8);
+            memmove(ref + 8, ref + 8 + shift, len);
+            ASSERT_EQ(memcmp(buf, ref, sizeof(buf)), 0) << "bwd shift=" << shift << " len=" << len;
+        }
+    }
+}
+
+TEST(CLibrary, MemoryCompareAndSearch) {
+    UCHAR a[48], b[48];
+    for (size_t i = 0; i < sizeof(a); i++)
+        a[i] = b[i] = (UCHAR)(i * 13 + 5);
+    for (size_t off = 0; off < 4; off++) {
+        EXPECT_EQ(Xk_memcmp(a + off, b + off, 32), 0);
+        for (size_t pos = 0; pos < 20; pos++) {
+            b[off + pos] = (UCHAR)(a[off + pos] + 1);
+            int expect = a[off + pos] < b[off + pos] ? -1 : 1;
+            ASSERT_EQ(Xk_memcmp(a + off, b + off, 20), expect) << off << "/" << pos;
+            b[off + pos] = a[off + pos];
+        }
+    }
+    UCHAR u1[8] = {0, 0, 0, 0, 0x7F, 0, 0, 0};
+    UCHAR u2[8] = {0, 0, 0, 0, 0x80, 0, 0, 0};
+    EXPECT_LT(Xk_memcmp(u1, u2, 8), 0);
+    EXPECT_GT(Xk_memcmp(u2, u1, 8), 0);
+
+    UCHAR scan[40];
+    const UCHAR targets[] = {0x00, 0x01, 0x7F, 0x80, 0xFF};
+    for (size_t off = 0; off < 4; off++) {
+        for (size_t len = 0; len <= 24; len++) {
+            for (UCHAR target : targets) {
+                UCHAR fill = (UCHAR)(target ^ 0x55);
+                memset(scan, fill, sizeof(scan));
+                EXPECT_EQ(Xk_memchr(scan + off, target, len), nullptr);
+                for (size_t pos = 0; pos < len; pos++) {
+                    scan[off + pos] = target;
+                    ASSERT_EQ(Xk_memchr(scan + off, target, len), scan + off + pos) << off << "/" << len << "/" << pos;
+                    scan[off + pos] = fill;
+                }
+            }
+        }
+    }
+}

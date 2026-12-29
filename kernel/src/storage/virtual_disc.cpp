@@ -136,8 +136,17 @@ bool Lz4Decode(const UCHAR *src, ULONG srcLen, PUCHAR dst, ULONG dstLen) {
         }
         if (!distance || distance > op || n > dstLen - op)
             return false;
-        for (ULONG i = 0; i < n; i++, op++) // byte by byte: the copy may overlap its source
+        ULONG end = op + n;
+        if (distance >= 4) { // a 4-byte chunk never overlaps its source, and later chunks read what earlier ones wrote
+            while (end - op >= 4) {
+                __builtin_memcpy(dst + op, dst + op - distance, 4); // a dword load/store; plain memcpy is a call under -fno-builtin
+                op += 4;
+            }
+        }
+        while (op < end) { // the tail, and overlapping matches (distance 1-3) byte by byte
             dst[op] = dst[op - distance];
+            op++;
+        }
     }
     return op == dstLen;
 }
