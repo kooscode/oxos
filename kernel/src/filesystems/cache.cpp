@@ -4,6 +4,7 @@
 // lower); the elements form one most-recently-used list. 16 pages at boot, the fewest it ever has; FscSetCacheSize changes it (the dashboard asks for 256).
 #include <filesystems/filesystems.h>
 #include <io/io.h>
+#include <arch/arch.h>
 #include <core/core.h>
 #include <memory/memory.h>
 #include <runtime/runtime.h>
@@ -50,16 +51,23 @@ static inline ULONG CacheVirtualAddress(FSC_ELEMENT *e) {
     return e->CacheBuffer & ~0xFFFu;
 }
 
+// Page relocation does not take the cache's lock, so a cache page may move between two instructions: its PTE is changed by one instruction (an old value
+// written back would map the frame the page has left), and CacheElementOf reads the PTE and the frame's entry with interrupts off.
 static void SetCacheWritable(ULONG va, bool writable) {
     ULONG *pte = memory::PteAddress(va);
-    *pte = (*pte & ~PTE_WRITE) | (writable ? PTE_WRITE : 0);
+    if (writable)
+        __asm__ volatile("orl %1, %0" : "+m"(*pte) : "i"(PTE_WRITE) : "cc");
+    else
+        __asm__ volatile("andl %1, %0" : "+m"(*pte) : "i"(~PTE_WRITE) : "cc");
     memory::InvalidatePage(va);
 }
 
 // The element of a cache page, from its page database entry (bits 17-27 = element index), as the reference.
 static FSC_ELEMENT *CacheElementOf(ULONG va) {
-    ULONG pfn = *memory::PteAddress(va) >> PAGE_SHIFT;
-    return &CacheElementArray[(((ULONG *)0x83FF0000)[pfn] >> 17) & 0x7FF];
+    ULONG flags = save_flags_cli();
+    ULONG entry = ((volatile ULONG *)0x83FF0000)[*memory::PteAddress(va) >> PAGE_SHIFT];
+    restore_flags(flags);
+    return &CacheElementArray[(entry >> 17) & 0x7FF];
 }
 
 static void SetCacheIndex(ULONG va, ULONG index) {
