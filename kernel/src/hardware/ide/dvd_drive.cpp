@@ -385,6 +385,9 @@ static bool DvdEmulateSecurity(const UCHAR *cdb, PUCHAR data, ULONG length, NTST
     return true;
 }
 
+// The TimeOutValue (unused otherwise) of the kernel's own pass-through requests: its disc authentication must see the drive's answers, never emulated ones.
+constexpr ULONG KERNEL_OWN_REQUEST = 0x534F584F; // "OXOS"
+
 // A title started from the hard disk may still check for its disc. With none in the drive (status: how the command failed) its security commands get the
 // emulated answers, as from a disc image (spec/oxos_internal/25 §8); a disc in the drive answers for itself.
 static void DvdAnswerWithoutDisc(const UCHAR *cdb, PUCHAR data, ULONG length, NTSTATUS *status, ULONG *got) {
@@ -467,7 +470,8 @@ static void DvdControl(PIRP Irp) {
         if (!DvdEmulateSecurity(cdb, (PUCHAR)p->DataBuffer, p->DataTransferLength, &status, &got)) {
             status = AtapiPio(cdb, (PUCHAR)p->DataBuffer, p->DataTransferLength,
                               p->DataIn == 0 /*SCSI_IOCTL_DATA_OUT*/, &got);
-            DvdAnswerWithoutDisc(cdb, (PUCHAR)p->DataBuffer, p->DataTransferLength, &status, &got);
+            if (p->TimeOutValue != KERNEL_OWN_REQUEST)
+                DvdAnswerWithoutDisc(cdb, (PUCHAR)p->DataBuffer, p->DataTransferLength, &status, &got);
         }
         if (NT_SUCCESS(status) && got >= 0x4E3 + 256 && DvdIsSecurityRead(cdb))
             DvdSignSecuritySector((PUCHAR)p->DataBuffer);
@@ -495,6 +499,7 @@ static NTSTATUS DvdPassThrough(const UCHAR *cdb, PVOID data, ULONG length, bool 
     p.CdbLength = 12;
     p.DataIn = dataIn;
     p.DataTransferLength = length;
+    p.TimeOutValue = KERNEL_OWN_REQUEST;
     p.DataBuffer = data;
     memcpy(p.Cdb, cdb, 12);
     return IoSynchronousDeviceIoControlRequest(IOCTL_SCSI_PASS_THROUGH_DIRECT, DvdDeviceObject, &p, sizeof(p), nullptr, 0, nullptr, FALSE);
@@ -540,7 +545,7 @@ static NTSTATUS DvdAuthenticate() {
         return STATUS_SUCCESS;
     UCHAR page[28];
     NTSTATUS status = DvdSecurityPage(page);
-    if (DvdSecurityMode == 2) // a drive without Xbox security (emulator): no disc to authenticate
+    if (NT_SUCCESS(status) && DvdSecurityMode == 2) // a drive without Xbox security (emulator): no disc to authenticate
         status = STATUS_UNRECOGNIZED_MEDIA_;
     if (!NT_SUCCESS(status)) {
         XK_SERIAL("dvd: authenticate: security page %#lx (mode %lu), sense %02x/%02x/%02x\n", status, (ULONG)DvdSecurityMode, DvdLastSense[0], DvdLastSense[1],

@@ -172,6 +172,8 @@ static void NTAPI DvdControllerThread(PVOID) {
             titles::TitleOnHardDisk = 1;
             check &= modeSense(0x3E) == 0 && data[10] == 1 && data[11] == 1 && data[12] == 1;
             check &= modeSense(0x2A) == noMedia;
+            // The kernel's own authentication of the disc (IOCTL_CDROM_AUTHENTICATE_DISK) still finds none.
+            check &= IoSynchronousDeviceIoControlRequest(0x24080, (PDEVICE_OBJECT)dev, nullptr, 0, nullptr, 0, nullptr, FALSE) == noMedia;
         }
         hardware::ide::KiTestDvdTrayEmpty = 0;
         hardware::ide::DvdAbsentReason = absent;

@@ -212,6 +212,8 @@ empty tray, the command fails with STATUS_NO_MEDIA_IN_DEVICE or STATUS_UNRECOGNI
 | the hard disk | a disc | the drive's |
 | a disc, or as the dashboard | anything | the drive's |
 
+- **Only the title's own commands:** the kernel's disc authentication (spec/stock/04 §3a) always gets the drive's answers, so mounting an empty drive fails as
+  before.
 - **The drive is asked first:** a program on the hard disk that authenticates a real disc gets that disc's answers.
 - **Known limit:** with another disc in the tray, the title's check can still fail.
 - **Code:** `kernel/src/titles/title_loader.cpp` (`TitleOnHardDisk`, set at every load), `kernel/src/hardware/ide/dvd_drive.cpp` (`DvdAnswerWithoutDisc`).
