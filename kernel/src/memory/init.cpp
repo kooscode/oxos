@@ -403,8 +403,11 @@ bool AllocateContiguousPages(ULONG count, ULONG lowPfn, ULONG highPfn, ULONG ali
         ULONG memoryTypes = pteBits; // the block's own entry bits and those of the owners of every page moved out of it
         for (ULONG i = 0; i < count && found; i++) {
             ULONG pfn = start + i;
-            if (PteArray[pfn] != (MM_PFN_BUSY | 2))
+            if (PteArray[pfn] != (MM_PFN_BUSY | 2)) {
                 found = RelocatePage(pfn, memoryTypes);
+                if (found)
+                    PteArray[pfn] = MM_PFN_BUSY | 2; // held as well: freed below if a later page cannot be moved
+            }
         }
         // The run leaves the caches before its new memory type, and so do the pages moved out of it whose owners map them uncached or write-combined.
         if (memoryTypes & (PTE_PCD | PTE_PWT))

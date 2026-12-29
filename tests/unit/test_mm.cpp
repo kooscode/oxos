@@ -254,6 +254,40 @@ TEST_F(Mm, MovedPageLeavesCaches) {
     }
 }
 
+// A contiguous request that moves one page and cannot move the next fails, and frees the frame the first page left.
+TEST_F(Mm, FailedMoveFrees) {
+    auto pages = (uint32_t *)MmAllocateContiguousMemory(2 * 4096); // two neighbouring frames, given to two system pages below
+    ASSERT_NE(pages, nullptr);
+    ULONG physical = MmGetPhysicalAddress(pages);
+    MmFreeContiguousMemory(pages);
+    std::vector<uint32_t *> others;
+    uint32_t *first = nullptr, *second = nullptr;
+    while (!first || !second) {
+        auto page = (uint32_t *)MmAllocateSystemMemory(4096, PAGE_READWRITE);
+        ASSERT_NE(page, nullptr);
+        if (MmGetPhysicalAddress(page) == physical)
+            first = page;
+        else if (MmGetPhysicalAddress(page) == physical + 4096)
+            second = page;
+        else
+            others.push_back(page);
+    }
+    first[7] = 0x12345678;
+    ULONG available = memory::AvailablePages;
+    ULONG ownerPte = Pte((ULONG)second);
+    Pte((ULONG)second) = 0; // no owner is found for the second frame
+    EXPECT_EQ(MmAllocateContiguousMemoryEx(2 * 4096, physical, physical + 2 * 4096 - 1, 0, PAGE_READWRITE), nullptr);
+    Pte((ULONG)second) = ownerPte;
+    EXPECT_NE(MmGetPhysicalAddress(first), physical) << "the first page moved";
+    EXPECT_EQ(first[7], 0x12345678u) << "with its contents";
+    EXPECT_EQ(memory::AvailablePages, available) << "the frame it left is lost";
+
+    MmFreeSystemMemory(first, 4096);
+    MmFreeSystemMemory(second, 4096);
+    for (uint32_t *page : others)
+        MmFreeSystemMemory(page, 4096);
+}
+
 // Locked pages are not moved.
 TEST_F(Mm, LockedPagesStay) {
     // Allocate every free page as single system pages, lock one in the middle, then ask for a contiguous run of half of memory: the locked page must stay where
