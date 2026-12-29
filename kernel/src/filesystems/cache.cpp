@@ -404,6 +404,7 @@ static NTSTATUS ShrinkCache(ULONG pages) {
             if (!CacheUsage(e) && !(e->CacheBuffer & (FSC_READ_IN_PROGRESS | FSC_DISCARDING))) {
                 e->CacheBuffer |= FSC_DISCARDING;
                 e->CacheExtension = nullptr;
+                MoveToCacheHead(e); // lookups and invalidations stop at the first empty element, and may run while the shrink waits
                 excess--;
             }
         }
