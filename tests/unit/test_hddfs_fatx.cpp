@@ -2,6 +2,7 @@
 // operation's writes are cut off after every one of them and the volume a power cut there leaves is checked (hddfs_test.h); then the volume check itself.
 #include "hddfs_test.h"
 
+#include <filesystems/filesystems.h>
 #include <filesystems/hddfs/hddfs.h>
 #define OXOS_SDK_IN_KERNEL // oxos_sdk.h without oxos_kernel.h: the kernel has its own types
 #include <oxos_sdk.h>
@@ -139,6 +140,19 @@ NTSTATUS SetWriteTime(const std::string &path, LONGLONG time) {
 }
 
 } // namespace
+
+// An allocation over more FAT blocks (19) than the driver keeps mapped at once (12), after a title asked for a cache of one page.
+TEST_F(HddfsFatx, SmallestCache) {
+    ASSERT_EQ(host::EjectDisk(), 0u);
+    Format(LARGE_VOLUME);
+    ULONG before = FscGetCacheSize();
+    ASSERT_EQ(FscSetCacheSize(1), STATUS_SUCCESS);
+    HANDLE file;
+    ASSERT_EQ(CreateFile(E + "\\large.bin", FILE_CREATE, &file), STATUS_SUCCESS);
+    EXPECT_EQ(SetEndOfFile(file, 300u << 20), STATUS_SUCCESS);
+    NtClose(file);
+    EXPECT_EQ(FscSetCacheSize(before), STATUS_SUCCESS);
+}
 
 // A write leaves the attributes as they are.
 TEST_F(HddfsFatx, WriteKeepsAttributes) {

@@ -1,7 +1,7 @@
 // File system cache (spec/stock/16 §Fsc): one pool of 4 KB buffers shared by FATX, XDVDFS and UDF, in the reference's structure. Each buffer is a page of
 // system memory counted as file-cache pages (MmQueryStatistics), mapped read-only except while a caller writes it, described by a 24-byte element (the
 // reference's 20 with a 64-bit block number: 32 bits of 4 KB blocks end at 16 TiB, and a larger disk's blocks past it took the numbers of those 16 TiB
-// lower); the elements form one most-recently-used list. 16 pages at boot; FscSetCacheSize changes it (the dashboard asks for 256).
+// lower); the elements form one most-recently-used list. 16 pages at boot, the fewest it ever has; FscSetCacheSize changes it (the dashboard asks for 256).
 #include <filesystems/filesystems.h>
 #include <io/io.h>
 #include <core/core.h>
@@ -11,6 +11,10 @@
 namespace xk::filesystems {
 
 constexpr NTSTATUS STATUS_NO_MEMORY = (NTSTATUS)0xC0000017;
+
+// Buffers that may be in use at once: 12 of HDDFS (HDDFS_MAX_HELD, hddfs/volume.cpp) and one for each disc volume (the drive and two mounted images), whose
+// reads may go through HDDFS. With fewer pages than that a thread can wait for ever for a buffer.
+constexpr ULONG MIN_CACHE_PAGES = 16;
 
 // CacheBuffer: page VA, the low byte = number of mappings, plus these flags.
 constexpr ULONG FSC_READ_IN_PROGRESS = 0x100, FSC_READ_WAITERS = 0x200, FSC_DISCARDING = 0x400;
@@ -398,8 +402,8 @@ static NTSTATUS GrowCache(ULONG pages) {
 
 // Shrinking discards unmapped buffers (waiting for mapped ones to be released) and frees their pages.
 static NTSTATUS ShrinkCache(ULONG pages) {
-    auto elements = pages ? (FSC_ELEMENT *)ExAllocatePoolWithTag(pages * sizeof(FSC_ELEMENT), 'AcsF') : nullptr;
-    if (pages && !elements)
+    auto elements = (FSC_ELEMENT *)ExAllocatePoolWithTag(pages * sizeof(FSC_ELEMENT), 'AcsF');
+    if (!elements)
         return STATUS_INSUFFICIENT_RESOURCES;
     ULONG excess = CachePages - pages;
     while (excess) {
@@ -446,6 +450,8 @@ XBAPI ULONG NTAPI FscGetCacheSize() {
 XBAPI NTSTATUS NTAPI FscSetCacheSize(ULONG NumberOfCachePages) {
     if (NumberOfCachePages > 0x800)
         return STATUS_INVALID_PARAMETER;
+    if (NumberOfCachePages < MIN_CACHE_PAGES)
+        NumberOfCachePages = MIN_CACHE_PAGES;
     core::WaitForObject(&CacheSizeLock);
     Lock();
     NTSTATUS status = STATUS_SUCCESS;
@@ -480,7 +486,7 @@ void InitCache() {
     CacheElementArray = nullptr;
     CachePages = 0;
     InitializeListHead(&CacheLruList);
-    FscSetCacheSize(16);
+    FscSetCacheSize(MIN_CACHE_PAGES);
 }
 
 } // namespace xk::filesystems

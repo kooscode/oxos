@@ -60,8 +60,9 @@ Evidence: `ev_f30ee26f…` (0x8001ceca FscGetCacheSize, 0x8001d09e FscInvalidate
 database, relocatable), eviction order, size changes, read-or-direct decision and sector rounding; FATX, XDVDFS (file data and directory entries) and UDF (file
 data) use it. Differences: a passive-level lock (KEVENT) instead of DISPATCH_LEVEL; a buffer turns read-only when its last map goes (the reference: at every
 unmap); invalidation also takes mapped buffers out of lookups, because our FATX keeps up to 12 blocks mapped while it holds its lock (the reference unmaps at
-once); UDF descriptors (file entries) are still read directly. Until milestone 13 only FATX had a cache (its own, allocated on first use, counted as system
-memory) and XDVDFS read every directory entry and partial sector from the drive.
+once); FscSetCacheSize with fewer than 16 pages succeeds and keeps 16, as those 12 blocks and the disc volumes' own need up to 15 at once and a thread waited for
+ever with fewer; UDF descriptors (file entries) are still read directly. Until milestone 13 only FATX had a cache (its own, allocated on first use, counted as
+system memory) and XDVDFS read every directory entry and partial sector from the drive.
 
 ## PHY (NIC MMIO 0xFEF00000)
 - **MII registers:** control +0x190 (`register | 0x20` for PHY 1; 0x400 = write; 0x8000 = busy), data +0x194. Busy waits are 50 µs steps up to 8 ms.
