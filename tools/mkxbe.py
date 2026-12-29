@@ -2,7 +2,7 @@
 """Convert a PE image linked at 0x10000 into an XBE (headers, certificate, section digests, encoded entry point and kernel thunk address). For our test titles;
 signature fields are left zero.
 
-usage: mkxbe.py --pe title.exe --map title.map --thunks _XkThunks --out title.xbe [--title-id 0x584B0001]
+usage: mkxbe.py --pe title.exe --map title.map --thunks _XkThunks --out title.xbe [--title-id 0x584B04B8]
                 [--name NAME] [--no-preload .extra]
 """
 import argparse, hashlib, re, struct
@@ -43,7 +43,7 @@ def main():
     ap.add_argument("--map", required=True)
     ap.add_argument("--thunks", default="_XkThunks")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--title-id", type=lambda v: int(v, 0), default=0x584B0001)
+    ap.add_argument("--title-id", type=lambda v: int(v, 0), default=0x584B04B8)
     ap.add_argument("--name", default="XK test title")
     ap.add_argument("--no-preload", action="append", default=[])
     a = ap.parse_args()

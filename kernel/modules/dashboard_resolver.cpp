@@ -20,10 +20,11 @@ constexpr ULONG POOL_TAG = 'dSeX';
 constexpr char BOOT_MANAGER[] = "\\Device\\Harddisk0\\Partition2\\OXOS\\apps\\oxos_boot_manager.xbe";
 constexpr char XODK_DASH[] = "\\Device\\Harddisk0\\Partition2\\OXOS\\apps\\xodk_dash.xbe";
 
-// The OXOS Loader's title ID (OX-004: apps/oxos_loader/Makefile, apps/README.md), and where an XBE's header leads to its certificate's title ID: the
+// The OXOS Loader's title ID (XK-1004: apps/oxos_loader/Makefile, apps/README.md), and where an XBE's header leads to its certificate's title ID: the
 // magic "XBEH", the image's base and its certificate's address in the header, the ID 8 bytes into the certificate. The first XBE_HEAD bytes of the file
 // hold them.
-constexpr ULONG OXOS_LOADER_TITLE_ID = 0x4F580004;
+constexpr ULONG OXOS_LOADER_TITLE_ID = 0x584B03EC;
+constexpr ULONG OLD_OXOS_LOADER_TITLE_ID = 0x4F580004; // a loader installed from v0.6.12-BETA or older
 constexpr ULONG XBE_MAGIC = 0x48454258, XBE_BASE = 0x104, XBE_CERTIFICATE = 0x118, CERTIFICATE_TITLE_ID = 8, XBE_HEAD = 0x400;
 
 // Whether the file at Path is an OXOS Loader's XBE.
@@ -38,8 +39,10 @@ bool IsOXOSLoader(const char *Path) {
     if (head && NT_SUCCESS(NtReadFile(file, nullptr, nullptr, nullptr, &iosb, head, XBE_HEAD, &start)) && iosb.Information >= XBE_CERTIFICATE + 4 &&
         *(const ULONG *)head == XBE_MAGIC) {
         ULONG certificate = *(const ULONG *)(head + XBE_CERTIFICATE) - *(const ULONG *)(head + XBE_BASE);
-        loader = certificate < iosb.Information && iosb.Information - certificate >= CERTIFICATE_TITLE_ID + 4 &&
-                 *(const ULONG *)(head + certificate + CERTIFICATE_TITLE_ID) == OXOS_LOADER_TITLE_ID;
+        if (certificate < iosb.Information && iosb.Information - certificate >= CERTIFICATE_TITLE_ID + 4) {
+            ULONG titleID = *(const ULONG *)(head + certificate + CERTIFICATE_TITLE_ID);
+            loader = titleID == OXOS_LOADER_TITLE_ID || titleID == OLD_OXOS_LOADER_TITLE_ID;
+        }
     }
     if (head)
         ExFreePool(head);

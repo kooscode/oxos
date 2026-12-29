@@ -3,7 +3,7 @@
 //
 // How it runs (make test, make test_relaunch):
 //   1. The Makefile compiles this file freestanding (no SDK, no C library) and tools/mkxbe.py turns it into an XBE ("OXOS kernel test title", title ID
-//      0x584B0001).
+//      0x584B04B8).
 //   2. tests/mkxiso.py writes it to a generated test disc as default.xbe, next to the files it reads (media\a.txt, a copy of itself as media\second.xbe, and
 //      relaunch.txt for the relaunch test).
 //   3. The kernel boots the disc like a game. XkTitleEntry() runs the tests below and records each result in
@@ -227,7 +227,7 @@ static void SecondRun(volatile RESULTS &r, LAUNCH_DATA_PAGE *ldp) {
     for (ULONG i = 0; i < name->Length && i < sizeof(r.SecondName) - 1; i++)
         r.SecondName[i] = name->Buffer[i];
     // The launch page survived the quick reboot intact, and the kernel moved it below itself (out of the title's way).
-    r.LaunchPageOk =ldp->LaunchDataType == 1 && ldp->TitleId == 0x584B0001 && (ldp->Flags & 1) &&
+    r.LaunchPageOk =ldp->LaunchDataType == 1 && ldp->TitleId == 0x584B04B8 && (ldp->Flags & 1) &&
                      *(ULONG *)ldp->LaunchData == LaunchMarker && (ULONG)ldp < 0x80010000; // moved below the kernel
     // The kernel maps D: to the folder the title was started from (here \Device\CdRom0\media).
     char buf[64];
@@ -256,7 +256,7 @@ static void Relaunch(volatile RESULTS &r, const char *path) {
         ((volatile char *)ldp)[i] = 0;
     K(MmPersistContiguousMemory, void(NTAPI *)(PVOID, ULONG, BOOLEAN))(ldp, 4096, 1);
     ldp->LaunchDataType = 1;
-    ldp->TitleId = 0x584B0001;
+    ldp->TitleId = 0x584B04B8;
     ULONG n = 0;
     while (path[n])
         n++;

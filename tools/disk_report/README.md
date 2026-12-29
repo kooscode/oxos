@@ -1,6 +1,6 @@
 # OXOS disk report
 
-Console app (`OX-103`, `make -C kernel disk_report`) that reads the hard disk and writes `OXOS_disk_report.zip` for diagnosing a disk OXOS does not
+Console app (`XK-1103`, `make -C kernel disk_report`) that reads the hard disk and writes `OXOS_disk_report.zip` for diagnosing a disk OXOS does not
 show in XODK Dash, its FTP server or elsewhere. It only reads: no sector, partition table or setting is changed.
 
 Put the title folder (`build/tools/disk_report/xbox/`, or `OXOS_disk_report.iso` with `default.xbe` inside) on the console and start it. It probes the

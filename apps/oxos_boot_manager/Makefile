@@ -4,8 +4,8 @@
 # assets/oxos_boot_manager_logo.svg drawn into the two PNG files (kept beside it, as XODK Dash keeps its own) by XODK's svg_to_png:
 # make logo SVG_TO_PNG=...
 XODK_TITLE := OXOS Boot Manager
-# Its own title ID: every XBE OXOS builds has one (OX-NNN, listed in apps/README.md).
-XODK_TITLE_ID := OX-001
+# Its own title ID: every XBE OXOS builds has one (XK-NNNN, listed in apps/README.md).
+XODK_TITLE_ID := XK-1001
 APP_SOURCES := main.cpp boot_data.cpp screen.cpp live_update.cpp settings_merge.cpp udma_tab.cpp \
                ../../shared/disk_udma/disk_udma.cpp ../../shared/disk_udma/udma_tests.cpp
 # The OXOS release it belongs to (make release passes VERSION): older images get the extensions turned off. It goes into boot_manager_version.h in the

@@ -533,7 +533,7 @@ EXTENSIONS_INI = ("; boot_test.py --extensions\r\n"
 # The extensions' own ini files, next to them (spec/oxos_internal/34 §3.1): settings at the top, data sections after them. extension_test's has 300 sections
 # of padding before the one it reads (past the first 16 KB, many 4 KB reads); its "both" is also in its oxos_extensions.ini section, where it must lose.
 OWN_INI_FILES = {
-    "extension_test": "; boot_test.py --extensions\r\nown = file\r\nboth = own ini wins\r\ntrainer_title = 584B0001\r\n" +
+    "extension_test": "; boot_test.py --extensions\r\nown = file\r\nboth = own ini wins\r\ntrainer_title = 584B04B8\r\n" +
                       "".join(f"[padding {i}]\r\nline = {'x' * 60}\r\n" for i in range(300)) +
                       "[Halo 2 cheats]\r\nInfinite Ammo = yes\r\nNever Die = no\r\n",
     "example_run_loop": "interval = 1\r\n",
@@ -545,7 +545,7 @@ OWN_INI_FILES = {
 # extension must not take for a switch. A third, xktest_new.etm (0xC0DE0003), is on the disk but not in the ini: the menu's scan adds it. xktest_gone.etm is
 # in the ini but not on the disk (deleted): the scan removes its trainer 3 line, the section of a title it was the only trainer of (with the blank line and
 # comment above it), and gives the title it was chosen for its other trainer, off.
-TRAINERS_INI = ("; boot_test.py --extensions\r\n[584B0001]\r\ntitle = OXOS kernel test title\r\ntrainer = xktest.etm\r\ntrainer_enabled = no\r\n"
+TRAINERS_INI = ("; boot_test.py --extensions\r\n[584B04B8]\r\ntitle = OXOS kernel test title\r\ntrainer = xktest.etm\r\ntrainer_enabled = no\r\n"
                 "1. Write the mark = yes\r\n1 keys = RIGHT STICK + D-PAD DOWN\r\n2. Unused = no\r\n"
                 "trainer 1 = xktest.etm | build any | keys 1: RIGHT STICK + D-PAD DOWN\r\ntrainer 2 = xktest_two.etm | build any\r\n"
                 "trainer 3 = xktest_gone.etm | build any\r\n"
@@ -554,7 +554,7 @@ TRAINERS_INI = ("; boot_test.py --extensions\r\n[584B0001]\r\ntitle = OXOS kerne
                 "1. Cheat = yes\r\ntrainer 1 = xktest_gone.etm | build any\r\ntrainer 2 = xktest_two.etm | build any\r\n")
 # The ini as the menu leaves it: the scan's trainer 4 and the deleted trainer's lines gone; the second trainer chosen and switched on with its cheat 1
 # (TRAINER_MENU_KEYS).
-TRAINERS_INI_AFTER = ("; boot_test.py --extensions\r\n[584B0001]\r\ntitle = OXOS kernel test title\r\ntrainer = xktest_two.etm\r\ntrainer_enabled = yes\r\n"
+TRAINERS_INI_AFTER = ("; boot_test.py --extensions\r\n[584B04B8]\r\ntitle = OXOS kernel test title\r\ntrainer = xktest_two.etm\r\ntrainer_enabled = yes\r\n"
                       "1. Write the mark = yes\r\n2. Unused = no\r\n"
                       "trainer 1 = xktest.etm | build any | keys 1: RIGHT STICK + D-PAD DOWN\r\ntrainer 2 = xktest_two.etm | build any\r\n"
                       "trainer 4 = xktest_new.etm | build unknown\r\n"
@@ -627,15 +627,15 @@ def write_extensions(hdd_copy, folder, title_map=None):
     w.makedirs("OXOS\\extensions")
     w.write_file("OXOS\\oxos_extensions.ini", EXTENSIONS_INI.encode())
     write_settings(w, TOAST_LOOK_SETTINGS)
-    # Universal Trainers for the test title (0x584B0001): its section has the first trainer set, off, and its cheat 1 on (off in the trainer file). The
+    # Universal Trainers for the test title (0x584B04B8): its section has the first trainer set, off, and its cheat 1 on (off in the trainer file). The
     # trainer menu (oxos_trainers.xbe) comes up at the cold boot (its scan adds xktest_new.etm), and again at the relaunch when media\second.xbe is another
     # build (--other-build); at the last menu boot_test picks the second trainer and switches it and its cheat 1 on (TRAINER_MENU_KEYS). extension_test.xos
     # reads the mark the trainer writes (its settings trainer_mark, trainer_title).
     mark = map_symbols(title_map)["_XkTitleTrainerMark"] if title_map else 0
     w.makedirs("OXOS\\trainers")
-    w.write_file("OXOS\\trainers\\xktest.etm", make_test_trainer(0x584B0001, mark))
-    w.write_file("OXOS\\trainers\\xktest_two.etm", make_test_trainer(0x584B0001, mark, 0xC0DE0002))
-    w.write_file("OXOS\\trainers\\xktest_new.etm", make_test_trainer(0x584B0001, mark, 0xC0DE0003))
+    w.write_file("OXOS\\trainers\\xktest.etm", make_test_trainer(0x584B04B8, mark))
+    w.write_file("OXOS\\trainers\\xktest_two.etm", make_test_trainer(0x584B04B8, mark, 0xC0DE0002))
+    w.write_file("OXOS\\trainers\\xktest_new.etm", make_test_trainer(0x584B04B8, mark, 0xC0DE0003))
     w.write_file("OXOS\\extensions\\oxos_trainers.ini", TRAINERS_INI.encode())
     w.write_file("OXOS\\extensions\\oxos_trainers.xbe", open(os.path.join(folder, "oxos_trainers.xbe"), "rb").read())
     for name, text in OWN_INI_FILES.items():
@@ -718,7 +718,7 @@ def extension_checks(mon, launches, hdd, other_build=False):
     hook_end = "[example_kernel_hook] Terminating extension example_kernel_hook version 1.0.0."
     hook_counts = [bool(re.fullmatch(r"\[example_kernel_hook\] NtOpenFile called [1-9]\d* times\.", line)) for line in hook_lines[1::3]]
     # Universal Trainers at the relaunch: the same build gets no second menu (the chosen trainer runs again), another build its own menu (spec 37 §7.5b).
-    same_build = [line for line in lines if re.fullmatch(r"\[oxos_trainers\] 584B0001: the title launches the same build again \([0-9A-F]{8}\): no menu "
+    same_build = [line for line in lines if re.fullmatch(r"\[oxos_trainers\] 584B04B8: the title launches the same build again \([0-9A-F]{8}\): no menu "
                                                          r"\(\\Device\\CdRom0\\media\\second\.xbe\)\.", line)]
     menus = (" and again at the relaunch, another build of the title, which chose the second trainer and switched it on in oxos_trainers.ini" if other_build
              else ", which chose the second trainer and switched it on in oxos_trainers.ini; no menu at the relaunch, the same build, where it ran again")
@@ -776,8 +776,8 @@ def extension_checks(mon, launches, hdd, other_build=False):
         f"Universal Trainers (oxos_trainers.xos): the trainer menu first at the cold boot's disc (its scan adding the trainer new on the disk and removing "
         f"the deleted one's lines){menus}; that trainer then ran with its cheat 1 on (mark {x[17]:#x} at the test title's last exit, of {x[18]})":
             x[17] == 0xC0DE0002 and
-            x[18] == 2 and "[oxos_trainers] 584B0001: the trainer menu first (\\Device\\CdRom0\\default.xbe)." in lines and
-            ("[oxos_trainers] 584B0001: the trainer menu first (\\Device\\CdRom0\\media\\second.xbe)." in lines) == other_build and
+            x[18] == 2 and "[oxos_trainers] 584B04B8: the trainer menu first (\\Device\\CdRom0\\default.xbe)." in lines and
+            ("[oxos_trainers] 584B04B8: the trainer menu first (\\Device\\CdRom0\\media\\second.xbe)." in lines) == other_build and
             len(same_build) == (0 if other_build else 1) and
             lines.count("[oxos_trainers] OXOS kernel test title: trainer xktest_two.etm applied, 1 of 2 cheats on.") == (1 if other_build else 2) and
             ini == TRAINERS_INI_AFTER.encode(),

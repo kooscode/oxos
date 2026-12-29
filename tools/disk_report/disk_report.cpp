@@ -1,4 +1,4 @@
-// OXOS disk report (XODK, tools/xodk_app.mk, title OX-103): reads the hard disk's sectors and the structures OXOS's disk layout code looks at, mounts the
+// OXOS disk report (XODK, tools/xodk_app.mk, title XK-1103): reads the hard disk's sectors and the structures OXOS's disk layout code looks at, mounts the
 // partitions through XODK as the dashboard and its FTP server do, and writes everything to OXOS_disk_report.zip for diagnosing a disk OXOS does not mount
 // (spec/oxos_internal/45, 05_exfat_storage_spec.md). Reads only: no sector, table or setting is written; the archive goes next to the title or on E:/C:.
 #include <oxos_kernel.h>
@@ -432,7 +432,7 @@ void SaveReport(std::string &Text, const probe::RawDisk &Disk, const probe::IDEN
                 const std::vector<ARCHIVE_FILE> &Files, const std::string &TitlePath, const std::string &TitleDrive,
                 const std::string &KernelVersionText, const std::string &KernelVersionStock) {
     AddLine(Text, "OXOS disk report");
-    AddLine(Text, "tool: tools/disk_report (title OX-103)");
+    AddLine(Text, "tool: tools/disk_report (title XK-1103)");
     AddLine(Text, "kernel_version_text: %s", KernelVersionText.c_str());
     AddLine(Text, "kernel_version_reported: %s", KernelVersionStock.c_str());
     AddLine(Text, "title_image: %s", TitlePath.c_str());

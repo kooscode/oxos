@@ -21,20 +21,21 @@ make -C kernel xodk_dash         # XODK Dash from the pinned XODK download, as a
 ## Title IDs
 
 Every XBE OXOS builds has a title ID of its own (`XODK_TITLE_ID` in its Makefile), so no two of them share save folders, title patches or what a
-debugger or a tool reports. They are `OX-NNN` (0x4F58 and the number: `OX-001` is 0x4F580001).
+debugger or a tool reports. They are `XK-NNNN` (0x584B and the number: `XK-1001` is 0x584B03E9), from 1001 up:
+XODK's own titles have the numbers below 1000.
 
 | ID | XBE |
 |---|---|
-| OX-001 | the OXOS Boot Manager (`apps/oxos_boot_manager`) |
-| OX-002 | the disk check (`apps/oxos_disk_check`) |
-| OX-003 | the boot video player (`apps/oxos_boot_video`) |
-| OX-004 | the OXOS Loader (`apps/oxos_loader`); the kernel knows a loader by it and never starts one as its dashboard ([spec 55 §4](../spec/oxos_internal/55_oxos_loader.md)) |
-| OX-005 | Universal Trainers' menu (`kernel/extensions/oxos_trainers/app`) |
-| OX-101, OX-102, OX-103 | the title launcher, the XBE launcher and the disk report (`tools/`) |
-| OX-201 to OX-207 | the test titles: conformance, controller, disk speed, gdb, image, memory, partition probe (`tests/`) |
+| XK-1001 | the OXOS Boot Manager (`apps/oxos_boot_manager`) |
+| XK-1002 | the disk check (`apps/oxos_disk_check`) |
+| XK-1003 | the boot video player (`apps/oxos_boot_video`) |
+| XK-1004 | the OXOS Loader (`apps/oxos_loader`); the kernel knows a loader by it and never starts one as its dashboard ([spec 55 §4](../spec/oxos_internal/55_oxos_loader.md)) |
+| XK-1005 | Universal Trainers' menu (`kernel/extensions/oxos_trainers/app`) |
+| XK-1101, XK-1102, XK-1103 | the title launcher, the XBE launcher and the disk report (`tools/`) |
+| XK-1201 to XK-1207 | the test titles: conformance, controller, disk speed, gdb, image, memory, partition probe (`tests/`) |
+| XK-1208 | the kernel test title (`tests/kernel_test_title`, not built with XODK) |
 
-A new XBE takes the next free number of its group. The XBE is not rebuilt when only its title ID changes: delete its build folder. The kernel test title
-(`tests/kernel_test_title`, not built with XODK) has 0x584B0001.
+A new XBE takes the next free number of its group.
 
 
 The Boot Manager is spec 39's OXOS Setup ([spec 39](../spec/oxos_internal/39_oxos_setup.md)), grown.
