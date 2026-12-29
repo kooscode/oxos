@@ -173,6 +173,11 @@ XBAPI USHORT FASTCALL RtlUshortByteSwap(USHORT Source) {
 XBAPI SIZE_T NTAPI RtlCompareMemory(const VOID *Source1, const VOID *Source2, SIZE_T Length) {
     auto a = (const UCHAR *)Source1, b = (const UCHAR *)Source2;
     SIZE_T i = 0;
+    for (; Length - i >= 4; i += 4) {
+        ULONG difference = *(const ULONG *)(a + i) ^ *(const ULONG *)(b + i);
+        if (difference)
+            return i + __builtin_ctz(difference) / 8; // the lowest byte that differs is the first in memory
+    }
     while (i < Length && a[i] == b[i])
         i++;
     return i;
