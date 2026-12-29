@@ -1,5 +1,6 @@
 // FATX: IRP dispatch — create, cleanup/close, read/write, information, directory and volume queries (spec/stock/04b).
 #include <filesystems/hddfs/hddfs.h>
+#include <filesystems/hddfs/read_plan.h>
 #include <diagnostics/diagnostics.h>
 #include <hardware/ide/ide.h>
 #include <hardware/chipset/chipset.h>
@@ -341,8 +342,48 @@ static NTSTATUS NTAPI HDDFSFsdClose(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
 
 // --- Read / write
 
+static_assert(HDDFS_TOUCH_PAGE_SIZE == PAGE_SIZE);
+
+struct HDDFS_RUN_ENV {
+    static constexpr ULONG BLOCK = HDDFS_BLOCK_SIZE;
+    HDDFS_VOLUME *V;
+
+    // Touch one byte of a page in a split read's destination so a reserved page is committed through the title's exception handler before DMA starts.
+    void TouchByte(PUCHAR address) {
+        volatile UCHAR *q = address;
+        *q = *q;
+    }
+
+    NTSTATUS Direct(bool write, LONGLONG disk, PUCHAR buffer, ULONG bytes) {
+        if (write) {
+            // Read one byte of each source page first (never write: the buffer may be read-only) so reserved pages commit before DMA starts.
+            for (PUCHAR p = buffer; p < buffer + bytes; p = (PUCHAR)(((ULONG_PTR)p + PAGE_SIZE) & ~(ULONG_PTR)(PAGE_SIZE - 1)))
+                (void)*(volatile UCHAR *)p;
+            HDDFSInvalidateRange(V, disk, bytes);
+        }
+        return HDDFSDeviceIo(V, write ? IRP_MJ_WRITE : IRP_MJ_READ, disk, buffer, bytes);
+    }
+
+    NTSTATUS Cache(bool write, LONGLONG disk, PUCHAR buffer, ULONG bytes) {
+        LONGLONG block = disk & ~(LONGLONG)(HDDFS_BLOCK_SIZE - 1);
+        ULONG start = (ULONG)(disk - block);
+        PUCHAR data;
+        NTSTATUS status = HDDFSMapBlock(V, block, &data);
+        if (NT_SUCCESS(status)) {
+            if (write) {
+                memcpy(data + start, buffer, bytes);
+                status = HDDFSWriteBlockRange(V, block, start, bytes);
+            } else {
+                memcpy(buffer, data + start, bytes);
+            }
+        }
+        return status;
+    }
+};
+
 // throughCache: every byte goes through the block cache; nothing is transferred straight between the disk and the caller's buffer.
 static NTSTATUS HDDFSTransfer(HDDFS_VOLUME *v, HDDFS_FCB *f, bool write, ULONGLONG offset, PUCHAR buffer, ULONG length, bool throughCache = false) {
+    HDDFS_RUN_ENV env = {v};
     while (length) {
         ULONG within = (ULONG)offset & (v->BytesPerCluster - 1), cluster;
         NTSTATUS status = HDDFSClusterAtIndex(v, f, (ULONG)(offset >> v->ClusterShift), &cluster);
@@ -361,40 +402,19 @@ static NTSTATUS HDDFSTransfer(HDDFS_VOLUME *v, HDDFS_FCB *f, bool write, ULONGLO
         if (run > length)
             run = length;
         LONGLONG disk = HDDFSClusterOffset(v, cluster) + within;
-        ULONG mask = v->SectorSize - 1;
-        if (!throughCache && !(disk & mask) && !(run & mask) && !((ULONG)buffer & 3)) {
-            if (write)
-                HDDFSInvalidateRange(v, disk, run);
-            status = HDDFSDeviceIo(v, write ? IRP_MJ_WRITE : IRP_MJ_READ, disk, buffer, run);
-        } else {
-            // Partial sectors go through the block cache.
-            run = run < HDDFS_BLOCK_SIZE - (ULONG)(disk & (HDDFS_BLOCK_SIZE - 1))
-                      ? run
-                      : HDDFS_BLOCK_SIZE - (ULONG)(disk & (HDDFS_BLOCK_SIZE - 1));
-            LONGLONG block = disk & ~(LONGLONG)(HDDFS_BLOCK_SIZE - 1);
-            ULONG start = (ULONG)(disk - block);
-            PUCHAR data;
-            status = HDDFSMapBlock(v, block, &data);
-            if (NT_SUCCESS(status)) {
-                if (write) {
-                    memcpy(data + start, buffer, run);
-                    status = HDDFSWriteBlockRange(v, block, start, run);
-                } else {
-                    memcpy(buffer, data + start, run);
-                }
-            }
-        }
+        ULONG used = 0;
+        status = HDDFSTransferRun(env, disk, run, buffer, throughCache, write, v->SectorSize - 1, used);
         if (!NT_SUCCESS(status))
             return status;
         // The end of a file that was never written reads as zeros, whatever its clusters hold (spec/oxos_internal/07_exfat_driver.md §2.0h).
         ULONGLONG written = HDDFSFileSize64(f) - f->EXFATUnwritten;
-        if (!write && offset + run > written) {
+        if (!write && offset + used > written) {
             ULONG keep = offset < written ? (ULONG)(written - offset) : 0;
-            memset(buffer + keep, 0, run - keep);
+            memset(buffer + keep, 0, used - keep);
         }
-        offset += run;
-        buffer += run;
-        length -= run;
+        offset += used;
+        buffer += used;
+        length -= used;
     }
     return STATUS_SUCCESS;
 }
