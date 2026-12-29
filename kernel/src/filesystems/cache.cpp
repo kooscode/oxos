@@ -392,10 +392,12 @@ static NTSTATUS GrowCache(ULONG pages) {
         elements[i] = {0, nullptr, va, {}};
         SetCacheIndex(va, i);
     }
-    if (CacheElementArray)
-        ExFreePool(CacheElementArray);
-    CacheElementArray = elements;
+    FSC_ELEMENT *old = CacheElementArray;
+    CacheElementArray = elements; // before the count and before the old one is freed: CachePte reads both without the lock
+    __asm__ volatile("" ::: "memory");
     CachePages = pages;
+    if (old)
+        ExFreePool(old);
     RebuildCacheList();
     return STATUS_SUCCESS;
 }
@@ -424,20 +426,23 @@ static NTSTATUS ShrinkCache(ULONG pages) {
         }
     }
     WaitForCacheReads(); // the lock is not dropped again until the array has moved
-    ULONG kept = 0;
-    for (ULONG i = 0; i < CachePages; i++) {
-        FSC_ELEMENT *e = &CacheElementArray[i];
-        if (e->CacheBuffer & FSC_DISCARDING) {
-            MmFreeSystemMemory((PVOID)CacheVirtualAddress(e), PAGE_SIZE);
-            continue;
+    FSC_ELEMENT *old = CacheElementArray;
+    ULONG count = CachePages, kept = 0;
+    KIRQL irql = KeRaiseIrqlToDpcLevel(); // page relocation (CachePte) sees the old indexes with the old array or the new with the new
+    for (ULONG i = 0; i < count; i++) {
+        if (!(old[i].CacheBuffer & FSC_DISCARDING)) {
+            elements[kept] = old[i];
+            SetCacheIndex(CacheVirtualAddress(&old[i]), kept++);
         }
-        elements[kept] = *e;
-        SetCacheIndex(CacheVirtualAddress(e), kept);
-        kept++;
     }
-    ExFreePool(CacheElementArray);
     CacheElementArray = elements;
     CachePages = pages;
+    KfLowerIrql(irql);
+    for (ULONG i = 0; i < count; i++) {
+        if (old[i].CacheBuffer & FSC_DISCARDING)
+            MmFreeSystemMemory((PVOID)CacheVirtualAddress(&old[i]), PAGE_SIZE);
+    }
+    ExFreePool(old);
     RebuildCacheList();
     core::SignalEvent(&CacheBufferFree);
     return STATUS_SUCCESS;
