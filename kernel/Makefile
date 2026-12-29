@@ -877,12 +877,28 @@ test_controller: $(CONTROLLER_ISO) $(HDD_FETCH)
 
 # The same through oxos_usb.xos (modern controllers in every title, spec/oxos_internal/50): the extension takes the USB controller over, and the title reads
 # xemu's controller through its driver and the virtual controller it drives; the in-game shortcuts then check that the kernel still gets the pads' reports.
-test_usb: $(CONTROLLER_ISO) $(HDD_FETCH)
+# Then a title that stops and starts its USB driver (tests/usb_restart_title), without the extension and through it. XODK up to 0.1.16-BETA does not find
+# controllers again itself (its issue 18), so this part runs from the first XODK that does: its usb.hpp has IsStarted.
+USB_RESTART_DIR := $(ROOT)/tests/usb_restart_title
+USB_RESTART_XBE := $(APPS_BUILD)/tests/usb_restart_title/xbox/default.xbe
+USB_RESTART_ISO := $(APPS_BUILD)/tests/usb_restart_title/usb_restart_title.iso
+$(USB_RESTART_XBE): $(XODK_READY) $(XODK_APP_FILES) $(USB_RESTART_DIR)/usb_restart_title.cpp $(USB_RESTART_DIR)/Makefile
+	$(XODK_ENV) $(MAKE) -C $(USB_RESTART_DIR) -j8
+$(USB_RESTART_ISO): $(USB_RESTART_XBE) $(ROOT)/tests/mkxiso.py
+	python3 -I $(ROOT)/tests/mkxiso.py $@ --add default.xbe=$<
+
+test_usb: $(CONTROLLER_ISO) $(USB_RESTART_ISO) $(HDD_FETCH)
 	$(MAKE) BUILD=$(RELEASE_BUILD) SELFTEST=0 $(RELEASE_BUILD)/bios.bin
 	$(MAKE) extensions
 	python3 -I $(ROOT)/tests/controller_test.py --bios $(RELEASE_BUILD)/bios.bin $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) --hdd $(HDD_IMAGE) \
 		--iso $(CONTROLLER_ISO) --igs $(SHIPPED_EXTENSIONS_DIR)/oxos_igs/oxos_igs.xos --usb $(SHIPPED_EXTENSIONS_DIR)/oxos_usb/oxos_usb.xos \
 		--remote-pad $(SHIPPED_EXTENSIONS_DIR)/oxos_gdb/oxos_gdb.xos
+	if grep -q IsStarted $(XODK_SDK)/include/xodk/input/usb.hpp; then \
+	    python3 -I $(ROOT)/tests/usb_restart_test.py --bios $(RELEASE_BUILD)/bios.bin $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) --hdd $(HDD_IMAGE) \
+	        --iso $(USB_RESTART_ISO) && \
+	    python3 -I $(ROOT)/tests/usb_restart_test.py --bios $(RELEASE_BUILD)/bios.bin $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) --hdd $(HDD_IMAGE) \
+	        --iso $(USB_RESTART_ISO) --usb $(SHIPPED_EXTENSIONS_DIR)/oxos_usb/oxos_usb.xos; \
+	else echo "  SKIPPED: USB restart (XODK $(XODK_VERSION) does not find controllers again after a stop)"; fi
 
 # Run an XBE from the hard disk, e.g. a homebrew app copied to F: on an exFAT disk: a disc with the XBE launcher (tools/xbe_launcher, XODK) and launch.txt = XBE
 # boots, and the launcher starts that XBE the way a dashboard does (the XBE then runs from the disk, with D: its folder). XBE='F:\apps\demo\default.xbe'

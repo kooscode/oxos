@@ -34,6 +34,7 @@ XODK's own titles have the numbers below 1000.
 | XK-1101, XK-1102, XK-1103 | the title launcher, the XBE launcher and the disk report (`tools/`) |
 | XK-1201 to XK-1207 | the test titles: conformance, controller, disk speed, gdb, image, memory, partition probe (`tests/`) |
 | XK-1208 | the kernel test title (`tests/kernel_test_title`, not built with XODK) |
+| XK-1209 | the USB restart test title (`tests/usb_restart_title`) |
 
 A new XBE takes the next free number of its group.
 
