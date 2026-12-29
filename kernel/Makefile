@@ -211,7 +211,8 @@ endif
 
 # A debug kernel with the gdb stub (DEBUG=1 GDB=1: make test_gdb) is the largest image there is, and its 256 KB bank is nearly full. So that it fits,
 # the code least stepped through in it is built for size there: the disk formatter, the disk check, the extension list's parser, the status table's
-# lookup, the ini parsers, the crypto routines, the splash with its renderer and the text formatter (all but the splash covered by the host unit tests),
+# lookup, the ini parsers, the crypto routines, the memory functions, the Rtl* exports, the splash with its renderer and the text formatter (all but the
+# splash covered by the host unit tests),
 # the modules that only read and write settings files through those parsers, the two that set the disk's transfer mode and bring the sound back after a
 # quick reboot, the extension loader (this kernel debugs with its own stub, not with oxos_gdb.xos), UDF (DVD-video discs only, covered by make
 # test_udf), the File Manager's web server and screen (make test_upload) and the virtual disc device (make test_iso). The debug kernel without the stub
@@ -223,7 +224,7 @@ SMALL_IN_GDB_DEBUG_SRCS := modules/disk_formatter.cpp modules/format_exfat.cpp m
                            modules/extension_loader.cpp src/filesystems/udf.cpp src/webserver/webserver.cpp src/storage/virtual_disc.cpp \
                            src/user_interface/file_manager_screen.cpp src/boot_splash/splash.cpp \
                            $(wildcard $(ROOT)/shared/ini_file/*.cpp) $(wildcard src/crypto/*.cpp) $(ROOT)/shared/graphics/vector_renderer.cpp \
-                           src/runtime/sprintf.cpp
+                           src/runtime/memory.cpp src/runtime/runtime.cpp src/runtime/sprintf.cpp
 ifeq ($(DEBUG)$(GDB),11)
 $(call KERNEL_OBJECT,$(SMALL_IN_GDB_DEBUG_SRCS)): FILE_OPT := -Oz
 endif

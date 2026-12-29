@@ -100,3 +100,62 @@ TEST(CLibrary, Snprintf) {
     EXPECT_EQ(Xk_snprintf(exact, sizeof(exact), "abc"), 3);
     EXPECT_STREQ(exact, "abc");
 }
+
+// --- Memory: every alignment, with lengths on both sides of those from which fills and copies align first; the bytes around the target stay as they were
+
+constexpr size_t MEMORY_LENGTHS[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 15, 16, 17, 31, 63, 64, 65, 66, 67, 71, 72, 100, 255, 256, 257, 258, 259, 263, 264, 300};
+constexpr size_t MEMORY_SIZE = 352; // the longest, its alignment and distance, and 8 bytes either side
+
+static void NumberBytes(UCHAR (&Bytes)[MEMORY_SIZE]) {
+    for (size_t i = 0; i < MEMORY_SIZE; i++)
+        Bytes[i] = (UCHAR)(i * 37 + i / 256 + 11);
+}
+
+TEST(CLibrary, MemoryFill) {
+    alignas(8) UCHAR memory[MEMORY_SIZE], expected[MEMORY_SIZE];
+    for (size_t to = 8; to < 16; to++) {
+        for (size_t length : MEMORY_LENGTHS) {
+            NumberBytes(memory);
+            NumberBytes(expected);
+            for (size_t i = 0; i < length; i++)
+                expected[to + i] = 0xA5;
+            EXPECT_EQ(Xk_memset(memory + to, 0x7A5, length), memory + to); // the value's low byte counts
+            ASSERT_EQ(memcmp(memory, expected, MEMORY_SIZE), 0) << to << ", " << length;
+        }
+    }
+}
+
+TEST(CLibrary, MemoryCopy) {
+    alignas(8) UCHAR memory[MEMORY_SIZE], expected[MEMORY_SIZE], source[MEMORY_SIZE];
+    NumberBytes(source);
+    for (size_t to = 8; to < 16; to++) {
+        for (size_t from = 0; from < 8; from++) {
+            for (size_t length : MEMORY_LENGTHS) {
+                memset(memory, 0xEE, MEMORY_SIZE);
+                memset(expected, 0xEE, MEMORY_SIZE);
+                for (size_t i = 0; i < length; i++)
+                    expected[to + i] = source[from + i];
+                EXPECT_EQ(Xk_memcpy(memory + to, source + from, length), memory + to);
+                ASSERT_EQ(memcmp(memory, expected, MEMORY_SIZE), 0) << to << ", " << from << ", " << length;
+            }
+        }
+    }
+}
+
+// Source and target overlap, each way, from 0 to 23 bytes apart.
+TEST(CLibrary, MemoryMove) {
+    alignas(8) UCHAR memory[MEMORY_SIZE], expected[MEMORY_SIZE], source[MEMORY_SIZE];
+    NumberBytes(source);
+    for (size_t to = 8; to < 32; to++) {
+        for (size_t from = 8; from < 32; from++) {
+            for (size_t length : MEMORY_LENGTHS) {
+                NumberBytes(memory);
+                NumberBytes(expected);
+                for (size_t i = 0; i < length; i++)
+                    expected[to + i] = source[from + i];
+                EXPECT_EQ(Xk_memmove(memory + to, memory + from, length), memory + to);
+                ASSERT_EQ(memcmp(memory, expected, MEMORY_SIZE), 0) << to << ", " << from << ", " << length;
+            }
+        }
+    }
+}
