@@ -192,9 +192,8 @@ XBAPI SIZE_T NTAPI RtlCompareMemoryUlong(PVOID Source, SIZE_T Length, ULONG Patt
 }
 
 XBAPI void NTAPI RtlFillMemoryUlong(PVOID Destination, SIZE_T Length, ULONG Pattern) {
-    auto p = (PULONG)Destination;
-    for (SIZE_T i = 0; i < Length / 4; i++)
-        p[i] = Pattern;
+    SIZE_T count = Length / 4;
+    __asm__ volatile("rep stosl" : "+D"(Destination), "+c"(count) : "a"(Pattern) : "memory");
 }
 
 XBAPI LARGE_INTEGER NTAPI RtlExtendedIntegerMultiply(LARGE_INTEGER Multiplicand, LONG Multiplier) {
