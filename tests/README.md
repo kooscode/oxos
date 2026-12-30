@@ -10,7 +10,7 @@ self-tests (`kernel_self_tests/`, in the self-test build only), read back by `bo
 | `make test_dash` | the release kernel boots the dashboard |
 | `make test_relaunch` | a title restarts itself through a quick reboot (as `XLaunchNewImage`), at 64 and 128 MB; launch redirects |
 | `make test_fatal` | no hard disk: the fatal error (LED, EEPROM history, screen) |
-| `make test_udf` | a UDF (DVD-video) disc |
+| `make test_udf` | a UDF (DVD-video) disc; a title that reads it, with UDF there only while it is needed (spec oxos_internal/43 §3) |
 | `make test_mcpx` | `test_dash` through a real MCPX boot ROM (`MCPX_ROM=...` only) |
 | `make test_exfat` | the self-tests on an exFAT disk, Halo 2's cache format, the volume checked by `exfat.py` and the host's `fsck.exfat` (spec oxos_internal/07; about 8 minutes) |
 | `make test_exfat_large` | `test_exfat`'s self-tests on a 20 TiB disk (sparse) whose folders and files lie past 16 TiB, the volume checked by `exfat.py` (spec oxos_internal/07 §2.0i) |
@@ -69,6 +69,7 @@ again.
 | `kernel_test_title/` | the kernel test title: loading, clock, pool, disc reads, threads, drive letters, sections, SHA-1, relaunch |
 | `controller_test_title/` | shows every controller input and records what arrived (XODK, SDL3) |
 | `usb_restart_title/` | stops and starts its USB driver and counts the controllers found (XODK) |
+| `dvd_video_title/`, `dvd_video_test.py` | the title and the checks of `test_udf`'s second part: a DVD-video or a game disc read across quick reboots (XODK) |
 | `memory_test_title/` | counts the memory a title gets (XODK, SDL3) |
 | `disk_speed_title/` | the hard disk's sequential write and read rates through a 256 MB file on E:, every word checked (XODK; `make -C tests/disk_speed_title`; spec oxos_internal/57 §8) |
 | `conformance_title/` | makes the kernel calls titles make and keeps what each returned (XODK): one file of checks per part of the kernel (`conformance.h` says how to add one), the stock kernel's recorded results (`stock_reference.json`, `stock_status_to_error.txt`), the differences OXOS may show (`expected_differences.txt`) and the checks each side leaves out (`skip_stock.txt`, `skip_oxos.txt`) |

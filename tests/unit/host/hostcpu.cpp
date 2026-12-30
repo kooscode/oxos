@@ -55,6 +55,8 @@ static const Window Windows[] = {
     {0x00010000, 0x08000000}, // title space, low part (the test binary is at 0x08048000)
     {0x70000000, 0x80000000}, // title space, top part (top-down allocations)
     {0x80000000, 0x90000000}, // physical map
+    {0xB0000000, 0xB0040000}, // the kernel modules' image
+    {0xBFC00000, 0xBFD00000}, // the code window, its first 1 MB (pages given out from the bottom up)
     {0xC0000000, 0xC0400000}, // page-table self-map
     {0xD0000000, 0xD8000000}, // system PTE range, its first 128 MB (committed from the bottom up)
     {DEV_BASE, DEV_BASE + DEV_SIZE},

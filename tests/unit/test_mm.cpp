@@ -319,6 +319,59 @@ TEST_F(Mm, LockedPagesStay) {
 
 // --- System memory, system PTEs, kernel stacks, I/O space
 
+// Pages for code come from the first free run of the code window; a contiguous request moves them, and the window's page table goes with the last of them.
+TEST_F(Mm, CodePages) {
+    auto first = (uint32_t *)memory::AllocateCodePages(3 * 4096 - 5), second = (uint32_t *)memory::AllocateCodePages(1);
+    ASSERT_EQ((ULONG)first, MM_CODE_WINDOW);
+    ASSERT_EQ((ULONG)second, MM_CODE_WINDOW + 3 * 4096);
+    EXPECT_EQ(memory::AvailablePages, available0 - 5) << "four pages and their page table";
+    second[9] = 0x12345678;
+    ULONG physical = MmGetPhysicalAddress(second);
+    PVOID block = MmAllocateContiguousMemoryEx(4096, physical, physical + 4095, 0, PAGE_READWRITE);
+    ASSERT_NE(block, nullptr);
+    EXPECT_NE(MmGetPhysicalAddress(second), physical) << "the page moved";
+    EXPECT_EQ(second[9], 0x12345678u) << "with its contents";
+    MmFreeContiguousMemory(block);
+
+    memory::FreeCodePages(first, 3 * 4096 - 5);
+    EXPECT_EQ(second[9], 0x12345678u) << "the other allocation stays";
+    EXPECT_EQ(memory::AllocateCodePages(4 * 4096), (PVOID)(MM_CODE_WINDOW + 4 * 4096)) << "no room in front of it";
+    EXPECT_EQ(memory::AllocateCodePages(2 * 4096), first) << "room for two";
+    memory::FreeCodePages(first, 2 * 4096);
+    memory::FreeCodePages((PVOID)(MM_CODE_WINDOW + 4 * 4096), 4 * 4096);
+    memory::FreeCodePages(second, 1);
+    EXPECT_FALSE(MmIsAddressValid(second));
+    EXPECT_EQ(memory::AvailablePages, available0) << "the page table too";
+    EXPECT_EQ(memory::AllocateCodePages(0), nullptr);
+    EXPECT_EQ(memory::AllocateCodePages(1025 * 4096), nullptr) << "more than the window";
+    EXPECT_EQ(memory::AvailablePages, available0);
+}
+
+// The kernel modules' window has its own page table and movable pages; a request the memory cannot hold leaves nothing behind.
+TEST_F(Mm, ModulesWindow) {
+    ASSERT_TRUE(memory::MapCodePages(MM_MODULES_WINDOW, 2 * 4096));
+    auto image = (uint32_t *)MM_MODULES_WINDOW;
+    image[1025] = 0x12345678;
+    ULONG physical = MmGetPhysicalAddress(&image[1024]);
+    PVOID block = MmAllocateContiguousMemoryEx(4096, physical, physical + 4095, 0, PAGE_READWRITE);
+    ASSERT_NE(block, nullptr);
+    EXPECT_NE(MmGetPhysicalAddress(&image[1024]), physical) << "the page moved";
+    EXPECT_EQ(image[1025], 0x12345678u) << "with its contents";
+    MmFreeContiguousMemory(block);
+    memory::FreeCodePages(image, 2 * 4096);
+    EXPECT_FALSE(MmIsAddressValid(image));
+    EXPECT_EQ(memory::AvailablePages, available0);
+
+    std::vector<PVOID> pages;
+    while (memory::AvailablePages > 3)
+        pages.push_back(MmAllocateSystemMemory(4096, PAGE_READWRITE));
+    ULONG available = memory::AvailablePages;
+    EXPECT_FALSE(memory::MapCodePages(MM_MODULES_WINDOW, available * 4096)) << "no room for its page table";
+    EXPECT_EQ(memory::AvailablePages, available);
+    for (PVOID page : pages)
+        MmFreeSystemMemory(page, 4096);
+}
+
 // System memory is mapped in the system PTE range.
 TEST_F(Mm, SystemMemory) {
     auto p = (uint8_t *)MmAllocateSystemMemory(3 * 4096, PAGE_READWRITE);

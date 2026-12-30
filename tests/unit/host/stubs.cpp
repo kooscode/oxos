@@ -75,8 +75,8 @@ volatile bool DvdMediaChanged;
 
 // diagnostics/: the start-up marks and last words (CMOS records) are not under test here; the debug log goes to the harness's log.
 // The debug port's image list (debugger/debug_port.cpp): no kernel modules mapped and no extension loaded in host tests.
-// The kernel modules for the host tests: nothing is mapped at a launch; RtlNtStatusToDosError's on-demand load gets a table that holds only the status
-// lookup (kernel/modules/status_errors.cpp, built into the tests), and the loads are counted.
+// The kernel modules for the host tests: nothing is mapped at a launch; the on-demand loads of RtlNtStatusToDosError and of a disc's mount get a table that
+// holds the status lookup (kernel/modules/status_errors.cpp, built into the tests) and a UDF mount that answers what a test says, and they are counted.
 namespace xk::modules {
 ULONG FindStatusError(ULONG Status, ULONG *First, ULONG *Last);
 }
@@ -84,14 +84,19 @@ namespace host {
 unsigned long KernelModuleLoads; // times LoadKernelModules mapped the modules
 unsigned long KernelModuleUsers; // users that have them mapped now: every load must be paired with an unload
 bool KernelModulesMissing;       // LoadKernelModules fails (no cache file)
+NTSTATUS UDFMountStatus;         // what the UDF module's mount answers (kernel/modules/udf.cpp is not built for the host)
 } // namespace host
 namespace xk::kernel_modules {
 const XK_KERNEL_MODULES *Modules;
+bool LoadLackedMemory;
 bool LoadKernelModules() {
     static XK_KERNEL_MODULES table;
     if (host::KernelModulesMissing)
         return false;
     table.FindStatusError = xk::modules::FindStatusError;
+    table.MountUDFVolume = [](PDEVICE_OBJECT) {
+        return host::UDFMountStatus;
+    };
     Modules = &table;
     host::KernelModuleLoads++;
     host::KernelModuleUsers++;
@@ -165,13 +170,9 @@ void SaveExceptionLastWords(ULONG, ULONG) {
 }
 } // namespace xk::diagnostics
 
-// filesystems/xdvdfs.cpp, udf.cpp: no DVD drive in host tests, so no disc for the two file systems filesystems/mount.cpp tries on one.
+// filesystems/xdvdfs.cpp: no DVD drive in host tests, so no disc it recognises.
 namespace xk::filesystems {
 NTSTATUS XdvdfsMountVolume(PDEVICE_OBJECT) {
-    return STATUS_UNRECOGNIZED_VOLUME;
-}
-
-NTSTATUS UdfMountVolume(PDEVICE_OBJECT) {
     return STATUS_UNRECOGNIZED_VOLUME;
 }
 } // namespace xk::filesystems

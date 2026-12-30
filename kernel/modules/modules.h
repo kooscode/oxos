@@ -1,6 +1,7 @@
 // The kernel modules' own functions (spec/oxos_internal/43), which kernel_modules.cpp puts in the table the kernel calls (kernel_modules/kernel_modules.h
 // says what each does). The extension loader's is extensions::LoadListedExtensions (extension_loader.cpp).
 #pragma once
+#include <io/io.h>
 #include <kernel_modules/kernel_modules.h>
 
 namespace xk::modules {
@@ -29,3 +30,11 @@ NTSTATUS CheckDisk(PCSZ Volume, ULONG Options, ::OXOS_DISK_CHECK_REPORT *Report)
 void BuildTitlePatches(ULONG TitleId, ULONG Version, const titles::XBE_SECTION_HEADER *Sections, ULONG Count, PUCHAR *Records, ULONG *Size);
 
 } // namespace xk::modules
+
+// udf.cpp, in the file systems' namespace
+namespace xk::filesystems {
+
+NTSTATUS UdfMountVolume(PDEVICE_OBJECT TargetDevice);
+extern DRIVER_OBJECT UdfDriverObject;
+
+} // namespace xk::filesystems

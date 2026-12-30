@@ -45,7 +45,7 @@ When it ships, its row moves from "Planned" to "Implemented" and its ⬜ becomes
 | Feature | What it does | Spec |
 |---|---|---|
 | ✅ OXOS File Manager | hold X at boot: upload files and launch XBEs from a browser, also on a blank disk | [31](oxos_internal/31_upload_server.md), [32](oxos_internal/32_file_manager_button.md) |
-| ✅ Kernel modules | launch-time kernel code (the extension loader, the settings, launch redirects, the dashboard order, title patches) mapped from `C:\OXOS\cache\oxos_kernel.cache` only during a launch, not resident: about 4 KB more for titles | [43](oxos_internal/43_kernel_modules.md) |
+| ✅ Kernel modules | launch-time kernel code (the extension loader, the settings, launch redirects, the dashboard order, title patches) and what few titles need (UDF, the disk formatter) mapped from `C:\OXOS\cache\oxos_kernel.cache` only while in use, not resident | [43](oxos_internal/43_kernel_modules.md) |
 | ✅ Kernel extensions and their SDK | `.xos` files that hook kernel functions and title events, run while a title runs; safe mode (hold B) | [34](oxos_internal/34_kernel_extensions.md), [SDK](../sdk/README.md) |
 | ✅ Log files | `C:\OXOS\log\`, rotated at 10 MB, also for extensions | [35](oxos_internal/35_log_files.md) |
 

@@ -117,6 +117,8 @@ char *ReadOXOSFile(PCSZ Path, ULONG MaxSize, ULONG Tag, ULONG *Got, NTSTATUS *St
     auto text = NT_SUCCESS(status) && size ? (char *)ExAllocatePoolWithTag(size, Tag) : nullptr;
     if (text)
         status = ReadWholeFile(h, text, size, 0, Got);
+    else if (NT_SUCCESS(status) && size)
+        status = STATUS_INSUFFICIENT_RESOURCES;
     NtClose(h);
     *Status = status;
     if (text && !NT_SUCCESS(status)) {
@@ -761,7 +763,7 @@ static void LaunchTitle(ULONG Reason) {
         // "Disc Read Error"; "DVD Movie Disc" for a DVD-video (it mounted as UDF and has no default.xbe); "Disc Load Failed" for anything else (the drive's
         // "incompatible medium", an audio or data disc, an image that cannot load).
         auto disc = hardware::ide::DvdDeviceObject ? hardware::ide::DvdDeviceObject->MountedOrSelfDevice : nullptr;
-        if (status == STATUS_OBJECT_NAME_NOT_FOUND && disc && disc->DriverObject == &filesystems::UdfDriverObject)
+        if (status == STATUS_OBJECT_NAME_NOT_FOUND && disc && kernel_modules::Modules && disc->DriverObject == kernel_modules::Modules->UDFDriver)
             toasts::QueueKernelToast("DVD Movie Disc", 0);
         else if (status != (NTSTATUS)0xC0000013 && !hardware::ide::DiscReadErrorShownSinceMount())
             toasts::QueueKernelToast("Disc Load Failed", 0);

@@ -1505,9 +1505,7 @@ def udf_checks(mon):
         time.sleep(0.25)
     vob, ifo = mkudf.TREE["VIDEO_TS"]["VTS_01_1.VOB"], mkudf.TREE["VIDEO_TS"]["VIDEO_TS.IFO"]
     names = "".join(mkudf.plain(n) + "|" for n in mkudf.TREE)
-    stage, status = mon.read("filesystems::UdfMountStage"), mon.read("filesystems::UdfMountStatus")
-    print(f"  (UDF mount: stage {stage}, status {status:#x}; "
-          f"names {read_string(mon, 'KiTestUdfDirNames', 64)!r})")
+    print(f"  (names {read_string(mon, 'KiTestUdfDirNames', 64)!r})")
     return {"M8": {
         "UDF mounted on \\Device\\CdRom0 (volume attributes, offset read)": mon.read("KiTestUdfVolumeOk") == 1,
         "UDF: 300 KB file in two long_ad extents": mon.read("KiTestUdfVobLength") == len(vob) and mon.read("KiTestUdfVobSum") == mkxiso.checksum(vob),

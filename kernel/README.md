@@ -240,8 +240,8 @@ Everything OXOS adds to a stock kernel: [`../spec/oxos_features.md`](../spec/oxo
 | `src/diagnostics/` | boot marks and last words in CMOS, start-up reports, the serial log (`SERIAL=1`), log files |
 | `src/extensions/` | kernel extensions while a title runs (spec oxos/34) |
 | `src/kernel_modules/` | the kernel module loader (spec oxos/43) |
-| `modules/` | the kernel modules: extension loader, settings, launch redirects, dashboard order, title patches, sound recovery, the boot record, the UDMA mode, the disk formatter, the disk check, the full status-to-error table |
-| `src/filesystems/` | FATX and exFAT (`hddfs/`), XDVDFS, UDF, RAW, the file cache |
+| `modules/` | the kernel modules: extension loader, settings, launch redirects, dashboard order, title patches, sound recovery, the boot record, the UDMA mode, the disk formatter, the disk check, the full status-to-error table, UDF |
+| `src/filesystems/` | FATX and exFAT (`hddfs/`), XDVDFS, RAW, the file cache (UDF is a kernel module) |
 | `src/gamepad/` | the pads read at boot, for X and B (boot-only) |
 | `src/graphics/` | the font, text and screen drawing; the splash's vector renderer |
 | `src/hardware/` | one folder per part: `chipset/`, `video/`, `ide/`, `ethernet/`, `usb/` |

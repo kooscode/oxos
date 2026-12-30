@@ -215,14 +215,14 @@ endif
 # splash covered by the host unit tests),
 # the modules that only read and write settings files through those parsers, the two that set the disk's transfer mode and bring the sound back after a
 # quick reboot, the extension loader (this kernel debugs with its own stub, not with oxos_gdb.xos), UDF (DVD-video discs only, covered by make
-# test_udf), the File Manager's web server and screen (make test_upload) and the virtual disc device (make test_iso). The debug kernel without the stub
-# (make run_gdb) builds them unoptimised like everything else. A file added to the list is rebuilt only when it is touched: the objects do not depend on
-# this Makefile.
+# test_udf), the game discs' file system, the File Manager's web server and screen (make test_upload) and the virtual disc device (make test_iso, which
+# reads through both). The debug kernel without the stub (make run_gdb) builds them unoptimised like everything else. A file added to the list is rebuilt
+# only when it is touched: the objects do not depend on this Makefile.
 SMALL_IN_GDB_DEBUG_SRCS := modules/disk_formatter.cpp modules/format_exfat.cpp modules/disk_check.cpp modules/extension_parser.cpp \
                            modules/status_errors.cpp modules/kernel_settings.cpp modules/boot_info.cpp modules/title_patcher.cpp \
                            modules/launch_redirect.cpp modules/dashboard_resolver.cpp modules/disk_transfer_mode.cpp modules/sound_recovery.cpp \
-                           modules/extension_loader.cpp src/filesystems/udf.cpp src/webserver/webserver.cpp src/storage/virtual_disc.cpp \
-                           src/user_interface/file_manager_screen.cpp src/boot_splash/splash.cpp \
+                           modules/extension_loader.cpp modules/udf.cpp src/filesystems/xdvdfs.cpp src/webserver/webserver.cpp \
+                           src/storage/virtual_disc.cpp src/user_interface/file_manager_screen.cpp src/boot_splash/splash.cpp \
                            $(wildcard $(ROOT)/shared/ini_file/*.cpp) $(wildcard src/crypto/*.cpp) $(ROOT)/shared/graphics/vector_renderer.cpp \
                            src/runtime/memory.cpp src/runtime/runtime.cpp src/runtime/sprintf.cpp
 ifeq ($(DEBUG)$(GDB),11)
@@ -744,10 +744,19 @@ test_upload: $(XDASH_HDD) $(FATX16_HDD)
 	$(UPLOAD_FATX_TEST) --hdd $(FATX16_HDD)
 	$(FORMAT_TEST) --junk --upload 18080
 
-# UDF phase (milestone 8): the self-test build with a UDF disc (tests/mkudf.py) instead of the XISO.
+# UDF phase (milestone 8): the self-test build with a UDF disc (tests/mkudf.py) instead of the XISO. Then a title on the release build reads that disc
+# (tests/dvd_video_title), from a FATX and an exFAT disk: UDF, a kernel module, is there while the title has the disc mounted and gone after it
+# (spec/oxos_internal/43 §3); with a game disc in the drive it is never loaded, with a data disc it is given back at once. The
+# title's rules are further down, with XODK's.
 test_udf: $(BUILD)/bios.bin $(HDD_FETCH)
 	python3 -I $(ROOT)/tests/boot_test.py --bios $(BUILD)/bios.bin $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) --map $(BUILD)/oxoskrnl.map \
 	    --hdd $(HDD_IMAGE) --udf --boot-wait 4
+	$(MAKE) dvd_video_title
+	$(MAKE) BUILD=$(RELEASE_BUILD) SELFTEST=0 $(RELEASE_BUILD)/bios.bin
+	for options in "" --exfat --game-disc --data-disc; do \
+	    python3 -I $(ROOT)/tests/dvd_video_test.py --bios $(RELEASE_BUILD)/bios.bin $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) \
+	        --xbe $(APPS_BUILD)/tests/dvd_video_title/xbox/default.xbe --hdd $(HDD_IMAGE) $$options || exit 1; \
+	done
 
 # Interactive: boot the release BIOS in xemu; optional ISO=path/to/game.iso. The HDD copy and EEPROM persist in STATE (saves and settings survive; made from
 # PLAY_HDD the first time, which is never written): FRESH=1 starts it over, STATE= (empty) uses a throwaway copy. Display, by default widescreen in a 1920x1080
@@ -1009,6 +1018,13 @@ test_memory: $(MEMORY_XBE) $(HDD_FETCH)
 	python3 -I $(ROOT)/tests/memory_test.py --bios $(or $(MEMORY_BIOS),$(RELEASE_BUILD)/bios.bin) --xbe $(MEMORY_XBE) \
 	    --both --memory $(or $(MEMORY),64) --hdd $(HDD_IMAGE) $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM))
 
+# The DVD-video test title (tests/dvd_video_title), which test_udf runs.
+DVD_VIDEO_DIR := $(ROOT)/tests/dvd_video_title
+DVD_VIDEO_XBE := $(APPS_BUILD)/tests/dvd_video_title/xbox/default.xbe
+$(DVD_VIDEO_XBE): $(XODK_READY) $(XODK_APP_FILES) $(DVD_VIDEO_DIR)/dvd_video_title.cpp $(DVD_VIDEO_DIR)/Makefile
+	$(XODK_ENV) $(MAKE) -C $(DVD_VIDEO_DIR) -j8
+dvd_video_title: $(DVD_VIDEO_XBE)
+
 # Conformance (tests/conformance_title, an XODK title): the kernel calls titles make, run on a stock kernel and on OXOS, and what each returned compared
 # (tests/conformance_test.py). make test_conformance runs the title on the release build and compares with the stock kernel's recorded answers
 # (tests/conformance_title/stock_reference.json); the checks listed in expected_differences.txt may differ, those in skip_oxos.txt are left out
@@ -1217,4 +1233,4 @@ run_stock: $(PLAY_FETCH)
 clean:
 	rm -rf $(OUT)
 
-.PHONY: xbedump all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test_exfat_large test_crash_dump test_power_cut test_disk_check oxos_disk_check test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_usb test_memory test_conformance conformance_reference test_gdb test_gdb_extension test_gdb_network test_kernel_from_disk test_oxos_loader regression extensions release_zip xodk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher disk_report apps xodk_dash oxos_boot_video oxos_boot_manager oxos_loader oxos_intro_video test_boot_video test_iso iso_disc run_iso xodk_app_debug
+.PHONY: xbedump all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test_exfat_large test_crash_dump test_power_cut test_disk_check oxos_disk_check test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf dvd_video_title test_controller test_usb test_memory test_conformance conformance_reference test_gdb test_gdb_extension test_gdb_network test_kernel_from_disk test_oxos_loader regression extensions release_zip xodk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher disk_report apps xodk_dash oxos_boot_video oxos_boot_manager oxos_loader oxos_intro_video test_boot_video test_iso iso_disc run_iso xodk_app_debug

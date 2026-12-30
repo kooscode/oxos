@@ -3,6 +3,14 @@
 // ended by an alert.
 #include "kernel_test.h"
 #include <io/io.h>
+#include <kernel_modules/kernel_modules.h>
+
+namespace host { // host/stubs.cpp
+extern unsigned long KernelModuleLoads; // times the modules were mapped
+extern unsigned long KernelModuleUsers; // users that have them mapped now
+extern bool KernelModulesMissing;       // the modules cannot be mapped (no cache file)
+extern NTSTATUS UDFMountStatus;         // what the UDF module's mount answers
+} // namespace host
 
 using namespace xk;
 
@@ -292,4 +300,34 @@ TEST(IoRequests, AlertKeepsWaiting) {
     EXPECT_EQ(iosb.Information, 3u);
     NtClose(h);
     IoDeleteDevice(device);
+}
+
+// --- Mounting a disc (filesystems/mount.cpp)
+
+// A disc XDVDFS does not recognise maps the kernel modules for UDF: given back when it is not UDF either, kept from the first DVD-video on.
+TEST(Mount, UDFOnDemand) {
+    DEVICE_OBJECT drive = {};
+    auto mount = [&] {
+        return io::RegisteredFileSystems.CdRom(&drive);
+    };
+    unsigned long users = host::KernelModuleUsers, loads = host::KernelModuleLoads;
+    host::KernelModulesMissing = true;
+    EXPECT_EQ(mount(), STATUS_UNRECOGNIZED_VOLUME) << "no cache file: not recognised";
+    kernel_modules::LoadLackedMemory = true;
+    EXPECT_EQ(mount(), STATUS_INSUFFICIENT_RESOURCES) << "no memory: the next open tries again";
+    kernel_modules::LoadLackedMemory = false;
+    host::KernelModulesMissing = false;
+    host::UDFMountStatus = STATUS_UNRECOGNIZED_VOLUME;
+    EXPECT_EQ(mount(), STATUS_UNRECOGNIZED_VOLUME) << "a data disc";
+    EXPECT_EQ(host::KernelModuleLoads, loads + 1);
+    EXPECT_EQ(host::KernelModuleUsers, users) << "the modules are given back";
+
+    host::UDFMountStatus = STATUS_SUCCESS;
+    EXPECT_EQ(mount(), STATUS_SUCCESS) << "a DVD-video";
+    EXPECT_EQ(host::KernelModuleUsers, users + 1) << "the modules stay";
+    host::UDFMountStatus = STATUS_UNRECOGNIZED_VOLUME;
+    EXPECT_EQ(mount(), STATUS_UNRECOGNIZED_VOLUME) << "a data disc after it";
+    EXPECT_EQ(host::KernelModuleLoads, loads + 2) << "with the modules that are mapped";
+    EXPECT_EQ(host::KernelModuleUsers, users + 1);
+    kernel_modules::UnloadKernelModules(); // the DVD-video's use, which ends with a quick reboot
 }

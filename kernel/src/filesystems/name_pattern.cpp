@@ -1,5 +1,5 @@
 // The directory search template of NtQueryDirectoryFile (spec/stock/04b §2), one for every file system: FATX and exFAT (hddfs/), the game disc's
-// (xdvdfs.cpp) and UDF (udf.cpp).
+// (xdvdfs.cpp) and UDF (kernel/modules/udf.cpp).
 #include <filesystems/filesystems.h>
 
 namespace xk::filesystems {

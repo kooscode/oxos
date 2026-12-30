@@ -5,7 +5,7 @@ usage: regression.py [--mcpx-rom ROM] [--stock-bios BIOS --stock-mcpx-rom ROM] [
 
 `make -C kernel regression` runs it. Each phase's output goes to build/regression/<phase>.log, and the summary (result, checks and time per phase) is printed
 and saved as build/regression/summary.txt. Every phase runs, also after a failure; a phase still running after 30 minutes is stopped (with its xemu) and
-fails. Exit status 1 when a phase fails, or when test_memory's title is given fewer pages than --pages (default 16212: what OXOS gives a title on a 64 MB
+fails. Exit status 1 when a phase fails, or when test_memory's title is given fewer pages than --pages (default 16212: the stock kernel's 16216 less the 4 allowed, on a 64 MB
 console, so no change loses more; the stock 4627 kernel gives 16216, spec/oxos_internal/18 §7).
 
   --mcpx-rom ROM   your MCPX boot ROM dump, for test_mcpx (skipped without one; never committed)

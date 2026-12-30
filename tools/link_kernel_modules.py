@@ -5,7 +5,7 @@ usage: link_kernel_modules.py --kernel KERNEL_EXE --map KERNEL_MAP --base ADDRES
                               [--linker LLD-LINK] [--cc CLANG] OBJECTS...
 
 The kernel modules (kernel/modules/: the extension loader, the kernel settings, launch redirects, the dashboard resolver, the title patcher; with
-shared/ini_file/) are not part of the kernel's link: they run at their own fixed address (ADDRESS, mapped only during a launch) and call the kernel directly.
+shared/ini_file/) are not part of the kernel's link: they run at their own fixed address (ADDRESS, mapped only while in use) and call the kernel directly.
 Every symbol their objects use but do not define is looked up in the kernel's map and given to the modules' link as an absolute symbol at the kernel's
 address, so their calls and data references go straight to this kernel build. A symbol the kernel does not have, or one in the kernel's boot-only sections
 (freed before the first title, spec/oxos_internal/18), stops the build. The image's entry point is XkKernelModulesEntry, which returns the modules' table.

@@ -23,6 +23,8 @@ const XK_KERNEL_MODULES Table = {
     xk::storage::DeleteAllPartitions,
     xk::modules::FindStatusError,
     xk::modules::CheckDisk,
+    xk::filesystems::UdfMountVolume,
+    &xk::filesystems::UdfDriverObject,
 };
 
 } // namespace
