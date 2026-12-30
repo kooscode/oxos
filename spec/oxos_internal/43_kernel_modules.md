@@ -43,8 +43,9 @@ the XBE loader, `C:\xboxdash.xbe` as the fallback dashboard, and the error scree
 - **At every launch** (`titles::TitleThread`): `kernel_modules::LoadKernelModules` before the title is chosen, `UnloadKernelModules` once the title is loaded
   and its loaded event has run, before it starts.
 - **Loading:** at a cold boot from the copy in the kernel image (its boot-only pages are still there, so no disk read); after a quick reboot from the cache
-  file. The header is checked (magic, this kernel's stamp, base, sizes, entry), the image copied into free pages mapped at 0xB0000000
-  (`memory::MapCodePages`, at DISPATCH_LEVEL: another thread's contiguous request must not meet a page whose entry is not written yet), and its entry point called for the table (`kernel_modules::Modules`).
+  file. The header is checked (magic, this kernel's stamp, base, sizes, entry), the image copied into free pages mapped at 0xB0000000 (`memory::MapCodePages`,
+  at DISPATCH_LEVEL: another thread's contiguous request must not meet a page whose entry is not written yet), and its entry point called for the table
+  (`kernel_modules::Modules`).
 - **Its pages** are single ones a title's contiguous request moves, with a page table of their own, as the extensions' images in the code window (spec 34
   §8.2). Until 2026-12-30 they were contiguous: fine for a launch, but an image that stays while a title runs would have split the memory the title's
   Direct3D takes at the top, and taking them moved the title's own pages.
@@ -93,3 +94,43 @@ Every phase that launches a title runs through the modules: `make test_extension
 (the dashboard resolver), `test_boot_video` (the kernel settings), the title patches through the self-test kernel's title load (`make test`); `test_memory`
 checks the free pages. `test_udf` has a title read a DVD-video at the cold boot, after a quick reboot and without the cache, on a FATX and an exFAT disk,
 and a game disc: when the image is mapped, what it takes, and that a 32 MB contiguous block still fits at the top (`tests/dvd_video_test.py`).
+
+## 7. To do: an image for each use (measured 2026-12-30, not built)
+Every user maps the whole image (11 pages), whichever function it calls. The modules fall into five groups by who calls them; no code is shared between
+groups, so each can be an image of its own. Sizes from linking each group separately against the release kernel, as `tools/link_kernel_modules.py` links the
+whole; "packed" is the deflate size, as in the BIOS image.
+
+| Image | Modules | Used | Bytes | Pages | Packed |
+|---|---|---|---|---|---|
+| launch | `extension_loader`, `extension_parser`, `kernel_settings`, `sound_recovery`, `launch_redirect`, `dashboard_resolver`, `title_patcher`, `boot_info`, `disk_transfer_mode`, `shared/ini_file/`, `shared/disk_udma/` | every launch | 22 688 | 6 | 14 947 |
+| UDF | `udf` | a DVD-video, until the title ends | 7 264 | 2 | 4 942 |
+| formatter | `disk_formatter`, `format_exfat` | one format | 6 400 | 2 | 4 464 |
+| disk check | `disk_check` | one check | 4 416 | 2 | 3 035 |
+| status table | `status_errors` | one lookup | 2 752 | 1 | 1 785 |
+| all in one (today) | | | 41 248 | 11 | 28 019 |
+
+**Pages a running title lends.** After the cold boot the loader reads the cache file into the pool, then copies it to the mapped pages, so for a moment the
+image is in memory twice; the page table is one page more.
+
+| Use while a title runs | Today: at the peak / kept | Split: at the peak / kept |
+|---|---|---|
+| a status lookup | 23 / 0 | 3 / 0 |
+| a format, a disk check | 23 / 0 during the load, 12 during the work | 5 / 0 during the load, 3 during the work |
+| a DVD-video | 23 / 12 | 5 / 3 |
+
+These are the images, the pool copy and the page table only; a UDF volume's own pool allocations come on top.
+
+- **What it gains:** a title with a DVD-video mounted gets 9 pages (36 KB) back. A title that is nearly out of memory can still have a rare status translated,
+  with 3 free pages instead of 23. A quick reboot reads 22 KB of modules instead of 41 KB. Other titles get nothing: no module is mapped while they run.
+- **What it costs:** about 1.2 KB of the BIOS image (29 173 bytes packed against 28 019), and resident code in the loader for more than one image. That code
+  is not written, so its size is not known; on 2026-12-30 the resident kernel had 3 054 bytes left before the page won by moving UDF out is lost again
+  (`_FocusTablesStart` 0x80041412, limit 0x80042000). `test_memory` decides.
+- **The images need addresses of their own**: a launch can have UDF mapped, and a status lookup can come at any time. In one 4 MB window from 0xB0000000 (say
+  one every 128 KB) they share a page table. The user count, `Modules` and `LoadLackedMemory` become one for each image; `ModulesLock` can stay one.
+- **The cache file** holds the images one after another with their headers, so that the loader reads only the one it needs. The debugger's list of
+  loaded images (`debugger/debug_port.cpp`), the crash dump tool and the debug symbols' zip know one image at one address and need all five.
+- **A smaller step with much of the gain:** reading the cache file straight into the mapped pages, without the pool copy, takes 11 pages off every peak
+  above (23 to 12) with the one image as it is.
+- **Later, if the BIOS image fills up:** the launch image, UDF and the status table are of no use without the hard disk, and could be shipped as a file in
+  `C:\OXOS` (21.7 KB packed). The file must match the exact kernel, one for each kernel on the disk, and the live update must install both. The formatter and
+  the disk check stay in the BIOS image: they are for a disk that is blank or damaged. On 2026-12-30 a 256 KB image had 47 KB free, so there is no need.
