@@ -42,8 +42,7 @@ constexpr ULONG XBE_ENTRY_KEY_DEBUG = 0x94859D4B, XBE_THUNK_KEY_DEBUG = 0xEFB1F1
 constexpr ULONG XBE_SECTION_WRITABLE = 1, XBE_SECTION_PRELOAD = 2, XBE_SECTION_HEAD_RO = 0x10, XBE_SECTION_TAIL_RO = 0x20;
 constexpr ULONG XBE_INIT_LIMIT_64_MB = 4; // header +0x124 (init flags): the title keeps to 64 MB on a 128 MB console
 constexpr NTSTATUS STATUS_INVALID_IMAGE_FORMAT = (NTSTATUS)0xC000007B, STATUS_ORDINAL_NOT_FOUND = (NTSTATUS)0xC0000138,
-                   STATUS_REGION_MISMATCH = (NTSTATUS)0xC0050001, STATUS_MEDIA_MISMATCH = (NTSTATUS)0xC0050002,
-                   STATUS_FILE_CORRUPT_ERROR = (NTSTATUS)0xC0000102;
+                   STATUS_REGION_MISMATCH = (NTSTATUS)0xC0050001, STATUS_MEDIA_MISMATCH = (NTSTATUS)0xC0050002;
 constexpr NTSTATUS STATUS_REPARSE = 0x00000104; // LoadImage: an extension starts another XBE in its place
 
 
@@ -78,7 +77,7 @@ XK_PERSIST static volatile bool AllowBrokenXbe;
 // Reads length bytes at offset. A caller that does not take the count needs them all: fewer is STATUS_FILE_CORRUPT_ERROR, as the stock loader answers a short
 // read of a section (spec/stock/05 §7). A file cut short (an upload that was interrupted) is then refused, unless the setting allows it: its missing
 // data then loads as zeros.
-static NTSTATUS ReadWholeFile(HANDLE h, PVOID buffer, ULONG length, ULONG offset, ULONG *got = nullptr) {
+NTSTATUS ReadWholeFile(HANDLE h, PVOID buffer, ULONG length, ULONG offset, ULONG *got) {
     IO_STATUS_BLOCK iosb;
     LARGE_INTEGER o;
     o.QuadPart = offset;

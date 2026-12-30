@@ -19,10 +19,13 @@ from virtual_gamepad import XEMU_NO_PAD_BINDING  # noqa: E402
 
 MAGIC = b"XKDVDVID\x01\x00\x00\x00"
 RUNS = 3
-RUN = struct.Struct("<6I8s5I")
-FIELDS = ("mapped_at_start free_at_start status stack_used mapped free file_system video_bytes video_sum block_end info_sum remount_sum").split()
+RUN = struct.Struct("<6I8s7I")
+FIELDS = ("mapped_at_start free_at_start status stack_used mapped free file_system video_bytes video_sum block_end info_sum remount_sum "
+          "low_memory_pages low_memory_error").split()
 TIMEOUT = 120  # seconds for the console to start and the title to run three times
 STATUS_UNRECOGNIZED_VOLUME = 0xC000014F
+RARE_STATUS_ERROR = 193  # the stock kernel's answer for the title's rare status, 0xC000000A (tests/conformance_title/stock_status_to_error.txt)
+LOOKUP_PAGES = 14  # the title's: free pages it leaves for that lookup; the modules' image and page table take 12, a second copy 11 more
 SETTINGS = b"; dvd_video_test.py\r\n[dashboard]\r\ndashboard_1 = E:\\dvd_video_test\\default.xbe\r\n"
 # The most pages a mounted DVD-video takes: the kernel modules' image (at most 128 KB, spec 43 §2: 11 pages today), its page table, the volume's pool.
 MOST_PAGES = 16
@@ -117,6 +120,11 @@ def main():
         cold, warm, no_cache = runs
         # The block an XDK title's Direct3D takes ends where it does without a disc: at the top of contiguous memory, below the GPU's instance memory.
         checks["a 32 MB contiguous block still fits at the top of memory (every run)"] = all(r["block_end"] == 0x3FE0000 for r in runs)
+        if a.game_disc or a.data_disc:
+            for r in runs:
+                print(f"  a status lookup with {r['low_memory_pages']} pages free: error {r['low_memory_error']}")
+            checks[f"a rare status is looked up with {LOOKUP_PAGES} pages free"] = \
+                all(0 < r["low_memory_pages"] <= LOOKUP_PAGES and r["low_memory_error"] == RARE_STATUS_ERROR for r in (cold, warm))
         if a.game_disc:
             checks["its files read right in every run"] = all(good)
             checks["the kernel modules were never mapped"] = not any(r["mapped_at_start"] or r["mapped"] for r in runs)

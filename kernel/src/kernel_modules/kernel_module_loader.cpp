@@ -18,7 +18,8 @@ bool LoadLackedMemory;
 namespace {
 
 constexpr char CACHE_PATH[] = "\\Device\\Harddisk0\\Partition2\\OXOS\\cache\\oxos_kernel.cache";
-constexpr ULONG POOL_TAG = 'mkOX';
+// Where the image starts in the cache file, its header at 0: on a page, so that the disk transfers it straight into its pages.
+constexpr ULONG CACHE_IMAGE_OFFSET = PAGE_SIZE;
 constexpr ULONG KERNEL_BASE = 0x80010000;
 static_assert(XK_KERNEL_MODULES_BASE == MM_MODULES_WINDOW);
 
@@ -64,23 +65,32 @@ const XK_KERNEL_MODULES_HEADER *ImageHeader() {
     return rva ? (const XK_KERNEL_MODULES_HEADER *)(KERNEL_BASE + rva) : nullptr;
 }
 
-bool IsHeaderValid(const XK_KERNEL_MODULES_HEADER *Header, ULONG Bytes) {
-    return Header && Bytes >= sizeof(*Header) && Header->Magic == XK_KERNEL_MODULES_MAGIC && Header->Stamp == KernelStamp() &&
-           Header->Base == XK_KERNEL_MODULES_BASE && Header->Size <= XK_KERNEL_MODULES_MAX_BYTES && Bytes == sizeof(*Header) + Header->Size &&
-           Header->Entry < Header->Size;
+bool IsHeaderValid(const XK_KERNEL_MODULES_HEADER *Header) {
+    return Header->Magic == XK_KERNEL_MODULES_MAGIC && Header->Stamp == KernelStamp() && Header->Base == XK_KERNEL_MODULES_BASE &&
+           Header->Size <= XK_KERNEL_MODULES_MAX_BYTES && Header->Entry < Header->Size;
 }
 
-// Copies the image into pages mapped at XK_KERNEL_MODULES_BASE and takes the table from the entry point. Movable pages from the free ones: a running title's
-// own stay where they are, and its contiguous requests are not in the image's way, however long a DVD-video keeps it.
-bool MapImage(const XK_KERNEL_MODULES_HEADER *Header) {
-    if (!memory::MapCodePages(XK_KERNEL_MODULES_BASE, Header->Size)) {
-        XK_SERIAL("modules: no memory for the kernel modules\n");
-        return false;
+// Maps pages for the image at XK_KERNEL_MODULES_BASE, fills them from the cache file File, or from the kernel image when File is null (Header is then the
+// one there), and takes the table from the entry point. Movable pages from the free ones: a running title's own stay where they are, and its contiguous
+// requests are not in the image's way, however long a DVD-video keeps it. The file is read straight into them: a title with little memory left pays for
+// one copy of the image, not two.
+NTSTATUS MapImage(const XK_KERNEL_MODULES_HEADER *Header, HANDLE File) {
+    auto image = (PVOID)XK_KERNEL_MODULES_BASE;
+    if (!memory::MapCodePages(XK_KERNEL_MODULES_BASE, Header->Size))
+        return STATUS_INSUFFICIENT_RESOURCES;
+    if (File) {
+        ULONG got;
+        NTSTATUS status = titles::ReadWholeFile(File, image, Header->Size, CACHE_IMAGE_OFFSET, &got);
+        if (!NT_SUCCESS(status) || got != Header->Size) {
+            memory::FreeCodePages(image, Header->Size);
+            return NT_SUCCESS(status) ? titles::STATUS_FILE_CORRUPT_ERROR : status;
+        }
+    } else {
+        memcpy(image, Header + 1, Header->Size);
     }
     ImageBytes = Header->Size;
-    memcpy((PVOID)XK_KERNEL_MODULES_BASE, Header + 1, Header->Size);
     Modules = ((const XK_KERNEL_MODULES *(*)())(XK_KERNEL_MODULES_BASE + Header->Entry))();
-    return true;
+    return STATUS_SUCCESS;
 }
 
 } // namespace
@@ -103,7 +113,10 @@ void WriteKernelModulesCache() {
     IO_STATUS_BLOCK iosb;
     LARGE_INTEGER at;
     at.QuadPart = 0;
-    status = NtWriteFile(file, nullptr, nullptr, nullptr, &iosb, (PVOID)header, sizeof(*header) + header->Size, &at);
+    status = NtWriteFile(file, nullptr, nullptr, nullptr, &iosb, (PVOID)header, sizeof(*header), &at);
+    at.QuadPart = CACHE_IMAGE_OFFSET;
+    if (NT_SUCCESS(status))
+        NtWriteFile(file, nullptr, nullptr, nullptr, &iosb, (PVOID)(header + 1), header->Size, &at);
     NtClose(file);
 }
 
@@ -113,29 +126,28 @@ void WriteKernelModulesCache() {
 
 // The image mapped from the kernel image or the cache file; false: there is none for this kernel, or no memory.
 static bool MapModules() {
-    // A cold boot: the copy in the kernel image, still in its boot-only pages.
+    NTSTATUS status = STATUS_OBJECT_NAME_NOT_FOUND;
     if (memory::BootPagesPresent()) {
+        // A cold boot: the copy in the kernel image, still in its boot-only pages.
         const XK_KERNEL_MODULES_HEADER *header = ImageHeader();
-        if (header && IsHeaderValid(header, sizeof(*header) + header->Size))
-            return MapImage(header);
-        XK_SERIAL("modules: none in the kernel image\n");
-        return false;
-    }
-    ULONG got;
-    NTSTATUS status;
-    auto cache = (const XK_KERNEL_MODULES_HEADER *)titles::ReadOXOSFile(CACHE_PATH, sizeof(XK_KERNEL_MODULES_HEADER) + XK_KERNEL_MODULES_MAX_BYTES, POOL_TAG,
-                                                                         &got, &status);
-    bool loaded = false;
-    if (cache && IsHeaderValid(cache, got)) {
-        loaded = MapImage(cache);
-        LoadLackedMemory = !loaded;
+        if (header && IsHeaderValid(header))
+            status = MapImage(header, nullptr);
     } else {
+        HANDLE file;
+        status = io::OpenFile(CACHE_PATH, GENERIC_READ, FILE_SHARE_READ, FILE_NON_DIRECTORY_FILE, &file);
+        if (NT_SUCCESS(status)) {
+            XK_KERNEL_MODULES_HEADER header;
+            ULONG got;
+            status = titles::ReadWholeFile(file, &header, sizeof(header), 0, &got);
+            if (NT_SUCCESS(status))
+                status = got == sizeof(header) && IsHeaderValid(&header) ? MapImage(&header, file) : titles::STATUS_FILE_CORRUPT_ERROR;
+            NtClose(file);
+        }
         LoadLackedMemory = status == STATUS_INSUFFICIENT_RESOURCES;
-        XK_SERIAL("modules: no cache for this kernel (%#lx): launching without the kernel modules\n", status);
     }
-    if (cache)
-        ExFreePool((PVOID)cache);
-    return loaded;
+    if (!NT_SUCCESS(status))
+        XK_SERIAL("modules: not loaded (%#lx): going on without the kernel modules\n", status);
+    return NT_SUCCESS(status);
 }
 
 bool LoadKernelModules() {

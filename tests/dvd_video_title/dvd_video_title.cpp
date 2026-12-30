@@ -13,6 +13,9 @@ constexpr unsigned int DIRECT3D_BLOCK = 0x2000000;  // the contiguous block an X
 constexpr unsigned int LAUNCH_MAGIC = 0x4F454456;   // in the launch data: this title's own launch
 constexpr unsigned int STACK_MARK = 0xA5A5A5A5;     // what an untouched part of the first open's stack holds
 constexpr unsigned int STACK_BYTES = 0x3000;        // that thread's kernel stack: the size the kernel gives by default
+constexpr unsigned int LOOKUP_PAGES = 14;           // free pages left for the status lookup: one copy of the modules fits, two do not
+constexpr unsigned int LARGE_BLOCK_MARGIN = 64;     // pages the large block leaves for the single ones after it
+constexpr NTSTATUS RARE_STATUS = static_cast<NTSTATUS>(0xC000000A); // only the modules' full table knows its error
 constexpr auto FS_ATTRIBUTE_INFORMATION = static_cast<FS_INFORMATION_CLASS>(5); // the file system's name
 constexpr char LAUNCH_PATH[] = "\\Device\\Harddisk0\\Partition1\\dvd_video_test;default.xbe";
 constexpr char CACHE_FILE[] = "\\Device\\Harddisk0\\Partition2\\OXOS\\cache\\oxos_kernel.cache";
@@ -30,6 +33,8 @@ struct RUN {
     unsigned int BlockEnd;             // the physical end of a 32 MB contiguous block taken with the disc mounted, 0 without one
     unsigned int InfoSum;              // VIDEO_TS.IFO, read with that block taken
     unsigned int RemountSum;           // and again after a dismount
+    unsigned int LowMemoryPages;       // free pages left for a status lookup that maps the modules (0: not done, they are mapped already)
+    unsigned int LowMemoryError;       // its answer
 };
 } // namespace
 
@@ -115,6 +120,21 @@ void NTAPI OpenDisc(PVOID context, PVOID) {
     PsTerminateSystemThread(0);
 }
 
+// A status only the kernel modules know, asked with LOOKUP_PAGES pages free. The memory is given back afterwards.
+void LookUpStatusInLowMemory(RUN *run) {
+    static PVOID pages[LARGE_BLOCK_MARGIN];
+    unsigned int count = 0;
+    PVOID block = MmAllocateSystemMemory((FreePages() - LARGE_BLOCK_MARGIN) * 4096, PAGE_READWRITE);
+    while (FreePages() > LOOKUP_PAGES && count < LARGE_BLOCK_MARGIN && (pages[count] = MmAllocateSystemMemory(4096, PAGE_READWRITE)))
+        count++;
+    run->LowMemoryPages = FreePages();
+    run->LowMemoryError = RtlNtStatusToDosError(RARE_STATUS);
+    while (count)
+        MmFreeSystemMemory(pages[--count], 4096);
+    if (block)
+        MmFreeSystemMemory(block, 0);
+}
+
 void TestDisc(RUN *run) {
     run->MappedAtStart = ModulesMapped();
     run->FreeAtStart = FreePages();
@@ -139,6 +159,8 @@ void TestDisc(RUN *run) {
     RtlInitAnsiString(&drive, "\\Device\\CdRom0");
     IoDismountVolumeByName(&drive);
     run->RemountSum = SumFile("\\Device\\CdRom0\\VIDEO_TS\\VIDEO_TS.IFO");
+    if (!ModulesMapped())
+        LookUpStatusInLowMemory(run);
 }
 
 // Starts this title again with state, through a quick reboot.
