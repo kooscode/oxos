@@ -701,7 +701,7 @@ def extension_checks(mon, launches, hdd, other_build=False):
     pages = extension_state_pages(mon)
     persisted = persisted_pages_for_titles(mon)  # a page kept across quick reboots where titles claim memory: none, as on the stock kernel
     count = len(pages)
-    x = words(pages[0], 27) if count >= 1 else [0] * 27
+    x = words(pages[0], 28) if count >= 1 else [0] * 28
     look = [mon.read_offset("toasts::ToastLook", 4 * i) for i in range(4)]
     c = words(pages[1], 3) if count >= 2 else [0] * 3
     p = words(pages[2], 6) if count >= 3 else [0] * 6
@@ -740,6 +740,8 @@ def extension_checks(mon, launches, hdd, other_build=False):
         f"(step {x[24]}; 1 = all)": x[24] == 1,
         f"oxos_disk_check (export 417, spec/oxos_internal/61): C: checked without a repair finds its entries, the {lost} clusters this test's disk "
         f"writer lost (it counted {x[26]}) and nothing else wrong; a report too small is refused (step {x[25]}; 1 = all)": x[25] == 1 and x[26] == lost,
+        f"oxos_code_allocate and oxos_code_free (exports 418-419, spec/oxos_internal/34 §8.2): code written there runs, freed memory is given out again "
+        f"(step {x[27]}; 1 = all)": x[27] == 1,
         # The cold boot's title may end before the 600 ms are up: the kernel then logs the call still running after its 500 ms wait at the title's end.
         "slow_loop's 600 ms RunLoop at the cold boot; the loop went on calling RunLoop in the later launches": s[1] == launches and s[2] <= 1 and s[3] > 2,
         "C:\\OXOS\\log\\extensions.log: 'extension slow_loop delayed extension loop by N ms' for it, once, 500 < N < 2000": len(delays) == 1 and delays[0] and

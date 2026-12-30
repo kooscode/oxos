@@ -469,6 +469,13 @@ typedef struct OXOS_DISK_CHECK_REPORT {
 #define OXOS_DISK_CHECK_ACKNOWLEDGE 8UL
 NTSTATUS oxos_disk_check(const char *Volume, ULONG Options, OXOS_DISK_CHECK_REPORT *Report);
 
+// Exports 418-419 (API 1.4.2): memory code runs from, beside the extensions' own images (spec/oxos_internal/34 §8.2): for code an extension reads from a file
+// and enters, as oxos_trainers does a trainer. Whole 4 KB pages, Bytes rounded up, not zeroed; NULL when there is no room. Any other memory an extension
+// takes cannot run on a console (0xD0000000 and up is past the code segment's limit). oxos_code_free takes a block back: its address, never NULL, and the
+// same Bytes; what is not freed goes at the title's quick reboot. DISPATCH_LEVEL at most.
+void *oxos_code_allocate(ULONG Bytes);
+void oxos_code_free(void *Code, ULONG Bytes);
+
 // Exports 439-441: the extensions this launch knows of (spec/oxos_internal/34 §4.5), for titles (by ordinal) and extensions: each section of
 // C:\OXOS\oxos_extensions.ini in its order, then each .xos in C:\OXOS\extensions\ that no section names. Empty in safe mode and without the list file.
 // State: the low 16 bits are the kernel's, the same for every extension; the high 16 bits are the extension's own, which it sets while it runs
@@ -511,12 +518,13 @@ void oxos_extension_set_status(const OXOS_CONTEXT *Context, const char *Text);
 // --- How the macros above work: nothing here to use
 
 #define OXOS_EXTENSION_MAGIC 0x58534F58UL         // "XOSX"
-// The kernel extension API version, major.minor.patch: major << 16 | minor << 8 | patch (1.4.1 = 0x00010401). SDKs through 1.4 stored
+// The kernel extension API version, major.minor.patch: major << 16 | minor << 8 | patch (1.4.2 = 0x00010402). SDKs through 1.4 stored
 // major << 16 | minor (1.4 = 0x00010004); the kernel reads those as 1.x.0 and still loads 1.1.0 to 1.4.0 extensions.
-// History: 1.2.0 oxos_extension_set_status (and StatusText), 1.3.0 oxos_title_pause, 1.4.0 oxos_disk_check, 1.4.1 SetThreadSwitchHook
+// History: 1.2.0 oxos_extension_set_status (and StatusText), 1.3.0 oxos_title_pause, 1.4.0 oxos_disk_check, 1.4.1 SetThreadSwitchHook,
+// 1.4.2 oxos_code_allocate and oxos_code_free
 #define OXOS_API_VERSION_MAJOR 1UL
 #define OXOS_API_VERSION_MINOR 4UL
-#define OXOS_API_VERSION_PATCH 1UL
+#define OXOS_API_VERSION_PATCH 2UL
 #define OXOS_API_VERSION ((OXOS_API_VERSION_MAJOR << 16) | (OXOS_API_VERSION_MINOR << 8) | OXOS_API_VERSION_PATCH)
 #define OXOS_API_OLDEST_VERSION ((1UL << 16) | (1UL << 8) | 0UL) // the oldest the kernel loads: 1.1.0; 1.0.0 had other export ordinals (spec/oxos_internal/34 §9.1)
 #define OXOS_EXTENSION_EXPORT_NAME "oxos_extension" // the descriptor's export

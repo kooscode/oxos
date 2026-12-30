@@ -169,7 +169,7 @@ The macro fills `Magic`, `ApiVersion` and `Context`; the extension gives the res
 refuses a descriptor whose `Context` does not point inside the extension's own image.
 
 ### 4.2 Versions
-- `OXOS_API_VERSION` is `major.minor.patch`, encoded `major << 16 | minor << 8 | patch` (1.4.1 is `0x00010401`). The kernel loads an extension whose major
+- `OXOS_API_VERSION` is `major.minor.patch`, encoded `major << 16 | minor << 8 | patch` (1.4.2 is `0x00010402`). The kernel loads an extension whose major
   equals its own and whose version is at most its own and at least `OXOS_API_OLDEST_VERSION` (1.1.0). SDKs through 1.4 stored `major << 16 | minor`
   (1.4 = `0x00010004`); the kernel reads those as `1.x.0`, so 1.1.0 to 1.4.0 extensions still load.
 - Within a major, the API only grows: new functions are added at the end of the context's tables, which carry their own size (§5), and existing ones keep their
@@ -186,6 +186,8 @@ refuses a descriptor whose `Context` does not point inside the extension's own i
   still load; one built with this SDK needs a 1.4.0 kernel.
 - **1.4.1 (2026-12-16):** `OXOS_DEBUG_PORT` gains `SetThreadSwitchHook` (spec 51 §2). 1.1.0 to 1.4.0 extensions still load; one built with this SDK needs a
   1.4.1 kernel.
+- **1.4.2 (2026-12-30):** exports 418-419 `oxos_code_allocate` and `oxos_code_free` (§8.2, §9.1), for `oxos_trainers`' trainer. 1.1.0 to 1.4.1 extensions
+  still load; one built with this SDK needs a 1.4.2 kernel.
 
 ### 4.3 The order of calls in one launch
 1. The loader reads `oxos_extensions.ini`, loads each enabled extension's image (§8) in order, and fills an `OXOS_CONTEXT` for it (§5).
@@ -554,7 +556,7 @@ The stock kernel keeps nothing in either: its image ends below 0x61000, and its 
 | What | Where | Why there |
 |---|---|---|
 | The extensions' images (§8) | the **code window** (`memory::AllocateCodePages`, 0xBFC00000-0xBFFFFFFF, one page table emptied at every boot): single pages, movable | code must run below the code segment's limit (0xBFFFFFFF, spec/stock/23 §6.4), so not system memory (0xD0000000); movable, as the stock kernel's pool |
-| The trainer an extension runs (spec/oxos_internal/37) | inside its own image (a 64 KB buffer in `oxos_trainers.xos`): the code window | its code runs |
+| Code an extension reads from a file (a trainer, spec/oxos_internal/37) | the code window too: `oxos_code_allocate(Bytes)`, `oxos_code_free` (exports 418-419, 2026-12-30) | its code runs. Until then the trainer had a 64 KB buffer in `oxos_trainers.xos`'s image, taken from every title |
 | Their state pages and the index page (§6), persisted | contiguous, **below 64 KB** (under the kernel, as the stock kernel puts the launch data page), else below 0x61000 | persisted pages cannot move; no title claims either range |
 | The toasts' pictures (spec/oxos_internal/36 §6) | contiguous, **below 0x61000** (`OXOS_KEPT_MEMORY_HIGHEST`, 0x00060FFF: the stock kernel's image end): 8 pages reserved at each launch before the title loads, a larger picture from free pages there when it shows; none: no toast | the GPU reads them by physical address, so they cannot move |
 | A dashboard's saved display (spec/stock/28 §9) | contiguous, the lowest free run from 0x61000 | as the stock kernel's, just after its image; titles that claim the range free it first |
@@ -678,8 +680,8 @@ ordinal up to the highest, used or not, and resident: titles read it):
 | 367-382 | the C library | up, into 383-389 |
 | 383-389 | spare | — |
 | 390-399 | the compiler's 64-bit helpers | down, into 389-383 |
-| 400-417 | OXOS's own functions: the disk tools (400-401), files, titles and reset, pads, toasts, debugging, crash dumps (414-415), the title's pause (416), the disk check (417) | up, into 418-437 |
-| 418-437 | spare | — |
+| 400-419 | OXOS's own functions: the disk tools (400-401), files, titles and reset, pads, toasts, debugging, crash dumps (414-415), the title's pause (416), the disk check (417), memory for code (418-419) | up, into 420-437 |
+| 420-437 | spare | — |
 | 438-442 | OXOS's extension functions: the log line, the extension's state and status line, the extension list | up |
 | 443-444 | spare | — |
 | 445 | OXOS's version text, for titles (data) | — |
@@ -700,6 +702,7 @@ ordinal gets an ordinal no earlier release used (v0.6.0-v0.6.4 used 400-444): on
 | 414-415 | `oxos_bug_check_status`, `oxos_file_sectors` (`cdecl`) | for crash dumps: the bug-check screen's last two lines (`user_interface::ShowBugCheckStatus`), an open file's sectors on the disk (`filesystems::GetFileSectors`) |
 | 416 | `oxos_title_pause(Pause)` (`cdecl`, API 1.3.0, 2026-12-07) | `titles::PauseTitle`: the running title's threads suspended (as a launch suspends them, spec 22 §9.3; it returns after 50 ms) or resumed, not the caller's; for `oxos_igs`'s screenshot (spec 48 §3.5). Passive level only. Kernels after 0.6.8: the display lock held from the pause to the resume, so a mode change and the screenshot wait for each other |
 | 417 | `oxos_disk_check(Volume, Options, Report)` (`cdecl`, API 1.4.0, 2026-12-11) | `storage::CheckHardDiskVolume`: the disk check module's check of one hard disk volume, mapped for the call. Passive level only. A later spec has the check itself and the report; apps call it by this ordinal. |
+| 418-419 | `oxos_code_allocate(Bytes)`, `oxos_code_free(Code, Bytes)` (`cdecl`, API 1.4.2, 2026-12-30) | `memory::AllocateCodePages` and `memory::FreeCodePages`: pages in the code window (§8.2) for code an extension reads from a file, as `oxos_trainers` does a trainer; not freed, they go at the title's quick reboot |
 | 438 | `oxos_extension_log(Context, Text)` (`stdcall`) | `extensions::WriteExtensionLog`: one line of `oxos_log`, `[SECTION] Text`, to where `Context->LogTarget` says: the debug log (`diagnostics::LogLine`) and/or `C:\OXOS\log\extensions.log` (spec/oxos_internal/35); extensions name no file, so they cannot write outside it. The SDK's own: `oxos_kernel.h` leaves it out |
 | 439-441 | `oxos_extension_set_state`, `oxos_extension_count`, `oxos_extension_info` (`cdecl`) | the extension list (§4.5) |
 | 442 | `oxos_extension_set_status(Context, Text)` (`cdecl`, API 1.2) | `extensions::SetExtensionStatus`: the calling extension's status line in its list entry (§4.5) |

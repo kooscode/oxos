@@ -1,5 +1,5 @@
-// Test extension (spec/oxos_internal/34 §9.3): a 1.4.0 extension in the old two-part encoding (major << 16 | minor = 0x00010004), which a 1.4.1 kernel
-// still loads (§4.2).
+// Test extension (spec/oxos_internal/34 §9.3): a 1.4.0 extension in the old two-part encoding (major << 16 | minor = 0x00010004), which a later
+// 1.x kernel still loads (§4.2).
 #include <oxos_sdk.h>
 
 static BOOLEAN ExtensionStart(void) {

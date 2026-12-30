@@ -73,7 +73,7 @@ In the title-loaded event, before the game's first instruction:
 | 1. The section | the title ID's section; nothing more unless `trainer_enabled = yes` and `trainer =` names a file |
 | 2. Not for nxdk programs | an XBE whose one library entry is `CXBE` (nxdk's cxbe) is homebrew or OXOS's ISO launcher, which carries the game's title ID (spec 16) but is not the game: no trainer. The trainer runs in the game the launcher starts |
 | 3. XBMC4Gamers | its hook installed in the kernel (spec 23 §5): its stub runs its own trainer, so OXOS logs that and does nothing |
-| 4. Load | `C:\OXOS\trainers\FILE` (at most 64 KB) into a 64 KB buffer in the extension's own image, in the kernel's code window (spec/oxos_internal/34 §8.2: movable pages code can run from), kept for the whole game (a trainer's hooks jump into its code); the next launch loads the image anew |
+| 4. Load | `C:\OXOS\trainers\FILE` (at most 64 KB) into whole pages of its own, zeroed after the file, in the kernel's code window (`oxos_code_allocate`, spec/oxos_internal/34 §8.2: movable pages code can run from), kept for the whole game (a trainer's hooks jump into its code); the next launch loads it anew. A title without a trainer switched on gets no further than step 1, so none of its memory is taken |
 | 5. Check | format 1, every header offset inside the file, the title ID among the trainer's three, no dashboard helper routines needed (offset 0x1A is 0 in every pack trainer); otherwise logged and not run |
 | 6. Switches | one byte per cheat at the trainer's switch table: 1 for `yes`, 0 for `no` |
 | 7. Run | as XBMC4Gamers' stub does (§4): `edx` and `ebp` at the trainer, CR0.WP cleared, `call` its entry, CR0 and every register restored |
@@ -145,7 +145,11 @@ list then shows six cheats at a time instead of seven.
 - **All games' settings** from OXOS Setup (spec 39): the menu for any game with a trainer, without starting it.
 - **Run-once** (spec 34 §4.3a): unload the extension (7 KB) once the trainer is installed; only the trainer stays.
 - **Several trainers for one title, wrong game version, new trainer files:** §7.
-- **Memory:** the trainer's block (Halo 2's: 1.3 KB, one 4 KB page) comes out of the title's memory; measure it against the stock gap (spec 18 §7).
+- **Memory** (measured 2026-12-30, test_memory's title): with the extension on and no trainer switched on a title has 11 pages fewer than without extensions, 12
+  with a trainer of the pack (all 1,084 fit one 4 KB page); until then 27 in both cases, 16 of them for the largest trainer there could be. Two
+  trainers of the pack keep a variable past their file's end (offsets 0xA4C and 0xEC8), inside the page: a trainer needs whole pages, zeroed after the
+  file. Checked by running the entry code of all 1,084 with their switches on (what a hook does once in the game was only read) and by following each
+  trainer's own base address through its code.
 - **The other trainer format** XBMC supports (`.xbtf`, xboxtrainers.net) is an ETM in an obfuscated wrapper; the pack's are converted to `.etm`
   (`third_party/xbox_trainers/README.md`). The two that need XBMC's helper routines (0x1A non-zero) cannot run as ETMs and are not in the pack.
 

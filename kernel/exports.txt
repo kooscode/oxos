@@ -409,6 +409,8 @@ ordinal  name                                 convention  arg_bytes  kind   kern
 415      oxos_file_sectors                    cdecl       -          func   xk::filesystems::GetFileSectors
 416      oxos_title_pause                     cdecl       -          func   xk::titles::PauseTitle
 417      oxos_disk_check                      cdecl       -          func   xk::storage::CheckHardDiskVolume
+418      oxos_code_allocate                   cdecl       -          func   xk::memory::AllocateCodePages
+419      oxos_code_free                       cdecl       -          func   xk::memory::FreeCodePages
 438      oxos_extension_log                   stdcall     8          func   xk::extensions::WriteExtensionLog
 439      oxos_extension_set_state             cdecl       -          func   xk::extensions::SetExtensionState
 440      oxos_extension_count                 cdecl       -          func   xk::extensions::GetExtensionCount

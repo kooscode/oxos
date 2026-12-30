@@ -11,7 +11,7 @@
 
 static BOOLEAN ExtensionStart(void);
 
-OXOS_DEFINE_EXTENSION(.Name = "oxos_trainers", .Version = "1.1.2", .Start = ExtensionStart);
+OXOS_DEFINE_EXTENSION(.Name = "oxos_trainers", .Version = "1.1.3", .Start = ExtensionStart);
 
 // --- The trainer file (.etm, trainer_file.h)
 
@@ -147,11 +147,8 @@ static ULONG CheatNumber(const char *Key) {
     return *end == '.' ? number : 0;
 }
 
-// The loaded trainer: its code runs, so it lives in this extension's image, which the kernel keeps in pages a title's contiguous requests may move and code
-// may run from (spec/oxos_internal/34 §8.2). One trainer per title; a new title's load replaces it.
-static UCHAR TrainerSpace[ETM_MAX_BYTES];
-
-// Loads the trainer File from C:\OXOS\trainers\ into TrainerSpace; its size in *Size. Null, with the reason logged, when it cannot.
+// Loads the trainer File from C:\OXOS\trainers\ into whole pages of its own, which code runs from (spec/oxos_internal/34 §8.2); its size in *Size. A title
+// without a trainer switched on never gets here, so it gives up no memory for one. Null, with the reason logged, when it cannot.
 static UCHAR *LoadTrainer(const char *Title, const char *File, ULONG *Size) {
     char path[160];
     snprintf(path, sizeof(path), "%s%s", TRAINERS_FOLDER, File);
@@ -161,11 +158,16 @@ static UCHAR *LoadTrainer(const char *Title, const char *File, ULONG *Size) {
         oxos_log("%s: trainer %s not loaded (%#lx, %lu bytes).", Title, path, status, *Size);
         return nullptr;
     }
-    if (!NT_SUCCESS(oxos_file_read(path, TrainerSpace, *Size, Size))) {
-        oxos_log("%s: trainer %s not loaded (not read).", Title, path);
+    ULONG bytes = *Size;
+    auto trainer = (UCHAR *)oxos_code_allocate(bytes);
+    if (!trainer || !NT_SUCCESS(oxos_file_read(path, trainer, bytes, Size)) || *Size != bytes) {
+        oxos_log("%s: trainer %s not loaded (%s).", Title, path, trainer ? "not read" : "no memory");
+        if (trainer)
+            oxos_code_free(trainer, bytes);
         return nullptr;
     }
-    return TrainerSpace;
+    memset(trainer + bytes, 0, -bytes & 0xFFF); // the rest of its last page: some trainers keep variables past their file's end
+    return trainer;
 }
 
 // The title-loaded event: its trainer, when its section says so.
@@ -194,6 +196,7 @@ static void TitleLoaded(const OXOS_TITLE_LOADED *Title, void *UserData) {
     const char *refused = trainer ? CheckTrainer(trainer, size, Title->TitleId, cheats) : nullptr;
     if (refused) {
         oxos_log("%s: trainer %s not run: %s.", Title->TitleName, file, refused);
+        oxos_code_free(trainer, size);
         trainer = nullptr;
     }
     if (!trainer) {

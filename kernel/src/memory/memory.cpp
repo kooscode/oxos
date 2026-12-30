@@ -204,7 +204,7 @@ PVOID AllocateCodePages(ULONG Bytes) {
     ULONG pages = BytesToPages(Bytes), first = 0, run = 0;
     if (!pages)
         return nullptr;
-    KIRQL old = KeRaiseIrqlToDpcLevel();
+    KIRQL old = KeRaiseIrqlToDpcLevel(); // extensions call it on any thread (export 418)
     bool used = *PdeAddress(MM_CODE_WINDOW) & PTE_PRESENT;
     for (ULONG i = 0; i < 1024 && run < pages; i++) { // the first run of free slots
         run = used && table[i] ? 0 : run + 1;
