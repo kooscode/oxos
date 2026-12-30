@@ -5,6 +5,7 @@
 #include <cstring>
 #include <vector>
 
+#include <kernel_handover/audio_processor.h>
 #include <kernel_handover/kernel_handover.h>
 
 using namespace oxos::kernel_handover;
@@ -182,4 +183,64 @@ TEST(KernelHandover, ImageWithoutSplash) {
     ASSERT_EQ(StageImage(found, stage.data(), STAGE_PHYSICAL, TRAMPOLINE, sizeof(TRAMPOLINE)), Problem::NONE);
     EXPECT_EQ(((const TRAMPOLINE_PARAMETERS *)stage.data())->CopyCount, 2u);
     EXPECT_EQ(Get32(stage.data(), STAGE_PAGE2 + SPLASH_RECORD + 8), 0u);
+}
+
+// --- The audio processor stopped (spec/oxos_internal/46 §3a)
+
+namespace {
+
+// Memory in place of the APU's registers, as a title leaves them with a voice playing: the front end waiting at a trap, both DSPs running.
+struct ApuRegisters {
+    std::vector<uint32_t> Words = std::vector<uint32_t>(0x60000 / 4, 0x5A5A5A5A);
+    uint32_t &operator[](uint32_t Offset) {
+        return Words[Offset / 4];
+    }
+    ApuRegisters() {
+        (*this)[APU_INTERRUPT_ENABLE] = 0x71;
+        (*this)[APU_FRONT_END_WRITABLE] = 0;
+        (*this)[APU_FRONT_END_CONTROL] = 0x00079FEF;
+        (*this)[APU_SETUP_ENGINE_CONTROL] = 0x0F;
+        (*this)[APU_GLOBAL_DSP_RESET] = 3;
+        (*this)[APU_ENCODE_DSP_RESET] = 3;
+    }
+};
+
+} // namespace
+
+// A running APU is halted, given time to end its frame, and only then loses its voices and DSPs; no other register changes.
+TEST(AudioProcessor, StopRunning) {
+    ApuRegisters apu;
+    auto expected = apu;
+    int stalls = 0;
+    StopAudioProcessor((uintptr_t)apu.Words.data(), [&](uint32_t microSeconds) {
+        stalls++;
+        EXPECT_GE(microSeconds, 667u);
+        EXPECT_EQ(apu[APU_INTERRUPT_ENABLE], 0x70u);
+        EXPECT_EQ(apu[APU_FRONT_END_WRITABLE], 1u);
+        EXPECT_EQ(apu[APU_FRONT_END_CONTROL], 0x00079F8Fu);
+        EXPECT_EQ(apu[APU_SETUP_ENGINE_CONTROL], 0x07u);
+        EXPECT_EQ(apu[APU_FIRST_VOICE_LIST], 0x5A5A5A5Au) << "the voice lists wait for the frame's end";
+        EXPECT_EQ(apu[APU_GLOBAL_DSP_RESET], 3u) << "so do the DSPs";
+    });
+    EXPECT_EQ(stalls, 1);
+    expected[APU_INTERRUPT_ENABLE] = 0x70;
+    expected[APU_FRONT_END_WRITABLE] = 1;
+    expected[APU_FRONT_END_CONTROL] = 0x00079F8F;
+    expected[APU_SETUP_ENGINE_CONTROL] = 0x07;
+    for (uint32_t list = 0x2054; list <= 0x2074; list += 4)
+        expected[list] = 0xFFFF;
+    expected[APU_GLOBAL_DSP_RESET] = 0;
+    expected[APU_ENCODE_DSP_RESET] = 1;
+    EXPECT_EQ(apu.Words, expected.Words);
+}
+
+// An APU whose setup engine is off is left as it is.
+TEST(AudioProcessor, StopIdle) {
+    ApuRegisters apu;
+    apu[APU_SETUP_ENGINE_CONTROL] = 0x07;
+    auto expected = apu;
+    StopAudioProcessor((uintptr_t)apu.Words.data(), [](uint32_t) {
+        ADD_FAILURE() << "nothing to wait for";
+    });
+    EXPECT_EQ(apu.Words, expected.Words);
 }

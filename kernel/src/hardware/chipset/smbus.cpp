@@ -4,6 +4,7 @@
 #include <filesystems/hddfs/hddfs.h>
 #include <toasts/toasts.h>
 #include <hardware/ide/ide.h>
+#include <kernel_handover/audio_processor.h>
 #include <kernel_handover/bus_masters.h>
 #include <hardware/video/video.h>
 #include <arch/arch.h>
@@ -256,9 +257,11 @@ void SetBootLed(UCHAR Pattern) {
 // --- Firmware return: quick reboot and reset (spec/stock/12 §2)
 // Stop bus masters that could write into memory the restarted kernel hands out again.
 extern "C" void KiQuickRebootQuiesce() {
-    oxos::kernel_handover::StopBusMasters([](ULONG MicroSeconds) {
+    auto stall = [](ULONG MicroSeconds) {
         KeStallExecutionProcessor(MicroSeconds);
-    });
+    };
+    oxos::kernel_handover::StopAudioProcessor(oxos::kernel_handover::APU_BASE, stall);
+    oxos::kernel_handover::StopBusMasters(stall);
 }
 
 // A power cycle through the SMC (register 0x02 = 0x40, the SMC's power-cycle command, xboxdevwiki "PIC"), so the next boot is a cold one: the in-game

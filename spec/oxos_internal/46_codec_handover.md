@@ -67,6 +67,31 @@ It never reads or writes a codec register: a codec read with no codec answering 
 read while a title reset the codec, and a read of a frozen codec), and reading the codec-access semaphore (0xFEC00134) takes it (a title's sound start then
 timed out on it). Only the controller's bus-master registers are used.
 
+## 3a. The audio processor stopped (2026-12-29)
+**The failure:** a title that leaves by a quick reboot with a voice playing, and does not stop the APU itself, hands it over running: the setup engine
+(0xFE802000) on, the front end (0xFE801100) waiting at a trap whose interrupt routine is gone. On the Conexant debug kit, a 1.4 and a 1.6 console the next
+title's sound start then failed (the global DSP never started, a voice's position stayed 0), and so did every later one until the console was switched off.
+The stock kernel writes no APU register at a quick reboot (spec/stock/29).
+
+**The likely mechanism** (inferred, not proven): the voice processor goes on reading, and writing, the old title's voice array. In xemu the kernel modules'
+image (spec 43) lay on the test title's array (physical 0x03FD8000, 32 KB) during every quick reboot, so the links to the next voice were read from code.
+What lies there differs from build to build: with the same registers at the hand-over, 0.6.11 passed the test and a later build failed it.
+
+**What OXOS does**, first in `KiQuickRebootQuiesce`, with interrupts off, and only when the setup engine's mode is not 0:
+| Step | Register (from 0xFE800000) | Write |
+|---|---|---|
+| 1 | 0x1004, interrupt enable | bit 0 cleared |
+| 2 | 0x1510 | bit 0 set: the front end's registers can be written |
+| 3 | 0x1100, front end control | bits 5-7 ← 0x80, halted |
+| 4 | 0x2000, setup engine control | bits 3-4 cleared, off; then a stall of 2 ms: a frame is 667 µs, and a stall is shorter on a faster CPU |
+| 5 | 0x2054 to 0x2074, the nine voice list registers | 0xFFFF, no voice |
+| 6 | 0x3FFFC, global DSP | 0, in reset |
+| 7 | 0x5FFFC, encode DSP | 1, not running |
+
+No front-end method is sent: one sent to a front end waiting at a trap never completes. The register writes are in the order of XODK's sound driver for an APU
+it finds with its front end at a trap; the stall is OXOS's own. For a front end still running, XODK first turns voice processing off with a method; OXOS does
+not. XODK's driver sets all of these registers when it starts; that other sound libraries do is inferred.
+
 ## 4. The boot video player's sound start
 Until 2026-11-30 OXOS's nxdk boot video player (`shared/video_player/sound_output.cpp`, removed with nxdk; the player is XODK's since, spec 38 §4) started the
 codec as the XDK sound library does (spec/stock/25 §3), without a reset pulse:
@@ -90,9 +115,19 @@ kooscode/nxdk (branch oxos), which has both, until 2026-11-30; they are built wi
 - nxdk's xaudio sample on the debug kit: sound with the codec held at the start (§2) and, with the fixed nxdk, with the codec left running and unmuted before
   `XAudioInit`.
 - The full regression: see the commit.
+- 2026-12-29 (§3a), a test title that leaves with a looping voice playing, each run from a power-on:
+  | Console | Without the stop | With it |
+  |---|---|---|
+  | Debug kit (Conexant) | 4 of 30 checks failed, also with a kernel of the same layout whose test for a running APU was never true | 30 of 30, three runs |
+  | 1.4 | 4 of 30 failed | 30 of 30, two runs |
+  | 1.6 | 4 of 30 failed | 30 of 30, two runs |
+
+  With it the next title found the setup engine off and the front end halted. A second title left the front end running, halted and at a trap, each with and
+  without a delay-line effect: on all three consoles the kernel had stopped the APU each time, and voice and effect played after all six quick reboots. The
+  state is the one the title left; what the kernel found a moment later was not recorded.
 
 ## 7. Code
-- `kernel/src/hardware/chipset/smbus.cpp` `KiQuickRebootQuiesce`: §2.
+- `kernel/src/hardware/chipset/smbus.cpp` `KiQuickRebootQuiesce`: §2, §3a (`shared/kernel_handover/audio_processor.h`).
 - `kernel/modules/sound_recovery.cpp`, its hooks in `kernel/src/titles/title_loader.cpp` (`TitleThread`, `LaunchAtColdBoot`), `toasts::ShowNotice` and
   `toasts::QueueKernelToast` (`kernel/src/toasts/`), `storage::CopyVirtualDiscMounts` / `RestoreVirtualDiscMountsFrom`: §3.
 - §4: `shared/video_player/sound_output.cpp` `StartCodec`, removed 2026-11-30 with nxdk.

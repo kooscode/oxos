@@ -101,12 +101,12 @@ Status: design only. The power cycle of §6 stays until the tests of §8.6 pass.
   calls `HalReturnToFirmware(2)`. Seen in a community title-update installer whose menu's "restart" item starts a 53 KB XBE that does only this: the console is
   back in the dashboard in a moment, without the BIOS, the splash or the drives' start-up. Every title that exits to the dashboard takes the same path.
 - In OXOS (`kernel/src/hardware/chipset/smbus.cpp`), `HalReturnToFirmware(2)` runs the shutdown notifications the title registered
-  (`HalRegisterShutdownNotification`; its graphics and sound libraries stop their hardware), then `KiQuickReboot`: `KiQuickRebootQuiesce` masks both PICs, stops
-  the IDE bus master, resets both USB host controllers into USBRESET (spec 25 §5), turns the GPU's interrupts off and the NIC's transmitter and receiver off
-  (spec 25 §7); the kernel re-enters from its in-memory image with `.data` restored from its quick-reboot copy and `.persist` kept (spec/stock/02 §1, spec 18
-  §4). HAL phase 0 then only reprograms the interrupt controller and stops the video overlay (spec 25 §4); the cold boot's bus-master stop (spec 10) does not
-  run. Title selection then takes branch A of spec/stock/05 §2: an empty launch path starts the dashboard (spec 19), and type
-  0xFFFFFFFF frees the page first (no launch data for the dashboard).
+  (`HalRegisterShutdownNotification`; its graphics and sound libraries stop their hardware), then `KiQuickReboot`: `KiQuickRebootQuiesce` stops the audio
+  processor (spec 46 §3a), masks both PICs, resets both USB host controllers into USBRESET (spec 25 §5), turns the GPU's interrupts off and the NIC's
+  transmitter and receiver off (spec 25 §7); the kernel re-enters from its in-memory image with `.data` restored from its quick-reboot copy and `.persist`
+  kept (spec/stock/02 §1, spec 18 §4). HAL phase 0 then only reprograms the interrupt controller and stops the video overlay (spec 25 §4); the cold boot's
+  bus-master stop (spec 10) does not run. Title selection then takes branch A of spec/stock/05 §2: an empty launch path starts the dashboard (spec 19), and
+  type 0xFFFFFFFF frees the page first (no launch data for the dashboard).
 - rmenhal's NKPatcher in-game reset (to the dashboard, quick reboot) does the same: page allocated and persisted if missing, cleared, first dword
   0xFFFFFFFF, `HalReturnToFirmware(2)`. EvoX M8's in-game reset does the same reboot to the dashboard (0x8001542D with 2, spec/evox/04 §2).
 
@@ -150,8 +150,8 @@ Differences from today's reset, for the user:
 - **GPU busy.** The quick reboot does not reset the GPU. The title's graphics library idles it in its shutdown notification; if the title hangs the GPU or has
   no notification, the next title's graphics start-up resets the graphics engine and FIFO (spec 24), as after any title switch. Untested with a title killed in
   the middle of a frame.
-- **Audio.** The AC'97 bus master is stopped at kernel entry (spec 10); the APU (the title's sound processor) is left to the title's sound library's shutdown
-  notification and the dashboard's own start-up.
+- **Audio.** The AC'97 bus master is stopped at kernel entry (spec 10); the APU (the title's sound processor) by the title's sound library in
+  its shutdown notification, else by the quick reboot itself (spec 46 §3a).
 - **Disk.** A write in flight (a save, the cache partitions) is cut as with the power cycle; FATX and exFAT metadata may be left half-written. The IDE bus
   master is stopped; the drive may still be busy with a command, which the restarted kernel's first IDE access waits out.
 - **Pads.** The 2026-10-29 dashboard hang (§8.2) was never explained; the USB change since is the likely fix.

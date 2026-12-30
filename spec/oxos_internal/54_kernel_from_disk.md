@@ -85,7 +85,7 @@ starting); they are known once the splash's X/B window has ended:
    | DisplayMode, DisplayCr25 | the last full mode change's mode word and CR25 timing bits |
 3. **Stop everything:** the splash frame stays on screen unless a copy would write over it (then the screen goes off); the boot marks are closed (the disk
    kernel must not report this boot as stopped in start-up); raise to HIGH_LEVEL, interrupts off, `KiQuickRebootQuiesce()` (every bus master stopped, as
-   at a quick reboot: spec/stock/29 §2; `shared/kernel_handover/bus_masters.h`); the staging's 4 MB region is mapped at its own address through the page
+   at a quick reboot: spec/stock/29 §2, spec 46 §3a; `shared/kernel_handover/`); the staging's 4 MB region is mapped at its own address through the page
    directory's self-map (0xC0300000).
 4. **The trampoline** (`shared/kernel_handover/handover_trampoline.S`, copied into the staging page so it is not overwritten by the copies): loads its own
    GDT and reloads the segments (never the flashed kernel's descriptors); paging off, CR3 = 0; the copies (the kernel to 0x10000, page 2, the splash to
