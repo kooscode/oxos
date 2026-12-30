@@ -4,6 +4,7 @@
 #pragma once
 
 #include <xodk/graphics/canvas.hpp>
+#include <xodk/input/gamepad.hpp>
 #include <xodk/ui/ui.hpp>
 
 #include <optional>
@@ -17,7 +18,7 @@ inline constexpr uint32_t PANEL_FILL = 0x1A241C;      // panels, dialogs and the
 inline constexpr uint32_t PANEL_EDGE = 0x34423A;      // their edges, and those of unlit controls
 inline constexpr uint32_t CONTROL_FILL = 0x162218;    // unlit buttons, keys, pills and selectors
 inline constexpr uint32_t LOGO_WHITE = 0xC2CCC4;         // the logos' letters, and a screen's title
-inline constexpr uint32_t LOGO_GREEN = 0x4CC538;         // the logos' X: the accent
+inline constexpr uint32_t LOGO_GREEN = 0x459936;         // the logos' X: the accent
 inline constexpr uint32_t TAB_FILL = 0x2A322C;           // a tab that is not selected
 inline constexpr uint32_t SELECTED_TAB_FILL = 0x566358;  // the selected tab
 inline constexpr uint32_t SELECTION_FILL = 0x283C2A;  // a list's selected row
@@ -107,6 +108,14 @@ inline constexpr uint32_t SELECTION_FILL = 0x283C2A;  // a list's selected row
     theme.hideSelectionChevron = true;
     theme.hideMenuChevron = true;
     return theme;
+}
+
+// The glyph of a controller's button for a hint: XODK's, but A in the accent, as the controller's own bright green outshines the rest of the screen.
+[[nodiscard]] inline xodk::ui::ButtonGlyph GamepadGlyph(xodk::input::gamepad::Button button)
+{
+    if (button == xodk::input::gamepad::Button::A)
+        return xodk::ui::RoundGlyph("A", xodk::ui::MakeColour(LOGO_GREEN));
+    return xodk::ui::GamepadGlyph(button);
 }
 
 // OXOS's font, Vegur (dot colon, CC0), regular and bold, from XODK's share/fonts (tools/xodk_app.mk names the folder to the compiler), built into

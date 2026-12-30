@@ -16,7 +16,7 @@ with it: spec/oxos_internal/17.
   the room, the 1 MiB build warns and keeps only bank 1, and the 256 KiB build fails.
 
 ### 1.1 The vector scene (version 2)
-`tools/svg_splash.py` turns an SVG into shapes the kernel can fill (24 KB for the OXOS logo and tagline; the 640x480 PNG used until 2026-11-06 took 93 KB):
+`tools/svg_splash.py` turns an SVG into shapes the kernel can fill (3.5 KB for the OXOS logo and tagline; the 640x480 PNG used until 2026-11-06 took 93 KB):
 - **Placement**: the SVG's viewBox is scaled to the full 640-pixel width (or the full height if it is taller than 4:3) and centred; what lies outside it is not
   drawn (black bars above and below a wide picture). A widescreen console shows the same 640 x 480 picture.
 - **Shapes**: curves are flattened to polygons (about one point per 3 output pixels), strokes become outlines (a quad per segment and a bevel triangle each side
@@ -25,8 +25,9 @@ with it: spec/oxos_internal/17.
   units, `gradientTransform`), `filter` with a `feGaussianBlur`, alone (blur) or under the `SourceGraphic` in an `feMerge` (glow). Anything else is refused at
   build time.
 - **Animation**: `data-oxos-phase="start"` on an element or group draws it only in the start picture, `"end"` only in the end picture; everything else is in
-  both. `kernel/splash/oxos_splash.svg`: the letters in both; a metal X (the letters' gradient and outline on the X's shape) at the start; the green X with its
-  glow and the halo at the end; the tagline in both.
+  both. `kernel/splash/oxos_splash.svg` has one picture, the same at the start and the end: grey letters, a green X and the tagline, flat fills on dark green,
+  the colours of OXOS's apps (`apps/oxos_theme`), with the letters' straight edges on whole pixels. Until 2026-12-30 the letters were outlined metal and the X
+  glowed: 23.1 KB, 19 KB of it the outlines.
 - **Format** (little-endian; coordinates in 1/16 pixel): clip rectangle (4 x u16, pixels); u16 paint count, each paint: u8 type (0 colour, 1 linear, 2 radial),
   u8 stop count (1-16), linear: i32 a, b, c with t x 65536 = a X + b Y + c at pixel (X, Y), radial: i32 centre x, y and radius; then the stops: u16 offset
   (0-256), u8 red, green, blue, alpha; u16 layer count, each layer: u8 phases (bit 0 start, bit 1 end), u8 filter (0 none, 1 blur, 2 glow), u16 blur sigma, u8
@@ -55,7 +56,7 @@ with it: spec/oxos_internal/17.
   stayed dark meanwhile. The drives' ready waits run at the boot thread's IRQL (the reference raises to the IDE interrupt's first) and follow the clock, so the
   splash thread runs during them; the boot thread, which may not block, polls a lock the splash thread holds (SMBus, EEPROM) instead.
 - **Since 2026-11-17: one picture, no animation and no sound** (user: "remove the boot animation and jingle, just fast fade the splash, keep it there for a
-  while then move on"). The scene's end picture (the green X and its glow; the scene's start picture is not drawn) with the File Manager line fades in from
+  while then move on"). The scene's end picture (its start picture is not drawn) with the File Manager line fades in from
   black in 0.3 s (a frame about every 40 ms, following the clock; `boot_splash::SplashFullMs` records when the full picture was drawn) and stays until 4 s
   after the screen came on, while the controllers are read (X: the File Manager, spec 32; B: safe mode, spec 34 §3.3). The emblem fades in and stays the
   same way. The first title is loaded meanwhile but starts only after the 4 s. HDMI adapters and capture cards take 1.5 to 2 s to lock onto the boot display,

@@ -1569,13 +1569,13 @@ void DrawHints() {
     const char *start = Menu.HaveGame ? "START GAME" : "DASHBOARD";
     std::vector<ui::Hint> hints;
     if (!onRow || CanSwitchOn())
-        hints.push_back({ui::GamepadGlyph(gamepad::Button::A), onRow ? "ON/OFF" : start});
+        hints.push_back({oxos_theme::GamepadGlyph(gamepad::Button::A), onRow ? "ON/OFF" : start});
     if (onRow)
-        hints.push_back({ui::GamepadGlyph(gamepad::Button::START), start});
+        hints.push_back({oxos_theme::GamepadGlyph(gamepad::Button::START), start});
     if (Menu.HaveTrainer && Menu.Choices.size() > 1)
         hints.push_back({ui::ArrowGlyph(ui::ButtonShape::LEFT_RIGHT), "TRAINER"});
     if (Menu.HaveGame)
-        hints.push_back({ui::GamepadGlyph(gamepad::Button::BACK), "EXIT"});
+        hints.push_back({oxos_theme::GamepadGlyph(gamepad::Button::BACK), "EXIT"});
     ui::DrawHints(30, HINTS_Y, hints);
     if (Menu.Changed) {
         float textX = ui::GetScreenArea().w - 30 - ui::MeasureText("SAVED AT START");
