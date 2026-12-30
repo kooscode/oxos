@@ -209,15 +209,14 @@ ifneq ($(DEBUG),1)
 $(call KERNEL_OBJECT,$(FAST_SRCS)): FILE_OPT := -O2
 endif
 
-# A debug kernel with the gdb stub (DEBUG=1 GDB=1: make test_gdb) is the largest image there is, and its 256 KB bank is nearly full. So that it fits,
-# the code least stepped through in it is built for size there: the disk formatter, the disk check, the extension list's parser, the status table's
-# lookup, the ini parsers, the crypto routines, the memory functions, the Rtl* exports, the splash with its renderer and the text formatter (all but the
-# splash covered by the host unit tests),
-# the modules that only read and write settings files through those parsers, the two that set the disk's transfer mode and bring the sound back after a
-# quick reboot, the extension loader (this kernel debugs with its own stub, not with oxos_gdb.xos), UDF (DVD-video discs only, covered by make
-# test_udf), the game discs' file system, the File Manager's web server and screen (make test_upload) and the virtual disc device (make test_iso, which
-# reads through both). The debug kernel without the stub (make run_gdb) builds them unoptimised like everything else. A file added to the list is rebuilt
-# only when it is touched: the objects do not depend on this Makefile.
+# A debug kernel with the gdb stub (DEBUG=1 GDB=1: make test_gdb) is the largest image there is: its bios.bin has 512 KB for the kernel (tools/mkbios.py
+# --size 1M-large-kernel). The code least stepped through in it is built for size, from when it had to fit one 256 KB bank: the disk formatter, the disk
+# check, the extension list's parser, the status table's lookup, the ini parsers, the crypto routines, the memory functions, the Rtl* exports, the splash with
+# its renderer and the text formatter (all but the splash covered by the host unit tests), the modules that only read and write settings files through those
+# parsers, the two that set the disk's transfer mode and bring the sound back after a quick reboot, the extension loader (this kernel debugs with its own
+# stub, not with oxos_gdb.xos), UDF (DVD-video discs only, covered by make test_udf), the game discs' file system, the File Manager's web server and screen
+# (make test_upload) and the virtual disc device (make test_iso, which reads through both). The debug kernel without the stub (make run_gdb) builds them
+# unoptimised like everything else. A file added to the list is rebuilt only when it is touched: the objects do not depend on this Makefile.
 SMALL_IN_GDB_DEBUG_SRCS := modules/disk_formatter.cpp modules/format_exfat.cpp modules/disk_check.cpp modules/extension_parser.cpp \
                            modules/status_errors.cpp modules/kernel_settings.cpp modules/boot_info.cpp modules/title_patcher.cpp \
                            modules/launch_redirect.cpp modules/dashboard_resolver.cpp modules/disk_transfer_mode.cpp modules/sound_recovery.cpp \
@@ -478,7 +477,8 @@ $(BUILD)/bios.bin: $(BUILD)/oxoskrnl.exe $(ROOT)/tools/mkbios.py $(wildcard $(SP
                    $(BOOT)/xcodes.bin $(BOOT)/bl.bin $(BOOT)/reset.bin $(KERNEL_MODULES)
 	python3 -I $(ROOT)/tools/mkbios.py --open --xcodes $(BOOT)/xcodes.bin --loader $(BOOT)/bl.bin \
 	    --reset $(BOOT)/reset.bin --cromwell $(CROMWELL_DIR) --kernel $< --out $@ \
-	    --flat-kernel $(BUILD)/oxoskrnl.flat.exe $(SPLASH_ARGS) --kernel-modules $(KERNEL_MODULES) --version-text $(IMAGE_VERSION_TEXT)
+	    --flat-kernel $(BUILD)/oxoskrnl.flat.exe $(SPLASH_ARGS) --kernel-modules $(KERNEL_MODULES) --version-text $(IMAGE_VERSION_TEXT) \
+	    $(if $(filter 11,$(DEBUG)$(GDB)),--size 1M-large-kernel)
 $(BUILD)/bios_256k.bin: $(BUILD)/oxoskrnl.exe $(ROOT)/tools/mkbios.py $(wildcard $(SPLASH)) \
                         $(BOOT)/xcodes.bin $(BOOT)/bl.bin $(BOOT)/reset.bin $(KERNEL_MODULES)
 	python3 -I $(ROOT)/tools/mkbios.py --open --xcodes $(BOOT)/xcodes.bin --loader $(BOOT)/bl.bin \

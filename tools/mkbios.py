@@ -4,7 +4,7 @@
 usage: mkbios.py --base BIOS.bin --mcpx-rom MCPX.bin --kernel oxoskrnl.exe --out bios.bin
                  [--flat-kernel OUT.exe] [--splash SVG]
        mkbios.py --open --xcodes X.bin --loader BL.bin --reset RESET.bin --cromwell DIR --kernel oxoskrnl.exe
-                 --out bios.bin [--flat-kernel OUT.exe] [--splash SVG] [--size 256K|1M]
+                 --out bios.bin [--flat-kernel OUT.exe] [--splash SVG] [--size 256K|1M|1M-large-kernel]
 
 The second form builds the open image (no Microsoft parts, no MCPX dump needed; spec/stock/01 §5), see build_open().
 
@@ -151,6 +151,8 @@ def disable_kernel_patcher(bl):
 
 
 SPLASH_BANK, SPLASH_W, SPLASH_H = 1, 640, 480
+BOOT_BANK = 3                                    # of a 1 MiB image: the one the console starts from
+LARGE_KERNEL_BANK, LARGE_KERNEL_BANKS = 1, 2     # --size 1M-large-kernel: where the kernel stream is
 
 
 SPLASH_BLACK = 6  # pixels no brighter than this become black: background noise costs bytes, not quality
@@ -183,6 +185,9 @@ def splash_bank(path):
 #           (one bank: --size 256K, or the first 256 KiB of a 1 MiB image) shows it too
 #   ...     the kernel's .data initializer (quick reboot), ending at 0x3FE00
 #   0x3FE00 our reset code (kernel/boot/reset.S) for running without an MCPX boot ROM
+# --size 1M-large-kernel: the kernel stream in banks 1 and 2 (512 KiB) instead, and the splash in the boot banks only, where the 2BL looks when bank 1 has
+# none. Bank 0 stays a boot bank (the boot ROM reads its init table, and a netboot download starts with it): its payload header has the kernel ahead of it,
+# at 0x40000, and bank 3's, which the console starts from, behind it, at -0x80000.
 OPEN_LOADER, OPEN_PAYLOAD, OPEN_VERSION, OPEN_KEYS, OPEN_RESET = 0x1000, 0x6000, 0x6020, 0x6040, BANK - 0x200
 UNIVERSAL_XCODES_16, UNIVERSAL_END = 0x6200, 0x7110  # boot/universal_layout.h: the 1.6 X-codes, then the kernel stream
 OPEN_FLASH = 0xFFFC0000
@@ -247,8 +252,12 @@ def build_open(a):
         if kstart > UNIVERSAL_XCODES_16:
             sys.exit(f"universal image: the key block ends at {kstart:#x}, past the 1.6 X-codes at {UNIVERSAL_XCODES_16:#x}")
         kstart = UNIVERSAL_END
-    if kstart + len(packed) > dstart:
-        sys.exit(f"kernel too large for the open image: {len(packed):#x} bytes packed, {dstart - kstart:#x} available")
+    large = a.size == "1M-large-kernel"
+    room = LARGE_KERNEL_BANKS * BANK if large else dstart - kstart
+    if len(packed) > room:
+        sys.exit(f"kernel too large for the open image: {len(packed):#x} bytes packed, {room:#x} available")
+    kernel_offset = (LARGE_KERNEL_BANK - BOOT_BANK) * BANK & 0xFFFFFFFF if large else kstart
+    kend = kstart if large else kstart + len(packed)  # the end of what the boot bank holds below its free space
 
     bank = bytearray(b"\xff" * BANK)
     # The X-codes: a universal file's two programs only (0x0000-0x0FFF and from the 1.6 program on); the rest of the bank stays erased flash (0xFF) as in
@@ -257,26 +266,28 @@ def build_open(a):
     if universal:
         bank[UNIVERSAL_XCODES_16:UNIVERSAL_END] = xcodes[UNIVERSAL_XCODES_16:]
     bank[OPEN_LOADER:OPEN_LOADER + len(loader)] = loader
-    bank[OPEN_PAYLOAD:OPEN_PAYLOAD + 24] = struct.pack("<6I", 0x504B584F, kstart, len(packed), len(image), OPEN_KEYS, len(keys))
+    bank[OPEN_PAYLOAD:OPEN_PAYLOAD + 24] = struct.pack("<6I", 0x504B584F, kernel_offset, len(packed), len(image), OPEN_KEYS, len(keys))
     version = a.version_text.encode("ascii")
     if len(version) > 15:
         sys.exit(f"version text too long for the version record: {a.version_text!r}")
     kernel_stamp = struct.unpack_from("<I", pe, struct.unpack_from("<I", pe, 0x3C)[0] + 8)[0]
     bank[OPEN_VERSION:OPEN_VERSION + 32] = struct.pack("<I16sIII", 0x564B584F, version, kernel_stamp, 0, 0)
     bank[OPEN_KEYS:OPEN_KEYS + len(keys)] = keys
-    bank[kstart:kstart + len(packed)] = packed
+    if not large:
+        bank[kstart:kend] = packed
     bank[dstart:dstart + len(data_init)] = data_init
     bank[OPEN_RESET:] = reset
 
-    splash, splash_full, free = "", None, dstart - kstart - len(packed)
+    splash, splash_full, free = "", None, room - len(packed)
     struct.pack_into("<II", bank, OPEN_PAYLOAD + 24, 0, 0)
     if a.splash:
         splash_full, size = splash_bank(a.splash)
         sstart = (dstart - size) & ~0xF
-        if sstart >= kstart + len(packed):  # a copy in the boot bank's free space, below the .data initializer
+        if sstart >= kend:  # a copy in the boot bank's free space, below the .data initializer
             bank[sstart:sstart + size] = splash_full[:size]
             struct.pack_into("<II", bank, OPEN_PAYLOAD + 24, sstart, size)
-            free = sstart - kstart - len(packed)
+            if not large:
+                free = sstart - kend
             splash = f"; splash in the boot bank at {sstart:#x}"
         elif a.size == "256K":
             sys.exit(f"no room for the splash in a 256 KiB image: {size:#x} bytes, {free:#x} free")
@@ -287,13 +298,18 @@ def build_open(a):
         out = bytes(bank)
     else:
         banks = [bytes(bank)] * 4
-        if splash_full:
+        if large:
+            stream = packed + b"\xff" * (room - len(packed))
+            struct.pack_into("<I", bank, OPEN_PAYLOAD + 4, LARGE_KERNEL_BANK * BANK)
+            banks[0] = bytes(bank)
+            banks[LARGE_KERNEL_BANK:BOOT_BANK] = [stream[i:i + BANK] for i in range(0, room, BANK)]
+        elif splash_full:
             banks[SPLASH_BANK] = splash_full
             splash += f" and bank {SPLASH_BANK}"
         out = b"".join(banks)
     open(a.out, "wb").write(out)
     print(f"{a.out}: {len(out):#x} bytes, open image; kernel image {len(image):#x} -> deflate {len(packed):#x} at "
-          f"{kstart:#x}, {len(keys) // 4 - 10} key-state words, free {free:#x}{splash}")
+          f"{LARGE_KERNEL_BANK * BANK if large else kstart:#x}, {len(keys) // 4 - 10} key-state words, free {free:#x}{splash}")
 
 
 # --- Command line
@@ -311,7 +327,8 @@ def main():
     ap.add_argument("--flat-kernel")
     ap.add_argument("--kernel-modules", help="the kernel modules (tools/link_kernel_modules.py), " "appended to the kernel image")
     ap.add_argument("--splash", help="boot splash SVG: flash bank 1 of a 1 MiB image, and (open image) a copy in " "each boot bank when it fits")
-    ap.add_argument("--size", choices=("256K", "1M"), default="1M", help="open image size (default 1M)")
+    ap.add_argument("--size", choices=("256K", "1M", "1M-large-kernel"), default="1M",
+                    help="open image size (default 1M; 1M-large-kernel: 512 KiB for the kernel)")
     ap.add_argument("--version-text", default="DEV", help="the open image's version record: 0.6.7, 0.6.7+s (serial build), DEV")
     a = ap.parse_args()
     if a.open:
