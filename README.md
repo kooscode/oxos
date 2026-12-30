@@ -52,7 +52,7 @@ consoles, from a **fully open BIOS image**: no Microsoft code or boot-ROM dump i
 - **Buttons:** A B X Y (✕ ○ □ △ on a DualSense) as they are; LB / L1 = WHITE, RB / R1 = BLACK; Menu / Options = START, View / Create = BACK.
 - **Every game:** All Retail and Homebrew games supported.
 - **PS5 DualSense light bar**: Lights up when plugged in; Port1=Green, Port2=Blue, Port3=Red, Port4=White.
-- **NOT supported:** memory units and headsets in original controllers, Xbox 360 pads, and special controllers like wheels, light guns, Steel Battalion's - to use those, disable the feature.
+- **NOT supported:** headsets in original controllers, Xbox 360 pads, and special controllers like wheels, light guns, Steel Battalion's - to use those, disable the feature.
 
 ## Kernel From Disk and Live Updates via Internet
 

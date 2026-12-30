@@ -1,8 +1,9 @@
 // oxos_usb's register trap (spec/oxos_internal/50 §5). The kernel maps the device range 0xF8000000-0xFFBFFFFF with 4 MB uncached large pages; the trapped
 // page's large page (PDE 0x3FB for the OHCI registers, which it shares with AC'97 and the NIC) is replaced by a page table of 4 KB pages that map the same
 // physical pages, the trapped one left not present. A title's access to it then page-faults into Handle: an access of a form the decoder knows
-// (shared/x86_access) is emulated through Read and Write; any other instruction runs once over the real page (the trap flag set, interrupts off), and the
-// page is taken away again at the debug trap after it. Page tables are reached through the processor's self map (PTEs at 0xC0000000, PDEs at 0xC0300000).
+// (shared/x86_access) is emulated through Read and Write; any other instruction runs once over the step page, which holds the registers as Read gives
+// them (the trap flag set, interrupts off); at the debug trap after it a write goes to Write and the page is taken away again. Page tables are reached
+// through the processor's self map (PTEs at 0xC0000000, PDEs at 0xC0300000).
 #include "register_trap.h"
 #include <x86_access/x86_access.h>
 
@@ -19,6 +20,7 @@ constexpr ULONG DEVICE_PTE_BITS = PTE_PRESENT | PTE_WRITE | PTE_PWT | PTE_PCD;
 constexpr ULONG VECTOR_DEBUG = 1, VECTOR_PAGE_FAULT = 14;
 constexpr ULONG EFLAGS_TF = 0x100, EFLAGS_IF = 0x200;
 constexpr ULONG DR6_SINGLE_STEP = 0x4000;
+constexpr ULONG FAULT_WRITE = 0x02; // a page fault's error code: the access was a write
 
 ULONG Page;            // the trapped page's physical (and linear: the device range is identity mapped) address; 0 while none is trapped
 READ ReadAccess;       // the owner's Read and Write
@@ -29,7 +31,10 @@ PULONG PageTable;      // the page table that replaces it (1024 PTEs, the trappe
 PVOID Alias;           // the extension's mapping of the trapped page
 PVOID Window;          // a mapped page whose PTE the physical copies point at any RAM page
 ULONG WindowPte;       // that PTE as MmMapIoSpace made it, put back by Untrap
-bool StepPending;      // an access is being stepped over the real page
+PULONG StepPage;       // the step page: its first STEP_BYTES are free for the registers' values; null: unknown instructions run over the real page
+ULONG StepOffset;      // the register the stepped access faulted on
+bool StepPending;      // an access is being stepped
+bool StepWrites;       // it writes, over the step page
 ULONG StepSavedEFlags; // the stopped code's TF and IF, put back after the step
 
 volatile ULONG *PteOf(ULONG Va) {
@@ -75,7 +80,7 @@ void WriteTrapped(uint32_t Address, uint32_t Size, uint32_t Value, void *) {
     WriteAccess(Address - Page, Size, Value);
 }
 
-// A page fault on the trapped page: the access emulated, or stepped over the real page.
+// A page fault on the trapped page: the access emulated, or stepped over the step page.
 bool HandleFault(OXOS_TRAP_FRAME &Frame) {
     ULONG cr2;
     __asm__ volatile("movl %%cr2, %0" : "=r"(cr2));
@@ -96,10 +101,17 @@ bool HandleFault(OXOS_TRAP_FRAME &Frame) {
         Frame.Eip = registers.Eip;
         return true;
     }
-    // Not a form the decoder knows: the instruction runs once over the real page with interrupts off; the debug trap after it takes the page away.
+    // Not a form the decoder knows (a push from a register, say): the instruction runs once over the registers' values with interrupts off; the debug trap
+    // after it takes the page away.
     StepSavedEFlags = Frame.EFlags;
     Frame.EFlags = (Frame.EFlags | EFLAGS_TF) & ~EFLAGS_IF;
-    PageTable[TrappedIndex()] = Page | DEVICE_PTE_BITS;
+    StepOffset = (cr2 - Page) & ~3u;
+    bool overValues = StepPage && StepOffset < STEP_BYTES;
+    StepWrites = overValues && (Frame.ErrorCode & FAULT_WRITE);
+    for (ULONG offset = 0; overValues && offset < STEP_BYTES; offset += 4) {
+        StepPage[offset / 4] = ReadAccess(offset, 4);
+    }
+    PageTable[TrappedIndex()] = (overValues ? MmGetPhysicalAddress(StepPage) : Page) | DEVICE_PTE_BITS;
     InvalidatePage(Page);
     StepPending = true;
     return true;
@@ -118,6 +130,8 @@ bool HandleStep(OXOS_TRAP_FRAME &Frame) {
     InvalidatePage(Page);
     Frame.EFlags = (Frame.EFlags & ~(EFLAGS_TF | EFLAGS_IF)) | (StepSavedEFlags & (EFLAGS_TF | EFLAGS_IF));
     StepPending = false;
+    if (StepWrites)
+        WriteAccess(StepOffset, 4, StepPage[StepOffset / 4]);
     return true;
 }
 
@@ -219,10 +233,15 @@ void Untrap() {
     *PdeOf(LargePage) = SavedPde;
     FlushLargePage();
     Page = 0;
+    StepPage = nullptr;
     StepPending = false;
     RestoreInterrupts(flags);
     oxos_trap_handler(nullptr, nullptr);
     FreeAll();
+}
+
+void SetStepPage(PVOID UncachedPage) {
+    StepPage = (PULONG)UncachedPage;
 }
 
 bool ReadPhysical(ULONG Physical, void *Buffer, ULONG Bytes) {

@@ -29,10 +29,14 @@ The player is the port, as with original controllers. The light bar of a DualSen
 A pad plugged in while a title runs shows a toast with its port and type (`USB1: Xbox One`, `USB2: PS5`, `USB3: OG Xbox`), and one unplugged shows
 `USB1: Unplugged`. Pads already plugged in when the title starts show none.
 
+## Memory units
+A memory unit works in an original controller's slots or straight in a controller port, with the title's own driver, as without the extension. One plugged
+in or pulled while a title runs shows a toast with its port (`USB1: Memory Unit`, `USB1: Unplugged`).
+
 ## Thanks
 Roasted's [OG-AmpJack](https://github.com/Roasted-Codes/OG-AmpJack), the Xbox Series X controller driver for the original Xbox, showed how to start a wired
 Xbox One / Series pad on the console; this extension's Series X support follows it.
 
 ## Limits
-- Memory units and headsets in original controllers do not work while it is on; Xbox 360 pads are not supported.
+- Headsets in original controllers do not work while it is on; Xbox 360 pads are not supported.
 - After a quick reboot (in-game reset) a wired Xbox One / Series pad can stay dark: press its Xbox button.

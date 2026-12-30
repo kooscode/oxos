@@ -20,7 +20,7 @@ controllers on it, while the extension itself drives the real USB0 and whatever 
 | Register trap | extension, `register_trap.cpp` (§5) | the USB0 register page taken away from titles; their accesses emulated |
 | Instruction decoder | `shared/x86_access` (§5.2) | one x86 memory access emulated against a register file; host unit tests |
 | Virtual controller | extension, `virtual_ohci.cpp` (§6) | the OHCI controller the title drives: frames, lists, done queue, its interrupt routine called |
-| Real driver | extension, `real_usb.cpp` (§7) | the real USB0, polled: hubs, original pads, GIP pads, DualSense pads |
+| Real driver | extension, `real_usb.cpp` (§7) | the real USB0, polled: hubs, original pads, GIP pads, DualSense pads, memory units (§7.1) |
 
 Everything but the two exports is in the extension: a kernel that does not load it pays for neither (the trap and the decoder in the kernel cost titles a page
 of memory in the pilot, 16 211 pages against the 16 212 needed).
@@ -62,7 +62,7 @@ shortcut and the last-resort reset through the virtual controller.
 | Case | What happens |
 |---|---|
 | Page fault, CR2 in the trapped page, an instruction form the decoder knows | emulated: the register file from the trap frame (ESP is the address after EFLAGS), the access through the virtual controller's Read or Write, the registers, flags and EIP written back; the title resumes after the instruction |
-| Any other instruction on the page | run once over the real page: the page made present, TF set and IF cleared in the frame; the debug trap after it (DR6 single-step bit) takes the page away again and puts back the title's TF and IF |
+| Any other instruction on the page | run once over the step page, a page of RAM filled with the virtual registers' values (the first 256 bytes) and put in the trapped page's place, TF set and IF cleared in the frame; the debug trap after it (DR6 single-step bit) passes a write on to the virtual controller, takes the page away again and puts back the title's TF and IF. Until 2026-12-30 it ran over the real registers: a `push` of a register read the real controller's value |
 
 The decoder's forms (`shared/x86_access/x86_access.h`; 12 host unit tests): `mov` to and from memory (also the moffs forms), `mov` of an immediate,
 `movzx`/`movsx` from memory, `test`, and `add`/`or`/`and`/`sub`/`xor`/`cmp` with a register or an immediate, memory as source or destination; 8-, 16- and
@@ -76,7 +76,7 @@ Cost in xemu (1 000 reads of HcRevision): a trapped read 1.5-2.2 µs against 0.1
 | Item | Behaviour |
 |---|---|
 | Registers | an OHCI 1.0a register file (revision 0x10): control, command status, interrupt status / enable / disable, HCCA, the list heads, done head, frame interval, frame number, periodic start, LS threshold, root hub descriptors A and B (4 ports, no power switching), root hub status and the four port status registers with their change bits (write 1 to clear), port reset (10 frames), enable, power. HostControllerReset resets it all but the ports. ClearGlobalPower (HcRhStatus bit 0) unplugs the virtual devices; they plug in again with a connect change, as on a first start (§6.2) |
-| Frames | a 1 ms periodic KTIMER with its DPC: while the title has made the controller operational with an HCCA, each frame advances the frame number (SF; FNO when bit 15 flips), writes it to the HCCA, serves the periodic list of the frame's interrupt table entry, then the control list (EDs not skipped, not isochronous, not halted, head not tail: their TDs served while the device answers), and writes the done queue to the HCCA's done head with WDH when the title has taken the last one |
+| Frames | a KTIMER with its DPC, set again by each frame for the next clock tick (1 ms; a timer fires at the first tick after its due time, so a period of 1 ms gives a frame every 2 ms): while the title has made the controller operational with an HCCA, each frame advances the frame number (SF; FNO when bit 15 flips), writes it to the HCCA, serves the periodic list of the frame's interrupt table entry, then the control list and the bulk list (EDs not skipped, not isochronous, not halted, head not tail: their TDs served while the device answers), and writes the done queue to the HCCA's done head with WDH when the title has taken the last one |
 | A TD | setup, IN and OUT stages of control transfers; the pad's interrupt IN (its report) and OUT (rumble); the hubs' interrupt IN (a change bitmap, NAK while nothing changed); data toggles, short packets (buffer rounding, else DATA UNDERRUN and the ED halted), STALL halts the ED |
 | Interrupt | `KeConnectInterrupt` and `KeDisconnectInterrupt` hooked: the title's interrupt object for IRQ 1 (BusInterruptLevel 1) is kept aside and marked connected, never given to the kernel; each frame, while an enabled cause is pending and MIE is set, its routine is called at its IRQL (up to 4 times a frame) |
 | The real controller | reset and its interrupts disabled at the start; the extension's own driver runs it (§7) |
@@ -96,17 +96,35 @@ frames after the title started the controller, and unplugged when it goes. The p
 until the pad sends its first; each report given to the title also goes to `oxos_pad_report` (§4.2). Rumble, by SET_REPORT (`21 09 0200`, 6 bytes: what
 every XDK title checked sends) or the interrupt OUT endpoint, goes to the real pad (§7).
 
+A memory unit shows on the controller's hub port 2 or 3 (slot A or B), or straight on the console port when no controller is there (§7.1).
+
 ## 7. The real driver (`real_usb.cpp`)
 | Item | Behaviour |
 |---|---|
-| Memory | one page of kept low memory, uncached: the HCCA, the control ED and its TDs, the setup packet, a 1 KB control data buffer (configurations reach 321 bytes), one block per player (IN and OUT EDs, their TDs, 64-byte buffers) |
+| Memory | one page of kept low memory, uncached: the HCCA, the control ED and its TDs, the setup packet, a 1 KB control data buffer (configurations reach 321 bytes), one block per player (IN and OUT EDs, their TDs, 64-byte buffers), one per memory unit (IN and OUT EDs, their TDs), the step page's 256 bytes (§5.2) |
 | Controller | reset; HCCA, the control list head, FmInterval 0x27782EDF, PeriodicStart 0x2A2F, LSThreshold 0x628, no power switching (RhDescriptorA bits 0x1200), global power on; interrupts all disabled; operational with the periodic and control lists. Every frame's interrupt table entry is the players' EDs in turn (each skipped while it has no pad) |
 | Polling | every millisecond from the virtual controller's frame DPC: interrupt status acknowledged, root ports read (a disconnect, or a connect change, removes the device and everything behind it), each running pad's IN transfer taken and re-armed and its OUT queue sent one frame at a time, then one step of the set-up |
-| Set-up | one device at a time on the control pipe: 100 ms debounce, port reset (root port; or SET_FEATURE PORT_RESET on a hub port, then GET_STATUS until C_PORT_RESET, CLEAR_FEATURE), 10 ms, GET_DESCRIPTOR(device, 8) at address 0, SET_ADDRESS (slot + 1), 2 ms, the device descriptor, the whole configuration, SET_CONFIGURATION; three failures leave the device alone |
-| Hubs | the hub descriptor, every port powered, the power-on time waited; then the ports polled with GET_STATUS every 64 ms (a connect change cleared, the device behind it set up or removed) |
+| Set-up | one device at a time on the control pipe: 100 ms debounce, port reset (root port; or SET_FEATURE PORT_RESET on a hub port, then GET_STATUS until C_PORT_RESET, CLEAR_FEATURE), 10 ms, GET_DESCRIPTOR(device, 8) at address 0, SET_ADDRESS (slot + 1), 2 ms, the device descriptor, the whole configuration, SET_CONFIGURATION. After four failed attempts in a row the port is disabled (the device answers at address 0 no more) and one attempt follows every 3 s while the device stays plugged in |
+| Hubs | the hub descriptor, every port powered, the power-on time waited; then the ports polled with GET_STATUS every 64 ms (a connect change cleared, the device behind it set up or removed). A hub that fails 3 polls in a row is removed with all behind it and set up again; so is a hub, pad or memory unit whose port, on a hub or a root port, is connected but no longer enabled. A hub port that lost its power gets it again |
 | Players | a pad's player is its console port's: the root port, or the 1.0 console's internal hub port, it is behind (XOR 2); one pad per port |
 | Errors | an IN transfer that halts is started again; after a data toggle mismatch (condition code 3) with the other toggle, else with DATA0 |
 | Toasts (user, 2026-12-05) | a pad plugged in while the extension runs: `USB1: Xbox One` (`PS5`, `OG Xbox`), the number its player's; a pad unplugged: `USB1: Unplugged`; 3 s, bottom centre (spec 36). A pad plugged in when the extension started shows none (each title launch would repeat them): a root port connected within 200 ms of the start, or a hub port found in its hub's first full poll. A pad plugged in but never taken shows none, which is what the toast is for: telling a pad the driver missed |
+
+### 7.1 Memory units (2026-12-30)
+The virtual controller shows the real unit in its own place, and the title's own driver runs it: control requests and bulk transfers are relayed, so the
+title's file system, `\Device\MU_n` and its checks work as without the extension. A unit: a class 8 interface with a bulk endpoint each way.
+| Item | Behaviour |
+|---|---|
+| Place | a controller's hub port 2 (slot A) or 3 (slot B), or straight on the console port. A unit straight on a port keeps it: a remote pad (§8.4) for that player waits |
+| Control requests | the title's request goes to the real unit between two steps of the set-up, and its answer, data (at most 96 bytes) or STALL back; SET_ADDRESS is answered by the virtual device |
+| Bulk transfers | the title's TDs are served through a short queue of real TDs for each endpoint, on the real controller's bulk list; the data goes straight between the unit and the title's buffer; condition code, buffer pointer, toggle carry and halt are the real ones |
+| One TD a packet | the XDK's driver queues a TD for each 64-byte packet: TDs without buffer rounding whose buffers follow each other become one real TD (two pages at most) and are handed back one by one. One at a time, a 4 KB read of the dashboard took 76 ms in xemu; so 15 ms (5 ms without the extension, on xemu's bus, which has no packet times) |
+| Interrupt delay | a TD that asks for an interrupt ends the real TD: the XDK's driver queues 1 KB pieces, reported as each ends, and gives each 150 ms |
+| Port reset by the title | the real port is reset too when a bulk transfer went to the unit since the last reset, and the unit gets its address again; the title's requests wait for it. A stick that stopped taking commands works again after it. A unit that does not come back is unplugged for the title and set up again |
+| sKip, or the ED off the list | the real transfer is stopped and waited for (a frame) before the title's next frame: the unit writes nothing into a buffer given up. A control request given up is cancelled when its ED is skipped with the transfer still queued, at the next request or at a port reset; its data goes to the extension's own buffer |
+| Unplugged | its outstanding transfers end with condition code 5 (device not responding), then the port shows the disconnect |
+| Slow units | the driver's own time limits apply, as without the extension: 80 ms for a command and for its status, 100 ms for a recovery request. A write that takes longer fails. The dashboard does not check its format's writes, only that the unit mounts after it: a format cut short by a failed write leaves the old root directory (debug kit, 4 GB stick) |
+| Toasts | `USB1: Memory Unit`, `USB1: Unplugged`; none for a unit plugged in when the title starts |
 
 ## 8. The pads
 | Pad | Recognised by | Input | Rumble |
@@ -180,10 +198,16 @@ functions + screenshots"; XODK's `xodk pad`). The PC sends `OXOS-PAD ...` to the
 | Brute Force into a system-link game and Halo 2 to its Quick Options with the virtual pad | xemu | the pilot |
 | The 1.0 layout (internal hub) and the original pad's descriptors | the debug kit | descriptors captured |
 | `test_memory` | regression | 16 212 pages, unchanged |
+| A memory unit straight on a port, in slot A and in slot B: raw reads and writes, mounting, files, saves, formatting, pulled during a read and during a write | XODK's memory unit test title, by hand | xemu, 57 checks at each place |
+| The stock dashboard formats a unit and copies a save to it | xemu, by hand | the same 126 writes as without the extension; the volume's table and files complete |
+| A 2 GB stick formatted as a unit, straight in port 1, an original controller in port 2: 2 MB of sectors, mounting, every file read | the 1.6 | pass; 2 MB in 3.6 s |
+| The unit pulled while the stock dashboard copies to it | xemu, by hand | "The copy failed.", as without the extension |
 
 ## 10. Limits and open questions
-- **Memory units and headsets** in an original controller do not work while the extension runs (it relays the pad only): their bulk and isochronous
-  transfers would need relaying through the virtual controller (spec/stock/32 §7.8).
+- **Headsets** in an original controller do not work while the extension runs: their isochronous transfers are not relayed (spec/stock/32 §7.8).
+- **Memory units** (§7.1): on a console only a USB stick straight in a port, and only read; writes and the controller's slots in xemu only; no test in the
+  regression yet. A unit in a controller needs an original one: the adapters
+  of the other pads have no slots.
 - **Special original devices** (wheels, flight and arcade sticks, light guns, Steel Battalion's controller, the DVD remote) are XID devices of other kinds:
   the title is always told of a Controller S, so a wheel or stick works only as a pad (its controls as a pad's), and devices whose reports are not 20-byte
   pad reports (Steel Battalion, the remote) do not work. Turn the extension off for them (`enabled = no`, or B held at power-on). The fix: present an original
