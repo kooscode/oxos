@@ -11,6 +11,8 @@ namespace xk::extensions {
 void LoadExtensions();
 // The loader itself (kernel/modules/extension_loader.cpp, in the kernel modules' image): what LoadExtensions calls through the modules' table.
 void LoadListedExtensions();
+// Frees the images of the run-once extensions (OXOS_RUN_ONCE, §4.3a), after OXOS_EVENT_TITLE_LOADED and before the title starts (the same module).
+void UnloadRunOnceExtensions();
 // The address a title's import of Ordinal is resolved to: the first extension's hook, else Target (§7.1).
 ULONG ResolveTitleImport(ULONG Ordinal, ULONG Target);
 // OXOS_EVENT_TITLE_LOADING for the XBE the kernel is about to load (§7.2); Dashboard as titles::LoadImage's. Target (TargetSize bytes, empty), when this load

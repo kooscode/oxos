@@ -294,8 +294,11 @@ static ULONG CheckExtensionList(void) {
         return 9;
     if (!FindListed("legacyversion", &info) || info.State != (ALL | OXOS_EXTENSION_LOADED) || !info.Base)
         return 14;
-    if (!FindListed("oxos_trainers", &info) || !info.ImageSize || info.ImageSize >= 0x10000) // it holds no memory for a trainer (at most 64 KB) in its image
+    // A run-once extension stays LOADED; its image is there until the title is loaded, which may be before or after this round.
+    if (!FindListed("run_once", &info) || info.State != (ALL | OXOS_EXTENSION_LOADED) || !info.Base != !info.ImageSize)
         return 15;
+    if (!FindListed("run_once_loop", &info) || info.State != (ALL | OXOS_EXTENSION_FAILED) || info.Reason != OXOS_EXTENSION_FAILED_BAD_IMAGE || info.Base)
+        return 16;
     if (!FindListed("switched off", &info) || info.State != (OXOS_EXTENSION_INSTALLED | OXOS_EXTENSION_LISTED) || strcmp(info.File, "disabled.xos") != 0)
         return 5;
     if (!FindListed("unlisted", &info) || info.State != OXOS_EXTENSION_INSTALLED || strcmp(info.File, "unlisted.xos") != 0)

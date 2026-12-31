@@ -4,50 +4,37 @@
 //     writes the section and starts the game again with the same launch data; that launch goes through.
 //   - When a title has been loaded: with trainer_enabled = yes in its section, its trainer is loaded, each cheat's switch set as the "N. name = yes/no" lines
 //     say, and the trainer run the way a dashboard does (spec/oxos_internal/23 §1): it patches the title before its first instruction.
+//   - Then the kernel frees this extension (OXOS_RUN_ONCE). While the game runs there is only its state page, with the trainer in it.
 // A title started from XBMC4Gamers with its own trainer hook installed is left to XBMC4Gamers.
 #include <oxos_sdk.h>
 
-#include "trainer_file.h"
+#include "trainer_checks.h"
 
 static BOOLEAN ExtensionStart(void);
 
-OXOS_DEFINE_EXTENSION(.Name = "oxos_trainers", .Version = "1.1.3", .Start = ExtensionStart);
+OXOS_DEFINE_EXTENSION(.Name = "oxos_trainers", .Version = "1.1.3", .Flags = OXOS_RUN_ONCE, .Start = ExtensionStart);
 
-// --- The trainer file (.etm, trainer_file.h)
+// --- The state page (oxos_state): one page, kept from launch to launch (spec/oxos_internal/37 §3a)
 
-// The dword at Offset of the trainer's Size bytes, or 0 past its end.
-static ULONG ReadDword(const UCHAR *Trainer, ULONG Size, ULONG Offset) {
-    if (Offset > Size || Size - Offset < 4)
-        return 0;
-    return *(const ULONG *)(Trainer + Offset);
-}
+// The launch that started the menu in place of a title, and that title. The menu starts it at the next launch, which goes through; the launches of the same
+// build straight after it get no second menu. All 0 after a cold boot.
+struct MENU_STATE {
+    ULONG MenuLaunch;  // oxos_launch_number() of the menu's launch; 0 = none
+    ULONG PathHash;    // HashPath of the title's path, as the title-loading event had it
+    ULONG TitleId;     // the title's ID
+    ULONG TitleBuild;  // the title's build (its XBE timestamp)
+    ULONG TitleLaunch; // the launch of the title the menu started, or of its latest launch of the same build straight after; 0 = none
+};
 
-// How many cheats the trainer has: its text table's entries after the name and the author. 0 when the table is damaged.
-static ULONG CountCheats(const UCHAR *Trainer, ULONG Size) {
-    ULONG table = ReadDword(Trainer, Size, ETM_TEXTS);
-    ULONG entries = 0;
-    while (entries < ETM_MAX_CHEATS + 2 && table + 4 * entries + 4 <= Size && ReadDword(Trainer, Size, table + 4 * entries))
-        entries++;
-    return entries > 2 ? entries - 2 : 0;
-}
+struct STATE_PAGE {
+    // This launch's trainer, from the page's start: its code runs from here for the whole game. Up to the end zeros: some trainers keep variables past
+    // their file's end (offset 0xECC at most in the pack), so what else the page holds comes last.
+    UCHAR Trainer[4096 - sizeof(MENU_STATE)];
+    MENU_STATE Menu;
+};
+static_assert(sizeof(STATE_PAGE) == 4096);
 
-// Why the trainer cannot run for TitleId, or null when it can: the checks a dashboard's stub makes, and that every offset is inside the file.
-static const char *CheckTrainer(const UCHAR *Trainer, ULONG Size, ULONG TitleId, ULONG Cheats) {
-    if (Size < ETM_HEADER_BYTES || *(const USHORT *)(Trainer + ETM_FORMAT) != 1 || ReadDword(Trainer, Size, ETM_SIZE) > Size)
-        return "not a trainer file (.etm, format 1)";
-    if (ReadDword(Trainer, Size, ETM_HELPER_ENTRY))
-        return "it needs a dashboard's helper routines, which OXOS does not have";
-    ULONG entry = ReadDword(Trainer, Size, ETM_ENTRY);
-    ULONG switches = ReadDword(Trainer, Size, ETM_SWITCHES);
-    if (!entry || entry >= Size || switches + Cheats > Size)
-        return "its header points outside the file";
-    ULONG ids = ReadDword(Trainer, Size, ETM_TITLE_IDS);
-    for (ULONG i = 0; i < 3; i++) {
-        if (ReadDword(Trainer, Size, ids + 4 * i) == TitleId)
-            return nullptr;
-    }
-    return "it is for other titles";
-}
+// --- Running the trainer
 
 // Runs the trainer at Base: entered at Base + Entry with ebp and edx pointing at Base and the CPU's write protection off (CR0.WP), as a dashboard's stub runs
 // it, so it can patch the title's code; every register comes back as it was.
@@ -147,26 +134,39 @@ static ULONG CheatNumber(const char *Key) {
     return *end == '.' ? number : 0;
 }
 
-// Loads the trainer File from C:\OXOS\trainers\ into whole pages of its own, which code runs from (spec/oxos_internal/34 §8.2); its size in *Size. A title
-// without a trainer switched on never gets here, so it gives up no memory for one. Null, with the reason logged, when it cannot.
+// Frees the pages LoadTrainer took for Trainer (Size bytes); nothing for one in the state page.
+static void FreeTrainer(UCHAR *Trainer, ULONG Size) {
+    if (Trainer != ((STATE_PAGE *)oxos_state())->Trainer)
+        oxos_code_free(Trainer, Size);
+}
+
+// Loads the trainer File from C:\OXOS\trainers\ into the state page, or one too large for it into pages of its own that code runs from
+// (spec/oxos_internal/34 §8.2); its size in *Size. Null, with the reason logged, when it cannot.
 static UCHAR *LoadTrainer(const char *Title, const char *File, ULONG *Size) {
     char path[160];
     snprintf(path, sizeof(path), "%s%s", TRAINERS_FOLDER, File);
-    UCHAR probe;
-    NTSTATUS status = oxos_file_read(path, &probe, 1, Size);
-    if (status != STATUS_BUFFER_TOO_SMALL || *Size > ETM_MAX_BYTES) {
+    UCHAR *trainer = ((STATE_PAGE *)oxos_state())->Trainer;
+    ULONG room = sizeof(STATE_PAGE::Trainer);
+    NTSTATUS status = oxos_file_read(path, trainer, room, Size);
+    if (status == STATUS_BUFFER_TOO_SMALL && *Size <= ETM_MAX_BYTES) {
+        ULONG bytes = *Size;
+        trainer = (UCHAR *)oxos_code_allocate(bytes);
+        if (!trainer) {
+            oxos_log("%s: trainer %s not loaded (no memory).", Title, path);
+            return nullptr;
+        }
+        room = (bytes + 0xFFF) & ~0xFFFUL;
+        status = oxos_file_read(path, trainer, bytes, Size);
+        if (NT_SUCCESS(status) && *Size != bytes)
+            status = STATUS_UNSUCCESSFUL;
+        if (!NT_SUCCESS(status))
+            oxos_code_free(trainer, bytes);
+    }
+    if (!NT_SUCCESS(status)) {
         oxos_log("%s: trainer %s not loaded (%#lx, %lu bytes).", Title, path, status, *Size);
         return nullptr;
     }
-    ULONG bytes = *Size;
-    auto trainer = (UCHAR *)oxos_code_allocate(bytes);
-    if (!trainer || !NT_SUCCESS(oxos_file_read(path, trainer, bytes, Size)) || *Size != bytes) {
-        oxos_log("%s: trainer %s not loaded (%s).", Title, path, trainer ? "not read" : "no memory");
-        if (trainer)
-            oxos_code_free(trainer, bytes);
-        return nullptr;
-    }
-    memset(trainer + bytes, 0, -bytes & 0xFFF); // the rest of its last page: some trainers keep variables past their file's end
+    memset(trainer + *Size, 0, room - *Size); // some trainers keep variables past their file's end
     return trainer;
 }
 
@@ -196,7 +196,7 @@ static void TitleLoaded(const OXOS_TITLE_LOADED *Title, void *UserData) {
     const char *refused = trainer ? CheckTrainer(trainer, size, Title->TitleId, cheats) : nullptr;
     if (refused) {
         oxos_log("%s: trainer %s not run: %s.", Title->TitleName, file, refused);
-        oxos_code_free(trainer, size);
+        FreeTrainer(trainer, size);
         trainer = nullptr;
     }
     if (!trainer) {
@@ -229,15 +229,13 @@ constexpr ULONG XBE_TIMESTAMP = 0x114;    // the image header's build timestamp:
 constexpr ULONG XBE_CERTIFICATE = 0x118;  // the certificate's address; the title ID is at +8 in it
 constexpr ULONG XBE_HEADER_BYTES = 0x170; // the header up to the library versions' address
 
-// The state page (oxos_state): the launch that started the menu in place of a title, and that title. The menu starts it at the next launch, which goes
-// through; the launches of the same build straight after it get no second menu.
-struct MENU_STATE {
-    ULONG MenuLaunch;    // oxos_launch_number() of the menu's launch; 0 = none
-    char TitlePath[360]; // the title's path, as the title-loading event had it
-    ULONG TitleId;       // the title's ID
-    ULONG TitleBuild;    // the title's build (its XBE timestamp)
-    ULONG TitleLaunch;   // the launch of the title the menu started, or of its latest launch of the same build straight after; 0 = none
-};
+// The title's path in MENU_STATE: a hash (FNV-1a) of it in lower case, as paths compare.
+static ULONG HashPath(const char *Path) {
+    ULONG hash = 0x811C9DC5;
+    for (; *Path; Path++)
+        hash = (hash ^ (UCHAR)tolower((UCHAR)*Path)) * 0x01000193;
+    return hash;
+}
 
 // The title ID and build (XBE timestamp) of the XBE at Path, read from the file before it is loaded: TRUE. FALSE when it cannot be read, or for an nxdk
 // program (TitleBuiltWithNXDK).
@@ -270,10 +268,10 @@ static BOOLEAN ReadTitleIdAndBuild(const char *Path, ULONG &TitleId, ULONG &Buil
 
 // The title-loading event: the menu in place of a game that has a trainer, when this launch can be redirected and the menu is there.
 static void TitleLoading(const OXOS_TITLE_LOADING *Title, void *UserData) {
-    auto state = (MENU_STATE *)oxos_state();
+    MENU_STATE *state = &((STATE_PAGE *)oxos_state())->Menu;
     ULONG launch = oxos_launch_number();
     if (state->MenuLaunch && launch != state->MenuLaunch) {
-        BOOLEAN fromMenu = launch == state->MenuLaunch + 1 && strcasecmp(Title->Path, state->TitlePath) == 0;
+        BOOLEAN fromMenu = launch == state->MenuLaunch + 1 && HashPath(Title->Path) == state->PathHash;
         state->MenuLaunch = 0;
         if (fromMenu) {
             state->TitleLaunch = launch;
@@ -283,7 +281,7 @@ static void TitleLoading(const OXOS_TITLE_LOADING *Title, void *UserData) {
     // Only the very next launch can be the title launching itself again.
     BOOLEAN afterTitle = state->TitleLaunch && launch == state->TitleLaunch + 1;
     state->TitleLaunch = 0;
-    if (Title->Size < sizeof(OXOS_TITLE_LOADING) || !Title->Target || strlen(Title->Path) >= sizeof(state->TitlePath) || !oxos_file_exists(MENU_PATH))
+    if (Title->Size < sizeof(OXOS_TITLE_LOADING) || !Title->Target || !oxos_file_exists(MENU_PATH))
         return;
     ULONG titleId, build;
     OXOS_INI_KEY *keys;
@@ -309,7 +307,7 @@ static void TitleLoading(const OXOS_TITLE_LOADING *Title, void *UserData) {
     state->MenuLaunch = launch;
     state->TitleId = titleId;
     state->TitleBuild = build;
-    strlcpy(state->TitlePath, Title->Path, sizeof(state->TitlePath));
+    state->PathHash = HashPath(Title->Path);
     oxos_log("%08lX: the trainer menu first (%s).", titleId, Title->Path);
 }
 

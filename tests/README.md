@@ -61,7 +61,7 @@ again.
 | `boot_test.py` | the runner of most phases: test disc, disk copy, xemu, results over QMP |
 | `kernel_self_tests/` | the boot self-tests compiled into the self-test kernel, one file per part |
 | `unit/` | the host unit tests ([`unit/README.md`](unit/README.md), spec oxos_internal/11) |
-| `extensions/` | the test extensions for `test_extensions` (hook chain, failing load, wrong version, slow run loop, plain C), `test_crash_dump` (crash_now), `test_format` (format_now) and `test_power_cut` (power_cut) |
+| `extensions/` | the test extensions for `test_extensions` (hook chain, failing load, wrong version, slow run loop, run-once, plain C), `test_crash_dump` (crash_now), `test_format` (format_now) and `test_power_cut` (power_cut) |
 | `format_from_title_test.py` | `test_format`'s format asked for by a running title: the serial log and the disk each run leaves |
 | `disk_check_test.py` | `test_disk_check`: makes the damaged exFAT disk, answers the app with the virtual controller, follows its lines on the serial log, checks the disk afterwards |
 | `power_cut_test.py` | `test_power_cut`: boots, kills xemu, checks the disk and its files against the extension's serial log; `--only exfat`, `--seed N`, `--max-delay S` |

@@ -9,6 +9,7 @@ namespace {
 
 const XK_KERNEL_MODULES Table = {
     xk::extensions::LoadListedExtensions,
+    xk::extensions::UnloadRunOnceExtensions,
     xk::modules::ReadColdBootSwitches,
     xk::modules::FindLaunchRedirect,
     xk::modules::LoadListedDashboard,

@@ -43,6 +43,8 @@ struct DISK_FORMAT_IO;
 struct XK_KERNEL_MODULES {
     // extension_loader.cpp: loads the extensions oxos_extensions.ini lists for this launch (spec/oxos_internal/34 §8).
     void (*LoadExtensions)();
+    // extension_loader.cpp: frees the images of this launch's run-once extensions, once the title-loaded event is over (spec/oxos_internal/34 §4.3a).
+    void (*UnloadRunOnceExtensions)();
     // kernel_settings.cpp: oxos_settings.ini's cold-boot switches, XK_BOOT_VIDEO_*, XK_TOASTS_OFF, XK_VIDEO_MODE_TOAST_OFF and XK_EXFAT_AS_FATX; 0 without
     // the file.
     ULONG (*ReadColdBootSwitches)();

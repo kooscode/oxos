@@ -1208,8 +1208,10 @@ static void NTAPI TitleThread(PVOID, PVOID) {
         LaunchAtColdBoot();
     }
     extensions::TitleLoaded();
-    if (modulesMapped)
+    if (modulesMapped) {
+        kernel_modules::Modules->UnloadRunOnceExtensions();
         kernel_modules::UnloadKernelModules();
+    }
     filesystems::HDDFSRememberTitleFolder();
     PrepareToEnterTitle();
     hardware::chipset::SetBootLed(hardware::chipset::LED_GREEN); // solid green: the title (dashboard or game) is starting

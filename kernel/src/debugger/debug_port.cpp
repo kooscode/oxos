@@ -140,8 +140,11 @@ static ULONG ListImages(OXOS_DEBUG_IMAGE *Images, ULONG Max) {
     if (kernel_modules::Modules && count < Max)
         Images[count++] = {"kernel_modules", (PVOID)XK_KERNEL_MODULES_BASE, OXOS_DEBUG_IMAGE_KERNEL_MODULES};
     const XK_EXTENSIONS_STATE *loaded = extensions::LoadedExtensions;
-    for (ULONG i = 0; loaded && i < loaded->Count && count < Max; i++)
-        Images[count++] = {loaded->Extensions[i].Context.SectionName, loaded->Extensions[i].Context.ImageBase, OXOS_DEBUG_IMAGE_EXTENSION};
+    for (ULONG i = 0; loaded && i < loaded->Count && count < Max; i++) {
+        const OXOS_CONTEXT &context = loaded->Extensions[i].Context;
+        if (context.ImageSize) // 0: a run-once extension's, freed
+            Images[count++] = {context.SectionName, context.ImageBase, OXOS_DEBUG_IMAGE_EXTENSION};
+    }
     return count;
 }
 

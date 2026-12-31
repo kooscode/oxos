@@ -421,9 +421,11 @@ void InsertBreakpoint(BREAKPOINT &Breakpoint) {
     Breakpoint.Inserted = WriteMemoryByte(Breakpoint.Address, 0xCC);
 }
 
-// The int3 out of memory; the breakpoint stays set (pending).
+// The int3 out of memory; the breakpoint stays set (pending). Only an int3 still there: a run-once extension's image may be freed by now, and its address
+// other code's (spec/oxos_internal/34 §4.3a).
 void WithdrawBreakpoint(BREAKPOINT &Breakpoint) {
-    if (Breakpoint.Inserted)
+    uint8_t now;
+    if (Breakpoint.Inserted && ReadMemoryByte(Breakpoint.Address, now) && now == 0xCC)
         WriteMemoryByte(Breakpoint.Address, Breakpoint.Saved);
     Breakpoint.Inserted = false;
 }

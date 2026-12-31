@@ -1,7 +1,9 @@
 // The kernel extension loader, a kernel module (spec/oxos_internal/34 §3-§8, 43): before each title, reads C:\OXOS\oxos_extensions.ini, loads each listed
 // .xos from C:\OXOS\extensions\ with the settings of its own NAME.ini there, gives it its state page and calls its Load, then links the hook chains and
-// starts the run loop thread. Not part of the resident kernel: in the kernel modules' image, mapped for each launch (kernel_modules/kernel_module_loader.cpp).
+// starts the run loop thread; once the title is loaded, it frees the run-once extensions. Not part of the resident kernel: in the kernel modules' image,
+// mapped for each launch (kernel_modules/kernel_module_loader.cpp).
 // What runs while the title runs is in extensions/extension_runtime.cpp. It keeps the extensions' namespace (xk::extensions), whose state it fills.
+#include <arch/arch.h>
 #include <extensions/extension_state.h>
 #include <core/core.h>
 #include <ini_file/extensions_ini.h>
@@ -224,6 +226,11 @@ bool IsKernelCode(ULONG Address) {
     return Address >= start && Address < start + *(ULONG *)(section + 8);
 }
 
+// A run-once extension (§4.3a): its image is freed before the title starts, so nothing may call it later.
+bool IsRunOnce(const OXOS_EXTENSION *Descriptor) {
+    return Descriptor->Flags & OXOS_RUN_ONCE;
+}
+
 // The index of the extension Context belongs to.
 ULONG ExtensionIndex(OXOS_CONTEXT *Context) {
     return (ULONG)((XK_EXTENSION *)Context - LoadedExtensions->Extensions);
@@ -248,9 +255,10 @@ NTSTATUS NTAPI HookFunction(OXOS_CONTEXT *Context, PVOID Function, PVOID Hook) {
         if (ordinal == hooked)
             return STATUS_NOT_SUPPORTED;
     }
-    if (!IsKernelCode(target) || (hooked >= RUNTIME_ORDINALS_FIRST && hooked <= RUNTIME_ORDINALS_LAST) || hooked == EXTENSION_LOG_ORDINAL)
-        return STATUS_NOT_SUPPORTED;
     ULONG extension = ExtensionIndex(Context);
+    if (IsRunOnce(state->Extensions[extension].Descriptor) || !IsKernelCode(target) ||
+        (hooked >= RUNTIME_ORDINALS_FIRST && hooked <= RUNTIME_ORDINALS_LAST) || hooked == EXTENSION_LOG_ORDINAL)
+        return STATUS_NOT_SUPPORTED;
     for (ULONG i = 0; i < state->HookCount; i++) {
         if (state->Hooks[i].Ordinal == hooked && state->Hooks[i].Extension == extension)
             return STATUS_OBJECT_NAME_COLLISION;
@@ -265,9 +273,12 @@ NTSTATUS NTAPI RegisterEvent(OXOS_CONTEXT *Context, ULONG Event, PVOID Callback,
     XK_EXTENSIONS_STATE *state = LoadedExtensions;
     if (!Event || Event >= OXOS_EVENT_COUNT || !Callback)
         return STATUS_INVALID_PARAMETER;
+    ULONG extension = ExtensionIndex(Context);
+    if (IsRunOnce(state->Extensions[extension].Descriptor) && Event != OXOS_EVENT_TITLE_LOADING && Event != OXOS_EVENT_TITLE_LOADED)
+        return STATUS_NOT_SUPPORTED;
     if (state->EventCount == XK_EXTENSION_EVENTS_MAX)
         return STATUS_INSUFFICIENT_RESOURCES;
-    state->Events[state->EventCount++] = {Event, ExtensionIndex(Context), (OXOS_EVENT_CALLBACK)Callback, UserData};
+    state->Events[state->EventCount++] = {Event, extension, (OXOS_EVENT_CALLBACK)Callback, UserData};
     return STATUS_SUCCESS;
 }
 
@@ -469,12 +480,13 @@ static bool LoadExtension(const INI_EXTENSION_ENTRY &Entry, IMPORT_SLOTS *Slots,
                           : !descriptor             ? "no oxos_extension descriptor"
                           : descriptor->Magic != OXOS_EXTENSION_MAGIC || !descriptor->Start || !InImage(descriptor->Context, image, imageSize)
                               ? "a damaged descriptor"
+                          : IsRunOnce(descriptor) && (descriptor->RunLoop || descriptor->Terminate) ? "a run-once extension with a RunLoop or a Terminate"
                           : !ApiVersionAccepted(descriptor->ApiVersion) ? "built for another kernel API version"
                               : nullptr;
     if (refused) {
         XK_SERIAL("extensions: [%s] %s refused: %s (%lu)\n", name, path, refused, (ULONG)error);
         bool apiVersion = error == XK_PE_ERROR::NONE && image && descriptor && descriptor->Magic == OXOS_EXTENSION_MAGIC && descriptor->Start &&
-                          InImage(descriptor->Context, image, imageSize);
+                          InImage(descriptor->Context, image, imageSize) && !ApiVersionAccepted(descriptor->ApiVersion);
         Info.Reason = apiVersion ? OXOS_EXTENSION_FAILED_API_VERSION : error == XK_PE_ERROR::NONE && !image ? OXOS_EXTENSION_FAILED_NO_MEMORY
                                                                                                              : OXOS_EXTENSION_FAILED_BAD_IMAGE;
         Slots->Count = firstSlot;
@@ -533,6 +545,8 @@ static bool LoadExtension(const INI_EXTENSION_ENTRY &Entry, IMPORT_SLOTS *Slots,
     Info.State = (Info.State & ~OXOS_EXTENSION_FAILED) | OXOS_EXTENSION_LOADED;
     XK_SERIAL("extensions: [%s] %s %s at %p, %lu KB\n", name, descriptor->Name ? descriptor->Name : "?", descriptor->Version ? descriptor->Version : "?", image,
               imageSize / 1024);
+    if (IsRunOnce(descriptor)) // its image goes while the run loop's thread runs: that thread never sees the descriptor
+        extension.Descriptor = nullptr;
     return true;
 }
 
@@ -713,6 +727,36 @@ void LoadListedExtensions() {
     if (!NT_SUCCESS(PsCreateSystemThreadEx(&state->LoopThread, 0, LOOP_STACK_BYTES, 0, nullptr, nullptr, nullptr, FALSE, FALSE, RunLoopThread))) {
         state->LoopThread = nullptr;
         XK_SERIAL("extensions: the run loop did not start\n");
+    }
+}
+
+// --- After the title-loaded event: the run-once extensions (§4.3a)
+
+// The run loop's thread runs by now. It never reaches such an extension: its Descriptor is null and it has no pad or toast event. It keeps its place in
+// LoadedExtensions, since the hooks, events and toasts name the others by their index.
+void UnloadRunOnceExtensions() {
+    XK_EXTENSIONS_STATE *state = LoadedExtensions;
+    for (ULONG i = 0; state && i < state->Count; i++) {
+        if (state->Extensions[i].Descriptor)
+            continue;
+        for (ULONG j = 0; j < state->EventCount; j++) {
+            if (state->Events[j].Extension == i)
+                state->Events[j].Event = 0;
+        }
+        OXOS_CONTEXT &context = state->Extensions[i].Context;
+        for (ULONG j = 0; ExtensionList && j < ExtensionList->Count; j++) {
+            OXOS_EXTENSION_INFO &info = ExtensionList->Entries[j];
+            if (info.Base == context.ImageBase) {
+                ULONG flags = save_flags_cli(); // one processor: a reader (GetExtensionInfo) sees both as they were or both cleared
+                info.Base = nullptr;
+                info.ImageSize = 0;
+                restore_flags(flags);
+            }
+        }
+        ULONG bytes = context.ImageSize;
+        context.ImageSize = 0; // before the pages go: the debugger's list and FindExtensionAt no longer know the image
+        memory::FreeCodePages(context.ImageBase, bytes);
+        XK_SERIAL("extensions: [%s] ran once: its %lu KB freed\n", context.SectionName, bytes / 1024);
     }
 }
 
