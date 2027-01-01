@@ -375,6 +375,29 @@ bios: $(BUILD)/bios.bin
 # A 256 KiB image (one bank, for 256 KiB flash chips and modchip banks), with the splash in the bank's spare space.
 bios_256k: $(BUILD)/bios_256k.bin
 
+# The console apps' build output: build/<their folder> (tools/xodk_app.mk).
+APPS_BUILD := $(abspath $(ROOT)/build)
+
+# XODK (github.com/kooscode/xodk), the development kit OXOS's console apps are built with: a third-party download at build time, never committed, shipped or
+# put into OXOS's release zip (user, 2026-11-30). Its release SDK zip, pinned by version and sha256, is downloaded into third_party/ (git-ignored) by `make
+# xodk` or the first app build, checked (a zip that does not match is deleted and the build stops) and unpacked. While the repository is private an
+# anonymous download fails, and `gh release download` (the user's GitHub login) takes over. XODK_ZIP=FILE uses a local copy of that zip (checked all the
+# same), XODK_SDK=DIR an SDK unpacked elsewhere (its xodk.mk is included as it is; for working on XODK itself).
+include $(ROOT)/tools/xodk_version.mk
+XODK_URL      := https://github.com/kooscode/xodk/releases/download/v$(XODK_VERSION)/$(XODK_ASSET).zip
+XODK_ZIP      ?= $(ROOT)/third_party/$(XODK_ASSET).zip
+XODK_UNPACKED := $(abspath $(ROOT)/third_party/$(XODK_PACKAGE))
+XODK_SDK      ?= $(XODK_UNPACKED)/xodk
+XODK_READY    := $(XODK_SDK)/xodk.mk
+# An XODK app: make -C DIR with the SDK and its own build folder under build/ (the apps' Makefiles name XODK_TITLE and XODK_SOURCES and include xodk.mk).
+XODK_ENV      := XODK_SDK=$(XODK_SDK) XODK_LLVM=$(abspath $(LLVM)/..)
+# What every XODK app is built from besides its own folder (tools/xodk_app.mk).
+XODK_APP_FILES := $(addprefix $(ROOT)/tools/,xodk_app.mk xodk_pin.mk xodk_version.mk sdl_screen/sdl_screen.cpp sdl_screen/sdl_screen.h) $(ROOT)/sdk/include/oxos_kernel.h
+# XODK Dash as it ships (its rule is below), named here because a rule's prerequisites are read before later definitions.
+XODK_DASH_SDK := $(XODK_SDK)/tools/xodk_dash
+XODK_DASH_DIR := $(APPS_BUILD)/apps/xodk_dash
+XODK_DASH_XBE := $(XODK_DASH_DIR)/default.xbe
+
 # A release, in order, stopping at the first failure: every host unit test (tools/unit_tests.sh), the release images (1 MB and 256 KB, no self-tests, no serial
 # log), the dashboard test on them (make test_dash), and a check that the 256 KB image is the 1 MB image's first bank. VERSION=X.Y.Z also packs the release file
 # build/kernel/release/dist/oxos_vX.Y.Z.zip (release_zip, below: the three images, OXOS's apps, built with XODK, which `make xodk` fetches, the title
@@ -823,25 +846,6 @@ print_trace_dump:
 	python3 -I $(ROOT)/tools/trace.py --qmp $(TRACE_BUILD)/qmp.sock --map $(TRACE_BUILD)/oxoskrnl.map \
 	    --exports exports.txt $(if $(LAST),--last $(LAST)) $(if $(ONLY),--only $(ONLY)) $(if $(filter 1,$(ALL)),--all)
 
-# The console apps' build output: build/<their folder> (tools/xodk_app.mk).
-APPS_BUILD := $(abspath $(ROOT)/build)
-
-# XODK (github.com/kooscode/xodk), the development kit OXOS's console apps are built with: a third-party download at build time, never committed, shipped or
-# put into OXOS's release zip (user, 2026-11-30). Its release SDK zip, pinned by version and sha256, is downloaded into third_party/ (git-ignored) by `make
-# xodk` or the first app build, checked (a zip that does not match is deleted and the build stops) and unpacked. While the repository is private an
-# anonymous download fails, and `gh release download` (the user's GitHub login) takes over. XODK_ZIP=FILE uses a local copy of that zip (checked all the
-# same), XODK_SDK=DIR an SDK unpacked elsewhere (its xodk.mk is included as it is; for working on XODK itself).
-include $(ROOT)/tools/xodk_version.mk
-XODK_URL      := https://github.com/kooscode/xodk/releases/download/v$(XODK_VERSION)/$(XODK_ASSET).zip
-XODK_ZIP      ?= $(ROOT)/third_party/$(XODK_ASSET).zip
-XODK_UNPACKED := $(abspath $(ROOT)/third_party/$(XODK_PACKAGE))
-XODK_SDK      ?= $(XODK_UNPACKED)/xodk
-XODK_READY    := $(XODK_SDK)/xodk.mk
-# An XODK app: make -C DIR with the SDK and its own build folder under build/ (the apps' Makefiles name XODK_TITLE and XODK_SOURCES and include xodk.mk).
-XODK_ENV      := XODK_SDK=$(XODK_SDK) XODK_LLVM=$(abspath $(LLVM)/..)
-# What every XODK app is built from besides its own folder (tools/xodk_app.mk).
-XODK_APP_FILES := $(addprefix $(ROOT)/tools/,xodk_app.mk xodk_pin.mk xodk_version.mk sdl_screen/sdl_screen.cpp sdl_screen/sdl_screen.h) $(ROOT)/sdk/include/oxos_kernel.h
-
 $(XODK_UNPACKED)/xodk/xodk.mk:
 	set -e; [ -f $(XODK_ZIP) ] || curl -fsSL --connect-timeout 20 --max-time 600 -o $(XODK_ZIP) $(XODK_URL) || \
 	    timeout 600 gh release download v$(XODK_VERSION) --repo kooscode/xodk --pattern $(XODK_ASSET).zip --output $(XODK_ZIP)
@@ -971,9 +975,6 @@ disk_report: $(DISK_REPORT_XBE)
 # OXOS's apps (apps/, XODK; C:\OXOS\apps\ on the console, OXOS\apps\ in the release zip). make apps builds them all.
 # XODK Dash, the FTP server and debug dashboard (C:\OXOS\apps\xodk_dash.xbe, from the pinned XODK download: its tools/xodk_dash/): make xodk_dash puts it
 # and its settings in build/apps/xodk_dash/ as a title folder; netboot.py IMAGE --title build/apps/xodk_dash --title-name xodk_dash runs it.
-XODK_DASH_SDK := $(XODK_SDK)/tools/xodk_dash
-XODK_DASH_DIR := $(APPS_BUILD)/apps/xodk_dash
-XODK_DASH_XBE := $(XODK_DASH_DIR)/default.xbe
 # Its settings are XODK's, with C:\OXOS as the second title folder (after title_folder1), so the TITLES tab lists OXOS's apps (the Boot Manager)
 # (user, 2026-12-05).
 $(XODK_DASH_XBE): $(XODK_READY)
