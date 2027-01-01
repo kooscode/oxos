@@ -936,13 +936,15 @@ static bool ReferenceDisplayMode(volatile UCHAR *regs, ULONG Mode, ULONG Format,
     ULONG v = reg32(0x6806A0);
     for (ULONG i = 0; i < 100000 && ((v ^ (v >> 4)) & 1); i++) // bit 0 equal to bit 4 (bounded)
         v = reg32(0x6806A0);
+    // Deviation (spec/oxos_internal/02_display_modes.md §2c): the new raster (steps 2 to 17) goes in at once, while the old one is near its top and the encoder
+    // still clocks it, and the encoder is set after it. In the reference's order the encoder's reset comes between, and the NV2A's line counter can then be
+    // past the end of a shorter new frame: it stops for good, until another mode is set. Bounded: no raster runs at a cold boot.
+    for (ULONG i = 0; i < 20000 && (reg32(0x600808) & 0x7FF) - 16 > 80; i++)
+        KeStallExecutionProcessor(1);
     WriteCrtc(regs, 0x1F, 0x57);                             // 2: unlock, display off
     WriteCrtc(regs, 0x21, 0xFF);
     WriteCrtc(regs, 0x28, 0x00);
     reg32(0x680880) = 0x21121111;      // 3
-    ULONG errors = EncoderWriteErrors; // 4: encoder reset (Conexant) and rows (specs 18-20)
-    EncoderRows(Mode);
-    RecordModeRows(Mode, errors);
     // 5: GPIOs (with OXOS's HD widescreen line, spec/oxos_internal/02_display_modes.md §2).
     bool hd = IsHd(Mode) && (crtcRow == 0x0A || crtcRow == 0x0C);
     outb(0x80D6, (UCHAR)((((Mode >> 28) & 1) | hd) | 4));
@@ -989,6 +991,9 @@ static bool ReferenceDisplayMode(volatile UCHAR *regs, ULONG Mode, ULONG Format,
     }
     reg32(0x6806A0) = ~v & 1;                     // 16
     WriteCrtc(regs, 0x28, (UCHAR)(depth | 0x80)); // 17: pixel format on
+    ULONG errors = EncoderWriteErrors;            // 4: encoder reset (Conexant) and rows (specs 18-20)
+    EncoderRows(Mode);
+    RecordModeRows(Mode, errors);
     for (int r = 0; r < 3; r++) {                 // 18: three vertical retraces (bounded waits)
         for (ULONG i = 0; i < 200000 && (regs[0x6013DA] & 8); i++)
             KeStallExecutionProcessor(1);
