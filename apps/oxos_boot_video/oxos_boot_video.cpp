@@ -25,6 +25,10 @@ namespace gamepad = xodk::input::gamepad;
 constexpr char SETTINGS_FILE[] = "C:\\OXOS\\oxos_settings.ini";
 constexpr char VIDEOS_FOLDER[] = "C:\\OXOS\\boot_videos\\";
 constexpr long MAX_SETTINGS_BYTES = 0x10000;
+// How long the splash stays before the video starts. The controllers are set up meanwhile: that takes the processor for most of a second, and a video that
+// had started would stand still and then skip frames to catch up.
+constexpr uint32_t SPLASH_HOLD_MS = 1000;
+
 // The screen's size: the video's middle 640 x 480 is shown (spec/oxos_internal/38 §1: 16:9 video at 848 x 480).
 constexpr int SCREEN_WIDTH = 640;
 constexpr int SCREEN_HEIGHT = 480;
@@ -155,6 +159,7 @@ int main() {
     media::PlayOptions options;
     options.fit = media::Fit::CROP;
     options.keepPicture = true; // the splash stays on screen until the video's first frame
+    options.leadInMilliseconds = SPLASH_HOLD_MS;
     options.shouldStop = IsButtonPressed;
     media::PlayResult played = media::Play(*clip, options);
     media::Close(clip);
