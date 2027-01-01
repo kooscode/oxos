@@ -19,12 +19,13 @@ MODCHIP WITH ANY BIOS, OR SOFTMOD
 
 UPDATING
 - Live Update: hold B while booting for SAFE MODE and use the OXOS Boot
-  Manager's UPDATE tab.
+  Manager's UPDATE tab. Your settings are kept.
 - By hand: copy the OXOS folder to C:, keeping your own settings where needed,
   then flash the new BIOS image or launch the new oxos_v@VERSION@.xbe.
 
 IN-GAME SHORTCUTS
 - LT + RT + BACK + BLACK: reset ("IN GAME RESET").
+- LT + RT + START + WHITE: a 480p game in 720p, and back.
 - Your own shortcuts to start any XBE: C:\OXOS\extensions\oxos_igs.ini.
 - Safe mode (B held at power on): hold LT + RT + BACK + BLACK for 3 seconds.
 
@@ -61,6 +62,11 @@ on), a crash saves the console's memory to C:\OXOS\crash\ (wait for "SAFE TO
 POWER OFF"). Next start: "Crash Dump Available!". Zip the dump,
 oxos_crash_dump_DATE_TIME.crash (the crash's date and time, UTC; 64 MB
 zips to about 12 MB), and attach it to a GitHub issue.
+
+480P AND 720P (HD cables)
+Under [compatibility] in C:\OXOS\oxos_settings.ini:
+- force_480p = no: 480i games stay in 480i.
+- upscale_480p_to_720p: 480p games start in 720p.
 
 EXFAT DISKS
 Titles see an exFAT disk as exFAT; for one that needs FATX:

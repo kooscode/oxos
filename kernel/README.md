@@ -350,6 +350,8 @@ Specs: `stock/NN` and `oxos/NN` in `../spec/stock/` and `../spec/oxos_internal/`
 | 72 | exFAT volumes over 16 TiB | oxos/07 | ✅ xemu (`test_exfat_large`) |
 | 73 | Profiler queries in `oxos_gdb`: sampling profiler, memory access, threads, context switches, performance counters, GPU registers | oxos/52 §4.8–§4.16 | ✅ xemu, console |
 | 74 | FATX disks of 1 TB and 2 TB with a single F: to the end of the disk | oxos/45 §8–9 | ✅ xemu (`test_fatx_layouts`) |
+| 75 | Memory units in every title with `oxos_usb` on | oxos/50 | ✅ console |
+| 76 | 480i titles in 480p (`force_480p`), 480p titles in 720p (`upscale_480p_to_720p`) | oxos/62 | ✅ console |
 
 All 364 exports of the 4627 retail kernel are implemented.
 
@@ -363,7 +365,7 @@ Every deliberate difference and why: [spec oxos/60](../spec/oxos_internal/60_del
 - exFAT: a cache format empties the folder in place; names beyond Latin-1 are not shown; é and É are different names.
 - No DVD drive: the console boots with an empty drive instead of fatal error 10–12 (spec oxos/08).
 - The LZX compressor makes somewhat bigger streams than stock.
-- Video: OXOS's own NV2A timings; no vertical-blank wait before a mode change; Macrovision off (spec oxos/02).
+- Video: OXOS's own NV2A timings; the new raster is set before the encoder on a mode change; Macrovision off (spec oxos/02).
 - A disc in the tray starts at power-on; with `[compatibility]` `launch_dvd_at_boot = no`, and in safe mode, the dashboard starts (spec oxos/36 §2).
 - A disc or disc image is not kept to the first title launched from it (spec oxos/16 §3).
 - Power-off: the file system's requests in progress are waited for instead of the stock kernel's must-complete count, and `IoMarkIrpMustComplete`

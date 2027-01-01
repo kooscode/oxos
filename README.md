@@ -25,7 +25,7 @@ consoles, from a **fully open BIOS image**: no Microsoft code or boot-ROM dump i
 4. Launch `oxos_vX.Y.Z.xbe` from `C:\OXOS\bios` (or copy and launch it from anywhere)
 
 **Updating**
-- **Live Update:** hold **B** while booting for SAFE MODE and use the OXOS Boot Manager's UPDATE tab.
+- **Live Update:** hold **B** while booting for SAFE MODE and use the OXOS Boot Manager's UPDATE tab. Your settings are kept.
 - **By hand:** copy the `OXOS` folder to `C:\`, keeping your own settings where needed, then flash the new BIOS image or launch the new
   `oxos_vX.Y.Z.xbe`.
 
@@ -52,6 +52,7 @@ consoles, from a **fully open BIOS image**: no Microsoft code or boot-ROM dump i
 - **Buttons:** A B X Y (✕ ○ □ △ on a DualSense) as they are; LB / L1 = WHITE, RB / R1 = BLACK; Menu / Options = START, View / Create = BACK.
 - **Every game:** All Retail and Homebrew games supported.
 - **PS5 DualSense light bar**: Lights up when plugged in; Port1=Green, Port2=Blue, Port3=Red, Port4=White.
+- **Memory units:** work as before, in a controller or straight in a port.
 - **NOT supported:** headsets in original controllers, Xbox 360 pads, and special controllers like wheels, light guns, Steel Battalion's - to use those, disable the feature.
 
 ## Kernel From Disk and Live Updates via Internet
@@ -99,6 +100,7 @@ Flash OXOS **0.6.7 or newer once**: later releases boot from the hard disk and i
 - **In-game shortcuts (IGS):** button combos in any game (`C:\OXOS\extensions\oxos_igs.ini`):
   - **In-game reset:** LT + RT + BACK + BLACK.
   - **[Screenshots](#screenshots):** LThumb + RThumb saves the screen as a PNG in `C:\OXOS\screenshots` (Off by default).
+  - **720p upscaling:** LT + RT + START + WHITE.
   - **Your own combos:** start any XBE.
 - **480p and 720p on HD cables:** 480i games are shown in 480p (`force_480p = no` under `[compatibility]` turns it off), and LT + RT + START + WHITE in a 480p
   game switches to 720p, 4:3 or 16:9 with a choice of filters, and back; `upscale_480p_to_720p` sets how games start.

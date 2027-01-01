@@ -58,12 +58,12 @@ make -C kernel regression MCPX_ROM=/path/to/mcpx_boot_rom.bin             # or: 
 make -C kernel regression ONLY=test_extensions,test_memory                # some phases (python: --only; "unit_tests" names the unit tests)
 ```
 - **What runs:** the unit tests, then the xemu phases in order: `test` (the self-test kernel's boot, which also runs `test_dash`, `test_relaunch`,
-  `test_fatal`, `test_udf`), `test_mcpx` (the real boot ROM; skipped without `MCPX_ROM`), `test_exfat` (about 8 minutes alone), `test_lba48`,
-  `test_fatx_layouts`, `test_extensions`, `test_format`, `test_upload`, `test_iso`, `test_encoders`, `test_controller`, `test_usb`, `test_boot_video`, `test_gdb`,
-  `test_gdb_extension`, `test_gdb_network`, `test_crash_dump`, `test_kernel_from_disk`, `test_oxos_loader` (skipped without `STOCK_BIOS` and
-  `STOCK_MCPX_ROM`: a BIOS of your own that starts unsigned XBEs, and its boot ROM), `test_power_cut` (xemu killed in the middle of file operations,
-  the disk checked), `test_disk_check` (a disk left by a power cut: the disk check app starts at power-on and mends it), `test_conformance` (kernel
-  calls compared with what the stock kernel returned), `test_memory`. About 35 minutes.
+  `test_fatal`, `test_udf`), `test_mcpx` (the real boot ROM; skipped without `MCPX_ROM`), `test_exfat` (about 8 minutes alone), `test_exfat_large`,
+  `test_lba48`, `test_fatx_layouts`, `test_extensions`, `test_format`, `test_upload`, `test_iso`, `test_encoders`, `test_controller`, `test_usb`,
+  `test_boot_video`, `test_gdb`, `test_gdb_extension`, `test_gdb_network`, `test_crash_dump`, `test_kernel_from_disk`, `test_oxos_loader` (skipped without
+  `STOCK_BIOS` and `STOCK_MCPX_ROM`: a BIOS of your own that starts unsigned XBEs, and its boot ROM), `test_power_cut` (xemu killed in the middle of file
+  operations, the disk checked), `test_disk_check` (a disk left by a power cut: the disk check app starts at power-on and mends it), `test_conformance`
+  (kernel calls compared with what the stock kernel returned), `test_memory`. About 35 minutes.
 - **Result:** one line per phase as it finishes (`test_iso: PASS (N checks, S s)`); `build/regression/summary.txt` and each phase's log
   (`build/regression/PHASE.log`). It goes on after a failure and fails if any phase fails or `test_memory` reports fewer than 16 212 pages given to a title
   (`--pages`). Every phase must pass before the commit.
@@ -133,9 +133,10 @@ regression. Where a piece of kernel code goes decides what it costs:
 OXOS's own files are in `C:\OXOS\` (exFAT disk: `/C/OXOS/`), shipped from `kernel/settings/` in the release zip; formats in the specs:
 - `oxos_settings.ini`: `[dashboard]` (`dashboard_1..8`, spec 19), `[launch_redirect]` (`name = SOURCE >> TARGET`, spec 33, `docs/launch_redirect.md`),
   `[boot_video]` (spec 38), `[toasts]` (spec 36) and `[compatibility]` (`show_exfat_as_fatx`, spec 05 §3.1; `reported_kernel_version`, spec 56;
-  `master_udma`, the hard disk's UDMA mode, set in the Boot Manager's UDMA tab after its test, spec 57; `launch_dvd_at_boot`, off: a disc in the tray starts
-  at power-on only with yes, spec 36 §2; `allow_broken_xbe`, off: an XBE whose file is cut short is refused, yes starts it with what is there,
-  spec stock/05 §7), the last four read at a cold boot only;
+  `master_udma`, the hard disk's UDMA mode, set in the Boot Manager's UDMA tab after its test, spec 57; `launch_dvd_at_boot`, on: a disc in the tray starts
+  at power-on, with no the dashboard, spec 36 §2; `allow_broken_xbe`, off: an XBE whose file is cut short is refused, yes starts it with what is there,
+  spec stock/05 §7; `skip_disk_check`, off: yes leaves out the disk check after an unsafe shutdown, spec 61; `force_480p`, on: 480i titles in 480p, and
+  `upscale_480p_to_720p`, off: 480p titles in 720p, spec 62), all read at a cold boot only;
   `[kernel_from_disk]` (spec 54) and `[live_update]` (`live_update_repo`, the Boot Manager's release source, spec 54 §13).
   Read by the kernel modules with the parsers in `shared/ini_file/` (host unit tests in `tests/unit/`).
 - `oxos_title_patches.ini` (per-game fixes, spec 25 §3); `oxos_extensions.ini` and `extensions\oxos_NAME.ini` (spec 34 §3).
