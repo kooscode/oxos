@@ -61,31 +61,43 @@ static ULONG ShownOffset;              // the picture's physical address, as wri
 static ULONG ShownSizeIn, ShownScaleX, ShownScaleY; // the toast's PVIDEO_SIZE_IN, DS_DX and DT_DY, put back by KeepToastScale
 static ULONG HeldSizeIn, HeldScaleX, HeldScaleY;    // the same as the registers read them back (the scale's low bits are dropped): what KeepToastScale checks
 
-// Draws Toast into a new picture: the box at 480-line size in X8R8G8B8, in movable system memory, then turned into YUY2 in the picture. Null without memory.
+// The picture is half the box's size each way, and the overlay doubles it: the font is made of 2 x 2 dots anyway, and "Video Mode: 720p 16:9" takes 2 pages
+// instead of 7. Its rows are PictureStride pixels apart (TOAST_WIDTH_STEP: the overlay's pitch rule).
+constexpr ULONG PICTURE_SHRINK = 2, PICTURE_FRAME = 2, PICTURE_PADDING_TOP = TOAST_PADDING_TOP / PICTURE_SHRINK;
+static_assert(TOAST_SCALE == PICTURE_SHRINK);
+static ULONG PictureStride(TOAST_BOX Box) {
+    return (Box.Width / PICTURE_SHRINK + TOAST_WIDTH_STEP - 1) / TOAST_WIDTH_STEP * TOAST_WIDTH_STEP;
+}
+
+// Draws Toast into a new picture: first in X8R8G8B8, in movable system memory, then turned into YUY2 in the picture. Null without memory.
 static PVOID DrawToast(const QUEUED_TOAST &Toast, TOAST_BOX Box) {
-    ULONG pixels = Box.Width * Box.Height;
+    ULONG stride = PictureStride(Box), width = Box.Width / PICTURE_SHRINK, height = Box.Height / PICTURE_SHRINK, pixels = stride * height;
     auto canvas = (ULONG *)MmAllocateSystemMemory(pixels * 4, PAGE_READWRITE);
     if (!canvas)
         return nullptr;
     // The picture: contiguous (the overlay reads it by its physical address), below the stock kernel's image end where no title claims memory, and from free
-    // pages only, so a running title's pages are never moved (spec/oxos_internal/34 §8.2); none there, no toast. Nothing is kept for it between toasts: a
+    // pages only, so a running title's pages are never moved (spec/oxos_internal/34 §8.2). Nothing is kept for it between toasts: a
     // reserve taken at each launch cost every title 8 pages (spec/oxos_internal/36 §6).
     auto image = (ULONG *)memory::AllocateKeptMemory(pixels * 2, 0, OXOS_KEPT_MEMORY_HIGHEST, PAGE_READWRITE | PAGE_WRITECOMBINE);
+    // A title can have taken all of it (its own allocations get these pages too): then free pages anywhere, while it has enough others left.
+    constexpr ULONG PAGES_LEFT = 24;
+    if (!image && memory::AvailablePages >= PAGES_LEFT)
+        image = (ULONG *)memory::AllocateKeptMemory(pixels * 2, 0, 0x07FFFFFF, PAGE_READWRITE | PAGE_WRITECOMBINE);
     if (image) {
         for (ULONG i = 0; i < pixels; i++) {
-            ULONG x = i % Box.Width, y = i / Box.Width;
-            bool frame = x < TOAST_FRAME || x >= Box.Width - TOAST_FRAME || y < TOAST_FRAME || y >= Box.Height - TOAST_FRAME;
+            ULONG x = i % stride, y = i / stride;
+            bool frame = x < PICTURE_FRAME || x >= width - PICTURE_FRAME || y < PICTURE_FRAME || y >= height - PICTURE_FRAME;
             canvas[i] = frame ? ToastLook.FrameColor : ToastLook.BackgroundColor;
         }
         char line[OXOS_TOAST_LINE_MAX + 1];
-        ULONG y = TOAST_PADDING_TOP;
-        for (const char *p = Toast.Text; *p; y += TOAST_LINE_HEIGHT) {
+        ULONG y = PICTURE_PADDING_TOP;
+        for (const char *p = Toast.Text; *p; y += TOAST_LINE_HEIGHT / PICTURE_SHRINK) {
             ULONG length = 0;
             while (p[length] && p[length] != '\n')
                 length++;
             memcpy(line, p, length);
             line[length] = 0;
-            graphics::DrawText(canvas, Box.Width, TOAST_PADDING_X, y, line, TOAST_SCALE, ToastLook.TextColor);
+            graphics::DrawText(canvas, stride, TOAST_PADDING_X / PICTURE_SHRINK, y, line, TOAST_SCALE / PICTURE_SHRINK, ToastLook.TextColor);
             p += length + (p[length] == '\n');
         }
         for (ULONG i = 0; i < pixels; i += 2)
@@ -101,7 +113,7 @@ static bool ShowToast() {
     Picture = DrawToast(Current, box);
     if (!Picture)
         return false;
-    ULONG modeWidth = hardware::video::ScreenWidth, modeHeight = Register(DISPLAY_END_HEIGHT) + 1;
+    ULONG modeWidth = hardware::video::ScreenWidth, modeHeight = hardware::video::ScreenUpscaled ? 480 : Register(DISPLAY_END_HEIGHT) + 1;
     if (modeWidth < 320 || modeWidth > 1920)
         modeWidth = Register(DISPLAY_END_WIDTH) + 1;
     if (modeWidth < 320 || modeWidth > 1920 || modeHeight < 240 || modeHeight > 1080) { // not set up yet: the boot's 640x480
@@ -121,9 +133,11 @@ static bool ShowToast() {
     SetBuffers(PVIDEO_LUMINANCE, PVIDEO_COLOR_NEUTRAL);
     SetBuffers(PVIDEO_CHROMINANCE, PVIDEO_COLOR_NEUTRAL);
     ShownOffset = MmGetPhysicalAddress(Picture);
-    ShownSizeIn = box.Height << 16 | box.Width;
-    ShownScaleX = (ULONG)(((ULONGLONG)box.Width << PVIDEO_SCALE_SHIFT) / place.Width);
-    ShownScaleY = (ULONG)(((ULONGLONG)box.Height << PVIDEO_SCALE_SHIFT) / place.Height);
+    ULONG width = box.Width / PICTURE_SHRINK, height = box.Height / PICTURE_SHRINK;
+    ShownSizeIn = height << 16 | width;
+    // The first pixel on the first, the last on the last, as titles' own overlays are scaled; at most 320 << 20: fits.
+    ShownScaleX = ((width - 1) << PVIDEO_SCALE_SHIFT) / (place.Width - 1);
+    ShownScaleY = ((height - 1) << PVIDEO_SCALE_SHIFT) / (place.Height - 1);
     SetBuffers(PVIDEO_OFFSET, ShownOffset);
     SetBuffers(PVIDEO_SIZE_IN, ShownSizeIn);
     SetBuffers(PVIDEO_POINT_IN, 0);
@@ -131,7 +145,7 @@ static bool ShowToast() {
     SetBuffers(PVIDEO_DT_DY, ShownScaleY);
     SetBuffers(PVIDEO_POINT_OUT, place.Y << 16 | place.X);
     SetBuffers(PVIDEO_SIZE_OUT, place.Height << 16 | place.Width);
-    SetBuffers(PVIDEO_FORMAT, box.Width * 2 | PVIDEO_FORMAT_YUY2);
+    SetBuffers(PVIDEO_FORMAT, PictureStride(box) * 2 | PVIDEO_FORMAT_YUY2);
     Register(PVIDEO_STOP) = 0;
     Register(PVIDEO_BUFFER) = 1;
     HeldSizeIn = Register(PVIDEO_SIZE_IN);
@@ -167,6 +181,10 @@ bool ShowNotice(const char *Text) {
     Current.Place = OXOS_TOAST_BOTTOM_CENTRE;
     strlcpy(Current.Text, Text, sizeof(Current.Text));
     return ShowToast();
+}
+
+void EndToast() {
+    Current.Seconds = 0;
 }
 
 void HideToast() {

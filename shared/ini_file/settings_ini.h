@@ -116,6 +116,13 @@ bool ReadAllowBrokenXbe(const char *Text, uint32_t Length);
 // started at a power-on that finds the exFAT disk was in use as the power went (user, 2026-12-14: a reset xemu leaves its disk so almost every time).
 bool ReadSkipDiskCheck(const char *Text, uint32_t Length);
 
+// [compatibility]'s force_480p: true when it is on (yes, true, on or 1) or missing.
+bool ReadForce480p(const char *Text, uint32_t Length);
+
+// [compatibility]'s upscale_480p_to_720p: 0 off (missing, "no" or not understood), 1 "normal" (4:3, side bars), and over the full width 2 "wide-bilinear",
+// 3 "wide-nn", 4 "wide-sharp" (the kernel's UPSCALE_...). Quotes allowed; the last one counts.
+uint32_t ReadUpscale480p(const char *Text, uint32_t Length);
+
 // [compatibility]'s reported_kernel_version (spec/oxos_internal/56): four numbers from 0 to 65535 separated by dots ("1.0.9000.0", quotes allowed) in
 // *Version (written only with READ). A key given twice, the last one counts.
 KERNEL_VERSION_SETTING ReadReportedKernelVersion(const char *Text, uint32_t Length, KERNEL_VERSION_NUMBERS *Version);

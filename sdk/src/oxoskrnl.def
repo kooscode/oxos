@@ -411,6 +411,7 @@ EXPORTS
     oxos_disk_check                              @417 NONAME
     oxos_code_allocate                           @418 NONAME
     oxos_code_free                               @419 NONAME
+    oxos_video_switch_upscale                    @420 NONAME
     _oxos_extension_log@8                        @438 NONAME
     oxos_extension_set_state                     @439 NONAME
     oxos_extension_count                         @440 NONAME

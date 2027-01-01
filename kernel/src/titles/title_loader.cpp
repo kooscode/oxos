@@ -1019,6 +1019,8 @@ static ULONG ReadColdBootSwitches() {
     filesystems::ExfatShownAsFatx = (switches & XK_EXFAT_AS_FATX) != 0;
     LaunchDvdAtBoot = (switches & XK_LAUNCH_DVD_AT_BOOT) != 0;
     AllowBrokenXbe = (switches & XK_ALLOW_BROKEN_XBE) != 0;
+    hardware::video::Force480p = (switches & XK_FORCE_480P) != 0;
+    hardware::video::Upscale480p = switches >> XK_UPSCALE_480P_SHIFT & 7;
     return switches;
 }
 

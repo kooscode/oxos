@@ -100,10 +100,12 @@ Flash OXOS **0.6.7 or newer once**: later releases boot from the hard disk and i
   - **In-game reset:** LT + RT + BACK + BLACK.
   - **[Screenshots](#screenshots):** LThumb + RThumb saves the screen as a PNG in `C:\OXOS\screenshots` (Off by default).
   - **Your own combos:** start any XBE.
+- **480p and 720p on HD cables:** 480i games are shown in 480p (`force_480p = no` under `[compatibility]` turns it off), and LT + RT + START + WHITE in a 480p
+  game switches to 720p, 4:3 or 16:9 with a choice of filters, and back; `upscale_480p_to_720p` sets how games start.
 - **Video mode toast:** each title's video mode shows briefly ("Video Mode: 720p"; `show_video_mode = no` under `[toasts]` turns it off).
 - **Toasts where and how you like them:** `toast_location` (`TopLeft`, `TopRight`, `BottomLeft`, `BottomRight`, `TopCenter`, `BottomCenter`) and
   `text_color`, `bg_color`, `border_color` (red,green,blue) under `[toasts]`.
-- **Compatibility settings:** `[compatibility]` in `C:\OXOS\oxos_settings.ini`: reported kernel version, disc at power-on, cut-short XBEs, disk check at power-on, UDMA mode.
+- **Compatibility settings:** `[compatibility]` in `C:\OXOS\oxos_settings.ini`: reported kernel version, disc at power-on, cut-short XBEs, disk check at power-on, 480p and 720p output, UDMA mode.
 - **Saves, System Link, Xbox Live:** compatible with stock consoles and XB Live / Insignia.
 - **Error screens that explain themselves:** what happened and what to try; a kernel crash shows its code for a bug report.
 - **Crash dumps:** a kernel crash saves the console's memory for a bug report, read back to the exact line of code ([how](kernel/README.md#crash-dumps-the-consoles-memory-at-a-crash)).
@@ -255,6 +257,11 @@ reference studied for large disks and the in-game reset, Intel's Pentium III mic
 
 **Thank you, Roasted,** for [OG-AmpJack](https://github.com/Roasted-Codes/OG-AmpJack), the Xbox Series X controller driver for the original Xbox: it
 showed how to start a wired Xbox One / Series pad on the console, and the Series X support of [modern controllers](#modern-controllers) follows it.
+
+**Thank you, CrunchBite,** for [xbox-hd-video-upscaler](https://github.com/CrunchBite/xbox-hd-video-upscaler): it found that the NV2A's unused scaler can show
+480p games in 720p without patching them, and its README documents the registers and their values. OXOS's 720p output builds on that find. The names of the
+scaler's filter bits come from Linux's nouveau driver
+([`nvreg.h`](https://github.com/torvalds/linux/blob/4282ca8931bb8199f569bb2bb46752b22b6b31f4/drivers/gpu/drm/nouveau/dispnv04/nvreg.h#L399-L407)).
 
 ## Legal
 An independent project, not affiliated with or endorsed by Microsoft. "Xbox" is a trademark of Microsoft Corporation. How OXOS was made, and the legal basis for

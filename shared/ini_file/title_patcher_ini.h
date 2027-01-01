@@ -15,7 +15,7 @@ struct INI_PATCH_RECORD {
     uint32_t Check; // 0: the current bytes are at Address; else where the section's match bytes are
     // uint8_t Original[OriginalLength], uint8_t Data[Length], then padding to a multiple of 4
 };
-constexpr uint16_t INI_PATCH_BYTES = 0, INI_PATCH_NAME = 1;
+constexpr uint16_t INI_PATCH_BYTES = 0, INI_PATCH_NAME = 1, INI_PATCH_KEEP_480I = 2; // 2: no data; the section has force_480p = no
 constexpr uint32_t INI_PATCH_MAX_BYTES = 255, INI_PATCH_MAX_NAME = 80; // bytes on each side of a patch; a name
 
 struct INI_PATCH_COUNTS {

@@ -186,7 +186,8 @@ refuses a descriptor whose `Context` does not point inside the extension's own i
   still load; one built with this SDK needs a 1.4.0 kernel.
 - **1.4.1 (2026-12-16):** `OXOS_DEBUG_PORT` gains `SetThreadSwitchHook` (spec 51 §2). 1.1.0 to 1.4.0 extensions still load; one built with this SDK needs a
   1.4.1 kernel.
-- **1.4.2 (2026-12-30):** exports 418-419 `oxos_code_allocate` and `oxos_code_free` (§8.2, §9.1), for `oxos_trainers`' trainer. 1.1.0 to 1.4.1 extensions
+- **1.4.2 (2026-12-30):** exports 418-419 `oxos_code_allocate` and `oxos_code_free` (§8.2, §9.1), for `oxos_trainers`' trainer, and 420
+  `oxos_video_switch_upscale`, for `oxos_igs`' `upscale`. 1.1.0 to 1.4.1 extensions
   still load; one built with this SDK needs a 1.4.2 kernel.
 
 ### 4.3 The order of calls in one launch
@@ -692,8 +693,8 @@ ordinal up to the highest, used or not, and resident: titles read it):
 | 367-382 | the C library | up, into 383-389 |
 | 383-389 | spare | — |
 | 390-399 | the compiler's 64-bit helpers | down, into 389-383 |
-| 400-419 | OXOS's own functions: the disk tools (400-401), files, titles and reset, pads, toasts, debugging, crash dumps (414-415), the title's pause (416), the disk check (417), memory for code (418-419) | up, into 420-437 |
-| 420-437 | spare | — |
+| 400-420 | OXOS's own functions: the disk tools (400-401), files, titles and reset, pads, toasts, debugging, crash dumps (414-415), the title's pause (416), the disk check (417), memory for code (418-419), the upscale switch (420) | up, into 421-437 |
+| 421-437 | spare | — |
 | 438-442 | OXOS's extension functions: the log line, the extension's state and status line, the extension list | up |
 | 443-444 | spare | — |
 | 445 | OXOS's version text, for titles (data) | — |
@@ -715,6 +716,7 @@ ordinal gets an ordinal no earlier release used (v0.6.0-v0.6.4 used 400-444): on
 | 416 | `oxos_title_pause(Pause)` (`cdecl`, API 1.3.0, 2026-12-07) | `titles::PauseTitle`: the running title's threads suspended (as a launch suspends them, spec 22 §9.3; it returns after 50 ms) or resumed, not the caller's; for `oxos_igs`'s screenshot (spec 48 §3.5). Passive level only. Kernels after 0.6.8: the display lock held from the pause to the resume, so a mode change and the screenshot wait for each other |
 | 417 | `oxos_disk_check(Volume, Options, Report)` (`cdecl`, API 1.4.0, 2026-12-11) | `storage::CheckHardDiskVolume`: the disk check module's check of one hard disk volume, mapped for the call. Passive level only. A later spec has the check itself and the report; apps call it by this ordinal. |
 | 418-419 | `oxos_code_allocate(Bytes)`, `oxos_code_free(Code, Bytes)` (`cdecl`, API 1.4.2, 2026-12-30) | `memory::AllocateCodePages` and `memory::FreeCodePages`: pages in the code window (§8.2) for code an extension reads from a file, as `oxos_trainers` does a trainer; not freed, they go at the title's quick reboot |
+| 420 | `oxos_video_switch_upscale()` (`cdecl`, API 1.4.2, 2027-01-01) | `hardware::video::SwitchUpscale`: the title shown the next way, for `oxos_igs` (spec/oxos_internal/62 §4). Passive level only |
 | 438 | `oxos_extension_log(Context, Text)` (`stdcall`) | `extensions::WriteExtensionLog`: one line of `oxos_log`, `[SECTION] Text`, to where `Context->LogTarget` says: the debug log (`diagnostics::LogLine`) and/or `C:\OXOS\log\extensions.log` (spec/oxos_internal/35); extensions name no file, so they cannot write outside it. The SDK's own: `oxos_kernel.h` leaves it out |
 | 439-441 | `oxos_extension_set_state`, `oxos_extension_count`, `oxos_extension_info` (`cdecl`) | the extension list (§4.5) |
 | 442 | `oxos_extension_set_status(Context, Text)` (`cdecl`, API 1.2) | `extensions::SetExtensionStatus`: the calling extension's status line in its list entry (§4.5) |

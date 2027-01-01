@@ -89,6 +89,8 @@ TEST(InGameShortcuts, ShippedShortcuts) {
     EXPECT_STREQ(shortcut.ScreenshotFolder, "\\Device\\Harddisk0\\Partition1\\shots");
     ASSERT_EQ(ReadShortcut("cold", {"a + b", "coldboot", nullptr, nullptr, nullptr, nullptr, "E:\\shots"}, shortcut), nullptr);
     EXPECT_STREQ(shortcut.ScreenshotFolder, "") << "only a screenshot has a folder";
+    ASSERT_EQ(ReadShortcut("upscale", {"back + white", "upscale"}, shortcut), nullptr);
+    EXPECT_EQ(shortcut.Action, SHORTCUT_ACTION::UPSCALE);
     EXPECT_TRUE(shortcut.Enabled) << "without enabled =: on";
     ASSERT_EQ(ReadShortcut("shot", {"lthumb + rthumb", "screenshot", nullptr, nullptr, nullptr, nullptr, nullptr, "no"}, shortcut), nullptr);
     EXPECT_FALSE(shortcut.Enabled) << "the shipped [screenshot]: off";
@@ -120,9 +122,9 @@ TEST(InGameShortcuts, BrokenShortcuts) {
     EXPECT_STREQ(ReadShortcut("s", {"black + ", "coldboot", nullptr, nullptr, nullptr, nullptr}, shortcut), "buttons: a name that is not a button");
     EXPECT_STREQ(ReadShortcut("s", {"black + black", "coldboot", nullptr, nullptr, nullptr, nullptr}, shortcut), "buttons: fewer than two");
     EXPECT_STREQ(ReadShortcut("s", {"black + white", "reboot", nullptr, nullptr, nullptr, nullptr}, shortcut),
-                 "action: not coldboot, warmboot, direct or screenshot");
+                 "action: not coldboot, warmboot, direct, screenshot or upscale");
     EXPECT_STREQ(ReadShortcut("s", {"black + white", nullptr, nullptr, nullptr, nullptr, nullptr}, shortcut),
-                 "action: not coldboot, warmboot, direct or screenshot");
+                 "action: not coldboot, warmboot, direct, screenshot or upscale");
     EXPECT_STREQ(ReadShortcut("s", {"black + white", "screenshot", nullptr, nullptr, nullptr, nullptr, "Q:\\shots"}, shortcut),
                  "screenshot_folder: not on a drive OXOS knows (C D E F G X Y Z), or too long");
     EXPECT_STREQ(ReadShortcut("s", {"black + white", "screenshot", nullptr, nullptr, nullptr, nullptr, "shots"}, shortcut),

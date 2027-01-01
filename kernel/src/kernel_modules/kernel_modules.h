@@ -33,6 +33,8 @@ constexpr ULONG XK_EXFAT_AS_FATX = 16;       // [compatibility] show_exfat_as_fa
 constexpr ULONG XK_LAUNCH_DVD_AT_BOOT = 32;  // [compatibility] launch_dvd_at_boot = yes (spec/oxos_internal/36 §2)
 constexpr ULONG XK_ALLOW_BROKEN_XBE = 64;    // [compatibility] allow_broken_xbe = yes (spec/stock/05 §7)
 constexpr ULONG XK_SKIP_DISK_CHECK = 128;    // [compatibility] skip_disk_check = yes (spec/oxos_internal/61 §4c)
+constexpr ULONG XK_FORCE_480P = 2048;        // [compatibility] force_480p = yes
+constexpr ULONG XK_UPSCALE_480P_SHIFT = 8;   // three bits: [compatibility] upscale_480p_to_720p (hardware/video/video.h UPSCALE_...)
 
 struct KERNEL_FROM_DISK_SETTINGS; // shared/ini_file/settings_ini.h
 struct OXOS_DISK_CHECK_REPORT;    // oxos_sdk.h

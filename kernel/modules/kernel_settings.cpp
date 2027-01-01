@@ -27,7 +27,7 @@ ULONG ReadColdBootSwitches() {
     char *text = titles::ReadOXOSFile(SETTINGS_FILE, MAX_SETTINGS_FILE, POOL_TAG, &got, &status);
     if (!text) {
         XK_SERIAL("settings: oxos_settings.ini not read (%#lx)\n", status);
-        return XK_LAUNCH_DVD_AT_BOOT; // the defaults: a disc in the tray starts (spec/oxos_internal/36 §2)
+        return XK_LAUNCH_DVD_AT_BOOT | XK_FORCE_480P; // the defaults: a disc in the tray starts (spec/oxos_internal/36 §2), 480i runs as 480p
     }
     BOOT_VIDEO_SETTINGS settings;
     uint32_t errors;
@@ -40,6 +40,8 @@ ULONG ReadColdBootSwitches() {
                                                 toasts::ToastLook.FrameColor};
     oxos::ini_file::ReadToastLook(text, got, &look);
     toasts::ToastLook = {(OXOS_TOAST_PLACE)look.Place, look.TextColor, look.BackgroundColor, look.BorderColor};
+    bool force480p = oxos::ini_file::ReadForce480p(text, got);
+    uint32_t upscale = oxos::ini_file::ReadUpscale480p(text, got);
     ExFreePool(text);
     if (errors)
         XK_SERIAL("settings: oxos_settings.ini: %u lines not understood\n", errors);
@@ -47,10 +49,13 @@ ULONG ReadColdBootSwitches() {
               "broken XBE %s; disk check %s\n",
               got, settings.Enabled ? "on" : "off", settings.Always ? "yes" : "no", toasts ? "on" : "off", videoMode ? "on" : "off",
               exfatAsFatx ? "FATX" : "exFAT", launchDvd ? "yes" : "no", allowBroken ? "allowed" : "refused", skipDiskCheck ? "skipped" : "on");
+    XK_SERIAL("settings: 480i forced to 480p: %s\n", force480p ? "yes" : "no");
+    XK_SERIAL("settings: 480p shown as 720p: %u\n", upscale);
     XK_SERIAL("settings: toasts at place %u, text %06x, background %06x, frame %06x\n", look.Place, look.TextColor, look.BackgroundColor,
               look.BorderColor);
     ULONG switches = (toasts ? 0 : XK_TOASTS_OFF) | (videoMode ? 0 : XK_VIDEO_MODE_TOAST_OFF) | (exfatAsFatx ? XK_EXFAT_AS_FATX : 0) |
-                     (launchDvd ? XK_LAUNCH_DVD_AT_BOOT : 0) | (allowBroken ? XK_ALLOW_BROKEN_XBE : 0) | (skipDiskCheck ? XK_SKIP_DISK_CHECK : 0);
+                     (launchDvd ? XK_LAUNCH_DVD_AT_BOOT : 0) | (allowBroken ? XK_ALLOW_BROKEN_XBE : 0) | (skipDiskCheck ? XK_SKIP_DISK_CHECK : 0) |
+                     (force480p ? XK_FORCE_480P : 0) | upscale << XK_UPSCALE_480P_SHIFT;
     if (settings.Enabled)
         switches |= XK_BOOT_VIDEO_ENABLED | (settings.Always ? XK_BOOT_VIDEO_ALWAYS : 0);
     return switches;

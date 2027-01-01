@@ -16,6 +16,7 @@
 #include <extensions/extensions.h>
 #include <io/io.h>
 #include <hardware/chipset/chipset.h>
+#include <hardware/video/video.h>
 #include <extensions/extension_state.h>
 #include <filesystems/filesystems.h>
 #include <kernel_modules/kernel_modules.h>
@@ -111,6 +112,12 @@ void UnloadKernelModules() {
 namespace xk::extensions {
 XK_EXTENSIONS_STATE *LoadedExtensions;
 } // namespace xk::extensions
+
+// The mode shown in place of the title's (hardware/video/video.cpp), for the video mode toast's text: test_toasts.cpp sets it; 0 = the title's own.
+ULONG ShownMode, SetMode;
+ULONG xk::hardware::video::GetOutputMode() {
+    return ShownMode ? ShownMode : SetMode;
+}
 
 // The debug port's display question (hardware/video/video.cpp): no mode change in host tests.
 namespace xk::hardware::video {

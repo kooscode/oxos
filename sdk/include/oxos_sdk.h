@@ -281,6 +281,16 @@ NTSTATUS oxos_console_reset(ULONG Kind);
 // go on (FALSE), for a moment's work on what the title shows, as oxos_igs's screenshot (spec/oxos_internal/48 §3.5). Interrupts, DPCs and the kernel's own
 // threads go on meanwhile; the title's sound loops what it last queued. At passive level only; STATUS_INVALID_DEVICE_STATE otherwise.
 NTSTATUS oxos_title_pause(BOOLEAN Pause);
+// API 1.4.2: shows the running title the next way of: its own mode, 720p with side bars, and over the full width with its
+// pixels blended, not blended (the nearest one), or doubled across and blended down; kept until the power is off. The first title starts with
+// upscale_480p_to_720p of C:\OXOS\oxos_settings.ini. Returns the new one; OXOS_UPSCALE_NONE when the title or the TV has only one. At passive level only.
+#define OXOS_UPSCALE_OFF 0
+#define OXOS_UPSCALE_NORMAL 1
+#define OXOS_UPSCALE_WIDE_BILINEAR 2
+#define OXOS_UPSCALE_WIDE_NN 3
+#define OXOS_UPSCALE_WIDE_SHARP 4
+#define OXOS_UPSCALE_NONE 5
+ULONG oxos_video_switch_upscale(void);
 
 // --- 8. Toasts: a short message over the running title (spec/oxos_internal/36)
 //

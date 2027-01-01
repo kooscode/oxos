@@ -59,6 +59,7 @@ User, 2026-11-23: a toast names the mode a title runs in ("Video Mode: 720p"), a
 - **When:** on the extensions' run loop, 2 s after the title's last mode set (`VIDEO_MODE_TOAST_DELAY_MS`), for 2 s at the bottom centre. The first mode a
   title sets is always named; a later one only when its name differs (a title moving from 640 to 720 pixels in 480p is not named again). A title that sets
   no mode gets none.
+- **Another mode shown in its place** (spec/oxos_internal/62, 2027-01-01): both are named, `Video Mode: 480i > 480p`, `Upscale: 480p > 720p`.
 - **Why 2 s:** named 0.5 s after the mode set (the settle rule of §3.4) the toast was drawn while the dashboard was still starting, and xemu showed nothing; 2
   s later it shows. xemu also shows no overlay over a frame the CPU drew (a test title filling its frame buffer): on the console the overlay is the
   hardware's and shows over either.
@@ -119,9 +120,10 @@ the overlay with it. So the width is the CRTC's horizontal display end (CR01, ch
 every mode set (`hardware::video::ScreenWidth`); the height is the flat-panel timing's vertical display end (0x680800, the active height minus one). Not the
 flat panel's horizontal display end (0x680820): a 480p game's 640-pixel frame is shown on a 720-pixel line, and a toast placed by 720 came out right of
 centre, 1.125 times too far right (console, 2026-11-23); nor its horizontal CRTC size (0x680828), which held 600 in xemu's 640-pixel mode. A width outside
-320-1920 falls back to 0x680820, and values outside 320-1920 x 240-1080 (no mode set yet) count as 640x480. The box is drawn once
-at 480-line size and scaled by height / 480 on screen (DS_DX / DT_DY = box size << 20 / screen size), so the font is the same size on every screen and
-nothing is drawn twice; then it is placed:
+320-1920 falls back to 0x680820, and values outside 320-1920 x 240-1080 (no mode set yet) count as 640x480; a 480-line frame scaled to 720p counts as 480
+lines high. The picture is half the box's 480-line size each way, and the overlay scales it up (DS_DX / DT_DY = (picture size - 1) << 20 / (screen size - 1):
+the first pixel on the first, the last on the last; with size / size the frame was 2 pixels thicker at the top and right). The font is the same size on every
+screen and nothing is drawn twice; then it is placed:
 | Anchor | x | y |
 |---|---|---|
 | left / centre / right | 6% of the width / (width - box) / 2 / width - 6% - box | |
@@ -149,7 +151,7 @@ A title that sets up its GPU after its mode set writes the overlay's input regis
 POINT_IN to 0 and DS_DX / DT_DY to 1:1, for both buffers, and leaves OFFSET, POINT_OUT, SIZE_OUT, FORMAT and BUFFER alone. A toast already up then keeps its
 place and size but is drawn 1:1 from its narrower picture: the first 720p toast (the video mode toast, 2 seconds after the dashboard's mode set, `pb_init`
 about 0.2 s later) came out repeated and garbled, later ones right (user, 2026-11-24). Seen in register dumps on the debug kit: every register right when
-the toast showed, SIZE_IN 0x07FF07FE and DS_DX 0x00100000 one second later. At 480 lines a toast is 1:1, so nothing showed. **What the service does:** each
+the toast showed, SIZE_IN 0x07FF07FE and DS_DX 0x00100000 one second later. At 480 lines a toast was 1:1 then, so nothing showed. **What the service does:** each
 run-loop round while a toast is up, if OFFSET still holds the toast's picture and SIZE_IN, POINT_IN, DS_DX or DT_DY differ from what they read back when it
 was shown (the hardware drops the scale's low bits: 0xAAAAA reads 0xAAAA8 / 0xAAAA0), it writes them back for both buffers and sets BUFFER again. A title
 that has put its own picture on the overlay (another OFFSET) is left alone (§7). On the console the reset was put back within one round, too fast to see.
@@ -241,7 +243,7 @@ Titles get what the kernel leaves free (spec 18 §7). The service has three part
 |---|---|---|
 | The exports and the queue (8 toasts, their text), 16 events | resident | under 1 KB of data |
 | The drawing, the YUY2 conversion, the overlay registers | resident (a kernel module would be unloaded before the title runs); driven by the extensions' run loop, no thread of its own | a few hundred bytes of code; the kernel's font and `DrawText` were resident already (the error screens) |
-| The picture | drawn in X8R8G8B8 in system memory, then turned into YUY2 in contiguous memory below 0x61000 (`OXOS_KEPT_MEMORY_HIGHEST`, spec/oxos_internal/34 §8.2: where no title claims memory), from free pages there taken while it shows (never moving a title's pages); none: the toast is dropped ("toasts: 1 dropped: no memory for its picture"). Until 2026-11-30 8 pages were reserved at each launch before the title loaded; they cost every title 8 pages (user: dropped). Without the reserve the kernel's own movable pages (file cache, stacks, pool, system memory) and then the title's filled that memory, and video-mode toasts went missing on big titles (the 1.6, the XBL dashboard: 1 page free there 2 s in). Since 2026-11-30 those pages are taken from above 0x61000 first, and the title's from its image load on (spec/oxos_internal/34 §8.2): at the XBL dashboard's load 16 pages are free there, the longest run 10, and its 720p toast shows. A picture at half size, scaled up by the overlay, was tried the same day: logged as shown, but nothing appeared on a console (480p or 720p) | up to 74 KB (576 x 64 x 2) for the widest two-line toast, 31 KB for a one-line one of 26 characters, 20 KB (5 pages) for "Video Mode: 480p" (drawing it takes twice that in system memory for a moment); freed when it hides |
+| The picture | drawn in X8R8G8B8 in system memory, then turned into YUY2 in contiguous memory below 0x61000 (`OXOS_KEPT_MEMORY_HIGHEST`, spec/oxos_internal/34 §8.2: where no title claims memory), from free pages there taken while it shows (never moving a title's pages); none there, as a title can take all of it: from free pages anywhere, while 24 or more are free (2027-01-01); else the toast is dropped ("toasts: 1 dropped: no memory for its picture"). Until 2026-11-30 8 pages were reserved at each launch before the title loaded; they cost every title 8 pages (user: dropped). Without the reserve the kernel's own movable pages (file cache, stacks, pool, system memory) and then the title's filled that memory, and video-mode toasts went missing on big titles (the 1.6, the XBL dashboard: 1 page free there 2 s in). Since 2026-11-30 those pages are taken from above 0x61000 first, and the title's from its image load on (spec/oxos_internal/34 §8.2): at the XBL dashboard's load 16 pages are free there, the longest run 10, and its 720p toast shows. A picture at half size, scaled up by the overlay, was tried the same day: logged as shown, but nothing appeared on a console (480p or 720p). Since 2027-01-01 it is at half size, with the row pitch of §3.2 kept | 2 pages for a one-line toast of 26 characters (7 before 2027-01-01), 5 for the widest two-line one (drawing it takes twice that in system memory for a moment); freed when it hides |
 
 Decided when built (2026-11-23): resident. test_memory with the service and the in-game shortcuts' pad reading, without the in-game reset's hook: 15 974
 free pages (the limit is 15 960).
