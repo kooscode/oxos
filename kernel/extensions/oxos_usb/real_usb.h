@@ -1,6 +1,6 @@
 // oxos_usb's own driver for the real USB0 (spec/oxos_internal/50 §7), polled from the virtual controller's frame DPC: hubs (an original controller is one,
-// as is the 1.0 console's internal hub) and a pad on each console port: original pads relayed as they are, wired Xbox One / Series (GIP) pads and DualSense
-// pads turned into original pad reports; and memory units, whose transfers it relays for the title.
+// as is the 1.0 console's internal hub) and a pad on each console port: original pads relayed as they are, wired Xbox One / Series (GIP),
+// Xbox 360 / XInput and DualSense pads turned into original pad reports; and memory units, whose transfers it relays for the title.
 #pragma once
 #include <oxos_sdk.h>
 

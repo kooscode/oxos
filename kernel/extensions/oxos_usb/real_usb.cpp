@@ -7,7 +7,9 @@
 // - a wired GIP pad (Xbox One / Series: class 0xFF, subclass 0x47, protocol 0xD0): started as Roasted's OG-AmpJack and the Linux xpad driver start one
 //   (github.com/Roasted-Codes/OG-AmpJack; §8.2), its input frames (command 0x20) turned into original pad reports, rumble turned into GIP rumble frames;
 // - a DualSense (PS5 pad, Sony 054C:0CE6, its HID interface): its input report 0x01 turned into original pad reports, rumble and a light bar colour for
-//   its player sent in its output report 0x02 (spec/oxos_internal/50 §8.3: observed on the pad).
+//   its player sent in its output report 0x02 (spec/oxos_internal/50 §8.3: observed on the pad);
+// - a wired Xbox 360 / XInput pad (class 0xFF, subclass 0x5D, protocol 0x01; spec/oxos_internal/50 §8.5): its input reports (00 14) turned into original
+//   pad reports, rumble as 00 08, its player's LED quadrant as 01 03.
 // A memory unit (a mass-storage interface with two bulk endpoints), in a controller's slot or straight on a console port, is not driven here: its control
 // requests and bulk transfers are the title's, relayed (spec/oxos_internal/50 §7.1).
 // Never send XID requests (XID descriptor, GET_REPORT, strings) to a GIP pad: it goes silent until it is replugged, even over a reboot (1.6, 2026-12-02).
@@ -61,6 +63,9 @@ constexpr USHORT FEATURE_PORT_ENABLE = 1, FEATURE_PORT_RESET = 4, FEATURE_PORT_P
 constexpr UCHAR GIP_ACK = 0x01, GIP_ANNOUNCE = 0x02, GIP_INPUT = 0x20, GIP_OPTION_ACK = 0x10;
 constexpr ULONG OUT_QUEUE = 8;
 
+// --- Xbox 360 / XInput (wired): the pad interface, not the headset (0x03), security (class 0xFD) or wireless receiver (0x81) ones
+constexpr UCHAR XINPUT_SUBCLASS = 0x5D, XINPUT_PROTOCOL = 0x01, XINPUT_LED_PLAYER_1 = 0x06;
+
 constexpr ULONG MAX_DEVICES = 12, MAX_HUB_PORTS = 7;
 constexpr UCHAR NONE = 0xFF;
 
@@ -68,7 +73,7 @@ enum class KIND : UCHAR {
     FREE,  // an unused slot
     NEW,   // being set up
     HUB,   // a configured hub, its ports powered and polled
-    PAD,   // an original or GIP pad, running on its player's block
+    PAD,   // a pad of any PAD_TYPE, running on its player's block
     UNIT,  // a memory unit, its transfers relayed for the title
     OTHER, // anything else (a second pad on one console port): left alone until it is unplugged
     FAILED, // its set-up failed, its port is disabled: tried again at NextPoll
@@ -93,7 +98,7 @@ struct DEVICE {
     bool FirstRoundDone;        // hubs: a poll of all their ports has ended (a device found later was plugged in later)
 };
 
-enum class PAD_TYPE : UCHAR { ORIGINAL, GIP, DUALSENSE }; // an original pad (XID), a wired Xbox One / Series pad, a DualSense
+enum class PAD_TYPE : UCHAR { ORIGINAL, GIP, DUALSENSE, XBOX360 }; // an original pad (XID), a wired Xbox One / Series pad, a DualSense, a wired 360 pad
 
 // A player's pad.
 struct PAD {
@@ -155,6 +160,7 @@ enum class STEP : UCHAR {
     CONFIGURATION,        // GET_DESCRIPTOR(CONFIGURATION), the whole of it
     SET_CONFIGURATION,    // hubs and pads; a memory unit is configured by the title
     SET_AUDIO_INTERFACE,  // GIP: SET_INTERFACE(interface 1, alternate 0), as Linux xpad does for Series X|S pads
+    XINPUT_START,         // Xbox 360: the vendor IN request (0xC1, 1, 0x0100, 0, 20) some third-party pads need; a failure ignored
     HUB_DESCRIPTOR,
     HUB_POWER,            // SET_FEATURE(PORT_POWER) on each port
     HUB_POWER_WAIT,
@@ -445,7 +451,38 @@ void ShowDualSensePlayer(PAD &Pad, ULONG Player) {
     QueueFrame(Pad, show, sizeof(show));
 }
 
+// A wired Xbox 360 input report (00 14) as an original pad report: byte 2 is the original's already (d-pad, START, BACK, the stick clicks); byte 3: LB
+// 0x01, RB 0x02, guide 0x04, A 0x10, B 0x20, X 0x40, Y 0x80; LT and RT (0-255) at 4 and 5; LX LY RX RY 16-bit at 6-13, up positive as the original's. LB
+// is WHITE, RB is BLACK, the guide button unused.
+void ConvertXbox360Input(const UCHAR *Data, UCHAR *Report) {
+    UCHAR b3 = Data[3];
+    for (ULONG i = 0; i < 20; i++) {
+        Report[i] = 0;
+    }
+    Report[1] = 20;
+    Report[2] = Data[2];
+    Report[4] = (b3 & 0x10) ? 0xFF : 0; // A
+    Report[5] = (b3 & 0x20) ? 0xFF : 0; // B
+    Report[6] = (b3 & 0x40) ? 0xFF : 0; // X
+    Report[7] = (b3 & 0x80) ? 0xFF : 0; // Y
+    Report[8] = (b3 & 0x02) ? 0xFF : 0; // RB: BLACK
+    Report[9] = (b3 & 0x01) ? 0xFF : 0; // LB: WHITE
+    Report[10] = Data[4];
+    Report[11] = Data[5];
+    for (ULONG i = 0; i < 8; i++) {
+        Report[12 + i] = Data[6 + i];
+    }
+}
+
 void HandleInput(PAD &Pad, const UCHAR *Data, ULONG Length) {
+    if (Pad.Type == PAD_TYPE::XBOX360) {
+        if (Length < 14 || Data[0] != 0x00 || Data[1] < 0x14) // not an input report (LED status 01 03, rumble status 03 03, headset 08 03, ...)
+            return;
+        ConvertXbox360Input(Data, Pad.Report);
+        Pad.Seen = true;
+        Pad.InReports++;
+        return;
+    }
     if (Pad.Type == PAD_TYPE::DUALSENSE) {
         if (Length < 11 || Data[0] != 0x01)
             return;
@@ -599,12 +636,16 @@ bool StartPad(UCHAR Device) {
         StartGip(pad);
     if (pad.Type == PAD_TYPE::DUALSENSE)
         ShowDualSensePlayer(pad, player);
+    if (pad.Type == PAD_TYPE::XBOX360) {
+        const UCHAR led[3] = {0x01, 0x03, (UCHAR)(XINPUT_LED_PLAYER_1 + player)};
+        QueueFrame(pad, led, sizeof(led));
+    }
     Devices[Device].Player = (UCHAR)player;
-    static const char *const types[] = {"an original", "a GIP", "a DualSense"};
+    static const char *const types[] = {"an original", "a GIP", "a DualSense", "an Xbox 360"};
     oxos_log("Real USB0: %s pad %04x:%04x (address %u) is player %lu.", types[(ULONG)pad.Type], d.VendorId, d.ProductId, Address(Device), player + 1);
     // A toast for a pad plugged in while the extension runs, "USB1: Xbox One" (user, 2026-12-05): a pad that is plugged in but not taken shows none. The
     // pads plugged in when it started come without one.
-    static const char *const names[] = {"OG Xbox", "Xbox One", "PS5"};
+    static const char *const names[] = {"OG Xbox", "Xbox One", "PS5", "Xbox 360"};
     if (!d.AtStart)
         ShowPortToast(player, names[(ULONG)pad.Type]);
     return true;
@@ -839,10 +880,11 @@ void ReadConfiguration(const UCHAR *Config, ULONG Length) {
             bool gip = d[5] == 0xFF && d[6] == 0x47 && d[7] == 0xD0;
             bool sony = Job.Sony && d[5] == CLASS_HID;
             inStorage = d[3] == 0 && d[5] == CLASS_STORAGE;
-            inPad = !Job.Pad && d[3] == 0 && (gip || sony || d[5] == CLASS_XID);
+            bool xinput = d[5] == 0xFF && d[6] == XINPUT_SUBCLASS && d[7] == XINPUT_PROTOCOL;
+            inPad = !Job.Pad && d[3] == 0 && (gip || sony || xinput || d[5] == CLASS_XID);
             if (inPad) {
                 Job.Pad = true;
-                Job.Type = gip ? PAD_TYPE::GIP : sony ? PAD_TYPE::DUALSENSE : PAD_TYPE::ORIGINAL;
+                Job.Type = gip ? PAD_TYPE::GIP : sony ? PAD_TYPE::DUALSENSE : xinput ? PAD_TYPE::XBOX360 : PAD_TYPE::ORIGINAL;
             }
         } else if (d[1] == 5 && inStorage && i + 7 <= Length && (d[3] & 3) == 2) {
             ((d[2] & 0x80) ? bulkIn : bulkOut) = true;
@@ -1140,6 +1182,9 @@ void RunJob(bool Answered, LONG Done, ULONG Received) {
         } else if (Job.Type == PAD_TYPE::GIP) {
             Request(Job.Device, 0x01, 11, 0, 1, 0); // SET_INTERFACE(1, 0)
             Job.Step = STEP::SET_AUDIO_INTERFACE;
+        } else if (Job.Type == PAD_TYPE::XBOX360) {
+            Request(Job.Device, 0xC1, 1, 0x0100, 0, 20); // vendor IN, interface 0
+            Job.Step = STEP::XINPUT_START;
         } else {
             FinishDevice(StartPad(Job.Device) ? KIND::PAD : KIND::OTHER);
         }
@@ -1147,6 +1192,10 @@ void RunJob(bool Answered, LONG Done, ULONG Received) {
     case STEP::SET_AUDIO_INTERFACE:
         if (!Answered)
             return; // a pad without the interface stalls it: it starts all the same
+        return FinishDevice(StartPad(Job.Device) ? KIND::PAD : KIND::OTHER);
+    case STEP::XINPUT_START:
+        if (!Answered)
+            return; // a genuine pad stalls it: it starts all the same
         return FinishDevice(StartPad(Job.Device) ? KIND::PAD : KIND::OTHER);
     case STEP::HUB_DESCRIPTOR:
         if (!Answered)
@@ -1345,7 +1394,10 @@ void SetRumble(ULONG Player, USHORT Left, USHORT Right) {
         return;
     pad.RumbleLeft = Left;
     pad.RumbleRight = Right;
-    if (pad.Type == PAD_TYPE::DUALSENSE) {
+    if (pad.Type == PAD_TYPE::XBOX360) {
+        const UCHAR report[8] = {0x00, 0x08, 0x00, (UCHAR)(Left >> 8), (UCHAR)(Right >> 8), 0x00, 0x00, 0x00}; // big (left) and small (right) motor
+        QueueFrame(pad, report, sizeof(report));
+    } else if (pad.Type == PAD_TYPE::DUALSENSE) {
         QueueDualSense(pad, (UCHAR)(Left >> 8), (UCHAR)(Right >> 8), nullptr);
     } else if (pad.Type == PAD_TYPE::GIP) {
         const UCHAR payload[9] = {0x00, 0x0F, 0x00, 0x00, (UCHAR)(Left >> 9), (UCHAR)(Right >> 9), 0xFF, 0x00, 0xFF}; // motors, strong, weak, duration
