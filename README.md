@@ -41,7 +41,7 @@ consoles, from a **fully open BIOS image**: no Microsoft code or boot-ROM dump i
 
 ## Modern controllers
 
-<img width="100%" src="docs/controller_support.png" alt="Full controller support in games: PS5, Xbox Series X/S, Xbox 360 and original Xbox controllers; through a Mayflash Magic-NS 2 adapter also PS3, PS4, Xbox One, Elite 2, Switch Pro, Joy-Con, Wii Remote, Wii U Pro and more">
+<img width="100%" src="docs/controller_support.png" alt="Full controller support in games: wired PS5, Xbox Series X/S, Xbox 360 and original Xbox controllers; wireless through a Mayflash Magic-NS 2 adapter: PS5, PS4, PS3, Xbox Series X/S, Switch Pro, Joy-Con, Wii Remote, Wii U Pro and more">
 
 > [!TIP]
 > **Modern controllers are OFF by default**\
