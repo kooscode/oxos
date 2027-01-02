@@ -505,11 +505,6 @@ struct KTRAP_FRAME_XK {
     ULONG Eip, SegCs, EFlags; // the faulting ESP is &EFlags + 1 (no privilege change)
 };
 
-// An extension's trap handler (export oxos_trap_handler, spec/oxos_internal/50 §4.1): page faults and debug traps reach it first, before the debugger; TRUE
-// when the trap was its own (the frame resumes). One at a time; forgotten when the extensions end.
-NTSTATUS SetTrapHandler(BOOLEAN (*Handler)(OXOS_TRAP_FRAME *Frame, void *Context), void *Context);
-void ForgetTrapHandler();
-
 // A thread's processor state, as exception handlers see it (spec/stock/14).
 typedef struct _CONTEXT {
     ULONG ContextFlags;

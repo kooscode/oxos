@@ -404,7 +404,7 @@ ordinal  name                                 convention  arg_bytes  kind   kern
 410      oxos_toast_enqueue                   cdecl       -          func   xk::toasts::EnqueueToast
 411      oxos_toast_enqueue_wait              cdecl       -          func   xk::toasts::EnqueueToastWait
 412      oxos_debug_port                      cdecl       -          func   xk::debugger::GetDebugPort
-413      oxos_trap_handler                    cdecl       -          func   xk::core::SetTrapHandler
+413      oxos_trap_handler                    cdecl       -          func   xk::extensions::SetTrapHandler
 414      oxos_bug_check_status                cdecl       -          func   xk::user_interface::ShowBugCheckStatus
 415      oxos_file_sectors                    cdecl       -          func   xk::filesystems::GetFileSectors
 416      oxos_title_pause                     cdecl       -          func   xk::titles::PauseTitle

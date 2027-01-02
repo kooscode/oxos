@@ -360,8 +360,10 @@ typedef struct OXOS_TRAP_FRAME {
 } OXOS_TRAP_FRAME;
 
 // Export 413: the extension's trap handler: page faults (vector 14) and debug traps (vector 1) reach it first, before the debugger, with interrupts off; it
-// returns TRUE when the trap was its own (the frame, as it changed it, resumes). One extension at a time (STATUS_DEVICE_BUSY otherwise); null removes it; the
-// kernel forgets it when the extensions end. For an extension that takes a page of device registers away from titles (spec/oxos_internal/50 §5).
+// returns TRUE when the trap was its own (the frame, as it changed it, resumes). Each extension may have one (STATUS_DEVICE_BUSY for its second); the kernel
+// asks them in load order until one returns TRUE, so a handler returns FALSE, and leaves the frame as it was, for every trap it did not cause. Null removes
+// the calling extension's own; the kernel forgets it when the extension ends. Kernels through 0.6.12 have one handler for all extensions: STATUS_DEVICE_BUSY
+// there when another extension has it. For an extension that takes a page of device registers away from titles (spec/oxos_internal/50 §4.1, §5).
 NTSTATUS oxos_trap_handler(BOOLEAN (*Handler)(OXOS_TRAP_FRAME *Frame, void *Context), void *Context);
 
 // A debug transport: the bytes between the debugger and its host (gdb on a PC). Every function may be called with interrupts off, at any IRQL, from a trap;

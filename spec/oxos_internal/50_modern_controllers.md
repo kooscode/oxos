@@ -38,8 +38,19 @@ The extension has no settings file. Safe mode (B held at power-on) loads no exte
 ### 4.1 Export 413: `oxos_trap_handler(Handler, Context)`
 `NTSTATUS oxos_trap_handler(BOOLEAN (*Handler)(OXOS_TRAP_FRAME *Frame, void *Context), void *Context)`. The trap dispatcher (`KiDispatchTrap`) calls the
 handler first for vector 14 (page fault) and vector 1 (debug trap), before the debugger (spec 51) and anything else, with interrupts off; TRUE: the trap was
-the extension's, the frame (as the handler changed it) resumes. One handler at a time: a second gets STATUS_DEVICE_BUSY. Null removes it; the kernel forgets
-it when the extensions end (after their Terminate, as it forgets an extension's debugger). `OXOS_TRAP_FRAME` is the frame the trap entry pushes (spec 51).
+the extension's, the frame (as the handler changed it) resumes. `OXOS_TRAP_FRAME` is the frame the trap entry pushes (spec 51).
+
+- **Shared (after 0.6.12):** each extension may have one handler. The kernel asks them in load order until one returns TRUE, so a handler returns FALSE, with
+  the frame as it was, for every trap it did not cause: a page fault outside its page (CR2), a debug trap when it stepped nothing. Through 0.6.12 there was one
+  handler for all extensions, and the second extension got STATUS_DEVICE_BUSY.
+- **Whose:** the kernel knows the extension by the call's return address (as a toast's owner, spec 36 §5). A second handler of the same extension gets
+  STATUS_DEVICE_BUSY; a caller outside every extension's image gets STATUS_INVALID_PARAMETER; null removes the calling extension's own.
+- **Its end:** the kernel forgets it after the extension's Terminate, when its Start returns FALSE and when a run-once extension's image is freed.
+- **Cost:** the handlers are in the extensions' state (pool memory, only while extensions are loaded).
+- **Two extensions in one large page:** the handlers are shared, the page table is not. USB0 and the NIC are in the same 4 MB (§5.1), and `oxos_usb` puts its
+  page table there in its Start and the large page back in its Terminate. An extension that takes another page of it away does so later (when a title is
+  loaded, or after), changes only its own page's entry when the PDE already names a page table, and at its end writes that entry only if the PDE still does.
+- **Checked by** `make test_extensions` (spec 34 §9.3): extension_test and chain with a page each.
 
 ### 4.2 Export 409: `oxos_pad_report(Buffer, Report)`
 The kernel reads the pads' reports from the real controllers' done lists at their interrupts (spec 22 §9, spec 48): the in-game shortcuts, the last-resort

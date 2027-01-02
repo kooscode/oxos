@@ -41,6 +41,12 @@ struct XK_EXTENSION_EVENT {
     PVOID UserData;
 };
 
+// One extension's trap handler (export 413, spec/oxos_internal/50 §4.1).
+struct XK_EXTENSION_TRAP {
+    BOOLEAN (*volatile Handler)(OXOS_TRAP_FRAME *Frame, void *Context); // null: it has none. Written after Context: a fault may come between the two.
+    void *Context;
+};
+
 // The loaded extensions and what they registered, for this launch (pool memory; a quick reboot clears it all).
 struct XK_EXTENSIONS_STATE {
     ULONG Count;
@@ -56,6 +62,7 @@ struct XK_EXTENSIONS_STATE {
     volatile ULONG LoopExtension; // the index of the extension whose RunLoop is running, or XK_NO_EXTENSION
     volatile ULONG LoopCallStart; // KeTickCount when that RunLoop was called
     PKTHREAD LoopThreadObject;    // the run loop's thread: a launch it asks for (a pad callback) must not wait for it to end
+    XK_EXTENSION_TRAP Traps[XK_EXTENSIONS_MAX]; // by the extension's index
 };
 // The extensions this launch knows of (§4.5, exports 440-441): pool memory the loader fills, Count entries; a quick reboot clears it.
 struct XK_EXTENSION_LIST {

@@ -251,6 +251,31 @@ void TitleLoaded() {
     toasts::NoteTitleStarted();
 }
 
+// --- Trap handlers (spec/oxos_internal/50 §4.1)
+
+NTSTATUS SetTrapHandler(BOOLEAN (*Handler)(OXOS_TRAP_FRAME *Frame, void *Context), void *Context) {
+    ULONG owner = FindExtensionAt(__builtin_return_address(0));
+    if (owner == XK_NO_EXTENSION)
+        return (NTSTATUS)0xC000000D; // STATUS_INVALID_PARAMETER: only an extension has a handler
+    XK_EXTENSION_TRAP &trap = LoadedExtensions->Traps[owner];
+    if (Handler && trap.Handler)
+        return (NTSTATUS)0x80000011; // STATUS_DEVICE_BUSY: it has one already
+    if (Handler)
+        trap.Context = Context;
+    trap.Handler = Handler;
+    return STATUS_SUCCESS;
+}
+
+BOOLEAN HandleTrap(OXOS_TRAP_FRAME *Frame) {
+    XK_EXTENSIONS_STATE *state = LoadedExtensions;
+    for (ULONG i = 0; state && i < XK_EXTENSIONS_MAX; i++) {
+        const XK_EXTENSION_TRAP &trap = state->Traps[i];
+        if (trap.Handler && trap.Handler(Frame, trap.Context))
+            return TRUE;
+    }
+    return FALSE;
+}
+
 // --- The end of a title (§4.3)
 
 void TitleExiting() {
@@ -276,9 +301,9 @@ void TitleExiting() {
         XK_EXTENSION &extension = state->Extensions[i];
         if (extension.Descriptor && extension.Descriptor->Terminate)
             extension.Descriptor->Terminate();
+        state->Traps[i].Handler = nullptr; // its code goes away with the quick reboot (spec/oxos_internal/50 §4.1)
     }
     debugger::ForgetExtensionDebugger(); // their code goes away with the quick reboot (spec/oxos_internal/51 §2)
-    core::ForgetTrapHandler();           // the same (spec/oxos_internal/50 §4.1)
 }
 
 } // namespace xk::extensions
