@@ -255,6 +255,9 @@ std::vector<Switch> ReadSettingSwitches() {
         MakeSwitch(file, loaded, "LAUNCH DVD AT BOOT", "start a disc at power on", SETTINGS_INI, "compatibility", "launch_dvd_at_boot", true),
         MakeSwitch(file, loaded, "ALLOW BROKEN XBE", "start incomplete XBEs", SETTINGS_INI, "compatibility", "allow_broken_xbe", false),
         MakeSwitch(file, loaded, "SKIP DISK CHECK", "no check after a power cut", SETTINGS_INI, "compatibility", "skip_disk_check", false),
+        MakeSwitch(file, loaded, "FORCE 480P", "show 480i games in 480p", SETTINGS_INI, "compatibility", "force_480p", true),
+        MakeSelector(file, loaded, "UPSCALE 480P TO 720P", "how 480p games start", SETTINGS_INI, "compatibility", "upscale_480p_to_720p",
+                     {"no", "normal", "wide-bilinear", "wide-nn", "wide-sharp"}, {"OFF", "4:3", "16:9", "16:9 NN", "16:9 SHARP"}, 0),
         MakeSelector(file, loaded, "KERNEL VERSION", "version reported to titles", SETTINGS_INI, "compatibility", "reported_kernel_version",
                      {"1.0.9000.0", "1.0.5838.1", "1.0.4627.1"}, {"1.0.9000.0", "1.0.5838.1", "1.0.4627.1"}, 0),
     };
