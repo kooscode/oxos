@@ -46,8 +46,8 @@ consoles, from a **fully open BIOS image**: no Microsoft code or boot-ROM dump i
 <p align="center"><em>Halo: Combat Evolved upscaled from 480i → 480p → 720p</em></p>
 
 > [!TIP]
-> **Needs HD (component) cables**\
-> Turn on 480p and 720p in the console's video settings.
+> **Use LT+RT+Start+White button combo in-game to activate**\
+> Adjust Force 480p and 720p Upscaling options in Boot Manager App
 
 - **Force 480p:** Games are shown in 480p where possible (Enabled by default)
 - **Upscale 720p:** Games are upscaled to 720p where possible, even 480i forced to 480p
@@ -55,6 +55,7 @@ consoles, from a **fully open BIOS image**: no Microsoft code or boot-ROM dump i
 - **In-Game-Shortcut:** Use LT + RT + START + WHITE button combo to cycle between modes.
 - **Easy Settings:** Use the Boot Manager app to manage Force 480p and 720p Upscale options.
 - **NOT upscaled:** PAL 576i games stay as they are. The game still renders at its own resolution.
+- **Required:** You must have 480p and 720p and Wide Screen enabled in MS Dash Video Settings
 
 ## Modern controllers
 
