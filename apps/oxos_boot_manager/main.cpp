@@ -232,13 +232,11 @@ void PressOnKernels(screen::View &view, Button button)
 void InstallRelease(screen::View &view, const live_update::Release &release)
 {
     std::string name = "OXOS " + release.version;
-    // The release already on the disk: a fresh copy from GitHub over whatever was changed, its settings included (user, 2026-12-05). Any other release keeps
-    // the console's settings.
+    // The release already on the disk: a fresh copy from GitHub. The console's settings are kept, as by any other release.
     bool again = screen::IsRunning(view, release) || screen::IsOnDisk(view, release);
-    if (!Confirm(view, (again ? "Reinstall " : "Install ") + name + "?", again ? "This overwrites your current settings.\nNew trainers are not installed."
-                             : "Your settings are kept.\nNew trainers are not installed."))
+    if (!Confirm(view, (again ? "Reinstall " : "Install ") + name + "?", "Your settings are kept.\nNew trainers are not installed."))
         return;
-    live_update::StartInstall(release, !again);
+    live_update::StartInstall(release);
     // The install box, over the tab until the install ends: what it does now and how far, with a bar (sweeping while the share is unknown). B cancels
     // while it downloads: nothing is changed yet.
     auto showInstall = [&view](ui::Dialog &box) {
