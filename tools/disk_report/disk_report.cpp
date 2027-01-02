@@ -743,7 +743,7 @@ int main() {
 
     if (haveScreen) {
         screen.Print("%s\n", resultLine.c_str());
-        static_cast<void>(screen.WaitForButton({xodk::input::gamepad::Button::A}, {{oxos_theme::GamepadGlyph(xodk::input::gamepad::Button::A), "EXIT"}}));
+        static_cast<void>(screen.WaitForButton({xodk::input::gamepad::Button::A}, {{xodk::ui::GamepadGlyph(xodk::input::gamepad::Button::A), "EXIT"}}));
         ui::Close();
         std::string caller = xodk::title::GetCallerPath();
         if (!caller.empty())

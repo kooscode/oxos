@@ -103,19 +103,12 @@ inline constexpr uint32_t SELECTION_FILL = 0x283C2A;  // a list's selected row
     theme.flatShading = true;
     theme.litLampRing = ui::MakeColour(LOGO_WHITE);
     theme.onLampFill = ui::MakeColour(LOGO_GREEN);
+    theme.buttonAFill = ui::MakeColour(LOGO_GREEN); // the controller's own bright green outshines the rest of the screen
     theme.drawSurface = DrawFlatSurface;
     theme.stillSelection = true;
     theme.hideSelectionChevron = true;
     theme.hideMenuChevron = true;
     return theme;
-}
-
-// The glyph of a controller's button for a hint: XODK's, but A in the accent, as the controller's own bright green outshines the rest of the screen.
-[[nodiscard]] inline xodk::ui::ButtonGlyph GamepadGlyph(xodk::input::gamepad::Button button)
-{
-    if (button == xodk::input::gamepad::Button::A)
-        return xodk::ui::RoundGlyph("A", xodk::ui::MakeColour(LOGO_GREEN));
-    return xodk::ui::GamepadGlyph(button);
 }
 
 // OXOS's font, Vegur (dot colon, CC0), regular and bold, from XODK's share/fonts (tools/xodk_app.mk names the folder to the compiler), built into
