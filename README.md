@@ -41,13 +41,18 @@ consoles, from a **fully open BIOS image**: no Microsoft code or boot-ROM dump i
 
 ## Modern controllers
 
-<img width="683" src="docs/controller_support.png" alt="Full controller support in games: PS5 controllers, Xbox Series controllers, original Xbox controllers">
+<img width="100%" src="docs/controller_support.png" alt="Full controller support in games: PS5, Xbox Series X/S, Xbox 360 and original Xbox controllers; through a Mayflash Magic-NS 2 adapter also PS3, PS4, Xbox One, Elite 2, Switch Pro, Joy-Con, Wii Remote, Wii U Pro and more">
 
 > [!TIP]
 > **Modern controllers are OFF by default**\
 > To turn them on, set **`enabled = yes`** under `[oxos_usb]` in **`C:\OXOS\oxos_extensions.ini`**.
 
 - **Native support + Rumble:** plug a wired **Xbox One / Series**, **Xbox 360 / XInput** or **PS5 DualSense** straight into any controller port with a simple [Xbox to USB adapter](https://www.amazon.com/Mcbazel-Xbox-Converter-Adapter-Original-Console/dp/B076HHZ41Z). NO Special dongles required!
+- **Xbox 360 / XInput:** wired Xbox 360 controllers, and any controller or adapter in XInput mode.
+- **Wireless controllers:** plug in a [Mayflash Magic-NS 2](https://www.mayflash.com/product/showproduct.php?id=45) Bluetooth adapter in XInput mode (green LED). Mayflash lists these wireless controllers:
+  - **Xbox:** Series X/S, One (Bluetooth models), Elite Series 2
+  - **PlayStation:** DualSense, DualShock 4, DualShock 3
+  - **Nintendo:** Switch Pro, Joy-Con, Wii Remote, Wii U Pro
 - **Mix and Match:** Use OG Xbox, Xbox Series X/S and PlayStation 5 all at the same time! (i.e. split screen with all three kinds works).
 - **Buttons:** A B X Y (✕ ○ □ △ on a DualSense) as they are; LB / L1 = WHITE, RB / R1 = BLACK; Menu / Start / Options = START, View / Back / Create = BACK.
 - **Every game:** All Retail and Homebrew games supported.
