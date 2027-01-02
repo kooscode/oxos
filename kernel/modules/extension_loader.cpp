@@ -5,6 +5,7 @@
 // What runs while the title runs is in extensions/extension_runtime.cpp. It keeps the extensions' namespace (xk::extensions), whose state it fills.
 #include <arch/arch.h>
 #include <extensions/extension_state.h>
+#include <extensions/extensions.h>
 #include <core/core.h>
 #include <ini_file/extensions_ini.h>
 #include <io/io.h>
@@ -284,7 +285,13 @@ NTSTATUS NTAPI RegisterEvent(OXOS_CONTEXT *Context, ULONG Event, PVOID Callback,
 
 const OXOS_API LOADER_API = {sizeof(OXOS_API), HookFunction, RegisterEvent};
 
-// Removes what extension Index registered (its Load failed).
+// Removes the trap handler (spec/oxos_internal/50 §4.1) when it is in extension Index's image, which is about to be freed.
+void DropTrapHandler(ULONG Index) {
+    if (core::TrapHandler && FindExtensionAt((PVOID)core::TrapHandler) == Index)
+        core::ForgetTrapHandler();
+}
+
+// Removes what extension Index registered (its Start returned FALSE).
 void DropRegistrations(ULONG Index) {
     XK_EXTENSIONS_STATE *state = LoadedExtensions;
     ULONG kept = 0;
@@ -299,6 +306,7 @@ void DropRegistrations(ULONG Index) {
             state->Events[kept++] = state->Events[i];
     }
     state->EventCount = kept;
+    DropTrapHandler(Index);
 }
 
 } // namespace
@@ -743,6 +751,7 @@ void UnloadRunOnceExtensions() {
             if (state->Events[j].Extension == i)
                 state->Events[j].Event = 0;
         }
+        DropTrapHandler(i);
         OXOS_CONTEXT &context = state->Extensions[i].Context;
         for (ULONG j = 0; ExtensionList && j < ExtensionList->Count; j++) {
             OXOS_EXTENSION_INFO &info = ExtensionList->Entries[j];

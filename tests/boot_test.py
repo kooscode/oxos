@@ -518,6 +518,7 @@ def write_launch_redirect(hdd_copy):
 # the folder that the list does not name.
 EXTENSIONS_INI = ("; boot_test.py --extensions\r\n"
                   "[extension_test]\r\nextension = extension_test.xos\r\nenabled = yes\r\nanswer = 42\r\nboth = from the section\r\nlogging_enabled = no\r\n"
+                  "[failload]\r\nextension = failload.xos\r\nenabled = yes\r\n"  # before chain, which takes its place
                   "[chain]\r\nextension = chain.xos\r\nenabled = yes\r\n"
                   "[plain C]\r\nextension = plain_c.xos\r\nenabled = yes\r\ngreeting = hello\r\n"
                   "[example_run_loop]\r\nextension = example_run_loop.xos\r\nenabled = yes\r\nlogging_enabled = yes\r\n"
@@ -526,7 +527,6 @@ EXTENSIONS_INI = ("; boot_test.py --extensions\r\n"
                   "[run_once]\r\nextension = run_once.xos\r\nenabled = yes\r\n"
                   "[run_once_loop]\r\nextension = run_once_loop.xos\r\nenabled = yes\r\n"
                   "[slow_loop]\r\nextension = slow_loop.xos\r\nenabled = yes\r\n"
-                  "[failload]\r\nextension = failload.xos\r\nenabled = yes\r\n"
                   "[badversion]\r\nextension = badversion.xos\r\nenabled = yes\r\n"
                   "[oldversion]\r\nextension = oldversion.xos\r\nenabled = yes\r\n"
                   "[switched off]\r\nextension = disabled.xos\r\nenabled = no\r\n"
@@ -710,11 +710,12 @@ def extension_checks(mon, launches, hdd, other_build=False):
     persisted = persisted_pages_for_titles(mon)  # a page kept across quick reboots where titles claim memory: none, as on the stock kernel
     count = len(pages)
     x = words(pages[0], 28) if count >= 1 else [0] * 28
+    trap = mon.read("core::TrapHandler")  # none: run_once's is the last one registered
     look = [mon.read_offset("toasts::ToastLook", 4 * i) for i in range(4)]
-    c = words(pages[1], 3) if count >= 2 else [0] * 3
+    c = words(pages[1], 4) if count >= 2 else [0] * 4
     p = words(pages[2], 6) if count >= 3 else [0] * 6
     t = words(pages[5], 1) if count >= 6 else [0]  # example_title_event: its launches
-    o = words(pages[6], 5) if count >= 7 else [0] * 5  # run_once
+    o = words(pages[6], 6) if count >= 7 else [0] * 6  # run_once
     s = words(pages[7], 4) if count >= 8 else [0] * 4
     trainer = words(pages[8], 2) if count >= 9 else [0] * 2  # oxos_trainers: the trainer that runs, from the page's start (its size, its format)
     # XK_EXTENSION: its context's ImageBase at +32, ImageSize at +36, Descriptor at +60: both 0 once a run-once extension's image is freed
@@ -757,8 +758,10 @@ def extension_checks(mon, launches, hdd, other_build=False):
         f"writer lost (it counted {x[26]}) and nothing else wrong; a report too small is refused (step {x[25]}; 1 = all)": x[25] == 1 and x[26] == lost,
         f"oxos_code_allocate and oxos_code_free (exports 418-419, spec/oxos_internal/34 §8.2): code written there runs, freed memory is given out again "
         f"(step {x[27]}; 1 = all)": x[27] == 1,
+        f"trap handlers (export 413, spec/oxos_internal/50 §4.1) go with their extension's image: failload's at every launch (chain's refused {c[3]} times), "
+        f"run_once's (taken at {o[5]} of {launches} launches; now {trap:#x})": c[3] == 0 and o[5] == launches and trap == 0,
         f"run-once extensions (spec/oxos_internal/34 §4.3a): run_once started and got its loading and loaded events at each of {launches} launches, no hook "
-        f"and no other event ({o[1:]}); the images of run_once and oxos_trainers, and no other's, freed before the title (extensions {freed}, no page there "
+        f"and no other event ({o[1:5]}); the images of run_once and oxos_trainers, and no other's, freed before the title (extensions {freed}, no page there "
         f"{unmapped})":
             o[0] == 0x45434E4F and o[1] == launches and o[2] >= launches and o[3] == launches and o[4] == 0 and freed == unmapped == [6, 8],
         ("Universal Trainers: a trainer of " + (f"{LARGE_TRAINER_BYTES} bytes ran in pages of its own" if other_build else "256 bytes ran in the state page")

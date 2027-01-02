@@ -799,8 +799,9 @@ did in their state pages; the test reads those back through `extensions::LoadedE
 - `slow_loop.xos`, listed last: its first `RunLoop` call after the cold boot takes 600 ms. `C:\OXOS\log\extensions.log` must then hold exactly one line,
   `extension slow_loop delayed extension loop by N ms` with 500 < N < 2000, and the loop must go on calling `RunLoop` in the later launches. The cold boot's
   test title may end before the 600 ms are up, so the line comes either from the call's return or from the end of the title (both paths of §4.3).
-- `failload.xos`: hooks `NtOpenFile`, then returns FALSE from its start: unloaded, its hook dropped (a title call through it would run freed memory), its state
-  page freed.
+- `failload.xos`, listed before `chain`, which takes its place: hooks `NtOpenFile` and registers a trap handler (spec 50 §4.1), then returns FALSE from its
+  start: unloaded, both dropped (a title call or a page fault through them would run freed memory), its state page freed. `chain` can then register one.
+  `run_once` registers one too, and the kernel drops it with its image.
 - `badversion.xos`: built for the next major API version: refused.
 - `oldversion.xos`: built for API 1.0, before the export ordinals moved (§4.2): refused.
 - `disabled.xos` (`enabled = no`), `notenabled.xos` (a copy of `chain.xos`, no `enabled =` line) and `unlisted.xos` (in the folder, not in the list): none loads.

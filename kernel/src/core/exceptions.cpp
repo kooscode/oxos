@@ -146,7 +146,7 @@ static ULONG FloatStatusCode(UCHAR vector) {
 }
 
 // The extension trap handler and its context (SetTrapHandler), or null.
-static BOOLEAN (*volatile TrapHandler)(OXOS_TRAP_FRAME *Frame, void *Context);
+BOOLEAN (*volatile TrapHandler)(OXOS_TRAP_FRAME *Frame, void *Context);
 static void *TrapContext;
 
 NTSTATUS SetTrapHandler(BOOLEAN (*Handler)(OXOS_TRAP_FRAME *Frame, void *Context), void *Context) {

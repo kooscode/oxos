@@ -1,5 +1,5 @@
-// Test extension (spec/oxos_internal/34 §9.3): hooks NtOpenFile, then returns FALSE from its start. The kernel must unload it and drop the hook: a title call
-// through it would run freed memory.
+// Test extension (spec/oxos_internal/34 §9.3): hooks NtOpenFile and registers a trap handler, then returns FALSE from its start. The kernel must unload it and
+// drop both: a title call or a page fault through them would run freed memory.
 #include <oxos_sdk.h>
 
 static BOOLEAN ExtensionStart(void);
@@ -10,7 +10,12 @@ static NTSTATUS NTAPI RefuseNtOpenFile(PHANDLE File, ACCESS_MASK Access, POBJECT
     return STATUS_ACCESS_DENIED;
 }
 
+static BOOLEAN RefuseTrap(OXOS_TRAP_FRAME *Frame, void *Context) {
+    return FALSE;
+}
+
 static BOOLEAN ExtensionStart(void) {
     oxos_hook(NtOpenFile, RefuseNtOpenFile);
+    oxos_trap_handler(RefuseTrap, nullptr);
     return FALSE;
 }

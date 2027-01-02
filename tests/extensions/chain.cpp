@@ -13,6 +13,7 @@ struct SAVED {
     ULONG Magic;
     ULONG Launches;
     LONG OpenCalls; // NtOpenFile calls through this hook: the title's, and extension_test's own from its RunLoop
+    ULONG TrapRefused; // launches at which a trap handler was refused: failload's, listed before this extension, must be gone
 };
 
 static SAVED *Saved;
@@ -22,9 +23,17 @@ static NTSTATUS NTAPI CountNtOpenFile(PHANDLE File, ACCESS_MASK Access, POBJECT_
     return oxos_next(NtOpenFile)(File, Access, Name, Iosb, Share, Options);
 }
 
+static BOOLEAN RefuseTrap(OXOS_TRAP_FRAME *Frame, void *Context) {
+    return FALSE;
+}
+
 static BOOLEAN ExtensionStart(void) {
     Saved = (SAVED *)oxos_state();
     Saved->Magic = SAVED_MAGIC;
     Saved->Launches++;
+    if (NT_SUCCESS(oxos_trap_handler(RefuseTrap, nullptr)))
+        oxos_trap_handler(nullptr, nullptr);
+    else
+        Saved->TrapRefused++;
     return oxos_hook(NtOpenFile, CountNtOpenFile);
 }

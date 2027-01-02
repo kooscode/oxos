@@ -39,7 +39,8 @@ The extension has no settings file. Safe mode (B held at power-on) loads no exte
 `NTSTATUS oxos_trap_handler(BOOLEAN (*Handler)(OXOS_TRAP_FRAME *Frame, void *Context), void *Context)`. The trap dispatcher (`KiDispatchTrap`) calls the
 handler first for vector 14 (page fault) and vector 1 (debug trap), before the debugger (spec 51) and anything else, with interrupts off; TRUE: the trap was
 the extension's, the frame (as the handler changed it) resumes. One handler at a time: a second gets STATUS_DEVICE_BUSY. Null removes it; the kernel forgets
-it when the extensions end (after their Terminate, as it forgets an extension's debugger). `OXOS_TRAP_FRAME` is the frame the trap entry pushes (spec 51).
+it when the extensions end (after their Terminate, as it forgets an extension's debugger), when the extension's Start returns FALSE and when a run-once
+extension's image is freed. `OXOS_TRAP_FRAME` is the frame the trap entry pushes (spec 51).
 
 ### 4.2 Export 409: `oxos_pad_report(Buffer, Report)`
 The kernel reads the pads' reports from the real controllers' done lists at their interrupts (spec 22 §9, spec 48): the in-game shortcuts, the last-resort
