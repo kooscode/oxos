@@ -263,9 +263,9 @@ The Boot Manager's first tab, labelled UPDATE (LIVE UPDATE until 2026-12-11: the
 
 ### 13.2 Installing (A on a release)
 A release that is ACTIVE or ON DISK is reinstalled the same way, a fresh copy from GitHub (the legend says REINSTALL, the question "Reinstall OXOS
-X.Y.Z?"; user, 2026-12-05: to repair a `C:\OXOS` that was changed). It puts every
-setting back to the release's; any other release keeps the console's settings (§13.3; user, 2026-12-28). The question (user, 2026-12-05: no paths): "Install OXOS
-X.Y.Z?", "Your settings are kept." and "New trainers are not installed."; for a reinstall "This overwrites your current settings." in place of the first line.
+X.Y.Z?"; user, 2026-12-05: to repair a `C:\OXOS` that was changed). Every
+install keeps the console's settings (§13.3), a reinstall too (user, 2027-01-01). The question (user, 2026-12-05: no paths): "Install OXOS
+X.Y.Z?", "Your settings are kept." and "New trainers are not installed."
 Then, with a progress box over the tab (each step's share done):
 
 | Step | What | On failure |
@@ -281,8 +281,7 @@ Then, with a progress box over the tab (each step's share done):
 - To go back: unpack `C:\oxos_backup.zip`'s `OXOS` folder over `C:\OXOS` (FTP from a PC), or choose another kernel in BOOT.
 
 ### 13.3 The console's settings (user, 2026-12-28)
-Step 4 of an install, for each ini file of the release that the console has already (`apps/oxos_boot_manager/settings_merge.cpp`). A reinstall takes the
-release's files as they are, apart from `live_update_repo`.
+Step 4 of an install, for each ini file of the release that the console has already (`apps/oxos_boot_manager/settings_merge.cpp`), a reinstall included.
 
 | File | Result |
 |---|---|

@@ -257,9 +257,9 @@ std::string UnpackSettings(zip::Reader &reader, const zip::Entry &entry, const s
     return merged == ini::Result::SUCCESS ? std::string() : target + ": " + ini::DescribeResult(merged);
 }
 
-// The zip's OXOS folder over C:\OXOS, file by file (each checked against its CRC-32 before it replaces the old one), the console's settings kept with
-// keepSettings; an error to show, empty when done.
-std::string Unpack(zip::Reader &reader, bool keepSettings)
+// The zip's OXOS folder over C:\OXOS, file by file (each checked against its CRC-32 before it replaces the old one), the console's settings kept
+// (settings_merge.hpp); an error to show, empty when done.
+std::string Unpack(zip::Reader &reader)
 {
     const std::vector<zip::Entry> &entries = reader.ListEntries();
     size_t done = 0;
@@ -277,7 +277,7 @@ std::string Unpack(zip::Reader &reader, bool keepSettings)
         MakeFolders(entry.isFolder ? target + "\\" : target);
         settings_merge::Action action = settings_merge::Action::REPLACE;
         struct stat info{};
-        if (keepSettings && !entry.isFolder && stat(target.c_str(), &info) == 0)
+        if (!entry.isFolder && stat(target.c_str(), &info) == 0)
             action = settings_merge::ChooseAction(target);
         if (action == settings_merge::Action::MERGE) {
             std::string error = UnpackSettings(reader, entry, target);
@@ -357,7 +357,7 @@ zip::Result BackUp(zip::Writer &backup)
     return zip::Result::SUCCESS;
 }
 
-void Install(Release release, bool keepSettings)
+void Install(Release release)
 {
     std::string error = StartNetwork();
     if (error.empty())
@@ -425,7 +425,7 @@ void Install(Release release, bool keepSettings)
     filesReplaced = true;
     // The console's repository stays (the release's oxos_settings.ini names OXOS's own).
     std::string repo = boot_data::ReadLiveUpdateRepo();
-    error = Unpack(reader, keepSettings);
+    error = Unpack(reader);
     reader = zip::Reader();
     std::remove(UPDATE_ZIP);
     if (!error.empty()) {
@@ -455,7 +455,7 @@ void StartListing()
     std::thread(ListReleases).detach();
 }
 
-void StartInstall(const Release &release, bool keepSettings)
+void StartInstall(const Release &release)
 {
     {
         std::lock_guard<std::mutex> guard(lock);
@@ -470,7 +470,7 @@ void StartInstall(const Release &release, bool keepSettings)
         status.backedUp = false;
     }
     cancelled = false;
-    std::thread(Install, release, keepSettings).detach();
+    std::thread(Install, release).detach();
 }
 
 void CancelInstall()
