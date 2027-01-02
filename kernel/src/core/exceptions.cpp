@@ -36,7 +36,9 @@ struct EXCEPTION_REGISTRATION {
 #define EXCEPTION_CHAIN_END ((EXCEPTION_REGISTRATION *)0xFFFFFFFF)
 enum { ExceptionContinueExecution, ExceptionContinueSearch, ExceptionNestedException, ExceptionCollidedUnwind };
 
-static volatile ULONG DispatchDepth; // traps being dispatched, nested (a cascade bug-checks past 8)
+// Traps being dispatched, nested (a cascade bug-checks past 8). A finished unwind clears it: a handler that unwinds and jumps into its __except block never
+// returns to the dispatcher, so its trap would count for ever.
+static volatile ULONG DispatchDepth;
 volatile ULONG ExceptionsDispatched; // diagnostics
 
 // The head of the current thread's handler chain (FS:0).
@@ -260,7 +262,8 @@ extern "C" void KiDispatchTrap(KTRAP_FRAME_XK *Frame) {
     context.Esp = (ULONG)(&Frame->EFlags + 1);
     context.SegSs = 0x10;
     BOOLEAN handled = DispatchException(&record, &context);
-    DispatchDepth = DispatchDepth - 1;
+    if (DispatchDepth) // an unwind inside a handler that then returned has cleared it
+        DispatchDepth = DispatchDepth - 1;
     if (!handled) {
         // A debugger stops at the faulting instruction first; it resumes there (with what gdb changed), or the bug check follows when gdb detached.
         if (debugger::StopOnUnhandledException(Frame)) {
@@ -327,6 +330,7 @@ extern "C" [[noreturn]] void KiUnwind(EXCEPTION_REGISTRATION *TargetFrame, PVOID
         r = r->Next;
         ExceptionListHead() = r;
     }
+    DispatchDepth = 0; // only now: a cascade through unwind handlers that fault must still reach the limit
     if (TargetIp)
         Context->Eip = (ULONG)TargetIp;
     Context->Eax = (ULONG)ReturnValue;

@@ -10,7 +10,7 @@ self-tests (`kernel_self_tests/`, in the self-test build only), read back by `bo
 | `make test_dash` | the release kernel boots the dashboard |
 | `make test_relaunch` | a title restarts itself through a quick reboot (as `XLaunchNewImage`), at 64 and 128 MB; launch redirects |
 | `make test_fatal` | no hard disk: the fatal error (LED, EEPROM history, screen) |
-| `make test_udf` | a UDF (DVD-video) disc |
+| `make test_udf` | a UDF (DVD-video) disc; a title that reads it, with UDF there only while it is needed (spec oxos_internal/43 §3) |
 | `make test_mcpx` | `test_dash` through a real MCPX boot ROM (`MCPX_ROM=...` only) |
 | `make test_exfat` | the self-tests on an exFAT disk, Halo 2's cache format, the volume checked by `exfat.py` and the host's `fsck.exfat` (spec oxos_internal/07; about 8 minutes) |
 | `make test_exfat_large` | `test_exfat`'s self-tests on a 20 TiB disk (sparse) whose folders and files lie past 16 TiB, the volume checked by `exfat.py` (spec oxos_internal/07 §2.0i) |
@@ -22,7 +22,7 @@ self-tests (`kernel_self_tests/`, in the self-test build only), read back by `bo
 | `make test_iso` | the ISO launcher: plain, split, CCI, split CCI, over 4 GB (spec oxos_internal/16) |
 | `make test_encoders` | the encoder tables up to date; probe, flags and mode sets on Conexant, Focus and Xcalibur |
 | `make test_controller` | every input of a virtual pad reaches an XODK title; in-game shortcuts, a screenshot (a PNG on the disk) and the reset combination (spec oxos_internal/48) |
-| `make test_usb` | the same through `oxos_usb.xos`: the title reads the pad through the extension's virtual USB controller; the shortcuts still see it (spec oxos_internal/50) |
+| `make test_usb` | the same through `oxos_usb.xos`: the title reads the pad through the extension's virtual USB controller; the shortcuts still see it; then a title that stops and starts its USB driver finds the pad each time (spec oxos_internal/50) |
 | `make test_boot_video` | the boot video plays, is skipped, a missing file or player, switched off (spec oxos_internal/38) |
 | `make test_gdb` | a `GDB=1` kernel's stub driven as gdb does: breakpoints, Ctrl-C, threads, steps, watchpoints, the kernel's breakpoint export, first-chance stops, a breakpoint in a section loaded on demand, `vRun`, a crash, a bug check (about 10 s) |
 | `make test_gdb_extension` | the same with `oxos_gdb.xos` on the release kernel, through `tools/gdb_bridge.py` (spec oxos_internal/51 §3; about 15 s) |
@@ -61,13 +61,15 @@ again.
 | `boot_test.py` | the runner of most phases: test disc, disk copy, xemu, results over QMP |
 | `kernel_self_tests/` | the boot self-tests compiled into the self-test kernel, one file per part |
 | `unit/` | the host unit tests ([`unit/README.md`](unit/README.md), spec oxos_internal/11) |
-| `extensions/` | the test extensions for `test_extensions` (hook chain, failing load, wrong version, slow run loop, plain C), `test_crash_dump` (crash_now), `test_format` (format_now) and `test_power_cut` (power_cut) |
+| `extensions/` | the test extensions for `test_extensions` (hook chain, failing load, wrong version, slow run loop, run-once, plain C), `test_crash_dump` (crash_now), `test_format` (format_now) and `test_power_cut` (power_cut) |
 | `format_from_title_test.py` | `test_format`'s format asked for by a running title: the serial log and the disk each run leaves |
 | `disk_check_test.py` | `test_disk_check`: makes the damaged exFAT disk, answers the app with the virtual controller, follows its lines on the serial log, checks the disk afterwards |
 | `power_cut_test.py` | `test_power_cut`: boots, kills xemu, checks the disk and its files against the extension's serial log; `--only exfat`, `--seed N`, `--max-delay S` |
 | `crash_dump_test.py` | `test_crash_dump`: oxos_gdb and crash_now on the FATX disk, the serial log and the disk each boot leaves, the dump read back |
 | `kernel_test_title/` | the kernel test title: loading, clock, pool, disc reads, threads, drive letters, sections, SHA-1, relaunch |
 | `controller_test_title/` | shows every controller input and records what arrived (XODK, SDL3) |
+| `usb_restart_title/` | stops and starts its USB driver and counts the controllers found (XODK) |
+| `dvd_video_title/`, `dvd_video_test.py` | the title and the checks of `test_udf`'s second part: a DVD-video or a game disc read across quick reboots (XODK) |
 | `memory_test_title/` | counts the memory a title gets (XODK, SDL3) |
 | `disk_speed_title/` | the hard disk's sequential write and read rates through a 256 MB file on E:, every word checked (XODK; `make -C tests/disk_speed_title`; spec oxos_internal/57 §8) |
 | `conformance_title/` | makes the kernel calls titles make and keeps what each returned (XODK): one file of checks per part of the kernel (`conformance.h` says how to add one), the stock kernel's recorded results (`stock_reference.json`, `stock_status_to_error.txt`), the differences OXOS may show (`expected_differences.txt`) and the checks each side leaves out (`skip_stock.txt`, `skip_oxos.txt`) |
@@ -76,6 +78,7 @@ again.
 | `boot_video_test.py` | `test_boot_video` |
 | `memory_test.py` | `test_memory` |
 | `conformance_test.py` | `test_conformance`, `conformance_reference` |
+| `usb_restart_test.py` | `test_usb`: the USB driver stopped and started again (`tests/usb_restart_title/`), with and without oxos_usb |
 | `controller_test.py` | `test_controller` (`--igs`: the shortcuts), `test_usb` (`--usb`: through oxos_usb) |
 | `virtual_gamepad.py` | a uinput gamepad that xemu sees as a USB pad (`VirtualPad`) |
 | `mkxiso.py` | the XDVDFS test disc, or any folder as a disc |

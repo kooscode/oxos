@@ -179,40 +179,60 @@ ULONG FreeMappedPages(ULONG va, ULONG pages) {
     return pages;
 }
 
-PVOID AllocateCodePages(ULONG Bytes) {
+// --- Pages for code: the code window and the kernel modules' (memory.h)
+
+bool MapCodePages(ULONG Base, ULONG Bytes) {
     constexpr ULONG RW = PTE_PRESENT | PTE_WRITE | PTE_ACCESSED | PTE_DIRTY;
-    ULONG *pde = PdeAddress(MM_CODE_WINDOW), *table = PteAddress(MM_CODE_WINDOW), pages = BytesToPages(Bytes);
-    if (!pages || pages > AvailablePages)
-        return nullptr;
-    if (!(*pde & PTE_PRESENT)) { // the window's page table, recorded as a system page table at its PDE (movable too)
-        ULONG pfn = AllocatePage(MmSystemPageTableUsage, pde);
-        if (!pfn)
-            return nullptr;
-        *pde = (pfn << PAGE_SHIFT) | RW;
-        InvalidatePage((ULONG)table);
+    ULONG *pde = PdeAddress(Base), *pte = PteAddress(Base), pages = BytesToPages(Bytes);
+    // No other thread may run between a page's allocation and its entry: a contiguous request would try to move a page that is not mapped yet.
+    KIRQL old = KeRaiseIrqlToDpcLevel();
+    bool hasTable = *pde & PTE_PRESENT, fits = pages + !hasTable <= AvailablePages;
+    if (fits) {
+        if (!hasTable) { // the window's page table, recorded as a system page table at its PDE (movable too)
+            *pde = (AllocatePage(MmSystemPageTableUsage, pde) << PAGE_SHIFT) | RW;
+            InvalidatePage((ULONG)pte);
+        }
+        for (ULONG i = 0; i < pages; i++)
+            pte[i] = (AllocatePage(MmSystemMemoryUsage, &pte[i], false) << PAGE_SHIFT) | RW;
     }
-    ULONG first = 0, run = 0;
+    KfLowerIrql(old);
+    return fits;
+}
+
+PVOID AllocateCodePages(ULONG Bytes) {
+    const ULONG *table = PteAddress(MM_CODE_WINDOW);
+    ULONG pages = BytesToPages(Bytes), first = 0, run = 0;
+    if (!pages)
+        return nullptr;
+    KIRQL old = KeRaiseIrqlToDpcLevel(); // extensions call it on any thread (export 418)
+    bool used = *PdeAddress(MM_CODE_WINDOW) & PTE_PRESENT;
     for (ULONG i = 0; i < 1024 && run < pages; i++) { // the first run of free slots
-        run = table[i] ? 0 : run + 1;
+        run = used && table[i] ? 0 : run + 1;
         if (run == 1)
             first = i;
     }
-    if (run < pages)
-        return nullptr;
-    for (ULONG i = 0; i < pages; i++) {
-        ULONG pfn = AllocatePage(MmSystemMemoryUsage, &table[first + i], false);
-        if (!pfn) {
-            FreeMappedPages(MM_CODE_WINDOW + (first << PAGE_SHIFT), i);
-            return nullptr;
-        }
-        table[first + i] = (pfn << PAGE_SHIFT) | RW;
-    }
-    return (PVOID)(MM_CODE_WINDOW + (first << PAGE_SHIFT));
+    ULONG base = MM_CODE_WINDOW + (first << PAGE_SHIFT);
+    bool mapped = run == pages && MapCodePages(base, Bytes);
+    KfLowerIrql(old);
+    return mapped ? (PVOID)base : nullptr;
 }
 
 void FreeCodePages(PVOID Base, ULONG Bytes) {
+    KIRQL old = KeRaiseIrqlToDpcLevel();
     FreeMappedPages((ULONG)Base, BytesToPages(Bytes));
+    ULONG *pde = PdeAddress((ULONG)Base), *table = PteAddress((ULONG)Base & 0xFFC00000), at = 0;
+    while (at < 1024 && !table[at])
+        at++;
+    if (at == 1024) { // the window is empty: its page table goes too
+        ULONG pfn = *pde >> PAGE_SHIFT;
+        *pde = 0;
+        InvalidatePage((ULONG)table);
+        FreePage(pfn);
+    }
+    KfLowerIrql(old);
 }
+
+// --- System memory and kernel stacks
 
 XBAPI PVOID NTAPI MmAllocateSystemMemory(ULONG NumberOfBytes, ULONG Protect) {
     ULONG pteBits;

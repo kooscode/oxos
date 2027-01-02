@@ -27,8 +27,14 @@ extern "C" {
 //   static BOOLEAN ExtensionStart(void);
 //   OXOS_DEFINE_EXTENSION(.Name = "my_extension", .Version = "1.0.0", .Start = ExtensionStart);
 //
-// The fields, in this order: Name (the extension's own name, which picks its state page: keep it across versions), Version (for the log), Start, and the
-// optional RunLoop and Terminate.
+// The fields, in this order: Name (the extension's own name, which picks its state page: keep it across versions), Version (for the log), the optional
+// Flags, Start, and the optional RunLoop and Terminate.
+//
+// .Flags = OXOS_RUN_ONCE: an extension that only prepares the title. The kernel frees its image after the title-loaded event, before the title's first
+// instruction, so the title gets that memory; its state page and what it allocated stay. It has Start and the title-loading and title-loaded events, and
+// nothing that would call it later: no RunLoop or Terminate (the kernel refuses it), and oxos_hook and the other oxos_on_ functions return FALSE. No thread,
+// timer or pointer of its own may lead into its image afterwards. A kernel from before the flag keeps it loaded.
+#define OXOS_RUN_ONCE 1UL
 
 #define OXOS_DEFINE_EXTENSION(...) OXOS_DESCRIPTOR(__VA_ARGS__)
 
@@ -275,6 +281,16 @@ NTSTATUS oxos_console_reset(ULONG Kind);
 // go on (FALSE), for a moment's work on what the title shows, as oxos_igs's screenshot (spec/oxos_internal/48 §3.5). Interrupts, DPCs and the kernel's own
 // threads go on meanwhile; the title's sound loops what it last queued. At passive level only; STATUS_INVALID_DEVICE_STATE otherwise.
 NTSTATUS oxos_title_pause(BOOLEAN Pause);
+// API 1.4.2: shows the running title the next way of: its own mode, 720p with side bars, and over the full width with its
+// pixels blended, not blended (the nearest one), or doubled across and blended down; kept until the power is off. The first title starts with
+// upscale_480p_to_720p of C:\OXOS\oxos_settings.ini. Returns the new one; OXOS_UPSCALE_NONE when the title or the TV has only one. At passive level only.
+#define OXOS_UPSCALE_OFF 0
+#define OXOS_UPSCALE_NORMAL 1
+#define OXOS_UPSCALE_WIDE_BILINEAR 2
+#define OXOS_UPSCALE_WIDE_NN 3
+#define OXOS_UPSCALE_WIDE_SHARP 4
+#define OXOS_UPSCALE_NONE 5
+ULONG oxos_video_switch_upscale(void);
 
 // --- 8. Toasts: a short message over the running title (spec/oxos_internal/36)
 //
@@ -469,6 +485,13 @@ typedef struct OXOS_DISK_CHECK_REPORT {
 #define OXOS_DISK_CHECK_ACKNOWLEDGE 8UL
 NTSTATUS oxos_disk_check(const char *Volume, ULONG Options, OXOS_DISK_CHECK_REPORT *Report);
 
+// Exports 418-419 (API 1.4.2): memory code runs from, beside the extensions' own images (spec/oxos_internal/34 §8.2): for code an extension reads from a file
+// and enters, as oxos_trainers does a trainer. Whole 4 KB pages, Bytes rounded up, not zeroed; NULL when there is no room. Any other memory an extension
+// takes cannot run on a console (0xD0000000 and up is past the code segment's limit). oxos_code_free takes a block back: its address, never NULL, and the
+// same Bytes; what is not freed goes at the title's quick reboot. DISPATCH_LEVEL at most.
+void *oxos_code_allocate(ULONG Bytes);
+void oxos_code_free(void *Code, ULONG Bytes);
+
 // Exports 439-441: the extensions this launch knows of (spec/oxos_internal/34 §4.5), for titles (by ordinal) and extensions: each section of
 // C:\OXOS\oxos_extensions.ini in its order, then each .xos in C:\OXOS\extensions\ that no section names. Empty in safe mode and without the list file.
 // State: the low 16 bits are the kernel's, the same for every extension; the high 16 bits are the extension's own, which it sets while it runs
@@ -476,7 +499,7 @@ NTSTATUS oxos_disk_check(const char *Volume, ULONG Options, OXOS_DISK_CHECK_REPO
 #define OXOS_EXTENSION_INSTALLED 0x0001 // its file is in the extensions folder
 #define OXOS_EXTENSION_LISTED 0x0002    // a section of oxos_extensions.ini names it
 #define OXOS_EXTENSION_ENABLED 0x0004   // its section says enabled = yes
-#define OXOS_EXTENSION_LOADED 0x0008    // running for this title
+#define OXOS_EXTENSION_LOADED 0x0008    // running for this title, or run once for it (OXOS_RUN_ONCE)
 #define OXOS_EXTENSION_FAILED 0x0010    // enabled but not loaded: Reason, Status
 #define OXOS_EXTENSION_KERNEL_BITS 0x0000FFFFUL // the kernel's bits (the others are reserved)
 #define OXOS_EXTENSION_OWN_BITS 0xFFFF0000UL    // the extension's own bits
@@ -494,8 +517,8 @@ typedef struct OXOS_EXTENSION_INFO {
     ULONG State;       // OXOS_EXTENSION_* bits (low 16) and the extension's own (high 16)
     ULONG Reason;      // FAILED: OXOS_EXTENSION_FAILED_*; else 0
     NTSTATUS Status;   // FAILED with NOT_READ: the read's status; else 0
-    PVOID Base;        // LOADED: where its image is; else null
-    ULONG ImageSize;   // LOADED: its image's size in bytes; else 0
+    PVOID Base;        // LOADED: where its image is; else null, and once an OXOS_RUN_ONCE extension's image is freed
+    ULONG ImageSize;   // LOADED: its image's size in bytes; else 0, as Base
     char StatusText[64]; // API 1.2: its status line (oxos_extension_set_status; oxos_gdb: its address), else empty; an older kernel does not touch it
 } OXOS_EXTENSION_INFO;
 ULONG oxos_extension_count(void);
@@ -511,12 +534,13 @@ void oxos_extension_set_status(const OXOS_CONTEXT *Context, const char *Text);
 // --- How the macros above work: nothing here to use
 
 #define OXOS_EXTENSION_MAGIC 0x58534F58UL         // "XOSX"
-// The kernel extension API version, major.minor.patch: major << 16 | minor << 8 | patch (1.4.1 = 0x00010401). SDKs through 1.4 stored
+// The kernel extension API version, major.minor.patch: major << 16 | minor << 8 | patch (1.4.2 = 0x00010402). SDKs through 1.4 stored
 // major << 16 | minor (1.4 = 0x00010004); the kernel reads those as 1.x.0 and still loads 1.1.0 to 1.4.0 extensions.
-// History: 1.2.0 oxos_extension_set_status (and StatusText), 1.3.0 oxos_title_pause, 1.4.0 oxos_disk_check, 1.4.1 SetThreadSwitchHook
+// History: 1.2.0 oxos_extension_set_status (and StatusText), 1.3.0 oxos_title_pause, 1.4.0 oxos_disk_check, 1.4.1 SetThreadSwitchHook,
+// 1.4.2 oxos_code_allocate and oxos_code_free
 #define OXOS_API_VERSION_MAJOR 1UL
 #define OXOS_API_VERSION_MINOR 4UL
-#define OXOS_API_VERSION_PATCH 1UL
+#define OXOS_API_VERSION_PATCH 2UL
 #define OXOS_API_VERSION ((OXOS_API_VERSION_MAJOR << 16) | (OXOS_API_VERSION_MINOR << 8) | OXOS_API_VERSION_PATCH)
 #define OXOS_API_OLDEST_VERSION ((1UL << 16) | (1UL << 8) | 0UL) // the oldest the kernel loads: 1.1.0; 1.0.0 had other export ordinals (spec/oxos_internal/34 §9.1)
 #define OXOS_EXTENSION_EXPORT_NAME "oxos_extension" // the descriptor's export
@@ -528,7 +552,7 @@ typedef struct OXOS_EXTENSION { // the descriptor OXOS_DEFINE_EXTENSION writes a
     OXOS_CONTEXT **Context; // the kernel puts this launch's context here before Start
     const char *Name;
     const char *Version;
-    ULONG Flags;
+    ULONG Flags; // OXOS_RUN_ONCE, or 0
     BOOLEAN (*Start)(void);
     void (*RunLoop)(void);
     void (*Terminate)(void);

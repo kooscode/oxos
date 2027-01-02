@@ -584,7 +584,7 @@ Rect DrawTabs(const View &view)
 
 ui::Hint MakeHint(Button button, const std::string &label)
 {
-    return ui::Hint{ui::GamepadGlyph(button), label};
+    return ui::Hint{xodk::ui::GamepadGlyph(button), label};
 }
 
 // The legend: the triggers switch tabs, what A (and X, Y) do on the tab, BACK reboots; the Boot Manager's version at the right. During an install only

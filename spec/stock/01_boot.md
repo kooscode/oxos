@@ -86,6 +86,8 @@ and every other listed MSR matched OXOS's.
 | 0x3FE00 | our reset code (`kernel/boot/reset.S`) |
 
 Bank 1 holds the splash instead (spec/oxos_internal/00_boot_splash.md). `make bios_256k` writes one bank alone, for 256 KB flash chips and modchip banks.
+The debug kernels (`DEBUG=1`, with or without the gdb stub; not shipped) have their deflate stream in banks 1 and 2 (512 KB) and the splash in banks 0 and 3:
+the kernel offset is 0x40000 in bank 0's payload header and -0x80000 in bank 3's (`mkbios.py --size 1M-large-kernel`).
 
 - **With an MCPX ROM** (a console, or xemu given a ROM dump): the ROM runs the X-codes. Their last two write `mov eax, 0xFFFC1000; jmp eax` to RAM address 0
   (Cromwell's "overflow trick"). The ROM's check of the Microsoft 2BL then fails; it hides itself, and execution runs on from address 0 into our 2BL. No MCPX

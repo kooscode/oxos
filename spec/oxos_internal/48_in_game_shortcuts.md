@@ -26,6 +26,7 @@ reset, a commented-out shortcut for the FTP server on BLACK + WHITE, and actions
 ;   action  = coldboot   power the console off and on (through the SMC): the BIOS, netboot and the disc start again
 ;             warmboot   the console's reset (through the SMC)
 ;             direct     stop the title and start target at once (a quick reboot); without target, the dashboard (oxos_settings.ini [dashboard])
+;             upscale    show a 480p title the next way: its own picture, normal, wide-bilinear, wide-nn, wide-sharp (spec/oxos_internal/62)
 ;             screenshot save the picture on screen as oxos_screenshot_YYYY-MM-DD_HH-MM-SS.png; toast_message shows after it
 ;   target  = the XBE for direct (C:\..., E:\..., F:\..., G:\..., X:\ to Z:\, or a \Device\ path)
 ;   screenshot_folder = where screenshot saves its PNGs (default C:\OXOS\screenshots; made when missing, every level of it)
@@ -58,6 +59,11 @@ buttons = lthumb + rthumb
 action = screenshot
 screenshot_folder = C:\OXOS\screenshots
 toast_message = Screenshot Saved
+
+[upscale]
+enabled = yes
+buttons = ltrigger + rtrigger + start + white
+action = upscale
 ```
 - The `[dashboard]` shortcut is today's in-game reset: the same buttons and the same power cycle (spec 22 §6). `direct` without a target is the quick reboot to
   the dashboard of spec 22 §8, once its tests (spec 22 §8.6) pass.
@@ -124,6 +130,11 @@ The picture on screen as a PNG, at once (no `launch_delay`; the toast's box is o
 
 Measured in xemu (`test_controller`): the 640x480 PNG of the controller test title and of xemu's dashboard, the same picture as xemu's own window
 (a mean difference of 1.7 of 255, xemu's scaling); the title goes on afterwards.
+
+### 3.6 `upscale` (2027-01-01)
+`oxos_video_switch_upscale` (spec/oxos_internal/62 §4) at once, then a toast with the new picture's name (62 §5) for 4 seconds: a mode change takes the picture
+away for up to 3 s on a TV. The toast before it ends at once. While a toast still waits to show, a press does nothing. In a title that has one picture only:
+no change, no toast. User, 2027-01-01: on as shipped, on LT + RT + START + WHITE.
 
 ## 4. What the kernel provides (spec 34)
 - The pads' state from the USB host controllers' done lists (spec 22 §9.2), and change events to extensions.

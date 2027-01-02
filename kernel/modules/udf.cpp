@@ -1,9 +1,12 @@
 // UDF 1.0x (ECMA-167, OSTA UDF 1.02/1.50), read-only, for DVD-video discs (spec/stock/04d). The CD-ROM mount tries it when XDVDFS does not recognise
-// the volume, as the stock kernel does (spec/stock/11 §4).
+// the volume, as the stock kernel does (spec/stock/11 §4). A kernel module (spec/oxos_internal/43 §3): once a volume is mounted the image stays mapped until
+// the title ends, since the volume's requests run here.
 #include <filesystems/filesystems.h>
 #include <storage/storage.h>
 #include <runtime/runtime.h>
 #include <io/io.h>
+#include <diagnostics/diagnostics.h>
+#include "modules.h"
 
 namespace xk::filesystems {
 
@@ -48,7 +51,6 @@ struct UDF_VOLUME {
     FSCACHE_EXTENSION CacheExtension; // the volume's key in the file system cache
 };
 
-extern DRIVER_OBJECT UdfDriverObject;
 static UDF_VOLUME *UdfVolume(PDEVICE_OBJECT d) {
     return (UDF_VOLUME *)d->DeviceExtension;
 }
@@ -661,7 +663,6 @@ DRIVER_OBJECT UdfDriverObject = {
 // --- Mount (spec/stock/04d §1)
 
 static const UCHAR UdfCs0[] = "\0OSTA Compressed Unicode"; // charspec: type 0 + name, zero-padded to 64
-volatile ULONG UdfMountStage, UdfMountStatus;                // diagnostics: how far the last mount attempt got
 
 static const struct {
     char Id[6];
@@ -802,28 +803,20 @@ NTSTATUS UdfMountVolume(PDEVICE_OBJECT TargetDevice) {
     if (!b)
         return STATUS_INSUFFICIENT_RESOURCES;
     ULONG sectors = (ULONG)g.Cylinders.QuadPart, partStart = 0, partLength = 0, fsd[4] = {}, root = 0;
-    if (NT_SUCCESS(status))
-        UdfMountStage = 1;
     status = UdfRecognize(TargetDevice, sectors, b);
     if (NT_SUCCESS(status))
         status = sectors > 256 ? UdfReadSector(TargetDevice, 256, b) : STATUS_UNRECOGNIZED_VOLUME;
-    if (NT_SUCCESS(status))
-        UdfMountStage = 2;
     if (NT_SUCCESS(status) && !UdfTagOk(b, TAG_AVDP, 256))
         status = STATUS_DISK_CORRUPT;
     if (NT_SUCCESS(status))
-        UdfMountStage = 3;
-    if (NT_SUCCESS(status))
         status = UdfReadVds(TargetDevice, *(ULONG *)(b + 16), *(ULONG *)(b + 20), b, &partStart, &partLength, fsd);
     if (NT_SUCCESS(status))
-        UdfMountStage = 4;
-    if (NT_SUCCESS(status))
         status = UdfFindRoot(TargetDevice, partStart, partLength, fsd, b, &root);
-    UdfMountStatus = status;
     PDEVICE_OBJECT dev = nullptr;
     if (NT_SUCCESS(status))
         status = IoCreateDevice(&UdfDriverObject, sizeof(UDF_VOLUME), nullptr, 8, FALSE, &dev);
     if (!NT_SUCCESS(status)) {
+        XK_SERIAL_NO_MARK("udf: disc not mounted (%#lx)\n", status);
         ExFreePool(b);
         return status == STATUS_DISK_CORRUPT ? STATUS_UNRECOGNIZED_VOLUME : status;
     }

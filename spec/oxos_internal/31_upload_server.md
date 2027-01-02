@@ -42,7 +42,7 @@ HTTP/1.1, one request per connection (`Connection: close`). Paths use the FTP se
 | `PUT /api/file?path=/E/Apps/x/default.xbe` | the request body becomes that file; missing folders on the way are created; `201` |
 | `PUT /api/folder?path=/E/Apps/new` | creates that folder (and missing folders on the way); `201`; one that exists: `409` |
 | `POST /api/rename?path=/E/Apps/old&name=new` | renames that file or folder in its folder (`FileRenameInformation`); `200`. A name in use: `409`; a drive (FATX) or top-level folder (exFAT): `403` ("Cannot rename E:\\ (a drive)" or "Cannot rename /E (a top-level folder)"); a name FATX does not allow: `400` |
-| `DELETE /api/file?path=/E/Apps/old.bin` | deletes that file, or that folder when it is empty (`NtDeleteFile`); `200`. A folder with anything in it: `409`, nothing deleted (nothing is deleted recursively). A drive or top-level folder (`/E`): `403` ("Cannot delete E:\\ (a drive)", or "/E (a top-level folder)" on exFAT) |
+| `DELETE /api/file?path=/E/Apps/old.bin` | deletes that file, or that folder when it is empty (`NtDeleteFile`); `200`. A folder with anything in it: `409`, nothing deleted, unless the request has `&recursive=yes` (since 2026-12-28): then the folder goes with everything in it, the deepest folders first; an item that cannot be deleted ends it with `500`, naming the item, and what went before it stays deleted. A drive or top-level folder (`/E`): `403` ("Cannot delete E:\\ (a drive)", or "/E (a top-level folder)" on exFAT) |
 | `POST /api/launch?path=/E/Apps/x/default.xbe` | `200`, then the server stops and the kernel starts that XBE as a title |
 | `POST /api/reboot` | `200` "Rebooting", then a cold reboot once the reply is out (the page's REBOOT button, added 2026-12-12) |
 | `POST /api/format?confirm=250059350016` | formats the whole disk as exFAT (`oxos_disk_format`, spec/oxos_internal/30 §2), whatever it holds; `200`, then a cold reboot (the old layout refuses writes until the next boot). `confirm=` is the disk's size in bytes, as `/api/disk` reports it (since 2026-12-12; `confirm=yes` before): without it or with another number, `400` and nothing formatted; a failed format: `500` with its status, nothing rebooted |
@@ -58,7 +58,7 @@ e.g. `OXOS File Manager [exFAT, 2.0 TB]` (decimal units, as disk makers state th
 label is `Folders:` and the buttons read `/C` `/E` ... (spec/oxos_internal/05 §2). Paths are shown the same way, on the page and in the server's messages and
 status line: `E:\Apps\x.xbe` on a FATX disk (partitions), `/E/Apps/x.xbe` on an exFAT disk (folders off the volume's root); requests always use the `/E/...`
 form. Then the current folder (a path, the folder's entries; folders open, an `.xbe` has a Launch button, every file and folder but `..` and the drives has
-Rename (asks for the new name) and Delete (asks first); the `..` row has New Folder, which asks for the name), and "Upload:" with "Files" (several at once)
+Rename (asks for the new name) and Delete (asks first, and a second time for a folder with anything in it: "WARNING: ... is not empty. Everything in it will be deleted. Are you sure?"); the `..` row has New Folder, which asks for the name), and "Upload:" with "Files" (several at once)
 and "Folder" (the browser sends every file with its path inside the folder: a whole dashboard in one go). Files go one at a time with `PUT` and a progress
 line. The page's message line shows the server's own reply text for every request (it names the path), never the path a second time. A disk with no drive
 or top-level folder to list shows "Please Format Disk!" instead of opening `E:`.
@@ -86,7 +86,7 @@ appears when the console has nothing else to run, and it ends when a title start
 ## 8. Checks
 - `make test_upload` (xemu, NAT network with a forwarded port): a blank disk is formatted at once (marker 0), no dashboard, the server starts; the page, the
   drive list, a 300 KB upload into a new folder listed with its size and read back byte for byte from the disk image afterwards, `..` refused, a folder with a
-  file in it not deleted (`409`), the file then the empty folder deleted, a drive not deleted (`403`), a folder created (`201`) and not created twice (`409`), a
+  file in it not deleted (`409`), the file then the empty folder deleted, a tree of folders and files deleted with `recursive=yes` and the folder beside it kept, a drive not deleted (`403`), a folder created (`201`) and not created twice (`409`), a
   file renamed but not onto a name in use (`409`), a folder renamed with its files, a drive not renamed (`403`), the FTP server's XBE uploaded and launched (the
   kernel runs it from `E:\app`). Format Disk (2026-12-12): a 16 GB disk with junk in sector 0 (`--junk`) is taken for FATX and refuses an upload; `/api/format`
   without `confirm=`, with `confirm=yes` or with another disk's size is refused (`400`), a GET too (`405`); with the disk's size, `200`, the reboot, the page

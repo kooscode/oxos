@@ -5,6 +5,7 @@
 #include <arch/arch.h>
 #include <core/core.h>
 #include <extensions/extensions.h>
+#include <hardware/video/video.h>
 #include <runtime/runtime.h>
 
 namespace xk::toasts {
@@ -26,6 +27,7 @@ XK_PERSIST bool VideoModeToastOff;                 // toasts.h
 XK_PERSIST TOAST_LOOK ToastLook = {OXOS_TOAST_BOTTOM_CENTRE, TOAST_COLOR_TEXT, TOAST_COLOR_BACKGROUND, TOAST_COLOR_FRAME}; // toasts.h
 static volatile ULONG TitleMode;                   // the mode word of the title's last mode set
 static ULONG NamedMode;                            // the title's mode word last named in a toast; 0 before its first
+static ULONG NamedOutput;                          // the mode word shown in its place then, or the same
 static QUEUED_TOAST Queue[TOAST_QUEUE_LENGTH]; // the waiting toasts, oldest at QueueFirst
 static ULONG QueueFirst, QueueCount;
 static TOAST_EVENT_ENTRY Events[TOAST_EVENTS_MAX]; // the events waiting for the run loop, oldest at EventFirst
@@ -154,9 +156,9 @@ static const char *NameVideoMode(ULONG Mode, bool &Widescreen) {
     case 1:
         return "576i";
     case 2:
-        if (row == 0x0A || row == 0x0C) {
+        if (row == 0x09 || row == 0x0A || row == 0x0C) { // 9: 640x480 scaled to 720p
             Widescreen = false;
-            return row == 0x0A ? "720p" : "1080i";
+            return row == 0x0C ? "1080i" : "720p";
         }
         return "480p";
     default:
@@ -165,10 +167,15 @@ static const char *NameVideoMode(ULONG Mode, bool &Widescreen) {
     }
 }
 
-// "Video Mode: 720p": the name a user knows the mode word by.
-static void DescribeVideoMode(ULONG Mode, char (&Text)[TOAST_TEXT_MAX]) {
-    bool widescreen;
-    const char *name = NameVideoMode(Mode, widescreen);
+// "Video Mode: 720p": the name a user knows the mode word by; "Video Mode: 480i > 480p" when the kernel shows another mode in its place
+// ([compatibility] force_480p), "Upscale: 480p > 720p" when that is the scaler's 720p (upscale_480p_to_720p).
+static void DescribeVideoMode(ULONG Mode, ULONG Output, char (&Text)[TOAST_TEXT_MAX]) {
+    bool widescreen, outputWidescreen;
+    const char *name = NameVideoMode(Mode, widescreen), *output = NameVideoMode(Output, outputWidescreen);
+    if (output != name) {
+        snprintf(Text, sizeof(Text), "%s: %s > %s", strcmp(output, "720p") ? "Video Mode" : "Upscale", name, output);
+        return;
+    }
     snprintf(Text, sizeof(Text), "Video Mode: %s%s", name, widescreen ? " 16:9" : "");
 }
 
@@ -178,10 +185,12 @@ void QueueVideoModeToast() {
     ULONG mode = TitleMode, before = NamedMode;
     if (!ModeSet || mode == before || VideoModeToastOff || KeTickCount - ModeSetAt < VIDEO_MODE_TOAST_DELAY_MS)
         return;
+    ULONG output = hardware::video::GetOutputMode(), beforeOutput = NamedOutput;
     NamedMode = mode;
+    NamedOutput = output;
     char text[TOAST_TEXT_MAX], beforeText[TOAST_TEXT_MAX];
-    DescribeVideoMode(mode, text);
-    DescribeVideoMode(before, beforeText);
+    DescribeVideoMode(mode, output, text);
+    DescribeVideoMode(before, beforeOutput, beforeText);
     if (before && !strcmp(text, beforeText))
         return;
     QueueKernelToast(text, VIDEO_MODE_TOAST_SECONDS);

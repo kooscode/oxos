@@ -157,6 +157,9 @@ to a title (16 212 before).
 kernel is 12.1 KB smaller than on 2026-12-09: the kept image ends at 0x8003FBA0 and the Conexant's tables at 0x800410D2, two pages lower. `make test_memory`:
 16 214 pages given to a title (stock 4627: 16 216).
 
+**2026-12-30: UDF moved into the kernel modules (spec/stock/04d §2).** `make test_memory`: 16 213 pages given to a title (16 212 before, since 2026-12-11), the
+kernel keeps 171.
+
 ## 8. Tests
 - `make test_dash`: at least 5 boot-only pages freed, the splash code's page no longer mapped in the page database, the Conexant's tables still mapped.
 - `make test_relaunch`: quick reboots after the pages were freed.

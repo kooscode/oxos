@@ -62,7 +62,8 @@ static NTSTATUS MountDevice(PDEVICE_OBJECT dev, bool allowRaw) {
     if (!dev->MountedOrSelfDevice) {
         IO_MOUNT_ROUTINE fs = dev->DeviceType == FILE_DEVICE_CD_ROM ? RegisteredFileSystems.CdRom : RegisteredFileSystems.Disk;
         status = (dev->Flags & DO_RAW_MOUNT_ONLY) || !fs ? STATUS_UNRECOGNIZED_VOLUME : fs(dev);
-        if (!NT_SUCCESS(status) && allowRaw && RegisteredFileSystems.Raw)
+        // Not after a mount that lacked memory: the raw volume would stay, and hide the files from every later open.
+        if (!NT_SUCCESS(status) && status != STATUS_INSUFFICIENT_RESOURCES && allowRaw && RegisteredFileSystems.Raw)
             status = RegisteredFileSystems.Raw(dev);
     }
     core::SignalEvent(&dev->DeviceLock);

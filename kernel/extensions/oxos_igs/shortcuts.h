@@ -14,7 +14,7 @@ constexpr ULONG TOAST_TIMEOUT_DEFAULT = 2, TOAST_TIMEOUT_MAX = 30;          // t
 constexpr const char *SCREENSHOT_FOLDER_DEFAULT = "C:\\OXOS\\screenshots"; // screenshot_folder without one
 
 // What a shortcut does (`action =`).
-enum class SHORTCUT_ACTION { COLD_BOOT, WARM_BOOT, DIRECT, SCREENSHOT };
+enum class SHORTCUT_ACTION { COLD_BOOT, WARM_BOOT, DIRECT, SCREENSHOT, UPSCALE };
 
 // One shortcut: one section of the file.
 struct SHORTCUT {
@@ -198,8 +198,10 @@ inline const char *ReadShortcut(const char *Name, const SHORTCUT_TEXT &Text, SHO
         Shortcut.Action = SHORTCUT_ACTION::DIRECT;
     else if (Text.Action && IsWord(Text.Action, actionLength, "screenshot"))
         Shortcut.Action = SHORTCUT_ACTION::SCREENSHOT;
+    else if (Text.Action && IsWord(Text.Action, actionLength, "upscale"))
+        Shortcut.Action = SHORTCUT_ACTION::UPSCALE;
     else
-        return "action: not coldboot, warmboot, direct or screenshot";
+        return "action: not coldboot, warmboot, direct, screenshot or upscale";
     if (Shortcut.Action == SHORTCUT_ACTION::DIRECT && Text.Target && Text.Target[0] &&
         !ReadTarget(Text.Target, Shortcut.Target, sizeof(Shortcut.Target)))
         return "target: not on a drive OXOS knows (C D E F G X Y Z), or too long";

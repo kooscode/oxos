@@ -108,6 +108,8 @@ bool DecodeDisplay(const DISPLAY_REGISTERS &Registers, DISPLAY &Display) {
     if (crtcLines * 2 == Display.Height) { // scanned as fields: one field's lines, twice the offset apart
         Display.Height = crtcLines;
         Display.Pitch *= 2;
+    } else if (crtcLines < Display.Height) { // a 480-line frame scaled to 720 lines
+        Display.Height = crtcLines;
     }
     if (Display.Pitch < Display.Width * BytesPerPixel(Display.Format)) {
         uint32_t crtcWidth = ((uint32_t)Registers.Cr01 | (uint32_t)(Registers.Cr2D & 0x02) << 7) * 8 + 8;

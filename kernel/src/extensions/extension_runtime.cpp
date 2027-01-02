@@ -169,7 +169,7 @@ void NTAPI RunLoopThread(PVOID StartRoutine, PVOID StartContext) {
         DeliverToastEvents();
         for (ULONG i = 0; i < state->Count && !state->LoopStop.Header.SignalState; i++) {
             XK_EXTENSION &extension = state->Extensions[i];
-            if (!extension.Descriptor->RunLoop)
+            if (!extension.Descriptor || !extension.Descriptor->RunLoop)
                 continue;
             state->LoopCallStart = KeTickCount;
             state->LoopExtension = i;
@@ -274,7 +274,7 @@ void TitleExiting() {
     toasts::CloseToasts();
     for (ULONG i = 0; i < state->Count; i++) {
         XK_EXTENSION &extension = state->Extensions[i];
-        if (extension.Descriptor->Terminate)
+        if (extension.Descriptor && extension.Descriptor->Terminate)
             extension.Descriptor->Terminate();
     }
     debugger::ForgetExtensionDebugger(); // their code goes away with the quick reboot (spec/oxos_internal/51 §2)

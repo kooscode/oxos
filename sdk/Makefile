@@ -27,9 +27,10 @@ $(BUILD_DIR)/oxoskrnl.lib: src/oxoskrnl.def
 	mkdir -p $(BUILD_DIR)
 	$(OXOS_LD) /lib /def:$< /machine:x86 /out:$@
 
+# The SDK's functions, one section per function and constant: an extension links only the ones it calls.
 $(BUILD_DIR)/oxos_sdk.obj: src/oxos_sdk.cpp src/oxos_extension_context.h $(HEADERS)
 	mkdir -p $(BUILD_DIR)
-	$(OXOS_CC) $(OXOS_CXXFLAGS) -Iinclude -c $< -o $@
+	$(OXOS_CC) $(OXOS_CXXFLAGS) -ffunction-sections -fdata-sections -Iinclude -c $< -o $@
 
 # The C functions the kernel does not have itself (generated from the kernel's runtime/c_library_extensions.cpp), one section per function: an extension
 # links only the ones it calls.

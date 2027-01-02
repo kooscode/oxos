@@ -1,13 +1,14 @@
-// Kernel modules (spec/oxos_internal/43): kernel code that runs only while a title is being launched, kept out of the resident kernel. The modules
+// Kernel modules (spec/oxos_internal/43): kernel code that only a launch needs, or few titles, kept out of the resident kernel. The modules
 // (kernel/modules/) are linked together into one image at XK_KERNEL_MODULES_BASE against this kernel's addresses (tools/link_kernel_modules.py), appended to
 // the kernel image in its boot-only pages (tools/mkbios.py) and written to C:\OXOS\cache\oxos_kernel.cache at every cold boot. At every launch the kernel
 // maps the image (from the kernel image at a cold boot, from the cache after a quick reboot), calls the modules through their table, and frees it before the
-// title starts (kernel_module_loader.cpp).
+// title starts (kernel_module_loader.cpp). A title that needs one of them later (a disk format, a DVD-video disc) has it mapped from the cache.
 #pragma once
+#include <io/io.h>
 #include <runtime/types.h>
 #include <titles/titles.h>
 
-constexpr ULONG XK_KERNEL_MODULES_BASE = 0xB0000000;   // the image's link address, mapped only during a launch
+constexpr ULONG XK_KERNEL_MODULES_BASE = 0xB0000000;   // the image's link address (memory.h's MM_MODULES_WINDOW), mapped only while it has a user
 constexpr ULONG XK_KERNEL_MODULES_MAX_BYTES = 0x20000; // its largest size
 constexpr ULONG XK_KERNEL_MODULES_MAGIC = 0x4D4B4F58;  // "XOKM"
 constexpr ULONG XK_KERNEL_MODULES_HEADER_FIELD = 0x38; // in the kernel's DOS header: the header's RVA (0: none)
@@ -32,6 +33,8 @@ constexpr ULONG XK_EXFAT_AS_FATX = 16;       // [compatibility] show_exfat_as_fa
 constexpr ULONG XK_LAUNCH_DVD_AT_BOOT = 32;  // [compatibility] launch_dvd_at_boot = yes (spec/oxos_internal/36 §2)
 constexpr ULONG XK_ALLOW_BROKEN_XBE = 64;    // [compatibility] allow_broken_xbe = yes (spec/stock/05 §7)
 constexpr ULONG XK_SKIP_DISK_CHECK = 128;    // [compatibility] skip_disk_check = yes (spec/oxos_internal/61 §4c)
+constexpr ULONG XK_FORCE_480P = 2048;        // [compatibility] force_480p = yes
+constexpr ULONG XK_UPSCALE_480P_SHIFT = 8;   // three bits: [compatibility] upscale_480p_to_720p (hardware/video/video.h UPSCALE_...)
 
 struct KERNEL_FROM_DISK_SETTINGS; // shared/ini_file/settings_ini.h
 struct OXOS_DISK_CHECK_REPORT;    // oxos_sdk.h
@@ -42,6 +45,8 @@ struct DISK_FORMAT_IO;
 struct XK_KERNEL_MODULES {
     // extension_loader.cpp: loads the extensions oxos_extensions.ini lists for this launch (spec/oxos_internal/34 §8).
     void (*LoadExtensions)();
+    // extension_loader.cpp: frees the images of this launch's run-once extensions, once the title-loaded event is over (spec/oxos_internal/34 §4.3a).
+    void (*UnloadRunOnceExtensions)();
     // kernel_settings.cpp: oxos_settings.ini's cold-boot switches, XK_BOOT_VIDEO_*, XK_TOASTS_OFF, XK_VIDEO_MODE_TOAST_OFF and XK_EXFAT_AS_FATX; 0 without
     // the file.
     ULONG (*ReadColdBootSwitches)();
@@ -84,6 +89,11 @@ struct XK_KERNEL_MODULES {
     // ("\Device\Harddisk0\Partition1"), or the whole exFAT disk when Volume is one of its folder partitions, checked and, with
     // OXOS_DISK_CHECK_REPAIR in Options, mended; what it found in *Report.
     NTSTATUS (*CheckDisk)(PCSZ Volume, ULONG Options, ::OXOS_DISK_CHECK_REPORT *Report);
+    // udf.cpp, when XDVDFS does not recognise a disc (filesystems/mount.cpp, spec/stock/04d): its UDF volume (a DVD-video's) mounted on TargetDevice. The
+    // volume's requests run in the module, so whoever mounted one stays a user of the image until the title ends (spec 43 §3).
+    NTSTATUS (*MountUDFVolume)(PDEVICE_OBJECT TargetDevice);
+    // udf.cpp: the driver of those volumes, so the launch knows a DVD-video (the "DVD Movie Disc" toast, spec/oxos_internal/36 §2).
+    PDRIVER_OBJECT UDFDriver;
 };
 
 // The image's entry point (kernel/modules/kernel_modules.cpp): the table.
@@ -93,10 +103,12 @@ namespace xk::kernel_modules {
 
 // The modules while they are mapped (from LoadKernelModules to UnloadKernelModules), else null: every caller has a way without them.
 extern const XK_KERNEL_MODULES *Modules;
+// The last LoadKernelModules that read the cache file failed for want of memory: a later one may succeed. False when there is no cache for this kernel.
+extern bool LoadLackedMemory;
 
-// Maps the image at XK_KERNEL_MODULES_BASE for this launch (or, while a title runs, for one disk format or one status lookup): while the kernel image's
-// boot-only pages are there from the kernel image, afterwards from the cache file. False when there is none, or it was linked against another kernel:
-// the caller goes on without the modules. Any thread at PASSIVE_LEVEL may call it; threads that have it at the same time share the one mapping, and
+// Maps the image at XK_KERNEL_MODULES_BASE for this launch (or, while a title runs, for a disk format, a status lookup or a DVD-video): while the kernel
+// image's boot-only pages are there from the kernel image, afterwards from the cache file. False when there is none, or it was linked against another
+// kernel: the caller goes on without the modules. Any thread at PASSIVE_LEVEL may call it; threads that have it at the same time share the one mapping, and
 // Modules stays valid for each until its own UnloadKernelModules.
 bool LoadKernelModules();
 

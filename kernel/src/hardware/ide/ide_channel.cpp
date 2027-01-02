@@ -34,7 +34,9 @@ struct IDE_PRD {
 };
 // The last thing in the persisted data (.persist$z sorts after everything in .persist): the kernel's growth moved the 64 KB boundary 0x80040000 into
 // the persisted data, and a table at its end stays on the far side of that boundary as the kernel grows further.
-alignas(8) __attribute__((section(".persist$z"))) static IDE_PRD PrdTable[33];
+// The alignment is only padding that takes it past the boundary: the linker aligns the section itself to 32 bytes, so the address is not a multiple of 512
+// and the layout check still has to catch a crossing.
+alignas(512) __attribute__((section(".persist$z"))) static IDE_PRD PrdTable[33];
 
 volatile ULONG BadDmaPages; // diagnostics: transfers refused because a page was not valid RAM
 

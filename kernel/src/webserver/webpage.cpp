@@ -1,6 +1,6 @@
 // The upload server's page (spec/oxos_internal/31_upload_server.md §4): the disk (file system and size), its drives (FATX) or top-level folders (exFAT) and the
 // current folder, uploads of files and whole folders (one PUT per file, with its path inside the folder), a Launch button for each .xbe, and a Rename and
-// Delete button for each file and folder (Delete: a folder only when it is empty, the server refuses the others), a Create Folder button in the ".." row, and
+// Delete button for each file and folder (Delete: a folder with anything in it only after a second question), a Create Folder button in the ".." row, and
 // above the title, on an orange bar of their own, a blue REBOOT button and a red Format Disk button (exFAT, after the disk's size is typed back in the page's
 // own centred dialog: a browser's prompt cannot be centred). Boot-only data.
 #include <webserver/webserver.h>
@@ -182,9 +182,15 @@ async function rename(path, old) {
 
 async function remove(path, dir) {
   if (!confirm('Delete ' + show(path) + '?')) return;
-  const r = await fetch('/api/file?path=' + q(path), {method: 'DELETE'});
-  say(await r.text());
-  if (r.ok) list(cwd);
+  let r = await fetch('/api/file?path=' + q(path), {method: 'DELETE'});
+  if (dir && r.status === 409) {
+    if (!confirm('WARNING: ' + show(path) + ' is not empty.\n\nEverything in it will be deleted. Are you sure?')) return;
+    say('Deleting ' + show(path) + ' ...');
+    r = await fetch('/api/file?path=' + q(path) + '&recursive=yes', {method: 'DELETE'});
+  }
+  const text = await r.text();
+  if (dir || r.ok) await list(cwd);
+  say(text);
 }
 
 async function launch(path) {

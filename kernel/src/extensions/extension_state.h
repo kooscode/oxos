@@ -15,8 +15,8 @@ constexpr ULONG XK_EXTENSION_EVENTS_MAX = 32; // event registrations of all exte
 
 // One loaded extension.
 struct XK_EXTENSION {
-    OXOS_CONTEXT Context;
-    const OXOS_EXTENSION *Descriptor;
+    OXOS_CONTEXT Context; // ImageSize 0: a run-once extension's image, freed (§4.3a)
+    const OXOS_EXTENSION *Descriptor; // null for a run-once extension from the end of its Start: it has no function the kernel calls later
 };
 // tests/boot_test.py reads the state pages through these offsets.
 XK_SIZE(OXOS_CONTEXT, 60);
@@ -35,7 +35,7 @@ struct XK_EXTENSION_HOOK {
 
 // One event registration.
 struct XK_EXTENSION_EVENT {
-    ULONG Event; // OXOS_EVENT_*
+    ULONG Event; // OXOS_EVENT_*, or 0: a freed run-once extension's
     ULONG Extension;
     OXOS_EVENT_CALLBACK Callback;
     PVOID UserData;
@@ -46,7 +46,7 @@ struct XK_EXTENSIONS_STATE {
     ULONG Count;
     XK_EXTENSION Extensions[XK_EXTENSIONS_MAX]; // at +4 (tests/boot_test.py)
     ULONG HookCount;
-    XK_EXTENSION_HOOK Hooks[XK_EXTENSION_HOOKS_MAX];
+    XK_EXTENSION_HOOK *Hooks; // HookCount of them in a pool block of that size (XK_EXTENSION_HOOKS_MAX while the extensions start); null when none
     ULONG EventCount;
     XK_EXTENSION_EVENT Events[XK_EXTENSION_EVENTS_MAX];
     OXOS_KERNEL_INFO Kernel;

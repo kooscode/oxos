@@ -42,8 +42,7 @@ constexpr ULONG XBE_ENTRY_KEY_DEBUG = 0x94859D4B, XBE_THUNK_KEY_DEBUG = 0xEFB1F1
 constexpr ULONG XBE_SECTION_WRITABLE = 1, XBE_SECTION_PRELOAD = 2, XBE_SECTION_HEAD_RO = 0x10, XBE_SECTION_TAIL_RO = 0x20;
 constexpr ULONG XBE_INIT_LIMIT_64_MB = 4; // header +0x124 (init flags): the title keeps to 64 MB on a 128 MB console
 constexpr NTSTATUS STATUS_INVALID_IMAGE_FORMAT = (NTSTATUS)0xC000007B, STATUS_ORDINAL_NOT_FOUND = (NTSTATUS)0xC0000138,
-                   STATUS_REGION_MISMATCH = (NTSTATUS)0xC0050001, STATUS_MEDIA_MISMATCH = (NTSTATUS)0xC0050002,
-                   STATUS_FILE_CORRUPT_ERROR = (NTSTATUS)0xC0000102;
+                   STATUS_REGION_MISMATCH = (NTSTATUS)0xC0050001, STATUS_MEDIA_MISMATCH = (NTSTATUS)0xC0050002;
 constexpr NTSTATUS STATUS_REPARSE = 0x00000104; // LoadImage: an extension starts another XBE in its place
 
 
@@ -54,6 +53,7 @@ static ULONG XbeField(ULONG offset) {
 #ifndef XK_RETAIL_MEDIA_POLICY
 #define XK_RETAIL_MEDIA_POLICY 0
 #endif
+UCHAR TitleOnHardDisk;                   // the title was loaded from the hard disk (LoadImageFile; not the dashboard)
 XK_PERSIST UCHAR TitleDiscAuthenticated; // set by the DVD authentication (src/hardware/ide/dvd_drive.cpp)
 
 // --- Exported state
@@ -77,7 +77,7 @@ XK_PERSIST static volatile bool AllowBrokenXbe;
 // Reads length bytes at offset. A caller that does not take the count needs them all: fewer is STATUS_FILE_CORRUPT_ERROR, as the stock loader answers a short
 // read of a section (spec/stock/05 §7). A file cut short (an upload that was interrupted) is then refused, unless the setting allows it: its missing
 // data then loads as zeros.
-static NTSTATUS ReadWholeFile(HANDLE h, PVOID buffer, ULONG length, ULONG offset, ULONG *got = nullptr) {
+NTSTATUS ReadWholeFile(HANDLE h, PVOID buffer, ULONG length, ULONG offset, ULONG *got) {
     IO_STATUS_BLOCK iosb;
     LARGE_INTEGER o;
     o.QuadPart = offset;
@@ -116,6 +116,8 @@ char *ReadOXOSFile(PCSZ Path, ULONG MaxSize, ULONG Tag, ULONG *Got, NTSTATUS *St
     auto text = NT_SUCCESS(status) && size ? (char *)ExAllocatePoolWithTag(size, Tag) : nullptr;
     if (text)
         status = ReadWholeFile(h, text, size, 0, Got);
+    else if (NT_SUCCESS(status) && size)
+        status = STATUS_INSUFFICIENT_RESOURCES;
     NtClose(h);
     *Status = status;
     if (text && !NT_SUCCESS(status)) {
@@ -417,6 +419,7 @@ static NTSTATUS LoadImageFile(PCSZ Path, BOOLEAN Dashboard) {
         if (NT_SUCCESS(status) && !(*(ULONG *)(cert + 0x9C) & media) && XK_RETAIL_MEDIA_POLICY)
             status = STATUS_MEDIA_MISMATCH;
     }
+    TitleOnHardDisk = media == 1;
     auto sec = (XBE_SECTION_HEADER *)sections;
     if (NT_SUCCESS(status))
         LoadPatches(*(ULONG *)(cert + 8), *(ULONG *)(cert + 0xAC), sec, count);
@@ -759,7 +762,7 @@ static void LaunchTitle(ULONG Reason) {
         // "Disc Read Error"; "DVD Movie Disc" for a DVD-video (it mounted as UDF and has no default.xbe); "Disc Load Failed" for anything else (the drive's
         // "incompatible medium", an audio or data disc, an image that cannot load).
         auto disc = hardware::ide::DvdDeviceObject ? hardware::ide::DvdDeviceObject->MountedOrSelfDevice : nullptr;
-        if (status == STATUS_OBJECT_NAME_NOT_FOUND && disc && disc->DriverObject == &filesystems::UdfDriverObject)
+        if (status == STATUS_OBJECT_NAME_NOT_FOUND && disc && kernel_modules::Modules && disc->DriverObject == kernel_modules::Modules->UDFDriver)
             toasts::QueueKernelToast("DVD Movie Disc", 0);
         else if (status != (NTSTATUS)0xC0000013 && !hardware::ide::DiscReadErrorShownSinceMount())
             toasts::QueueKernelToast("Disc Load Failed", 0);
@@ -1016,6 +1019,8 @@ static ULONG ReadColdBootSwitches() {
     filesystems::ExfatShownAsFatx = (switches & XK_EXFAT_AS_FATX) != 0;
     LaunchDvdAtBoot = (switches & XK_LAUNCH_DVD_AT_BOOT) != 0;
     AllowBrokenXbe = (switches & XK_ALLOW_BROKEN_XBE) != 0;
+    hardware::video::Force480p = (switches & XK_FORCE_480P) != 0;
+    hardware::video::Upscale480p = switches >> XK_UPSCALE_480P_SHIFT & 7;
     return switches;
 }
 
@@ -1205,8 +1210,10 @@ static void NTAPI TitleThread(PVOID, PVOID) {
         LaunchAtColdBoot();
     }
     extensions::TitleLoaded();
-    if (modulesMapped)
+    if (modulesMapped) {
+        kernel_modules::Modules->UnloadRunOnceExtensions();
         kernel_modules::UnloadKernelModules();
+    }
     filesystems::HDDFSRememberTitleFolder();
     PrepareToEnterTitle();
     hardware::chipset::SetBootLed(hardware::chipset::LED_GREEN); // solid green: the title (dashboard or game) is starting

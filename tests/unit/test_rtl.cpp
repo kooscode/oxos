@@ -38,6 +38,24 @@ TEST(RtlMemory, FillCompareMove) {
     EXPECT_EQ(RtlCompareMemoryUlong(w, sizeof(w), 0xDEADBEEF), 12u);
 }
 
+// RtlCompareMemory's count of equal bytes: the first difference at every place, at every alignment, and one past the end not looked at.
+TEST(RtlMemory, CompareCount) {
+    alignas(4) uint8_t a[32], b[32];
+    for (size_t first = 0; first < 4; first++) {
+        for (size_t second = 0; second < 4; second++) {
+            for (size_t length = 0; length <= 20; length++) {
+                for (size_t same = 0; same <= length; same++) {
+                    memset(a, 0x7F, sizeof(a));
+                    memset(b, 0x7F, sizeof(b));
+                    b[second + same] = 0xFF;
+                    b[second + same + 2] = 0; // a later one does not count
+                    ASSERT_EQ(RtlCompareMemory(a + first, b + second, length), same) << first << ", " << second << ", " << length;
+                }
+            }
+        }
+    }
+}
+
 // --- Strings
 
 // ANSI strings: compare, copy, upper-case, append.

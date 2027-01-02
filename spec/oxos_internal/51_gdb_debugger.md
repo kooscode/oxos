@@ -69,7 +69,7 @@ Threads are KTHREAD addresses; the stub's thread ids are those / 4 (1 before the
 | `ReadThreadRegisters(Thread, Registers)` | a switched-out thread's registers in gdb's order, from its switch frame at KernelStack: ebx, ebp, esi, edi, eip (the return address), eflags, esp (after the frame); eax, ecx, edx 0; cs 8, ss ds es fs gs 0x10 |
 | `DescribeThread(Thread, State, Priority)` | its state (0 new ... 5 waiting) and priority |
 | `FloatOwnerThread()`, `FloatArea(Thread)` | the thread whose x87/SSE state is in the processor (lazy switching), and where another thread's FXSAVE image is (StackBase − 0x210) |
-| `ListImages(Images, Max)` | the images besides the kernel and the title (`OXOS_DEBUG_IMAGE`: name, base, kind): the kernel modules while mapped (`kernel_modules`, 0xB0000000, only during a launch), then each loaded extension (its `oxos_extensions.ini` section), in load order. Their PE headers are at their bases |
+| `ListImages(Images, Max)` | the images besides the kernel and the title (`OXOS_DEBUG_IMAGE`: name, base, kind): the kernel modules while mapped (`kernel_modules`, 0xB0000000: during a launch, and while a title uses one of them, spec 43 §3), then each loaded extension (its `oxos_extensions.ini` section), in load order. Their PE headers are at their bases |
 | `IsDisplayModeChanging()` | kernels after 0.6.8 (`Size` covers it): a mode change (`AvSetDisplayMode`) holds the display lock (spec 48 §3.5), so the display's registers may be half set |
 | `SetThreadSwitchHook(Hook)` | API 1.4.1 (`Size` covers it, the last member of `OXOS_DEBUG_PORT`): the debugger's thread-switch hook, called at every switch just before the context switch with the thread switched out (its state already set: 1 ready, 4 ended, 5 waiting, 2 when the old thread is the idle thread) and the thread switched in; null clears it. It runs at dispatch level inside `SwapToThread` (`kernel/src/core/scheduler.cpp`) with interrupts off: it must not wait, allocate or call anything that can switch threads. `ForgetExtensionDebugger` clears it, as does the extension's end; the kernel keeps the pointer in `ThreadSwitchHook` (`debug_port.cpp`). `oxos_gdb`'s `OXOS-SWITCH` uses it (spec 52 §4.13) |
 
@@ -212,7 +212,7 @@ file by its first segment.
 | Library | FILE | Address |
 |---|---|---|
 | the kernel | `oxoskrnl.elf`, next to `oxoskrnl.exe` in every build (release kernels included, §7.1); the release zip ships it as `OXOS/bios/debugger_symbols/oxoskrnl_vX.Y.Z.elf`: named so, gdb does not find it by this FILE, so a release user gives it to gdb as its program | 0x80010000, its image base: the ELF's first segment starts there |
-| the kernel modules, while mapped (during a launch) | `kernel_modules.exe` | their image's lowest section (0xB0000000 and up) |
+| the kernel modules, while mapped (spec 43 §3) | `kernel_modules.exe` | their image's lowest section (0xB0000000 and up) |
 | each loaded extension | its `oxos_extensions.ini` section + `.xos`; the SDK links every `.xos` with a COFF symbol table (`/DEBUG:SYMTAB`, 2026-11-29), which gdb reads for its names | its image's lowest section, wherever the loader put it this launch |
 | the title, when `title_symbols` / `monitor symbols FILE` names its file | that FILE (e.g. `main.exe`) | the XBE's lowest section (main.exe's .text, 0x11000 for nxdk) |
 

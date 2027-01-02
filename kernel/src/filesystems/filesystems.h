@@ -40,11 +40,10 @@ NTSTATUS CachedRead(FSCACHE_EXTENSION *ext, UCHAR fileFlags, LONGLONG offset, UL
 // Mounting (filesystems/mount.cpp): the routines the I/O manager tries for a disk and for a CD-ROM, registered at start-up.
 void InitFileSystems();
 
-// The file systems' set-up and mount routines (filesystems/hddfs/volume.cpp, filesystems/raw.cpp, udf.cpp, xdvdfs.cpp).
+// The file systems' set-up and mount routines (filesystems/hddfs/volume.cpp, filesystems/raw.cpp, xdvdfs.cpp). UDF's is a kernel module
+// (kernel/modules/udf.cpp).
 void HDDFSInitialize();
 NTSTATUS RawMountVolume(PDEVICE_OBJECT TargetDevice);
-NTSTATUS UdfMountVolume(PDEVICE_OBJECT TargetDevice);
-extern DRIVER_OBJECT UdfDriverObject; // a volume it drives is a DVD-video's (the launch's "DVD Movie Disc", spec/oxos_internal/36 §2)
 NTSTATUS XdvdfsMountVolume(PDEVICE_OBJECT TargetDevice);
 
 // The directory search template (name_pattern.cpp, spec/stock/04b §2): prepared once per handle, then matched against each name. A template that is

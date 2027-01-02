@@ -16,6 +16,7 @@
 #include <extensions/extensions.h>
 #include <io/io.h>
 #include <hardware/chipset/chipset.h>
+#include <hardware/video/video.h>
 #include <extensions/extension_state.h>
 #include <filesystems/filesystems.h>
 #include <kernel_modules/kernel_modules.h>
@@ -75,8 +76,8 @@ volatile bool DvdMediaChanged;
 
 // diagnostics/: the start-up marks and last words (CMOS records) are not under test here; the debug log goes to the harness's log.
 // The debug port's image list (debugger/debug_port.cpp): no kernel modules mapped and no extension loaded in host tests.
-// The kernel modules for the host tests: nothing is mapped at a launch; RtlNtStatusToDosError's on-demand load gets a table that holds only the status
-// lookup (kernel/modules/status_errors.cpp, built into the tests), and the loads are counted.
+// The kernel modules for the host tests: nothing is mapped at a launch; the on-demand loads of RtlNtStatusToDosError and of a disc's mount get a table that
+// holds the status lookup (kernel/modules/status_errors.cpp, built into the tests) and a UDF mount that answers what a test says, and they are counted.
 namespace xk::modules {
 ULONG FindStatusError(ULONG Status, ULONG *First, ULONG *Last);
 }
@@ -84,14 +85,19 @@ namespace host {
 unsigned long KernelModuleLoads; // times LoadKernelModules mapped the modules
 unsigned long KernelModuleUsers; // users that have them mapped now: every load must be paired with an unload
 bool KernelModulesMissing;       // LoadKernelModules fails (no cache file)
+NTSTATUS UDFMountStatus;         // what the UDF module's mount answers (kernel/modules/udf.cpp is not built for the host)
 } // namespace host
 namespace xk::kernel_modules {
 const XK_KERNEL_MODULES *Modules;
+bool LoadLackedMemory;
 bool LoadKernelModules() {
     static XK_KERNEL_MODULES table;
     if (host::KernelModulesMissing)
         return false;
     table.FindStatusError = xk::modules::FindStatusError;
+    table.MountUDFVolume = [](PDEVICE_OBJECT) {
+        return host::UDFMountStatus;
+    };
     Modules = &table;
     host::KernelModuleLoads++;
     host::KernelModuleUsers++;
@@ -106,6 +112,12 @@ void UnloadKernelModules() {
 namespace xk::extensions {
 XK_EXTENSIONS_STATE *LoadedExtensions;
 } // namespace xk::extensions
+
+// The mode shown in place of the title's (hardware/video/video.cpp), for the video mode toast's text: test_toasts.cpp sets it; 0 = the title's own.
+ULONG ShownMode, SetMode;
+ULONG xk::hardware::video::GetOutputMode() {
+    return ShownMode ? ShownMode : SetMode;
+}
 
 // The debug port's display question (hardware/video/video.cpp): no mode change in host tests.
 namespace xk::hardware::video {
@@ -165,13 +177,9 @@ void SaveExceptionLastWords(ULONG, ULONG) {
 }
 } // namespace xk::diagnostics
 
-// filesystems/xdvdfs.cpp, udf.cpp: no DVD drive in host tests, so no disc for the two file systems filesystems/mount.cpp tries on one.
+// filesystems/xdvdfs.cpp: no DVD drive in host tests, so no disc it recognises.
 namespace xk::filesystems {
 NTSTATUS XdvdfsMountVolume(PDEVICE_OBJECT) {
-    return STATUS_UNRECOGNIZED_VOLUME;
-}
-
-NTSTATUS UdfMountVolume(PDEVICE_OBJECT) {
     return STATUS_UNRECOGNIZED_VOLUME;
 }
 } // namespace xk::filesystems

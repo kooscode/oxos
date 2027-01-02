@@ -28,6 +28,9 @@ XK_PE_ERROR CheckImage(const UCHAR *File, ULONG Size, ULONG *ImageSize);
 // (Image's address in the kernel; another one in the host tests).
 XK_PE_ERROR MapImage(const UCHAR *File, ULONG Size, UCHAR *Image, ULONG ImageSize, ULONG Base);
 
+// The bytes of a mapped image that stay needed once it is relocated: up to the end of the page its relocation table starts in, when that table is the
+// image's last section (as the SDK links it); else ImageSize. The pages after it hold relocation entries only.
+ULONG GetKeptImageSize(const UCHAR *Image, ULONG ImageSize);
 
 // Binds a mapped image's imports: every one must be an ordinal of oxoskrnl.exe (any case); Resolve fills each slot.
 XK_PE_ERROR BindImports(UCHAR *Image, ULONG ImageSize, XK_PE_IMPORT_RESOLVER Resolve, PVOID Context);

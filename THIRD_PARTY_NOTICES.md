@@ -6,11 +6,11 @@ material. This file is also inside every `oxos_vX.Y.Z.zip` (from v0.4.9), as the
 | Release file | Third-party material | Section |
 |---|---|---|
 | `OXOS/bios/bios_*.bin` (in `oxos_vX.Y.Z.zip`) | Intel's CPU microcode; Cromwell's X-codes and EEPROM key states; rmenhal's in-game reset (its button combination, now the kernel's last resort); the interfaces and formats it follows (below); hardware tables | [BIOS images](#bios-images) |
-| `OXOS/apps/oxos_boot_video.xbe`, `OXOS/extensions/oxos_trainers.xbe` (in `oxos_vX.Y.Z.zip`) | XODK's libraries, SDL 3 and what XODK links (`XODK_LICENSES/XODK_THIRD_PARTY.md`) | [The programs built with XODK](#the-programs-built-with-xodk-oxos_boot_videoxbe-oxos_trainersxbe-xodk_dashxbe) |
-| `OXOS/apps/xodk_dash.xbe` and `.ini` (in `oxos_vX.Y.Z.zip`, from v0.6.0; the FTP server, `oxos_ftp.xbe` before it) | XODK's own program, unchanged | [The programs built with XODK](#the-programs-built-with-xodk-oxos_boot_videoxbe-oxos_trainersxbe-xodk_dashxbe) |
+| `OXOS/apps/oxos_boot_manager.xbe`, `oxos_boot_video.xbe`, `oxos_disk_check.xbe`, `OXOS/extensions/oxos_trainers.xbe` (in `oxos_vX.Y.Z.zip`) | XODK's libraries, SDL 3 and what XODK links (`XODK_LICENSES/XODK_THIRD_PARTY.md`); the Boot Manager also Mozilla's root certificates | [The programs built with XODK](#the-programs-built-with-xodk) |
+| `OXOS/apps/xodk_dash.xbe` and `.ini` (in `oxos_vX.Y.Z.zip`, from v0.6.0; the FTP server, `oxos_ftp.xbe` before it) | XODK's own program, unchanged | [The programs built with XODK](#the-programs-built-with-xodk) |
 | `OXOS/bios/oxos_vX.Y.Z.xbe` (the OXOS Loader) | XODK's libraries, as the other programs; its signature is made by XboxDev/xbedump with the homebrew key | [XboxDev/xbedump](#xboxdevxbedump) |
 | `OXOS/trainers/*.etm` (in `oxos_vX.Y.Z.zip`, from v0.4.10) | game trainers by members of the Xbox scene | [Game trainers](#game-trainers-oxostrainers) |
-| `OXOS/extensions/oxos_usb.xos` (modern controllers) | none; its Xbox One / Series pad support follows Roasted's OG-AmpJack and the Linux xpad driver | [Modern controllers](#modern-controllers-oxos_usbxos) |
+| `OXOS/extensions/oxos_usb.xos` (modern controllers) | none; its Xbox One / Series pad support follows Roasted's OG-AmpJack and the Linux xpad driver, its Xbox 360 pad support the Linux xpad driver | [Modern controllers](#modern-controllers-oxos_usbxos) |
 | `OXOS/oxos_title_patches.ini`, `OXOS/oxos_extensions.ini`, `OXOS/extensions/oxos_trainers.xos` and `.ini` | none: OXOS's own | |
 | `oxos_sdk_vX.Y.Z.zip` | none: OXOS's own, under the MIT licence (`sdk/LICENSE`) | |
 
@@ -96,6 +96,8 @@ work each feature builds on:
 | Video encoder detection | Cromwell's `DetectVideoEncoder` (above) | GPL-2.0 | `kernel/src/hardware/video/video.cpp` |
 | The SMC power cycle of the in-game reset | xboxdevwiki's SMC ("PIC") page | documentation | `kernel/src/hardware/chipset/smbus.cpp` (`PowerCycle`) |
 | The IDE controller's UDMA 3-6 timing bytes (`master_udma`, the Boot Manager's UDMA tab) | Linux's `pata_amd` driver (`drivers/ata/pata_amd.c`, (C) 2005-2006 Red Hat Inc), its timings for the nForce IDE controllers | GPL-2.0-only | `shared/disk_udma/disk_udma.cpp`, spec/oxos_internal/57 §2 |
+| 480p titles in 720p by the NV2A's scaler | CrunchBite's [xbox-hd-video-upscaler](https://github.com/CrunchBite/xbox-hd-video-upscaler): the find, and the registers and values in its README | GPL-3.0 | `kernel/src/hardware/video/video.cpp` |
+| The names of the scaler's filter bits (0x680880) | Linux's nouveau driver ([`nvreg.h`](https://github.com/torvalds/linux/blob/4282ca8931bb8199f569bb2bb46752b22b6b31f4/drivers/gpu/drm/nouveau/dispnv04/nvreg.h#L399-L407), Copyright 1996-1997 David J. McKay) | MIT | the same |
 | Booting a BIOS image kept as a file (Kernel From Disk) | The PhoeniX Project's Phoenix Bios Loader (2003) and rmenhal's PBL Metoo Edition (2004), Xbox-Linux's xbeboot, Cromwell's Xromwell (`boot_xbe/xbeboot.S`), XBlast OS (bennydiamond/lpcmod_os) | GPL-2.0 (Phoenix Bios Loader, Xromwell, XBlast OS), GPL (Metoo, xbeboot) | `kernel/src/titles/kernel_from_disk.cpp`, `shared/kernel_handover/`, `apps/oxos_loader/`, spec/oxos_internal/54 §11, 55 |
 
 EvoX M8+ (the EvoX team) was studied as the reference for LBA48, the extra partitions and the in-game reset (spec/evox/); its behaviour is described there,
@@ -108,16 +110,20 @@ The extension's support for wired Xbox One / Series pads (spec/oxos_internal/50 
 start such a pad on the console (the power-on frame, the S init, the order they go in), and the Linux xpad driver (GPL-2.0). OXOS's driver was written new
 from what they describe and what the pads did on a console; no code of theirs is in OXOS. Thank you, Roasted.
 
+Its support for wired Xbox 360 / XInput pads (spec/oxos_internal/50 §8.5) was contributed by catskull; its protocol facts come from the Linux xpad driver
+(GPL-2.0), and no code of it is in OXOS.
+
 ### Hardware tables
 
 The video encoder and NV2A memory pad calibration tables are functional hardware constants taken from retail BIOS images; see
 [`dmca_compliance.md`](dmca_compliance.md).
 
-## The programs built with XODK (`oxos_boot_video.xbe`, `oxos_boot_manager.xbe`, `oxos_loader.xbe`, `oxos_trainers.xbe`, `xodk_dash.xbe`)
+## The programs built with XODK
 
 OXOS's console programs are built with [XODK](https://github.com/kooscode/xodk), the Xbox Open Development Kit (MIT), in the version
 `make -C kernel xodk` downloads at build time (pinned by version and SHA-256 in `tools/xodk_version.mk`; XODK itself is not in OXOS's repository or release
-zip): the boot video player ([`apps/oxos_boot_video`](apps/oxos_boot_video)) and Universal Trainers' menu
+zip): the boot video player ([`apps/oxos_boot_video`](apps/oxos_boot_video)), the Boot Manager ([`apps/oxos_boot_manager`](apps/oxos_boot_manager)), the disk
+check ([`apps/oxos_disk_check`](apps/oxos_disk_check)), the OXOS Loader ([`apps/oxos_loader`](apps/oxos_loader)) and Universal Trainers' menu
 ([`kernel/extensions/oxos_trainers/app`](kernel/extensions/oxos_trainers/app)). `xodk_dash.xbe` (XODK Dash, the FTP server and debug dashboard, with
 `xodk_dash.ini`) is XODK's own program, copied from that download into `OXOS\apps\`. What XODK's programs link (its C and C++ libraries, SDL 3, the
 decoders and the rest) is listed in `XODK_LICENSES\XODK_THIRD_PARTY.md`, with XODK's own MIT licence (`XODK_LICENSE`) and every licence text beside
@@ -131,6 +137,9 @@ libraries are: OXOS holds no copy of XODK's drawing or controller code.
 
 Their text is set in [Vegur](https://dotcolon.net/fonts/vegur/) by dot colon (Sora Sagano), released under CC0 1.0 (public domain): XODK ships the
 font's files (`share/fonts`, its notice in `XODK_LICENSES\third_party\vegur.txt`), and each program has the regular and the bold one built in.
+
+`oxos_boot_manager.xbe` carries [Mozilla's root certificates](https://curl.se/docs/caextract.html) as curl publishes them (MPL-2.0,
+`XODK_LICENSES\MPL-2.0.txt`), for Live Update's HTTPS: XODK's `share/certificates/mozilla_ca_bundle.pem`, unchanged.
 
 ## Game trainers (`OXOS/trainers/`)
 

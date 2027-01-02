@@ -21,7 +21,7 @@ STATES = {1: "reserved (no dump)", 2: "writing (the dump was cut short)", 3: "co
 THREAD_STATES = ["new", "ready", "running", "standby", "ended", "waiting"]
 REGISTERS = ["eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi", "eip", "eflags", "cs", "ss", "ds", "es", "fs", "gs"]
 EXTENSION_LINK_BASE = 0x10000000  # the SDK's /BASE: an extension's symbols move by its load address less this
-KERNEL_MODULES_BASE, KERNEL_MODULES_SPAN = 0xB0000000, 0x00400000  # spec/oxos_internal/43: mapped there during a launch
+KERNEL_MODULES_BASE, KERNEL_MODULES_SPAN = 0xB0000000, 0x00400000  # spec/oxos_internal/43: mapped there while in use (§3)
 # The bug checks OXOS raises (and those titles' code may), by code.
 BUG_CHECKS = {0x0A: "IRQL_NOT_LESS_OR_EQUAL", 0x0C: "MAXIMUM_WAIT_OBJECTS_EXCEEDED", 0x0E: "a thread returned from its start routine",
               0x1E: "KMODE_EXCEPTION_NOT_HANDLED", 0x35: "NO_MORE_IRP_STACK_LOCATIONS", 0x44: "MULTIPLE_IRP_COMPLETE_REQUESTS",

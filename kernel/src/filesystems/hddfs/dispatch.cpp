@@ -118,7 +118,7 @@ static NTSTATUS HDDFSCommonCreate(HDDFS_VOLUME *v, PIRP Irp, ULONG_PTR *Informat
     if (!v->IsEXFAT && rest.Length > FATX_MAX_PATH)
         return STATUS_OBJECT_NAME_INVALID;
     bool trailingSlash = rest.Length > 1 && rest.Buffer[rest.Length - 1] == '\\';
-    if (trailingSlash)
+    while (rest.Length > 1 && rest.Buffer[rest.Length - 1] == '\\') // doubled or longer too ("U:\<save folder>\\"), as those before a name below
         rest.Length--;
 
     // Opening the root directory ("\") or the related directory itself (empty name).

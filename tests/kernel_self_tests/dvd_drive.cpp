@@ -3,12 +3,13 @@
 #include <hardware/ide/ide.h>
 #include <storage/storage.h>
 #include <runtime/runtime.h>
+#include <titles/titles.h>
 #include <core/core.h>
 
 using namespace xk; // the kernel's subsystems as storage::, core::, ...
 
 volatile ULONG KiTestDvdDeviceOk, KiTestDvdBigSum, KiTestDvdBigLength, KiTestDvdReadOk, KiTestDvdDirOk, KiTestDvdErrorsOk, KiTestDvdRawOk, KiTestDvdSortKeyOk,
-    KiTestDvdScatterOk, KiTestDvdAttributesOk, KiTestDvdPassThroughOk, KiTestDvdResetOk, KiTestDiskResetOk, KiTestDvdDone;
+    KiTestDvdScatterOk, KiTestDvdAttributesOk, KiTestDvdPassThroughOk, KiTestDvdDiscCheckOk, KiTestDvdResetOk, KiTestDiskResetOk, KiTestDvdDone;
 volatile char KiTestDvdDirNames[64];
 volatile NTSTATUS KiTestDvdStatus[8];
 
@@ -148,6 +149,36 @@ static void NTAPI DvdControllerThread(PVOID) {
                 returned == 0 && p.ScsiStatus == 0x77 && p.DataTransferLength == 36;
         pass &= IoSynchronousDeviceIoControlRequest(0x4D014, (PDEVICE_OBJECT)dev, &p, sizeof(p), sense, 10, &returned, FALSE) == STATUS_INVALID_PARAMETER;
         KiTestDvdPassThroughOk = pass;
+        // A title's disc check with no disc (spec/oxos_internal/25 §8), with a drive and without one: answered for a title on the hard disk only; any other
+        // command fails.
+        auto modeSense = [&](UCHAR page) {
+            memset(p.Cdb, 0, sizeof(p.Cdb));
+            memset(data, 0, sizeof(data));
+            p.Cdb[0] = 0x5A;
+            p.Cdb[2] = page;
+            p.Cdb[8] = 28;
+            p.DataTransferLength = 28;
+            return IoSynchronousDeviceIoControlRequest(0x4D014, (PDEVICE_OBJECT)dev, &p, sizeof(p), nullptr, 0, nullptr, FALSE);
+        };
+        const NTSTATUS noMedia = (NTSTATUS)0xC0000013;
+        UCHAR onHardDisk = titles::TitleOnHardDisk;
+        ULONG absent = hardware::ide::DvdAbsentReason;
+        bool check = true;
+        hardware::ide::KiTestDvdTrayEmpty = 1;
+        for (ULONG drive = 0; drive < 2; drive++) {
+            hardware::ide::DvdAbsentReason = drive;
+            titles::TitleOnHardDisk = 0;
+            check &= modeSense(0x3E) == noMedia;
+            titles::TitleOnHardDisk = 1;
+            check &= modeSense(0x3E) == 0 && data[10] == 1 && data[11] == 1 && data[12] == 1;
+            check &= modeSense(0x2A) == noMedia;
+            // The kernel's own authentication of the disc (IOCTL_CDROM_AUTHENTICATE_DISK) still finds none.
+            check &= IoSynchronousDeviceIoControlRequest(0x24080, (PDEVICE_OBJECT)dev, nullptr, 0, nullptr, 0, nullptr, FALSE) == noMedia;
+        }
+        hardware::ide::KiTestDvdTrayEmpty = 0;
+        hardware::ide::DvdAbsentReason = absent;
+        titles::TitleOnHardDisk = onHardDisk;
+        KiTestDvdDiscCheckOk = check;
         // Resets (spec/stock/29 §4): a command the drive does not answer gets a DEVICE RESET and runs again once the drive is back; when that happens five
         // times in a row the request ends with STATUS_DISK_RESET_FAILED, and the drive answers the next one.
         auto checkVerify = [&] {

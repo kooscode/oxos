@@ -78,6 +78,22 @@ Derived timing (VGA class and no encoder only; formerly every mode):
   never completed and the console stopped; 5 that scanned a 720p frame buffer with the 480p CRTC row. With it, in 60 starts: the word read 0 after every
   cut-short change (47), a full change followed, and every start showed 720p.
 
+## 2c. The raster before the encoder (2026-12-31)
+- The reference resets and programs the encoder (stock spec 22 §2.3 #4) before the NV2A and CRTC rows (#9, #15). From 720p or 1080i to 480p or 480i the
+  NV2A's line counter (PCRTC 0x600808) can then stop for good at the new mode's VSYNC line (488 or 491): no picture and no vertical blank until another
+  mode is set. It depends on the line at which the change begins. Likely cause: the counter is already past the new, shorter frame's end.
+- **Deviation:** OXOS waits for line 16 to 96 of the old raster (bounded: no raster runs at a cold boot), does #2, #3 and #5 to #17 at once, and
+  #4 after #17.
+- Observed on consoles with each encoder, each kind of change begun at 16 lines spread over the frame. Changes that stopped, in the reference's order:
+
+| From > to | Conexant | Focus | Xcalibur |
+|---|---|---|---|
+| 720p > 480i | 8 of 16 | 2 of 16 | 9 of 16 |
+| 720p > 480p | 0 of 16 | 0 of 16 | 8 of 16 |
+| 1080i > 480p | 9 of 16 | 8 of 16 | not run |
+
+  With the deviation: none, on any of the three.
+
 ## 3. Encoder options
 The option behaviour of stock spec 17 §5a and the encoder specs, except Macrovision: it stays off (options 1 and 0x0A do nothing; the CGMS-A word carries level
 0; the Xcalibur's mode change still writes its "Macrovision off"). Option 0x0F follows 4627 on the Conexant (register 6) and 5838 elsewhere (port 0x80C0).

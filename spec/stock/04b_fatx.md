@@ -50,6 +50,8 @@ Evidence: batch_decompile `ev_484d7415…` (FatxMountVolume, RAW mount), `ev_059
     `z:\splash_screen\\textures-splash_screen.tex`; rejecting it left its menu textures unloaded (garbage). Ours (2026-12-12): every doubled (or
     longer) run of separators is taken as one, whatever is open: a title that saves its profile as `U:\<save folder>\\Profiles` found the profile
     "damaged" when its save folder was not open (seen on a debug kit).
+    At the end of a name too (2026-12-28): a title opens its save folders as `U:\<save folder>\\`. The reference opens them: its create drops one `\` and
+    its name splitter the other.
   - a missing or non-directory intermediate → OBJECT_PATH_NOT_FOUND
   - a missing final element:
     - DELETE_PENDING if the parent is being deleted

@@ -1,9 +1,10 @@
 // File system cache (spec/stock/16 §Fsc): one pool of 4 KB buffers shared by FATX, XDVDFS and UDF, in the reference's structure. Each buffer is a page of
 // system memory counted as file-cache pages (MmQueryStatistics), mapped read-only except while a caller writes it, described by a 24-byte element (the
 // reference's 20 with a 64-bit block number: 32 bits of 4 KB blocks end at 16 TiB, and a larger disk's blocks past it took the numbers of those 16 TiB
-// lower); the elements form one most-recently-used list. 16 pages at boot; FscSetCacheSize changes it (the dashboard asks for 256).
+// lower); the elements form one most-recently-used list. 16 pages at boot, the fewest it ever has; FscSetCacheSize changes it (the dashboard asks for 256).
 #include <filesystems/filesystems.h>
 #include <io/io.h>
+#include <arch/arch.h>
 #include <core/core.h>
 #include <memory/memory.h>
 #include <runtime/runtime.h>
@@ -11,6 +12,10 @@
 namespace xk::filesystems {
 
 constexpr NTSTATUS STATUS_NO_MEMORY = (NTSTATUS)0xC0000017;
+
+// Buffers that may be in use at once: 12 of HDDFS (HDDFS_MAX_HELD, hddfs/volume.cpp) and one for each disc volume (the drive and two mounted images), whose
+// reads may go through HDDFS. With fewer pages than that a thread can wait for ever for a buffer.
+constexpr ULONG MIN_CACHE_PAGES = 16;
 
 // CacheBuffer: page VA, the low byte = number of mappings, plus these flags.
 constexpr ULONG FSC_READ_IN_PROGRESS = 0x100, FSC_READ_WAITERS = 0x200, FSC_DISCARDING = 0x400;
@@ -46,16 +51,23 @@ static inline ULONG CacheVirtualAddress(FSC_ELEMENT *e) {
     return e->CacheBuffer & ~0xFFFu;
 }
 
+// Page relocation does not take the cache's lock, so a cache page may move between two instructions: its PTE is changed by one instruction (an old value
+// written back would map the frame the page has left), and CacheElementOf reads the PTE and the frame's entry with interrupts off.
 static void SetCacheWritable(ULONG va, bool writable) {
     ULONG *pte = memory::PteAddress(va);
-    *pte = (*pte & ~PTE_WRITE) | (writable ? PTE_WRITE : 0);
+    if (writable)
+        __asm__ volatile("orl %1, %0" : "+m"(*pte) : "i"(PTE_WRITE) : "cc");
+    else
+        __asm__ volatile("andl %1, %0" : "+m"(*pte) : "i"(~PTE_WRITE) : "cc");
     memory::InvalidatePage(va);
 }
 
 // The element of a cache page, from its page database entry (bits 17-27 = element index), as the reference.
 static FSC_ELEMENT *CacheElementOf(ULONG va) {
-    ULONG pfn = *memory::PteAddress(va) >> PAGE_SHIFT;
-    return &CacheElementArray[(((ULONG *)0x83FF0000)[pfn] >> 17) & 0x7FF];
+    ULONG flags = save_flags_cli();
+    ULONG entry = ((volatile ULONG *)0x83FF0000)[*memory::PteAddress(va) >> PAGE_SHIFT];
+    restore_flags(flags);
+    return &CacheElementArray[(entry >> 17) & 0x7FF];
 }
 
 static void SetCacheIndex(ULONG va, ULONG index) {
@@ -106,21 +118,21 @@ static FSC_ELEMENT *LookUpCacheBlock(FSCACHE_EXTENSION *ext, ULONGLONG block) {
     return nullptr;
 }
 
-// The least recently used unmapped element; waits (lock dropped) while every buffer is mapped.
+// The least recently used unmapped element. Null while every buffer is mapped, after a wait (lock dropped) for one to become idle: the caller looks its block
+// up again, as another thread may have read it in meanwhile (a second copy would undo the first one's changes). Null at once when the cache has no pages.
 static FSC_ELEMENT *TakeIdleCacheBlock() {
-    for (;;) {
-        if (!CachePages)
-            return nullptr;
-        for (PLIST_ENTRY l = CacheLruList.Flink; l != &CacheLruList; l = l->Flink) {
-            auto e = CONTAINING_RECORD(l, FSC_ELEMENT, ListEntry);
-            if (!CacheUsage(e) && !(e->CacheBuffer & (FSC_READ_IN_PROGRESS | FSC_DISCARDING)))
-                return e;
-        }
+    for (PLIST_ENTRY l = CacheLruList.Flink; l != &CacheLruList; l = l->Flink) {
+        auto e = CONTAINING_RECORD(l, FSC_ELEMENT, ListEntry);
+        if (!CacheUsage(e) && !(e->CacheBuffer & (FSC_READ_IN_PROGRESS | FSC_DISCARDING)))
+            return e;
+    }
+    if (CachePages) {
         KeResetEvent(&CacheBufferFree);
         Unlock();
         core::WaitForObject(&CacheBufferFree);
         Lock();
     }
+    return nullptr;
 }
 
 static NTSTATUS CacheDeviceIo(FSCACHE_EXTENSION *ext, UCHAR major, LONGLONG offset, PVOID buffer, ULONG length) {
@@ -146,6 +158,8 @@ NTSTATUS MapCacheBuffer(FSCACHE_EXTENSION *ext, LONGLONG offset, BOOLEAN writabl
             e->CacheBuffer++;
         } else {
             e = TakeIdleCacheBlock();
+            if (!e && CachePages)
+                continue;
             if (!e) {
                 Unlock();
                 return STATUS_NO_MEMORY;
@@ -187,23 +201,25 @@ NTSTATUS MapCacheBuffer(FSCACHE_EXTENSION *ext, LONGLONG offset, BOOLEAN writabl
 NTSTATUS MapEmptyCacheBuffer(FSCACHE_EXTENSION *ext, LONGLONG offset, PVOID *buffer) {
     ULONGLONG block = (ULONGLONG)offset >> PAGE_SHIFT;
     Lock();
-    FSC_ELEMENT *e = LookUpCacheBlock(ext, block);
-    if (e && (e->CacheBuffer & FSC_READ_IN_PROGRESS)) {
-        Unlock();
-        return MapCacheBuffer(ext, offset & ~(LONGLONG)(PAGE_SIZE - 1), TRUE, buffer); // rare: let the read finish
-    }
-    if (e) {
-        e->CacheBuffer++;
-    } else {
-        e = TakeIdleCacheBlock();
-        if (!e) {
+    FSC_ELEMENT *e;
+    do {
+        e = LookUpCacheBlock(ext, block);
+        if (e && (e->CacheBuffer & FSC_READ_IN_PROGRESS)) {
             Unlock();
-            return STATUS_NO_MEMORY;
+            return MapCacheBuffer(ext, offset & ~(LONGLONG)(PAGE_SIZE - 1), TRUE, buffer); // rare: let the read finish
         }
-        e->BlockNumber = block;
-        e->CacheExtension = ext;
-        e->CacheBuffer = CacheVirtualAddress(e) | 1;
-        MoveToCacheTail(e);
+        if (e) {
+            e->CacheBuffer++;
+        } else if ((e = TakeIdleCacheBlock())) {
+            e->BlockNumber = block;
+            e->CacheExtension = ext;
+            e->CacheBuffer = CacheVirtualAddress(e) | 1;
+            MoveToCacheTail(e);
+        }
+    } while (!e && CachePages);
+    if (!e) {
+        Unlock();
+        return STATUS_NO_MEMORY;
     }
     SetCacheWritable(CacheVirtualAddress(e), true);
     memset((PVOID)CacheVirtualAddress(e), 0xFF, PAGE_SIZE);
@@ -384,18 +400,20 @@ static NTSTATUS GrowCache(ULONG pages) {
         elements[i] = {0, nullptr, va, {}};
         SetCacheIndex(va, i);
     }
-    if (CacheElementArray)
-        ExFreePool(CacheElementArray);
-    CacheElementArray = elements;
+    FSC_ELEMENT *old = CacheElementArray;
+    CacheElementArray = elements; // before the count and before the old one is freed: CachePte reads both without the lock
+    __asm__ volatile("" ::: "memory");
     CachePages = pages;
+    if (old)
+        ExFreePool(old);
     RebuildCacheList();
     return STATUS_SUCCESS;
 }
 
 // Shrinking discards unmapped buffers (waiting for mapped ones to be released) and frees their pages.
 static NTSTATUS ShrinkCache(ULONG pages) {
-    auto elements = pages ? (FSC_ELEMENT *)ExAllocatePoolWithTag(pages * sizeof(FSC_ELEMENT), 'AcsF') : nullptr;
-    if (pages && !elements)
+    auto elements = (FSC_ELEMENT *)ExAllocatePoolWithTag(pages * sizeof(FSC_ELEMENT), 'AcsF');
+    if (!elements)
         return STATUS_INSUFFICIENT_RESOURCES;
     ULONG excess = CachePages - pages;
     while (excess) {
@@ -404,6 +422,7 @@ static NTSTATUS ShrinkCache(ULONG pages) {
             if (!CacheUsage(e) && !(e->CacheBuffer & (FSC_READ_IN_PROGRESS | FSC_DISCARDING))) {
                 e->CacheBuffer |= FSC_DISCARDING;
                 e->CacheExtension = nullptr;
+                MoveToCacheHead(e); // lookups and invalidations stop at the first empty element, and may run while the shrink waits
                 excess--;
             }
         }
@@ -415,20 +434,23 @@ static NTSTATUS ShrinkCache(ULONG pages) {
         }
     }
     WaitForCacheReads(); // the lock is not dropped again until the array has moved
-    ULONG kept = 0;
-    for (ULONG i = 0; i < CachePages; i++) {
-        FSC_ELEMENT *e = &CacheElementArray[i];
-        if (e->CacheBuffer & FSC_DISCARDING) {
-            MmFreeSystemMemory((PVOID)CacheVirtualAddress(e), PAGE_SIZE);
-            continue;
+    FSC_ELEMENT *old = CacheElementArray;
+    ULONG count = CachePages, kept = 0;
+    KIRQL irql = KeRaiseIrqlToDpcLevel(); // page relocation (CachePte) sees the old indexes with the old array or the new with the new
+    for (ULONG i = 0; i < count; i++) {
+        if (!(old[i].CacheBuffer & FSC_DISCARDING)) {
+            elements[kept] = old[i];
+            SetCacheIndex(CacheVirtualAddress(&old[i]), kept++);
         }
-        elements[kept] = *e;
-        SetCacheIndex(CacheVirtualAddress(e), kept);
-        kept++;
     }
-    ExFreePool(CacheElementArray);
     CacheElementArray = elements;
     CachePages = pages;
+    KfLowerIrql(irql);
+    for (ULONG i = 0; i < count; i++) {
+        if (old[i].CacheBuffer & FSC_DISCARDING)
+            MmFreeSystemMemory((PVOID)CacheVirtualAddress(&old[i]), PAGE_SIZE);
+    }
+    ExFreePool(old);
     RebuildCacheList();
     core::SignalEvent(&CacheBufferFree);
     return STATUS_SUCCESS;
@@ -441,6 +463,8 @@ XBAPI ULONG NTAPI FscGetCacheSize() {
 XBAPI NTSTATUS NTAPI FscSetCacheSize(ULONG NumberOfCachePages) {
     if (NumberOfCachePages > 0x800)
         return STATUS_INVALID_PARAMETER;
+    if (NumberOfCachePages < MIN_CACHE_PAGES)
+        NumberOfCachePages = MIN_CACHE_PAGES;
     core::WaitForObject(&CacheSizeLock);
     Lock();
     NTSTATUS status = STATUS_SUCCESS;
@@ -475,7 +499,7 @@ void InitCache() {
     CacheElementArray = nullptr;
     CachePages = 0;
     InitializeListHead(&CacheLruList);
-    FscSetCacheSize(16);
+    FscSetCacheSize(MIN_CACHE_PAGES);
 }
 
 } // namespace xk::filesystems

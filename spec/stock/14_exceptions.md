@@ -90,5 +90,8 @@ frame, reads CR2 and enables interrupts. Then:
   OXOS's pop is written with the same two instruction places, exported as labels (KiSListPopRestart, KiSListPopRead), because the restart depends on them.
 - A context with a different stack pointer is resumed by building {eax, ebx, eip, cs, eflags} below the target ESP and executing `iret` (ring 0, no stack
   switch).
-- Exception depth is capped at 8 (bug check beyond). The reference's stack-limit checks on each frame (STATUS_BAD_STACK) and STATUS_INVALID_UNWIND_TARGET for a
-  target below the top frame are not implemented: a misaligned or low frame ends the walk.
+- Exception depth is capped at 8 (bug check beyond), counting traps whose dispatch has not finished. A finished RtlUnwind clears the count: a handler that
+  takes an exception as a compiler's `__except` does (RtlUnwind, then a jump into its function) never returns to the dispatcher. Without that, the ninth
+  exception a title caught since the kernel started was a bug check 0x1E.
+- The reference's stack-limit checks on each frame (STATUS_BAD_STACK) and STATUS_INVALID_UNWIND_TARGET for a target below the top frame are not
+  implemented: a misaligned or low frame ends the walk.

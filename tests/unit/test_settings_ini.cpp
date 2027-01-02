@@ -376,3 +376,26 @@ TEST(SettingsIni, BootOnce) {
     EXPECT_TRUE(settings.Enabled);
     EXPECT_STREQ(settings.Path, "") << "a drive OXOS does not know: no file";
 }
+
+// force_480p: on unless it is off in [compatibility].
+TEST(SettingsIni, Force480p) {
+    auto read = [](const char *text) { return oxos::ini_file::ReadForce480p(text, static_cast<uint32_t>(strlen(text))); };
+    EXPECT_TRUE(read(""));
+    EXPECT_FALSE(read("[compatibility]\nforce_480p = no\n"));
+    EXPECT_TRUE(read("[compatibility]\nforce_480p = yes\n"));
+    EXPECT_TRUE(read("[toasts]\nforce_480p = no\n"));
+}
+
+// upscale_480p_to_720p: the four pictures, quoted or not; everything else is off.
+TEST(SettingsIni, Upscale480p) {
+    auto read = [](const char *text) { return oxos::ini_file::ReadUpscale480p(text, static_cast<uint32_t>(strlen(text))); };
+    EXPECT_EQ(read(""), 0u);
+    EXPECT_EQ(read("[compatibility]\nupscale_480p_to_720p = no\n"), 0u);
+    EXPECT_EQ(read("[compatibility]\nupscale_480p_to_720p = normal\n"), 1u);
+    EXPECT_EQ(read("[compatibility]\r\nupscale_480p_to_720p = \"wide-bilinear\"\r\n"), 2u);
+    EXPECT_EQ(read("[compatibility]\nupscale_480p_to_720p = wide-nn\n"), 3u);
+    EXPECT_EQ(read("[compatibility]\nupscale_480p_to_720p = wide-sharp\n"), 4u);
+    EXPECT_EQ(read("[compatibility]\nupscale_480p_to_720p = wide\n"), 0u);
+    EXPECT_EQ(read("[compatibility]\nupscale_480p_to_720p = normal\nupscale_480p_to_720p = yes\n"), 0u);
+    EXPECT_EQ(read("[toasts]\nupscale_480p_to_720p = normal\n"), 0u);
+}

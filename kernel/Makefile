@@ -209,20 +209,22 @@ ifneq ($(DEBUG),1)
 $(call KERNEL_OBJECT,$(FAST_SRCS)): FILE_OPT := -O2
 endif
 
-# A debug kernel with the gdb stub (DEBUG=1 GDB=1: make test_gdb) is the largest image there is, and its 256 KB bank is nearly full. So that it fits,
-# the code least stepped through in it is built for size there: the disk formatter, the disk check, the extension list's parser, the status table's
-# lookup, the ini parsers, the crypto routines, the splash's renderer and the text formatter (all covered by the host unit tests), the modules that
-# only read and write settings files through those parsers, the two that set the disk's transfer mode and bring the sound back after a quick reboot,
-# the extension loader (this kernel debugs with its own stub, not with oxos_gdb.xos), UDF (DVD-video discs only, covered by make test_udf), the File
-# Manager's web server (make test_upload) and the virtual disc device (make test_iso). The debug
-# kernel without the stub (make run_gdb) builds them unoptimised like everything else. A file added to the list is rebuilt only when it is touched: the
-# objects do not depend on this Makefile.
+# A debug kernel (DEBUG=1) outgrows one 256 KB bank: its bios.bin has 512 KB for the kernel (tools/mkbios.py --size 1M-large-kernel). With the
+# gdb stub (DEBUG=1 GDB=1: make test_gdb) it is the largest image there is. The code least stepped through in that one is built for size, from when it had to
+# fit one 256 KB bank: the disk formatter, the disk check, the extension list's parser, the status table's lookup, the ini parsers, the crypto routines, the
+# memory functions, the Rtl* exports, the splash with its renderer and the text formatter (all but the splash covered by the host unit tests), the modules
+# that only read and write settings files through those parsers, the two that set the disk's transfer mode and bring the sound back after a quick reboot, the
+# extension loader (this kernel debugs with its own stub, not with oxos_gdb.xos), UDF (DVD-video discs only, covered by make test_udf), the game discs' file
+# system, the File Manager's web server and screen (make test_upload) and the virtual disc device (make test_iso, which reads through both). The debug kernel
+# without the stub (make run_gdb) builds them unoptimised like everything else. A file added to the list is rebuilt only when it is touched: the objects do
+# not depend on this Makefile.
 SMALL_IN_GDB_DEBUG_SRCS := modules/disk_formatter.cpp modules/format_exfat.cpp modules/disk_check.cpp modules/extension_parser.cpp \
                            modules/status_errors.cpp modules/kernel_settings.cpp modules/boot_info.cpp modules/title_patcher.cpp \
                            modules/launch_redirect.cpp modules/dashboard_resolver.cpp modules/disk_transfer_mode.cpp modules/sound_recovery.cpp \
-                           modules/extension_loader.cpp src/filesystems/udf.cpp src/webserver/webserver.cpp src/storage/virtual_disc.cpp \
+                           modules/extension_loader.cpp modules/udf.cpp src/filesystems/xdvdfs.cpp src/webserver/webserver.cpp \
+                           src/storage/virtual_disc.cpp src/user_interface/file_manager_screen.cpp src/boot_splash/splash.cpp \
                            $(wildcard $(ROOT)/shared/ini_file/*.cpp) $(wildcard src/crypto/*.cpp) $(ROOT)/shared/graphics/vector_renderer.cpp \
-                           src/runtime/sprintf.cpp
+                           src/runtime/memory.cpp src/runtime/runtime.cpp src/runtime/sprintf.cpp
 ifeq ($(DEBUG)$(GDB),11)
 $(call KERNEL_OBJECT,$(SMALL_IN_GDB_DEBUG_SRCS)): FILE_OPT := -Oz
 endif
@@ -373,6 +375,29 @@ bios: $(BUILD)/bios.bin
 # A 256 KiB image (one bank, for 256 KiB flash chips and modchip banks), with the splash in the bank's spare space.
 bios_256k: $(BUILD)/bios_256k.bin
 
+# The console apps' build output: build/<their folder> (tools/xodk_app.mk).
+APPS_BUILD := $(abspath $(ROOT)/build)
+
+# XODK (github.com/kooscode/xodk), the development kit OXOS's console apps are built with: a third-party download at build time, never committed, shipped or
+# put into OXOS's release zip (user, 2026-11-30). Its release SDK zip, pinned by version and sha256, is downloaded into third_party/ (git-ignored) by `make
+# xodk` or the first app build, checked (a zip that does not match is deleted and the build stops) and unpacked. While the repository is private an
+# anonymous download fails, and `gh release download` (the user's GitHub login) takes over. XODK_ZIP=FILE uses a local copy of that zip (checked all the
+# same), XODK_SDK=DIR an SDK unpacked elsewhere (its xodk.mk is included as it is; for working on XODK itself).
+include $(ROOT)/tools/xodk_version.mk
+XODK_URL      := https://github.com/kooscode/xodk/releases/download/v$(XODK_VERSION)/$(XODK_ASSET).zip
+XODK_ZIP      ?= $(ROOT)/third_party/$(XODK_ASSET).zip
+XODK_UNPACKED := $(abspath $(ROOT)/third_party/$(XODK_PACKAGE))
+XODK_SDK      ?= $(XODK_UNPACKED)/xodk
+XODK_READY    := $(XODK_SDK)/xodk.mk
+# An XODK app: make -C DIR with the SDK and its own build folder under build/ (the apps' Makefiles name XODK_TITLE and XODK_SOURCES and include xodk.mk).
+XODK_ENV      := XODK_SDK=$(XODK_SDK) XODK_LLVM=$(abspath $(LLVM)/..)
+# What every XODK app is built from besides its own folder (tools/xodk_app.mk).
+XODK_APP_FILES := $(addprefix $(ROOT)/tools/,xodk_app.mk xodk_pin.mk xodk_version.mk sdl_screen/sdl_screen.cpp sdl_screen/sdl_screen.h) $(ROOT)/sdk/include/oxos_kernel.h
+# XODK Dash as it ships (its rule is below), named here because a rule's prerequisites are read before later definitions.
+XODK_DASH_SDK := $(XODK_SDK)/tools/xodk_dash
+XODK_DASH_DIR := $(APPS_BUILD)/apps/xodk_dash
+XODK_DASH_XBE := $(XODK_DASH_DIR)/default.xbe
+
 # A release, in order, stopping at the first failure: every host unit test (tools/unit_tests.sh), the release images (1 MB and 256 KB, no self-tests, no serial
 # log), the dashboard test on them (make test_dash), and a check that the 256 KB image is the 1 MB image's first bank. VERSION=X.Y.Z also packs the release file
 # build/kernel/release/dist/oxos_vX.Y.Z.zip (release_zip, below: the three images, OXOS's apps, built with XODK, which `make xodk` fetches, the title
@@ -476,7 +501,8 @@ $(BUILD)/bios.bin: $(BUILD)/oxoskrnl.exe $(ROOT)/tools/mkbios.py $(wildcard $(SP
                    $(BOOT)/xcodes.bin $(BOOT)/bl.bin $(BOOT)/reset.bin $(KERNEL_MODULES)
 	python3 -I $(ROOT)/tools/mkbios.py --open --xcodes $(BOOT)/xcodes.bin --loader $(BOOT)/bl.bin \
 	    --reset $(BOOT)/reset.bin --cromwell $(CROMWELL_DIR) --kernel $< --out $@ \
-	    --flat-kernel $(BUILD)/oxoskrnl.flat.exe $(SPLASH_ARGS) --kernel-modules $(KERNEL_MODULES) --version-text $(IMAGE_VERSION_TEXT)
+	    --flat-kernel $(BUILD)/oxoskrnl.flat.exe $(SPLASH_ARGS) --kernel-modules $(KERNEL_MODULES) --version-text $(IMAGE_VERSION_TEXT) \
+	    $(if $(filter 1,$(DEBUG)),--size 1M-large-kernel)
 $(BUILD)/bios_256k.bin: $(BUILD)/oxoskrnl.exe $(ROOT)/tools/mkbios.py $(wildcard $(SPLASH)) \
                         $(BOOT)/xcodes.bin $(BOOT)/bl.bin $(BOOT)/reset.bin $(KERNEL_MODULES)
 	python3 -I $(ROOT)/tools/mkbios.py --open --xcodes $(BOOT)/xcodes.bin --loader $(BOOT)/bl.bin \
@@ -742,10 +768,19 @@ test_upload: $(XDASH_HDD) $(FATX16_HDD)
 	$(UPLOAD_FATX_TEST) --hdd $(FATX16_HDD)
 	$(FORMAT_TEST) --junk --upload 18080
 
-# UDF phase (milestone 8): the self-test build with a UDF disc (tests/mkudf.py) instead of the XISO.
+# UDF phase (milestone 8): the self-test build with a UDF disc (tests/mkudf.py) instead of the XISO. Then a title on the release build reads that disc
+# (tests/dvd_video_title), from a FATX and an exFAT disk: UDF, a kernel module, is there while the title has the disc mounted and gone after it
+# (spec/oxos_internal/43 §3); with a game disc in the drive it is never loaded, with a data disc it is given back at once. The
+# title's rules are further down, with XODK's.
 test_udf: $(BUILD)/bios.bin $(HDD_FETCH)
 	python3 -I $(ROOT)/tests/boot_test.py --bios $(BUILD)/bios.bin $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) --map $(BUILD)/oxoskrnl.map \
 	    --hdd $(HDD_IMAGE) --udf --boot-wait 4
+	$(MAKE) dvd_video_title
+	$(MAKE) BUILD=$(RELEASE_BUILD) SELFTEST=0 $(RELEASE_BUILD)/bios.bin
+	for options in "" --exfat --game-disc --data-disc; do \
+	    python3 -I $(ROOT)/tests/dvd_video_test.py --bios $(RELEASE_BUILD)/bios.bin $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) \
+	        --xbe $(APPS_BUILD)/tests/dvd_video_title/xbox/default.xbe --hdd $(HDD_IMAGE) $$options || exit 1; \
+	done
 
 # Interactive: boot the release BIOS in xemu; optional ISO=path/to/game.iso. The HDD copy and EEPROM persist in STATE (saves and settings survive; made from
 # PLAY_HDD the first time, which is never written): FRESH=1 starts it over, STATE= (empty) uses a throwaway copy. Display, by default widescreen in a 1920x1080
@@ -811,25 +846,6 @@ print_trace_dump:
 	python3 -I $(ROOT)/tools/trace.py --qmp $(TRACE_BUILD)/qmp.sock --map $(TRACE_BUILD)/oxoskrnl.map \
 	    --exports exports.txt $(if $(LAST),--last $(LAST)) $(if $(ONLY),--only $(ONLY)) $(if $(filter 1,$(ALL)),--all)
 
-# The console apps' build output: build/<their folder> (tools/xodk_app.mk).
-APPS_BUILD := $(abspath $(ROOT)/build)
-
-# XODK (github.com/kooscode/xodk), the development kit OXOS's console apps are built with: a third-party download at build time, never committed, shipped or
-# put into OXOS's release zip (user, 2026-11-30). Its release SDK zip, pinned by version and sha256, is downloaded into third_party/ (git-ignored) by `make
-# xodk` or the first app build, checked (a zip that does not match is deleted and the build stops) and unpacked. While the repository is private an
-# anonymous download fails, and `gh release download` (the user's GitHub login) takes over. XODK_ZIP=FILE uses a local copy of that zip (checked all the
-# same), XODK_SDK=DIR an SDK unpacked elsewhere (its xodk.mk is included as it is; for working on XODK itself).
-include $(ROOT)/tools/xodk_version.mk
-XODK_URL      := https://github.com/kooscode/xodk/releases/download/v$(XODK_VERSION)/$(XODK_ASSET).zip
-XODK_ZIP      ?= $(ROOT)/third_party/$(XODK_ASSET).zip
-XODK_UNPACKED := $(abspath $(ROOT)/third_party/$(XODK_PACKAGE))
-XODK_SDK      ?= $(XODK_UNPACKED)/xodk
-XODK_READY    := $(XODK_SDK)/xodk.mk
-# An XODK app: make -C DIR with the SDK and its own build folder under build/ (the apps' Makefiles name XODK_TITLE and XODK_SOURCES and include xodk.mk).
-XODK_ENV      := XODK_SDK=$(XODK_SDK) XODK_LLVM=$(abspath $(LLVM)/..)
-# What every XODK app is built from besides its own folder (tools/xodk_app.mk).
-XODK_APP_FILES := $(addprefix $(ROOT)/tools/,xodk_app.mk xodk_pin.mk xodk_version.mk sdl_screen/sdl_screen.cpp sdl_screen/sdl_screen.h) $(ROOT)/sdk/include/oxos_kernel.h
-
 $(XODK_UNPACKED)/xodk/xodk.mk:
 	set -e; [ -f $(XODK_ZIP) ] || curl -fsSL --connect-timeout 20 --max-time 600 -o $(XODK_ZIP) $(XODK_URL) || \
 	    timeout 600 gh release download v$(XODK_VERSION) --repo kooscode/xodk --pattern $(XODK_ASSET).zip --output $(XODK_ZIP)
@@ -876,12 +892,28 @@ test_controller: $(CONTROLLER_ISO) $(HDD_FETCH)
 
 # The same through oxos_usb.xos (modern controllers in every title, spec/oxos_internal/50): the extension takes the USB controller over, and the title reads
 # xemu's controller through its driver and the virtual controller it drives; the in-game shortcuts then check that the kernel still gets the pads' reports.
-test_usb: $(CONTROLLER_ISO) $(HDD_FETCH)
+# Then a title that stops and starts its USB driver (tests/usb_restart_title), without the extension and through it. XODK up to 0.1.16-BETA does not find
+# controllers again itself (its issue 18), so this part runs from the first XODK that does: its usb.hpp has IsStarted.
+USB_RESTART_DIR := $(ROOT)/tests/usb_restart_title
+USB_RESTART_XBE := $(APPS_BUILD)/tests/usb_restart_title/xbox/default.xbe
+USB_RESTART_ISO := $(APPS_BUILD)/tests/usb_restart_title/usb_restart_title.iso
+$(USB_RESTART_XBE): $(XODK_READY) $(XODK_APP_FILES) $(USB_RESTART_DIR)/usb_restart_title.cpp $(USB_RESTART_DIR)/Makefile
+	$(XODK_ENV) $(MAKE) -C $(USB_RESTART_DIR) -j8
+$(USB_RESTART_ISO): $(USB_RESTART_XBE) $(ROOT)/tests/mkxiso.py
+	python3 -I $(ROOT)/tests/mkxiso.py $@ --add default.xbe=$<
+
+test_usb: $(CONTROLLER_ISO) $(USB_RESTART_ISO) $(HDD_FETCH)
 	$(MAKE) BUILD=$(RELEASE_BUILD) SELFTEST=0 $(RELEASE_BUILD)/bios.bin
 	$(MAKE) extensions
 	python3 -I $(ROOT)/tests/controller_test.py --bios $(RELEASE_BUILD)/bios.bin $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) --hdd $(HDD_IMAGE) \
 		--iso $(CONTROLLER_ISO) --igs $(SHIPPED_EXTENSIONS_DIR)/oxos_igs/oxos_igs.xos --usb $(SHIPPED_EXTENSIONS_DIR)/oxos_usb/oxos_usb.xos \
 		--remote-pad $(SHIPPED_EXTENSIONS_DIR)/oxos_gdb/oxos_gdb.xos
+	if grep -q IsStarted $(XODK_SDK)/include/xodk/input/usb.hpp; then \
+	    python3 -I $(ROOT)/tests/usb_restart_test.py --bios $(RELEASE_BUILD)/bios.bin $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) --hdd $(HDD_IMAGE) \
+	        --iso $(USB_RESTART_ISO) && \
+	    python3 -I $(ROOT)/tests/usb_restart_test.py --bios $(RELEASE_BUILD)/bios.bin $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM)) --hdd $(HDD_IMAGE) \
+	        --iso $(USB_RESTART_ISO) --usb $(SHIPPED_EXTENSIONS_DIR)/oxos_usb/oxos_usb.xos; \
+	else echo "  SKIPPED: USB restart (XODK $(XODK_VERSION) does not find controllers again after a stop)"; fi
 
 # Run an XBE from the hard disk, e.g. a homebrew app copied to F: on an exFAT disk: a disc with the XBE launcher (tools/xbe_launcher, XODK) and launch.txt = XBE
 # boots, and the launcher starts that XBE the way a dashboard does (the XBE then runs from the disk, with D: its folder). XBE='F:\apps\demo\default.xbe'
@@ -943,9 +975,6 @@ disk_report: $(DISK_REPORT_XBE)
 # OXOS's apps (apps/, XODK; C:\OXOS\apps\ on the console, OXOS\apps\ in the release zip). make apps builds them all.
 # XODK Dash, the FTP server and debug dashboard (C:\OXOS\apps\xodk_dash.xbe, from the pinned XODK download: its tools/xodk_dash/): make xodk_dash puts it
 # and its settings in build/apps/xodk_dash/ as a title folder; netboot.py IMAGE --title build/apps/xodk_dash --title-name xodk_dash runs it.
-XODK_DASH_SDK := $(XODK_SDK)/tools/xodk_dash
-XODK_DASH_DIR := $(APPS_BUILD)/apps/xodk_dash
-XODK_DASH_XBE := $(XODK_DASH_DIR)/default.xbe
 # Its settings are XODK's, with C:\OXOS as the second title folder (after title_folder1), so the TITLES tab lists OXOS's apps (the Boot Manager)
 # (user, 2026-12-05).
 $(XODK_DASH_XBE): $(XODK_READY)
@@ -990,6 +1019,13 @@ test_memory: $(MEMORY_XBE) $(HDD_FETCH)
 	$(if $(MEMORY_BIOS),,$(MAKE) BUILD=$(RELEASE_BUILD) SELFTEST=0 $(RELEASE_BUILD)/bios.bin)
 	python3 -I $(ROOT)/tests/memory_test.py --bios $(or $(MEMORY_BIOS),$(RELEASE_BUILD)/bios.bin) --xbe $(MEMORY_XBE) \
 	    --both --memory $(or $(MEMORY),64) --hdd $(HDD_IMAGE) $(if $(MCPX_ROM),--mcpx-rom $(MCPX_ROM))
+
+# The DVD-video test title (tests/dvd_video_title), which test_udf runs.
+DVD_VIDEO_DIR := $(ROOT)/tests/dvd_video_title
+DVD_VIDEO_XBE := $(APPS_BUILD)/tests/dvd_video_title/xbox/default.xbe
+$(DVD_VIDEO_XBE): $(XODK_READY) $(XODK_APP_FILES) $(DVD_VIDEO_DIR)/dvd_video_title.cpp $(DVD_VIDEO_DIR)/Makefile
+	$(XODK_ENV) $(MAKE) -C $(DVD_VIDEO_DIR) -j8
+dvd_video_title: $(DVD_VIDEO_XBE)
 
 # Conformance (tests/conformance_title, an XODK title): the kernel calls titles make, run on a stock kernel and on OXOS, and what each returned compared
 # (tests/conformance_test.py). make test_conformance runs the title on the release build and compares with the stock kernel's recorded answers
@@ -1199,4 +1235,4 @@ run_stock: $(PLAY_FETCH)
 clean:
 	rm -rf $(OUT)
 
-.PHONY: xbedump all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test_exfat_large test_crash_dump test_power_cut test_disk_check oxos_disk_check test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf test_controller test_usb test_memory test_conformance conformance_reference test_gdb test_gdb_extension test_gdb_network test_kernel_from_disk test_oxos_loader regression extensions release_zip xodk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher disk_report apps xodk_dash oxos_boot_video oxos_boot_manager oxos_loader oxos_intro_video test_boot_video test_iso iso_disc run_iso xodk_app_debug
+.PHONY: xbedump all bios bios_256k release netboot mcpx_dump image_test run_image_test hdd_image test_exfat_large test_crash_dump test_power_cut test_disk_check oxos_disk_check test test_dash test_encoders test_mcpx test_relaunch test_extensions test_fatal test_format test_upload test_udf dvd_video_title test_controller test_usb test_memory test_conformance conformance_reference test_gdb test_gdb_extension test_gdb_network test_kernel_from_disk test_oxos_loader regression extensions release_zip xodk run run_xbe run_trace_xbe xbe_disc run_trace_basic run_trace_full print_trace_dump run_gdb run_stock clean iso_launcher title_launcher disk_report apps xodk_dash oxos_boot_video oxos_boot_manager oxos_loader oxos_intro_video test_boot_video test_iso iso_disc run_iso xodk_app_debug

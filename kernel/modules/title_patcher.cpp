@@ -3,6 +3,7 @@
 // into each section whenever it is read from the image (titles/title_loader.cpp, ApplyPatches: also later, through XeLoadSection, so it stays resident).
 #include "modules.h"
 #include <diagnostics/diagnostics.h>
+#include <hardware/video/video.h>
 #include <ini_file/title_patcher_ini.h>
 #include <memory/memory.h>
 #include <runtime/c_library.h>
@@ -33,6 +34,7 @@ bool IsInsideOneSection(const INI_PATCH_RECORD *Record, const titles::XBE_SECTIO
 void BuildTitlePatches(ULONG TitleId, ULONG Version, const titles::XBE_SECTION_HEADER *Sections, ULONG Count, PUCHAR *Records, ULONG *Size) {
     *Records = nullptr;
     *Size = 0;
+    hardware::video::Keep480i = false;
     ULONG got;
     NTSTATUS status;
     char *text = titles::ReadOXOSFile(PATCH_FILE, MAX_PATCH_FILE, FILE_POOL_TAG, &got, &status);
@@ -64,6 +66,10 @@ void BuildTitlePatches(ULONG TitleId, ULONG Version, const titles::XBE_SECTION_H
             memcpy(line, r + 1, r->Length);
             line[r->Length] = 0;
             XK_SERIAL("patches: %s\n", line);
+            continue;
+        }
+        if (r->Kind == INI_PATCH_KEEP_480I) {
+            hardware::video::Keep480i = true;
             continue;
         }
         if (!IsInsideOneSection(r, Sections, Count)) {

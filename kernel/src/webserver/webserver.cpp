@@ -1,6 +1,6 @@
-// The upload server (spec/oxos_internal/31_upload_server.md §3): HTTP/1.1 on the kernel's network stack, one request per connection: the page, folder listings,
-// uploads written to the disk as they arrive, creating a folder, renaming and deleting a file or folder (a folder only when empty), launching an XBE,
-// rebooting, and formatting the disk as exFAT (then a reboot). Boot-only.
+// The upload server (spec/oxos_internal/31_upload_server.md §3): HTTP/1.1 on the kernel's network stack, one request per connection: the page, folder
+// listings, uploads written to the disk as they arrive, creating a folder, renaming and deleting a file or folder (one with anything in it only when the
+// request says so), launching an XBE, rebooting, and formatting the disk as exFAT (then a reboot). Boot-only.
 //
 // Each connection's request moves through phases: its head (request line and headers), then an upload's body, then the reply, queued to the connection as its
 // send buffer has room. Everything the server keeps is in one block, allocated when it starts and freed by Stop.
@@ -24,7 +24,8 @@ namespace xk::webserver {
 
 constexpr ULONG HEAD_SIZE = 4096, CHUNK_SIZE = 0x20000, JSON_SIZE = 0x8000, PATH_SIZE = 512, STATUS_SIZE = 64; // a path: exFAT names reach 255 characters
 constexpr NTSTATUS STATUS_NO_MORE_FILES_ = (NTSTATUS)0x80000006, STATUS_NO_SUCH_FILE_ = (NTSTATUS)0xC000000F,
-                   STATUS_DIRECTORY_NOT_EMPTY_ = (NTSTATUS)0xC0000101, STATUS_OBJECT_NAME_COLLISION_ = (NTSTATUS)0xC0000035;
+                   STATUS_DIRECTORY_NOT_EMPTY_ = (NTSTATUS)0xC0000101, STATUS_OBJECT_NAME_COLLISION_ = (NTSTATUS)0xC0000035,
+                   STATUS_NAME_TOO_LONG_ = (NTSTATUS)0xC0000106;
 
 enum UPLOADP_PHASE : ULONG {
     Idle,       // no request
@@ -426,16 +427,84 @@ static void HandleRename(UPLOADP_REQUEST *r, const char *Target) {
 
 // --- Deleting
 
-// Deletes the file or empty folder at the request's path. A drive's own folder is refused, and a folder with anything in it is left as it is (409): the page
-// deletes nothing recursively.
-static void HandleDelete(UPLOADP_REQUEST *r) {
+// Deletes the files directly in the folder NtPath. The first folder found in it ends the pass, its name added to NtPath (Found true): it goes first. A file
+// that cannot be deleted is named in NtPath the same way.
+static NTSTATUS DeleteFilesIn(char *NtPath, bool *Found) {
+    *Found = false;
+    HANDLE h;
+    NTSTATUS status = OpenFile(NtPath, GENERIC_READ, FILE_OPEN, FILE_DIRECTORY_FILE, &h);
+    if (!NT_SUCCESS(status))
+        return status;
+    const ULONG end = strlen(NtPath);
+    UCHAR buffer[2048];
+    for (bool first = true;; first = false) {
+        IO_STATUS_BLOCK iosb;
+        status = NtQueryDirectoryFile(h, nullptr, nullptr, nullptr, &iosb, buffer, sizeof(buffer), FileDirectoryInformation, nullptr, first);
+        if (!NT_SUCCESS(status))
+            break;
+        for (PUCHAR e = buffer;; e += *(PULONG)e) { // FILE_DIRECTORY_INFORMATION, as HandleList reads it
+            ULONG length = *(PULONG)(e + 0x3C);
+            if (end + 1 + length + 1 > PATH_SIZE) {
+                NtClose(h);
+                return STATUS_NAME_TOO_LONG_;
+            }
+            NtPath[end] = '\\';
+            memcpy(NtPath + end + 1, e + 0x40, length);
+            NtPath[end + 1 + length] = 0;
+            *Found = *(PULONG)(e + 0x38) & FILE_ATTRIBUTE_DIRECTORY;
+            NTSTATUS deleted = *Found ? STATUS_SUCCESS : io::DeleteFile(NtPath);
+            if (*Found || !NT_SUCCESS(deleted)) {
+                NtClose(h);
+                return deleted;
+            }
+            NtPath[end] = 0;
+            if (!*(PULONG)e)
+                break;
+        }
+    }
+    NtClose(h);
+    return status == STATUS_NO_MORE_FILES_ || status == STATUS_NO_SUCH_FILE_ ? STATUS_SUCCESS : status; // the end, or an empty folder
+}
+
+// Deletes the folder NtPath (PATH_SIZE characters) with everything in it, the deepest folders first. After an error NtPath names what could not be deleted;
+// what was deleted before it stays deleted.
+static NTSTATUS DeleteFolderTree(char *NtPath) {
+    const ULONG top = strlen(NtPath);
+    for (;;) {
+        bool found;
+        NTSTATUS status = DeleteFilesIn(NtPath, &found);
+        if (NT_SUCCESS(status) && found)
+            continue; // NtPath is now the folder in it
+        if (NT_SUCCESS(status))
+            status = io::DeleteFile(NtPath);
+        ULONG end = strlen(NtPath);
+        if (!NT_SUCCESS(status) || end <= top)
+            return status;
+        while (NtPath[end] != '\\') // back to the folder that held it
+            end--;
+        NtPath[end] = 0;
+    }
+}
+
+// Deletes the file or folder at the request's path. A drive's own folder is refused. A folder with anything in it is left as it is (409) unless the request
+// says recursive=yes, which the page sends after its second question.
+static void HandleDelete(UPLOADP_REQUEST *r, const char *Target) {
     if (!r->Path[2] || !r->Path[3]) // "/E" or "/E/"
         return ReplyText(r, 403, "Cannot delete %s (%s)", r->Shown, TopName());
+    const ULONG top = strlen(r->NtPath);
     NTSTATUS status = io::DeleteFile(r->NtPath);
+    char recursive[8];
+    if (status == STATUS_DIRECTORY_NOT_EMPTY_ && QueryValue(Target, "recursive=", recursive, sizeof(recursive)) && !strcmp(recursive, "yes")) {
+        StatusPath("Deleting", r->Shown);
+        UpdateScreen();
+        status = DeleteFolderTree(r->NtPath);
+    }
     if (!NT_SUCCESS(status)) {
         StatusPath("Delete failed:", r->Shown);
         if (status == STATUS_DIRECTORY_NOT_EMPTY_)
             return ReplyText(r, 409, "%s: the folder is not empty", r->Shown);
+        if (r->NtPath[top]) // something in the folder
+            return ReplyText(r, 500, "%s: delete failed at %s (%08lx)", r->Shown, r->NtPath + top + 1, status);
         return ReplyText(r, 500, "%s: delete failed (%08lx)", r->Shown, status);
     }
     StatusPath("Deleted", r->Shown);
@@ -540,7 +609,7 @@ static void DispatchRequest(UPLOADP_REQUEST *r, const char *Body, ULONG BodyLeng
     if (rename)
         return HandleRename(r, target);
     if (remove)
-        return HandleDelete(r);
+        return HandleDelete(r, target);
     if (launch) {
         StatusPath("Launching", r->Shown);
         r->Launch = true;

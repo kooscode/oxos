@@ -41,6 +41,7 @@ struct SAVED {
     ULONG CppOk;              // C++ at every Start (spec/oxos_internal/34 §8.3): 1 passed, else the first step that failed
     ULONG DiskCheckOk;        // oxos_disk_check of C: at the first launch (spec/oxos_internal/61): 1 passed, else the first step that failed
     ULONG DiskCheckLost;      // the lost clusters it counted there (the test's own disk writer leaves a deleted file's clusters allocated)
+    ULONG CodeOk;             // oxos_code_allocate and oxos_code_free at every Start (spec/oxos_internal/34 §8.2): 1 passed, else the first step that failed
 };
 
 static SAVED *Saved;
@@ -205,6 +206,26 @@ static ULONG CheckCpp(void) {
     return big ? 1 : 4;
 }
 
+// Memory for code (exports 418-419): two bytes over a page give two pages, code written across their border runs, and freed memory is given out again. 1 when
+// it all works, else the first step that did not.
+static ULONG CheckCodeMemory(void) {
+    constexpr UCHAR CODE[] = {0xB8, 0x34, 0x12, 0x00, 0x00, 0xC3}; // mov eax, 0x1234; ret
+    constexpr ULONG BYTES = 0x1002;
+    auto code = (UCHAR *)oxos_code_allocate(BYTES);
+    if (!code || ((ULONG)code & 0xFFF))
+        return 2;
+    UCHAR *entry = code + 0x1000 - 2; // two bytes in the first page, four in the second
+    memcpy(entry, CODE, sizeof(CODE));
+    if (((ULONG (*)(void))entry)() != 0x1234)
+        return 3;
+    oxos_code_free(code, BYTES);
+    void *again = oxos_code_allocate(1);
+    if (again != code)
+        return 4;
+    oxos_code_free(again, 1);
+    return 1;
+}
+
 static BOOLEAN ExtensionStart(void) {
     // Its own state bits, and a try at the kernel's (they must stay): CheckExtensionList reads them back.
     oxos_extension_set_state(oxos_context, 0xFFFFFFFFUL, OWN_STATE | OXOS_EXTENSION_FAILED);
@@ -218,6 +239,8 @@ static BOOLEAN ExtensionStart(void) {
     Saved->Launches++;
     if (!Saved->CppOk || Saved->CppOk == 1) // the first failure stays
         Saved->CppOk = CheckCpp();
+    if (!Saved->CodeOk || Saved->CodeOk == 1)
+        Saved->CodeOk = CheckCodeMemory();
     Saved->Generation = oxos_launch_number();
     if (oxos_launch_number() != Saved->Launches)
         Saved->GenerationMismatch++;
@@ -271,6 +294,11 @@ static ULONG CheckExtensionList(void) {
         return 9;
     if (!FindListed("legacyversion", &info) || info.State != (ALL | OXOS_EXTENSION_LOADED) || !info.Base)
         return 14;
+    // A run-once extension stays LOADED; its image is there until the title is loaded, which may be before or after this round.
+    if (!FindListed("run_once", &info) || info.State != (ALL | OXOS_EXTENSION_LOADED) || !info.Base != !info.ImageSize)
+        return 15;
+    if (!FindListed("run_once_loop", &info) || info.State != (ALL | OXOS_EXTENSION_FAILED) || info.Reason != OXOS_EXTENSION_FAILED_BAD_IMAGE || info.Base)
+        return 16;
     if (!FindListed("switched off", &info) || info.State != (OXOS_EXTENSION_INSTALLED | OXOS_EXTENSION_LISTED) || strcmp(info.File, "disabled.xos") != 0)
         return 5;
     if (!FindListed("unlisted", &info) || info.State != OXOS_EXTENSION_INSTALLED || strcmp(info.File, "unlisted.xos") != 0)

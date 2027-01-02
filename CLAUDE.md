@@ -18,7 +18,7 @@ tools in [`tools/README.md`](tools/README.md); the specifications in [`spec/`](s
   copyright lines and licence text, list it in `THIRD_PARTY_NOTICES.md` and credit it in the README (e.g. Cromwell; OGX-Mini's wired pad drivers, MIT).
   Never GPL-3.0-only, non-commercial or unclear licences.
 - **Everything OXOS puts on a console is named `oxos_...`** (`C:\OXOS\extensions\oxos_trainers.ini`), with descriptive names a user understands.
-- **Every XBE OXOS builds has its own title ID**, `OX-NNN` in its Makefile's `XODK_TITLE_ID` (the list: [`apps/README.md`](apps/README.md)); never the
+- **Every XBE OXOS builds has its own title ID**, `XK-NNNN` in its Makefile's `XODK_TITLE_ID` (the list: [`apps/README.md`](apps/README.md)); never the
   dashboard's FFFF0002 or another title's.
 - Screen text is short: a title and a line or a list.
 - **Screenshots in READMEs, docs and release notes: at least two side by side where possible, never one full-size picture.** The size of the README's
@@ -58,12 +58,12 @@ make -C kernel regression MCPX_ROM=/path/to/mcpx_boot_rom.bin             # or: 
 make -C kernel regression ONLY=test_extensions,test_memory                # some phases (python: --only; "unit_tests" names the unit tests)
 ```
 - **What runs:** the unit tests, then the xemu phases in order: `test` (the self-test kernel's boot, which also runs `test_dash`, `test_relaunch`,
-  `test_fatal`, `test_udf`), `test_mcpx` (the real boot ROM; skipped without `MCPX_ROM`), `test_exfat` (about 8 minutes alone), `test_lba48`,
-  `test_fatx_layouts`, `test_extensions`, `test_format`, `test_upload`, `test_iso`, `test_encoders`, `test_controller`, `test_usb`, `test_boot_video`, `test_gdb`,
-  `test_gdb_extension`, `test_gdb_network`, `test_crash_dump`, `test_kernel_from_disk`, `test_oxos_loader` (skipped without `STOCK_BIOS` and
-  `STOCK_MCPX_ROM`: a BIOS of your own that starts unsigned XBEs, and its boot ROM), `test_power_cut` (xemu killed in the middle of file operations,
-  the disk checked), `test_disk_check` (a disk left by a power cut: the disk check app starts at power-on and mends it), `test_conformance` (kernel
-  calls compared with what the stock kernel returned), `test_memory`. About 35 minutes.
+  `test_fatal`, `test_udf`), `test_mcpx` (the real boot ROM; skipped without `MCPX_ROM`), `test_exfat` (about 8 minutes alone), `test_exfat_large`,
+  `test_lba48`, `test_fatx_layouts`, `test_extensions`, `test_format`, `test_upload`, `test_iso`, `test_encoders`, `test_controller`, `test_usb`,
+  `test_boot_video`, `test_gdb`, `test_gdb_extension`, `test_gdb_network`, `test_crash_dump`, `test_kernel_from_disk`, `test_oxos_loader` (skipped without
+  `STOCK_BIOS` and `STOCK_MCPX_ROM`: a BIOS of your own that starts unsigned XBEs, and its boot ROM), `test_power_cut` (xemu killed in the middle of file
+  operations, the disk checked), `test_disk_check` (a disk left by a power cut: the disk check app starts at power-on and mends it), `test_conformance`
+  (kernel calls compared with what the stock kernel returned), `test_memory`. About 35 minutes.
 - **Result:** one line per phase as it finishes (`test_iso: PASS (N checks, S s)`); `build/regression/summary.txt` and each phase's log
   (`build/regression/PHASE.log`). It goes on after a failure and fails if any phase fails or `test_memory` reports fewer than 16 212 pages given to a title
   (`--pages`). Every phase must pass before the commit.
@@ -99,14 +99,14 @@ python3 tools/mcpx_dump/mcpx_dump.py receive --bios MY_RETAIL_BIOS.bin    # powe
 
 ## Resident memory: every page counts
 Titles get what the kernel leaves free, and a game that ran on the stock kernel can fail with fewer. On 64 MB the stock 4627 kernel gives a title 16 216
-pages (it keeps 168) and OXOS 16 212 (it keeps 172), the 4-page margin the user allows (2026-11-30); a change that costs a page fails the
+pages (it keeps 168) and OXOS 16 213 (it keeps 171); the user allows a margin of 4 pages (2026-11-30), and fewer than 16 212 fail the
 regression. Where a piece of kernel code goes decides what it costs:
 
 | Kind | Where | Costs titles | For |
 |---|---|---|---|
 | Resident | `kernel/src/` | always | what runs while a title runs (its kernel calls, interrupts, quick reboots) |
 | Boot-only | `#pragma code_seg(".xkb")`, `XK_BOOT_DATA` (spec/oxos_internal/18) | nothing: freed before the first title | cold boot only (splash, disk checks, the cold boot's choices) |
-| Kernel module | `kernel/modules/` (spec/oxos_internal/43) | nothing: mapped during a launch, freed before the title starts | launch-time code, every launch including quick reboots: the extension loader, ini reading, launch redirects, the dashboard order, title patches; and, mapped on demand while a title runs, the disk formatter (for one format) and the full status-to-error table (for one lookup) |
+| Kernel module | `kernel/modules/` (spec/oxos_internal/43) | nothing: mapped during a launch, freed before the title starts | launch-time code, every launch including quick reboots: the extension loader, ini reading, launch redirects, the dashboard order, title patches; and, mapped on demand while a title runs, the disk formatter (for one format), the full status-to-error table (for one lookup) and UDF (from a DVD-video's mount until the title ends) |
 | Kernel extension | `.xos` file, `sdk/` (spec/oxos_internal/34) | its own pages, only when listed in `oxos_extensions.ini` | optional features that hook a title's kernel calls or events |
 
 - **Kernel modules:** one image (`build/kernel/*/kernel_modules.exe`), linked at 0xB0000000 against the kernel's map (`tools/link_kernel_modules.py`), appended
@@ -133,9 +133,10 @@ regression. Where a piece of kernel code goes decides what it costs:
 OXOS's own files are in `C:\OXOS\` (exFAT disk: `/C/OXOS/`), shipped from `kernel/settings/` in the release zip; formats in the specs:
 - `oxos_settings.ini`: `[dashboard]` (`dashboard_1..8`, spec 19), `[launch_redirect]` (`name = SOURCE >> TARGET`, spec 33, `docs/launch_redirect.md`),
   `[boot_video]` (spec 38), `[toasts]` (spec 36) and `[compatibility]` (`show_exfat_as_fatx`, spec 05 §3.1; `reported_kernel_version`, spec 56;
-  `master_udma`, the hard disk's UDMA mode, set in the Boot Manager's UDMA tab after its test, spec 57; `launch_dvd_at_boot`, off: a disc in the tray starts
-  at power-on only with yes, spec 36 §2; `allow_broken_xbe`, off: an XBE whose file is cut short is refused, yes starts it with what is there,
-  spec stock/05 §7), the last four read at a cold boot only;
+  `master_udma`, the hard disk's UDMA mode, set in the Boot Manager's UDMA tab after its test, spec 57; `launch_dvd_at_boot`, on: a disc in the tray starts
+  at power-on, with no the dashboard, spec 36 §2; `allow_broken_xbe`, off: an XBE whose file is cut short is refused, yes starts it with what is there,
+  spec stock/05 §7; `skip_disk_check`, off: yes leaves out the disk check after an unsafe shutdown, spec 61; `force_480p`, on: 480i titles in 480p, and
+  `upscale_480p_to_720p`, off: 480p titles in 720p, spec 62), all read at a cold boot only;
   `[kernel_from_disk]` (spec 54) and `[live_update]` (`live_update_repo`, the Boot Manager's release source, spec 54 §13).
   Read by the kernel modules with the parsers in `shared/ini_file/` (host unit tests in `tests/unit/`).
 - `oxos_title_patches.ini` (per-game fixes, spec 25 §3); `oxos_extensions.ini` and `extensions\oxos_NAME.ini` (spec 34 §3).
@@ -156,7 +157,7 @@ OXOS's own files are in `C:\OXOS\` (exFAT disk: `/C/OXOS/`), shipped from `kerne
   `make -C kernel xodk` unpacks XODK's pinned release). The kernel starts it in place of the first title and gets the title back after its quick reboot
   (spec 38 §2, §4).
 - Video files: `.mpg` (MPEG-1/2 video, MP2/MP3 sound), 16:9 at 848x480 with the middle 640x480 shown; the ffmpeg command is in `docs/boot_video.md`.
-- The release ships OXOS's own boot video, `kernel/splash/oxos_boot_video.mpg` (2.2 MB, the user's), in `OXOS\boot_videos\`, and `oxos_settings.ini` with
+- The release ships OXOS's own boot video, `kernel/splash/oxos_boot_video.mpg` (3.1 MB, the user's), in `OXOS\boot_videos\`, and `oxos_settings.ini` with
   the boot video off (user, 2026-12-09: `boot_video_enabled = yes` turns it on).
 - `make -C kernel oxos_intro_video` makes OXOS's own test video from the boot splash picture and a tone (never use another BIOS's video); `make -C kernel
   test_boot_video` plays it in xemu (plays, skipped, missing file, off, no player).

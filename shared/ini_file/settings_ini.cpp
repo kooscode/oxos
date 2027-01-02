@@ -219,6 +219,8 @@ constexpr char KEY_REPORTED_KERNEL_VERSION[] = "reported_kernel_version";
 constexpr char KEY_LAUNCH_DVD_AT_BOOT[] = "launch_dvd_at_boot";
 constexpr char KEY_ALLOW_BROKEN_XBE[] = "allow_broken_xbe";
 constexpr char KEY_SKIP_DISK_CHECK[] = "skip_disk_check";
+constexpr char KEY_FORCE_480P[] = "force_480p";
+constexpr char KEY_UPSCALE_480P[] = "upscale_480p_to_720p";
 
 bool ReadLaunchDvdAtBoot(const char *Text, uint32_t Length) {
     return ReadSwitch(Text, Length, COMPATIBILITY_SECTION, KEY_LAUNCH_DVD_AT_BOOT, true);
@@ -230,6 +232,35 @@ bool ReadAllowBrokenXbe(const char *Text, uint32_t Length) {
 
 bool ReadSkipDiskCheck(const char *Text, uint32_t Length) {
     return ReadSwitch(Text, Length, COMPATIBILITY_SECTION, KEY_SKIP_DISK_CHECK, false);
+}
+
+bool ReadForce480p(const char *Text, uint32_t Length) {
+    return ReadSwitch(Text, Length, COMPATIBILITY_SECTION, KEY_FORCE_480P, true);
+}
+
+uint32_t ReadUpscale480p(const char *Text, uint32_t Length) {
+    static constexpr const char *VALUES[] = {"normal", "wide-bilinear", "wide-nn", "wide-sharp"};
+    uint32_t choice = 0;
+    bool inSection = false;
+    INI_READER reader = {Text, Text + Length};
+    INI_LINE line;
+    while (NextLine(&reader, &line)) {
+        if (line.Kind == INI_LINE_KIND::SECTION || line.Kind == INI_LINE_KIND::BAD_SECTION) {
+            inSection = line.Kind == INI_LINE_KIND::SECTION && IsSection(line, COMPATIBILITY_SECTION);
+            continue;
+        }
+        if (!inSection || line.Kind != INI_LINE_KIND::KEY || !IsKey(line, KEY_UPSCALE_480P))
+            continue;
+        const char *value = line.Value;
+        uint32_t length = line.ValueLength;
+        Unquote(value, length);
+        choice = 0;
+        for (uint32_t i = 0; i < 4; i++) {
+            if (strlen(VALUES[i]) == length && memcmp(value, VALUES[i], length) == 0)
+                choice = i + 1;
+        }
+    }
+    return choice;
 }
 
 bool ReadShowExfatAsFatx(const char *Text, uint32_t Length) {

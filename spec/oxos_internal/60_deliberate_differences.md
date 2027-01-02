@@ -42,6 +42,7 @@ User, 2026-12-11: OXOS is its own kernel, not a copy of the stock one.
 | Without an AV pack the boot goes on, without its screens | the File Manager, netboot and the debugger are used that way | spec 32, spec 39 |
 | Without a DVD drive the console boots, with an empty drive | a console without a drive should still work | spec 08 |
 | The AC'97 codec is left in its power-on reset at a cold boot | the stock bring-up silenced the boot video and a dashboard on test consoles | spec 46 §2 |
+| A quick reboot stops the APU when a title left it running | left running, it could leave every later title without sound until a power-off | spec 46 §3a |
 | The serial port's chip is looked for only by a `SERIAL=1` build | the port is a build option | spec 03 |
 | `KdDebuggerEnabled` is 0 and `KdDebuggerNotPresent` 1 whatever the hardware, and 1 and 0 while gdb is attached | OXOS has no kernel debugger of the stock kind for a title's break paths to reach; with gdb there is one | spec 51 §6.5 |
 | On 128 MB the upper 64 MB are used as the development-kit kernel uses them | titles get the memory | spec/stock/09 §10 |

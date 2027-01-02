@@ -308,8 +308,8 @@ static ULONG *FindOwnerPte(ULONG pfn, ULONG e) {
                 return pte;
         }
         return nullptr;
-    default: // system memory: the system PTE window, or the code window
-        for (ULONG i = MM_CODE_WINDOW_PDE; i < MM_SYSTEM_PTE_END >> 22; i = i == MM_CODE_WINDOW_PDE ? MM_SYSTEM_PTE_BASE >> 22 : i + 1) {
+    default: // system memory: the kernel modules' window, the code window or the system PTE window (nothing between them maps a page used as such)
+        for (ULONG i = MM_MODULES_WINDOW_PDE; i < MM_SYSTEM_PTE_END >> 22; i++) {
             ULONG *pte = (ULONG *)(0xC0000000 + (i << PAGE_SHIFT)) + index;
             if ((pd[i] & PTE_PRESENT) && (*pte & PTE_PRESENT) && frame(*pte))
                 return pte;
@@ -403,8 +403,11 @@ bool AllocateContiguousPages(ULONG count, ULONG lowPfn, ULONG highPfn, ULONG ali
         ULONG memoryTypes = pteBits; // the block's own entry bits and those of the owners of every page moved out of it
         for (ULONG i = 0; i < count && found; i++) {
             ULONG pfn = start + i;
-            if (PteArray[pfn] != (MM_PFN_BUSY | 2))
+            if (PteArray[pfn] != (MM_PFN_BUSY | 2)) {
                 found = RelocatePage(pfn, memoryTypes);
+                if (found)
+                    PteArray[pfn] = MM_PFN_BUSY | 2; // held as well: freed below if a later page cannot be moved
+            }
         }
         // The run leaves the caches before its new memory type, and so do the pages moved out of it whose owners map them uncached or write-combined.
         if (memoryTypes & (PTE_PCD | PTE_PWT))
@@ -775,7 +778,8 @@ void InitMemoryManager(bool QuickReboot) {
         pd[i] = 0;
     for (ULONG i = 0x340; i < 0x3C0; i++) // system PTE window 0xD0000000-0xEFFFFFFF starts empty
         pd[i] = 0;
-    pd[MM_CODE_WINDOW_PDE] = 0; // and so does the code window: its page table, as everything not persisted, is free again
+    pd[MM_CODE_WINDOW_PDE] = 0; // and so do the code window and the kernel modules': their page tables, as everything not persisted, are free again
+    pd[MM_MODULES_WINDOW_PDE] = 0;
     for (ULONG i = 0x3C0; i < 0x3E0; i++) // 0xF0000000-0xF7FFFFFF: write-through large pages
         pd[i] = (i << 22) | rw | PTE_PWT | PTE_LARGE;
     for (ULONG i = 0x3E0; i < 0x3FE; i++) // 0xF8000000-0xFF7FFFFF: uncached large pages

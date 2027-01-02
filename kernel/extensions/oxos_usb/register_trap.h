@@ -11,6 +11,9 @@ using READ = ULONG (*)(ULONG Offset, ULONG Size);
 using WRITE = void (*)(ULONG Offset, ULONG Size, ULONG Value);
 
 volatile UCHAR *Trap(ULONG Physical, READ Read, WRITE Write); // the page at Physical taken away; its real registers' mapping, or null when it failed
+// The page unknown instructions run over in place of the real registers: uncached, its first STEP_BYTES bytes the trap's own. Untrap forgets it.
+constexpr ULONG STEP_BYTES = 0x100;
+void SetStepPage(PVOID UncachedPage);
 void Untrap();                                                // the page given back, everything Trap made freed
 bool ReadPhysical(ULONG Physical, void *Buffer, ULONG Bytes); // title memory (RAM below 0xF8000000) to Buffer; after Trap, at any IRQL
 bool WritePhysical(ULONG Physical, const void *Buffer, ULONG Bytes);

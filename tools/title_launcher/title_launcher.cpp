@@ -169,7 +169,7 @@ void Draw(const std::vector<std::string> &list, int selected, const char *messag
         ui::EndList(rows);
     }
     float hintsY = screen.h - HINTS_H + (HINTS_H - ui::GetHintsHeight()) / 2 - EDGE / 2;
-    ui::DrawHints(EDGE + 6, hintsY, {{ui::GamepadGlyph(gamepad::Button::DPAD_UP), "MOVE"}, {ui::GamepadGlyph(gamepad::Button::A), "START"}});
+    ui::DrawHints(EDGE + 6, hintsY, {{xodk::ui::GamepadGlyph(gamepad::Button::DPAD_UP), "MOVE"}, {xodk::ui::GamepadGlyph(gamepad::Button::A), "START"}});
     if (message && message[0])
         ui::DrawText(screen.w - EDGE - 6 - ui::MeasureText(message), oxos_theme::CentreCapitals(screen.h - HINTS_H - EDGE / 2, HINTS_H, oxos_theme::TEXT_SIZE),
                      message, theme.warning);

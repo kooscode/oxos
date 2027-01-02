@@ -88,7 +88,7 @@ converted once on a PC or a website, to the format that is easy to make and sure
 - **The OXOS test video** (`make -C kernel oxos_intro_video`, `build/apps/oxos_boot_video/oxos_intro.mpg`): OXOS's own boot splash picture (drawn by
   `tools/vsplash`) fading in and out over 8 s with a 440 Hz tone, 848x480 with the 640x480 picture in the middle. Until 2026-11-17 it was the splash's
   animation with the jingle, both removed (spec 00 §2, 17). Made at build time, with no video kept in the repository; the boot video test plays it. The user's
-  own boot video (an 8 s OXOS intro, kept outside the repository) is the candidate for shipping (open, §5).
+  own boot video ships (§3.2).
 
 ### 3.1 The decoders (open source, credited in XODK's `THIRD_PARTY.md`, shipped as `XODK_LICENSES\XODK_THIRD_PARTY.md`)
 XODK's video player decodes MPEG-1 and MPEG-2 video and MP1, MP2 and MP3 sound and reads the `.mpg` program stream itself. Until 2026-11-30 OXOS's nxdk player
@@ -104,12 +104,13 @@ Set aside:
 
 
 ### 3.2 The OXOS boot video (shipped, off by default)
-User, 2026-11-17: "the release must include our boot video, and boot video on by default". `kernel/splash/oxos_boot_video.mpg` (2.2 MB, 8 s): the user's
-own OXOS intro (the logo, a glitch, the X building up, the logo again), made by the user and converted with §3's command at `-q:v 8` with the sound 6 dB lower
-(it opens on the same OXOS logo the splash ends on, so the splash runs straight into it, §4). The release zip puts it in `OXOS\boot_videos\` and ships
-`OXOS\oxos_settings.ini` with `boot_video_file = oxos_boot_video.mpg`. From 0.6.10 the shipped file has `boot_video_enabled = no` (user, 2026-12-09: "turn
-the bootvideo off by default. it starts to get super annoying after many boots"); `boot_video_enabled = yes` turns it on. Another video: put it in
-`C:\OXOS\boot_videos\` and name it in `boot_video_file`.
+User, 2026-11-17: "the release must include our boot video, and boot video on by default". `kernel/splash/oxos_boot_video.mpg` (3.1 MB, 7.5 s): the user's own
+OXOS intro with the flat logo (the logo, the machine behind it, the logo again), new in 0.6.12 (2027-01-01) and converted with §3's command, the sound 4.3 dB
+lower. It opens on the splash's picture (0.1 s) and fades to the intro's first picture in 0.4 s; the last picture stays for 2 s. The intro's letters were up
+to 2 pixels away from the splash's, which showed as doubled letters during the fade: its first pictures are shifted onto the splash's. The release zip puts it
+in `OXOS\boot_videos\` and ships `OXOS\oxos_settings.ini` with `boot_video_file = oxos_boot_video.mpg`. From 0.6.10 the shipped file has `boot_video_enabled =
+no` (user, 2026-12-09: "turn the bootvideo off by default. it starts to get super annoying after many boots"); `boot_video_enabled = yes` turns it on. Another
+video: put it in `C:\OXOS\boot_videos\` and name it in `boot_video_file`.
 
 ## 4. The player
 `apps/oxos_boot_video` is built with XODK (`make -C kernel oxos_boot_video`, which unpacks XODK's pinned release, `make -C kernel xodk`; user, 2026-11-30:
@@ -119,7 +120,11 @@ OXOS's apps move from nxdk to XODK).
   (`SetMode(..., StartPicture::KEEP)`, XODK 0.1.2): the console already shows 640x480, so only the frame buffer changes, starting as a copy of the picture
   on screen, and the TV keeps its signal.
 - **Playing:** `xodk::media::video::Play`: the picture decoded on the processor and turned into RGB on the GPU, timed to the sound; `Fit::CROP` shows the
-  middle 640x480 of an 848x480 video. `keepPicture` keeps the splash on screen until the video's first frame; no lead-in.
+  middle 640x480 of an 848x480 video. `keepPicture` keeps the splash on screen until the video's first frame, and
+  `leadInMilliseconds` holds it for 1 s (user, 2027-01-01). The player asks for a stop during the hold too, but a controller is
+  only there once it is set up.
+  - **Why the hold:** the controllers are set up in that second. That takes the processor for most of it, and a video already playing stood still and then
+    skipped pictures: 26 of 211 on the 1.4 (Focus, 480p), up to 715 ms late; with the hold none, 11 ms (XODK 0.1.16-BETA2).
   - **Seen with (2026-11-30):** XODK 0.1.1's mode set always changed the mode and started from a black frame buffer, and its player blacked the screen for
     the 500 ms lead-in the player then asked for (user, 2026-11-17: the HDMI adapter "takes a little bit to wake up" after a mode change): two black
     flashes, from the kernel's splash to the player's and from that to the video. **Checked:** the 1.6 at 480p over HDMI, captured at 10 frames a second:

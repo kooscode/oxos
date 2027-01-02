@@ -13,6 +13,8 @@
 
 #include "../../kernel/extensions/oxos_igs/shortcuts.h"
 
+extern ULONG ShownMode, SetMode; // host/stubs.cpp: the mode shown in place of the title's, and the title's
+
 using namespace xk; // the kernel's subsystems as storage::, titles::, ...
 
 namespace {
@@ -172,6 +174,7 @@ static std::vector<std::string> ModeToasts(std::initializer_list<ULONG> Modes) {
     toasts::QUEUED_TOAST taken;
     for (ULONG mode : Modes) {
         toasts::NoteDisplayModeSet(mode);
+        SetMode = mode;
         KeTickCount += toasts::VIDEO_MODE_TOAST_DELAY_MS - 1;
         toasts::QueueVideoModeToast();
         EXPECT_FALSE(toasts::TakeNextToast(taken)) << "too early";
@@ -200,6 +203,12 @@ TEST(Toasts, VideoModeNames) {
     EXPECT_EQ(ModeToasts({0x04010101}), V{"Video Mode: 480i"});
     EXPECT_EQ(ModeToasts({0x54030301}), V{"Video Mode: 576i 16:9"});
     EXPECT_EQ(ModeToasts({0xC0060601}), V{"Video Mode: VGA"});
+    ShownMode = 0x88090902;
+    EXPECT_EQ(ModeToasts({0x88070701}), V{"Upscale: 480p > 720p"}) << "shown scaled";
+    EXPECT_EQ(ModeToasts({0x0801010D}), V{"Upscale: 480i > 720p"}) << "480i forced to 480p, then scaled";
+    ShownMode = 0x88070701;
+    EXPECT_EQ(ModeToasts({0x0801010D}), V{"Video Mode: 480i > 480p"});
+    ShownMode = 0;
     EXPECT_EQ(ModeToasts({}), V{}) << "no mode set";
     toasts::VideoModeToastOff = true;
     EXPECT_EQ(ModeToasts({0x880B0A02}), V{}) << "show_video_mode = no";

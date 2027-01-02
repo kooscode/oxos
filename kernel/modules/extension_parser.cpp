@@ -155,6 +155,23 @@ XK_PE_ERROR MapImage(const UCHAR *File, ULONG Size, UCHAR *Image, ULONG ImageSiz
     return XK_PE_ERROR::NONE;
 }
 
+ULONG GetKeptImageSize(const UCHAR *Image, ULONG ImageSize) {
+    HEADERS h;
+    if (!FindHeaders(Image, ImageSize, &h))
+        return ImageSize;
+    ULONG rva, length;
+    Directory(h, DIRECTORY_RELOCATION, &rva, &length);
+    bool last = false; // the table starts a section, and no section lies after it
+    for (ULONG i = 0; i < h.SectionCount; i++) {
+        ULONG address = Read32(h.Sections + i * SECTION_HEADER_SIZE + 12);
+        if (address > rva)
+            return ImageSize;
+        last |= address == rva;
+    }
+    ULONG kept = (rva + 0xFFF) & ~0xFFFu;
+    return last && rva && kept < ImageSize ? kept : ImageSize;
+}
+
 XK_PE_ERROR BindImports(UCHAR *Image, ULONG ImageSize, XK_PE_IMPORT_RESOLVER Resolve, PVOID Context) {
     HEADERS h;
     if (!FindHeaders(Image, ImageSize, &h))

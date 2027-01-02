@@ -21,6 +21,7 @@ static_assert(sizeof(XBE_SECTION_HEADER) == 0x38);
 
 extern ULONG ConsoleGameRegion;      // the console's game region (from the EEPROM; all regions until it is read)
 extern UCHAR TitleDiscAuthenticated; // the disc in the drive passed the DVD authentication
+extern UCHAR TitleOnHardDisk;        // the running title was started from the hard disk (not the dashboard)
 
 // Whether a launch through the launch page leaves the disc, so that a mounted disc image is unmounted first (spec/oxos_internal/16 §5): the image asked for
 // (Path, the page's path) is neither on the disc (\Device\CdRom0) nor in E:\TDATA, where a disc title keeps its title update (TDATA\<title ID>\$u), which
@@ -55,6 +56,11 @@ PVOID AllocateLaunchDataPage();
 // A whole file of at most MaxSize bytes, in pool memory the caller frees, with its length in *Got. Null when it does not open (*Status says why:
 // STATUS_OBJECT_NAME_NOT_FOUND when it does not exist), is empty or larger, or cannot be read (titles/title_loader.cpp; the kernel's files in C:\OXOS).
 char *ReadOXOSFile(PCSZ Path, ULONG MaxSize, ULONG Tag, ULONG *Got, NTSTATUS *Status);
+// A file shorter than it says it is.
+constexpr NTSTATUS STATUS_FILE_CORRUPT_ERROR = (NTSTATUS)0xC0000102;
+// Length bytes of an open file from Offset into Buffer, the count in *Got. Without Got, fewer than Length is STATUS_FILE_CORRUPT_ERROR, unless the user
+// allows broken XBEs (titles/title_loader.cpp).
+NTSTATUS ReadWholeFile(HANDLE File, PVOID Buffer, ULONG Length, ULONG Offset, ULONG *Got = nullptr);
 // The address of the kernel's export Ordinal, or 0 when it has none (titles/title_loader.cpp).
 ULONG KernelExportAddress(ULONG Ordinal);
 bool IsNetbootTitlePage(ULONG pfn);

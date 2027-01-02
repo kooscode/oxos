@@ -8,6 +8,7 @@ Python scripts for the PC (the `kernel/Makefile` targets call them; details in e
 | `xemu_screenshot.py` | boots a BIOS, presses buttons, saves 640x480 PNGs, with nobody at the PC: `--steps wait:30,shot,DOWN:3,shot` (held together: `BLACK+WHITE`, `LT+RT+BACK+BLACK@3.5`), `--put`, `--serial FILE`, `--avpack hdtv` |
 | `oxos_crash_dump.py` | a console's crash dump (`C:\OXOS\crash\`, spec oxos_internal/53): `info`, `core -o` (an ELF core for gdb), `report --symbols ZIP_OR_BUILD --source CHECKOUT` (the cause, every frame with source lines and variables, every thread) |
 | `make_debug_symbols.py` | a release's debug symbols zip (`make release`): every kernel's and shipped extension's DWARF, the dump reader, its README |
+| `reproducible_zip.py` | packs a release's zips: the same files give the same bytes on every build |
 | `make_xemu_disk.py` | a release's ready-to-boot xemu disk (`make release`): an 8 GB exFAT qcow2 with the release's `C:\OXOS`, booting into XODK Dash or the disc loaded in xemu, the boot video off (for XODK's `xodk xemu setup`) |
 | `trace.py` | the title's last kernel calls, from a running xemu (`make print_trace_dump`) or a saved dump (`--load`); `--last`, `--only`, `--hide`, `--all`, `--thread` |
 | `debug_app.py` | an app's debug build (XODK: `make XODK_DEBUG=yes`, its `build/debug`) in xemu, paused for gdb; `--stop` closes it |
@@ -53,7 +54,7 @@ Python scripts for the PC (the `kernel/Makefile` targets call them; details in e
 | `check_kernel_layout.py` | after every link: fails when resident code uses boot-only symbols, or `.data` outgrows its copy (spec/oxos_internal/18 §5) |
 | `mkucode.py` | the Xbox CPU's microcode from Intel's files |
 | `padcal_check.py` | checks the pad calibration against a reference BIOS of your own in Unicorn (spec/stock/21 §3); not part of the build |
-| `xodk_app.mk`, `xodk_version.mk` | the build rules every OXOS console app shares, on XODK's pinned release |
+| `xodk_app.mk`, `xodk_version.mk`, `xodk_pin.mk` | the build rules every OXOS console app shares, on XODK's pinned release; a new pin builds the apps again |
 | `unit_tests.sh` | builds and runs the host unit tests (`--coverage`) |
 | `mkxbe.py` | a PE at 0x10000 to an XBE (the kernel test title) |
 | `sign_xbe.py` | signs an XBE with the homebrew key, through XboxDev/xbedump at its pinned commit (`make -C kernel xbedump`); the release's `oxos_vX.Y.Z.xbe` is signed with it |

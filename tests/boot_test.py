@@ -225,7 +225,7 @@ def run_checks(mon, hdd=None, title_map=None):
         },
         "M5a": rtl_checks(mon),
         "M5b": {f"SEH {n}": mon.read(f"KiTestSeh{n}Ok") == 1 for n in ["Divide", "PageFault", "Raise", "Unwind", "Nested",
-                "Capture", "Guard"]} | {"SEH suite finished": mon.read("KiTestSehDone") == 1},
+                "Capture", "Guard", "Repeat"]} | {"SEH suite finished": mon.read("KiTestSehDone") == 1},
         "M5c": {f"Xc {n}": mon.read(f"KiTestXc{n}Ok") == 1 for n in ["Des", "ModExp", "Rsa", "Pkcs1",
                "Vector"]} | {"Xc suite finished": mon.read("KiTestXcDone") == 1},
         "M5d-1": misc_checks(mon),
@@ -433,6 +433,7 @@ def dvd_checks(mon):
         "\\Device\\CdRom0 + CHECK_VERIFY with a disc": mon.read("KiTestDvdDeviceOk") == 1,
         "SCSI pass-through as the stock kernel's: sense bytes and success on a refused command, Information 0 otherwise, the structure untouched, "
         "a short output buffer refused": mon.read("KiTestDvdPassThroughOk") == 1,
+        "a title on the hard disk passes its disc check with an empty tray and without a drive": mon.read("KiTestDvdDiscCheckOk") == 1,
         "a DVD command the drive does not answer: DEVICE RESET and the command again; five in a row: STATUS_DISK_RESET_FAILED, then the drive answers "
         "(spec/stock/29 §4)": mon.read("KiTestDvdResetOk") == 1,
         "a disk chunk the disk is not ready for: SRST, polled, and the chunk read again (spec/stock/29 §4)": mon.read("KiTestDiskResetOk") == 1,
@@ -511,9 +512,10 @@ def write_launch_redirect(hdd_copy):
     REDIRECT = True
 
 
-# The test extensions (tests/extensions, spec/oxos_internal/34 §9.3) in their oxos_extensions.ini order: seven that load (plain_c in C, the SDK's three
-# examples, and slow_loop, whose first RunLoop after the cold boot takes 600 ms), two the kernel must unload or refuse, one switched off, one without the
-# enabled = yes an extension needs to load (a copy of chain, which would load), and one in the folder that the list does not name.
+# The test extensions (tests/extensions, spec/oxos_internal/34 §9.3) in their oxos_extensions.ini order: eight that load (plain_c in C, the SDK's three
+# examples, run_once, whose image the kernel frees before the title starts, and slow_loop, whose first RunLoop after the cold boot takes 600 ms), four the
+# kernel must unload or refuse, one switched off, one without the enabled = yes an extension needs to load (a copy of chain, which would load), and one in
+# the folder that the list does not name.
 EXTENSIONS_INI = ("; boot_test.py --extensions\r\n"
                   "[extension_test]\r\nextension = extension_test.xos\r\nenabled = yes\r\nanswer = 42\r\nboth = from the section\r\nlogging_enabled = no\r\n"
                   "[chain]\r\nextension = chain.xos\r\nenabled = yes\r\n"
@@ -521,6 +523,8 @@ EXTENSIONS_INI = ("; boot_test.py --extensions\r\n"
                   "[example_run_loop]\r\nextension = example_run_loop.xos\r\nenabled = yes\r\nlogging_enabled = yes\r\n"
                   "[example_kernel_hook]\r\nextension = example_kernel_hook.xos\r\nenabled = yes\r\nlogging_enabled = yes\r\n"
                   "[example_title_event]\r\nextension = example_title_event.xos\r\nenabled = yes\r\nlogging_enabled = yes\r\n"
+                  "[run_once]\r\nextension = run_once.xos\r\nenabled = yes\r\n"
+                  "[run_once_loop]\r\nextension = run_once_loop.xos\r\nenabled = yes\r\n"
                   "[slow_loop]\r\nextension = slow_loop.xos\r\nenabled = yes\r\n"
                   "[failload]\r\nextension = failload.xos\r\nenabled = yes\r\n"
                   "[badversion]\r\nextension = badversion.xos\r\nenabled = yes\r\n"
@@ -532,7 +536,7 @@ EXTENSIONS_INI = ("; boot_test.py --extensions\r\n"
 # The extensions' own ini files, next to them (spec/oxos_internal/34 §3.1): settings at the top, data sections after them. extension_test's has 300 sections
 # of padding before the one it reads (past the first 16 KB, many 4 KB reads); its "both" is also in its oxos_extensions.ini section, where it must lose.
 OWN_INI_FILES = {
-    "extension_test": "; boot_test.py --extensions\r\nown = file\r\nboth = own ini wins\r\ntrainer_title = 584B0001\r\n" +
+    "extension_test": "; boot_test.py --extensions\r\nown = file\r\nboth = own ini wins\r\ntrainer_title = 584B04B8\r\n" +
                       "".join(f"[padding {i}]\r\nline = {'x' * 60}\r\n" for i in range(300)) +
                       "[Halo 2 cheats]\r\nInfinite Ammo = yes\r\nNever Die = no\r\n",
     "example_run_loop": "interval = 1\r\n",
@@ -544,7 +548,7 @@ OWN_INI_FILES = {
 # extension must not take for a switch. A third, xktest_new.etm (0xC0DE0003), is on the disk but not in the ini: the menu's scan adds it. xktest_gone.etm is
 # in the ini but not on the disk (deleted): the scan removes its trainer 3 line, the section of a title it was the only trainer of (with the blank line and
 # comment above it), and gives the title it was chosen for its other trainer, off.
-TRAINERS_INI = ("; boot_test.py --extensions\r\n[584B0001]\r\ntitle = OXOS kernel test title\r\ntrainer = xktest.etm\r\ntrainer_enabled = no\r\n"
+TRAINERS_INI = ("; boot_test.py --extensions\r\n[584B04B8]\r\ntitle = OXOS kernel test title\r\ntrainer = xktest.etm\r\ntrainer_enabled = no\r\n"
                 "1. Write the mark = yes\r\n1 keys = RIGHT STICK + D-PAD DOWN\r\n2. Unused = no\r\n"
                 "trainer 1 = xktest.etm | build any | keys 1: RIGHT STICK + D-PAD DOWN\r\ntrainer 2 = xktest_two.etm | build any\r\n"
                 "trainer 3 = xktest_gone.etm | build any\r\n"
@@ -553,7 +557,7 @@ TRAINERS_INI = ("; boot_test.py --extensions\r\n[584B0001]\r\ntitle = OXOS kerne
                 "1. Cheat = yes\r\ntrainer 1 = xktest_gone.etm | build any\r\ntrainer 2 = xktest_two.etm | build any\r\n")
 # The ini as the menu leaves it: the scan's trainer 4 and the deleted trainer's lines gone; the second trainer chosen and switched on with its cheat 1
 # (TRAINER_MENU_KEYS).
-TRAINERS_INI_AFTER = ("; boot_test.py --extensions\r\n[584B0001]\r\ntitle = OXOS kernel test title\r\ntrainer = xktest_two.etm\r\ntrainer_enabled = yes\r\n"
+TRAINERS_INI_AFTER = ("; boot_test.py --extensions\r\n[584B04B8]\r\ntitle = OXOS kernel test title\r\ntrainer = xktest_two.etm\r\ntrainer_enabled = yes\r\n"
                       "1. Write the mark = yes\r\n2. Unused = no\r\n"
                       "trainer 1 = xktest.etm | build any | keys 1: RIGHT STICK + D-PAD DOWN\r\ntrainer 2 = xktest_two.etm | build any\r\n"
                       "trainer 4 = xktest_new.etm | build unknown\r\n"
@@ -589,16 +593,19 @@ def use_trainer_menu(mon, pad, reboots, keys):
     return True
 
 
-def make_test_trainer(title_id, mark_address, mark=0xC0DE0001):
+LARGE_TRAINER_BYTES = 5000  # a test trainer that does not fit the 4 KB state page of oxos_trainers
+
+
+def make_test_trainer(title_id, mark_address, mark=0xC0DE0001, size=0x100):
     """A trainer (.etm, format 1, spec/oxos_internal/37) of our own for the test title: two cheats, both off in the file; its code writes mark to the test
-    title's XkTitleTrainerMark when cheat 1 is on, 0xC0DE0000 when off. Entered with ebp at the trainer, as a dashboard's stub enters it."""
+    title's XkTitleTrainerMark when cheat 1 is on, 0xC0DE0000 when off. Entered with ebp at the trainer, as a dashboard's stub enters it. size: the file's."""
     switches, texts, ids, entry = 0x40, 0x50, 0x68, 0x20
     names = [b"OXOS test trainer", b"boot_test.py", b"Write the mark", b"Unused"]
     code = (b"\x80\xBD" + struct.pack("<I", switches) + b"\x00"            # cmp byte [ebp + switches], 0
             + b"\x74\x0B"                                                  # je off
             + b"\xC7\x05" + struct.pack("<II", mark_address, mark) + b"\xC3"        # mov dword [mark_address], mark; ret
             + b"\xC7\x05" + struct.pack("<II", mark_address, 0xC0DE0000) + b"\xC3") # off: mov dword [mark], 0xC0DE0000; ret
-    data = bytearray(0x100)
+    data = bytearray(size)
     data[entry:entry + len(code)] = code
     data[switches:switches + 2] = b"\x00\x00"
     data[ids:ids + 12] = struct.pack("<III", title_id, 0, 0)
@@ -618,30 +625,32 @@ TOAST_LOOK_SETTINGS = ("; boot_test.py --extensions\r\n[toasts]\r\ntoast_locatio
 TOAST_LOOK_WORDS = [2, 0xFFFFFF, 0x000080, 0xFF8000]
 
 
-def write_extensions(hdd_copy, folder, title_map=None):
+def write_extensions(hdd_copy, folder, title_map=None, large_trainer=False):
     """C:\\OXOS\\oxos_extensions.ini and the test extensions in C:\\OXOS\\extensions, on a FATX test disk, with the Universal Trainers test trainer (title_map:
-    the test title's map, for its XkTitleTrainerMark). disabled.xos and unlisted.xos are copies of failload.xos: neither may load."""
+    the test title's map, for its XkTitleTrainerMark). disabled.xos and unlisted.xos are copies of failload.xos: neither may load.
+    large_trainer: the trainer the menu chooses does not fit oxos_trainers' state page (LARGE_TRAINER_BYTES)."""
     q = Qcow2(hdd_copy)
     w = FATXWriter(q, "C")
     w.makedirs("OXOS\\extensions")
     w.write_file("OXOS\\oxos_extensions.ini", EXTENSIONS_INI.encode())
     write_settings(w, TOAST_LOOK_SETTINGS)
-    # Universal Trainers for the test title (0x584B0001): its section has the first trainer set, off, and its cheat 1 on (off in the trainer file). The
+    # Universal Trainers for the test title (0x584B04B8): its section has the first trainer set, off, and its cheat 1 on (off in the trainer file). The
     # trainer menu (oxos_trainers.xbe) comes up at the cold boot (its scan adds xktest_new.etm), and again at the relaunch when media\second.xbe is another
     # build (--other-build); at the last menu boot_test picks the second trainer and switches it and its cheat 1 on (TRAINER_MENU_KEYS). extension_test.xos
     # reads the mark the trainer writes (its settings trainer_mark, trainer_title).
     mark = map_symbols(title_map)["_XkTitleTrainerMark"] if title_map else 0
     w.makedirs("OXOS\\trainers")
-    w.write_file("OXOS\\trainers\\xktest.etm", make_test_trainer(0x584B0001, mark))
-    w.write_file("OXOS\\trainers\\xktest_two.etm", make_test_trainer(0x584B0001, mark, 0xC0DE0002))
-    w.write_file("OXOS\\trainers\\xktest_new.etm", make_test_trainer(0x584B0001, mark, 0xC0DE0003))
+    w.write_file("OXOS\\trainers\\xktest.etm", make_test_trainer(0x584B04B8, mark))
+    w.write_file("OXOS\\trainers\\xktest_two.etm", make_test_trainer(0x584B04B8, mark, 0xC0DE0002, LARGE_TRAINER_BYTES if large_trainer else 0x100))
+    w.write_file("OXOS\\trainers\\xktest_new.etm", make_test_trainer(0x584B04B8, mark, 0xC0DE0003))
     w.write_file("OXOS\\extensions\\oxos_trainers.ini", TRAINERS_INI.encode())
     w.write_file("OXOS\\extensions\\oxos_trainers.xbe", open(os.path.join(folder, "oxos_trainers.xbe"), "rb").read())
     for name, text in OWN_INI_FILES.items():
         if name == "extension_test":  # the mark's address in the test title, a setting
             text = text.replace("trainer_title = ", f"trainer_mark = {mark:X}\r\ntrainer_title = ")
         w.write_file(f"OXOS\\extensions\\{name}.ini", text.encode())
-    for name in ("extension_test", "chain", "plain_c", "example_run_loop", "example_kernel_hook", "example_title_event", "slow_loop", "failload",
+    for name in ("extension_test", "chain", "plain_c", "example_run_loop", "example_kernel_hook", "example_title_event", "run_once", "run_once_loop",
+                 "slow_loop", "failload",
                  "badversion", "oldversion", "legacyversion", "oxos_trainers"):
         w.write_file(f"OXOS\\extensions\\{name}.xos", open(os.path.join(folder, f"{name}.xos"), "rb").read())
     for name in ("disabled", "unlisted"):
@@ -700,12 +709,19 @@ def extension_checks(mon, launches, hdd, other_build=False):
     pages = extension_state_pages(mon)
     persisted = persisted_pages_for_titles(mon)  # a page kept across quick reboots where titles claim memory: none, as on the stock kernel
     count = len(pages)
-    x = words(pages[0], 27) if count >= 1 else [0] * 27
+    x = words(pages[0], 28) if count >= 1 else [0] * 28
     look = [mon.read_offset("toasts::ToastLook", 4 * i) for i in range(4)]
     c = words(pages[1], 3) if count >= 2 else [0] * 3
     p = words(pages[2], 6) if count >= 3 else [0] * 6
     t = words(pages[5], 1) if count >= 6 else [0]  # example_title_event: its launches
-    s = words(pages[6], 4) if count >= 7 else [0] * 4
+    o = words(pages[6], 5) if count >= 7 else [0] * 5  # run_once
+    s = words(pages[7], 4) if count >= 8 else [0] * 4
+    trainer = words(pages[8], 2) if count >= 9 else [0] * 2  # oxos_trainers: the trainer that runs, from the page's start (its size, its format)
+    # XK_EXTENSION: its context's ImageBase at +32, ImageSize at +36, Descriptor at +60: both 0 once a run-once extension's image is freed
+    loaded = mon.read("extensions::LoadedExtensions")
+    entries = [words(loaded + 4 + 64 * i, 16) for i in range(count)] if loaded else []
+    freed = [i for i, e in enumerate(entries) if not e[9] and not e[15]]
+    unmapped = [i for i, e in enumerate(entries) if "nmapped" in mon.hmp(f"gva2gpa {e[8]:#x}")]
     # C:\OXOS\log\extensions.log: one line per RunLoop call over 500 ms, all slow_loop's (the disk is read while the emulator is paused)
     log = FATX(Qcow2(hdd), "C").read_file("OXOS\\log\\extensions.log") or b""
     ini = FATX(Qcow2(hdd), "C").read_file("OXOS\\extensions\\oxos_trainers.ini") or b""  # as the trainer menu wrote it
@@ -717,7 +733,7 @@ def extension_checks(mon, launches, hdd, other_build=False):
     hook_end = "[example_kernel_hook] Terminating extension example_kernel_hook version 1.0.0."
     hook_counts = [bool(re.fullmatch(r"\[example_kernel_hook\] NtOpenFile called [1-9]\d* times\.", line)) for line in hook_lines[1::3]]
     # Universal Trainers at the relaunch: the same build gets no second menu (the chosen trainer runs again), another build its own menu (spec 37 §7.5b).
-    same_build = [line for line in lines if re.fullmatch(r"\[oxos_trainers\] 584B0001: the title launches the same build again \([0-9A-F]{8}\): no menu "
+    same_build = [line for line in lines if re.fullmatch(r"\[oxos_trainers\] 584B04B8: the title launches the same build again \([0-9A-F]{8}\): no menu "
                                                          r"\(\\Device\\CdRom0\\media\\second\.xbe\)\.", line)]
     menus = (" and again at the relaunch, another build of the title, which chose the second trainer and switched it on in oxos_trainers.ini" if other_build
              else ", which chose the second trainer and switched it on in oxos_trainers.ini; no menu at the relaunch, the same build, where it ran again")
@@ -725,9 +741,9 @@ def extension_checks(mon, launches, hdd, other_build=False):
         return {"extensions loaded (extensions::LoadedExtensions)": False}
     print(f"  (slow_loop: {s[1]} Loads, {s[2]} slow calls of {s[3]}; extensions.log: {len(lines) - 1} lines, {[l for l in lines if l.startswith('extension ')]})")
     return {
-        "extension_test, chain, plain_c, the three examples, slow_loop, oxos_trainers and legacyversion loaded; failload unloaded, badversion and "
-        "oldversion refused; disabled, the one without enabled = yes and unlisted not loaded":
-            count == 9 and s[0] == 0x574F4C53 and x[0] == 0x54534F58 and c[0] == 0x4E414843 and p[0] == 0x434E4C50,
+        "extension_test, chain, plain_c, the three examples, run_once, slow_loop, oxos_trainers and legacyversion loaded; failload unloaded, badversion, "
+        "oldversion and run_once_loop refused; disabled, the one without enabled = yes and unlisted not loaded":
+            count == 10 and s[0] == 0x574F4C53 and x[0] == 0x54534F58 and c[0] == 0x4E414843 and p[0] == 0x434E4C50,
         f"state page kept across the quick reboots: {launches} Loads, Generation {launches}": x[1] == launches and x[2] == launches and x[3] == 0 and
             c[1] == launches,
         "RunLoop called while the titles ran, never after Terminate": x[5] > 0 and x[6] == 0,
@@ -739,6 +755,14 @@ def extension_checks(mon, launches, hdd, other_build=False):
         f"(step {x[24]}; 1 = all)": x[24] == 1,
         f"oxos_disk_check (export 417, spec/oxos_internal/61): C: checked without a repair finds its entries, the {lost} clusters this test's disk "
         f"writer lost (it counted {x[26]}) and nothing else wrong; a report too small is refused (step {x[25]}; 1 = all)": x[25] == 1 and x[26] == lost,
+        f"oxos_code_allocate and oxos_code_free (exports 418-419, spec/oxos_internal/34 §8.2): code written there runs, freed memory is given out again "
+        f"(step {x[27]}; 1 = all)": x[27] == 1,
+        f"run-once extensions (spec/oxos_internal/34 §4.3a): run_once started and got its loading and loaded events at each of {launches} launches, no hook "
+        f"and no other event ({o[1:]}); the images of run_once and oxos_trainers, and no other's, freed before the title (extensions {freed}, no page there "
+        f"{unmapped})":
+            o[0] == 0x45434E4F and o[1] == launches and o[2] >= launches and o[3] == launches and o[4] == 0 and freed == unmapped == [6, 8],
+        ("Universal Trainers: a trainer of " + (f"{LARGE_TRAINER_BYTES} bytes ran in pages of its own" if other_build else "256 bytes ran in the state page")
+         + " (spec/oxos_internal/37 §3a)"): (trainer == [0x100, 1]) != other_build,
         # The cold boot's title may end before the 600 ms are up: the kernel then logs the call still running after its 500 ms wait at the title's end.
         "slow_loop's 600 ms RunLoop at the cold boot; the loop went on calling RunLoop in the later launches": s[1] == launches and s[2] <= 1 and s[3] > 2,
         "C:\\OXOS\\log\\extensions.log: 'extension slow_loop delayed extension loop by N ms' for it, once, 500 < N < 2000": len(delays) == 1 and delays[0] and
@@ -775,8 +799,8 @@ def extension_checks(mon, launches, hdd, other_build=False):
         f"Universal Trainers (oxos_trainers.xos): the trainer menu first at the cold boot's disc (its scan adding the trainer new on the disk and removing "
         f"the deleted one's lines){menus}; that trainer then ran with its cheat 1 on (mark {x[17]:#x} at the test title's last exit, of {x[18]})":
             x[17] == 0xC0DE0002 and
-            x[18] == 2 and "[oxos_trainers] 584B0001: the trainer menu first (\\Device\\CdRom0\\default.xbe)." in lines and
-            ("[oxos_trainers] 584B0001: the trainer menu first (\\Device\\CdRom0\\media\\second.xbe)." in lines) == other_build and
+            x[18] == 2 and "[oxos_trainers] 584B04B8: the trainer menu first (\\Device\\CdRom0\\default.xbe)." in lines and
+            ("[oxos_trainers] 584B04B8: the trainer menu first (\\Device\\CdRom0\\media\\second.xbe)." in lines) == other_build and
             len(same_build) == (0 if other_build else 1) and
             lines.count("[oxos_trainers] OXOS kernel test title: trainer xktest_two.etm applied, 1 of 2 cheats on.") == (1 if other_build else 2) and
             ini == TRAINERS_INI_AFTER.encode(),
@@ -1265,6 +1289,7 @@ def upload_checks(mon, port, xbe, fs="exFAT"):
     an upload read back through a listing, deleting a file and an empty folder, creating a folder, and a launch.
     fs="FATX" (--hdd instead of --blank-hdd): a FATX disk; its C: is not empty."""
     import http.client, json
+    from urllib.parse import quote
     def request(method, path, body=None, timeout=30):
         c = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
         c.request(method, path, body=body)
@@ -1327,6 +1352,23 @@ def upload_checks(mon, port, xbe, fs="exFAT"):
     _, listing = request("GET", "/api/list?path=%2FE")
     gone = not any(e["name"] == "delete test" for e in json.loads(listing))
     checks[f"the empty folder deleted ({status})"] = status == 200 and gone
+    # A folder deleted with everything in it (recursive=yes): files over several directory reads, folders in folders, an empty one; the folder beside it stays.
+    tree = [f"a file with a longer name {i}.bin" for i in range(60)] + ["one/two/three/x.bin", "one/two/y.bin", "one/z.bin", "four/x.bin"]
+    sent = [request("PUT", "/api/file?path=" + quote(f"/E/tree/{name}"), b"x" * 100)[0] for name in tree]
+    sent += [request("PUT", "/api/folder?path=" + quote("/E/tree/empty"))[0], request("PUT", "/api/file?path=" + quote("/E/tree beside/x.bin"), b"x")[0]]
+    refused, _ = request("DELETE", "/api/file?path=%2FE%2Ftree")
+    wrong, _ = request("DELETE", "/api/file?path=%2FE%2Ftree&recursive=no")
+    _, listing = request("GET", "/api/list?path=%2FE%2Ftree")
+    kept = len(json.loads(listing)) == 63
+    checks[f"a full folder stays without recursive=yes (409: {refused}, {wrong})"] = set(sent) == {201} and refused == wrong == 409 and kept
+    status, text = request("DELETE", "/api/file?path=%2FE%2Ftree&recursive=yes")
+    _, listing = request("GET", "/api/list?path=%2FE")
+    names = [e["name"] for e in json.loads(listing)]
+    _, beside = request("GET", "/api/list?path=%2FE%2Ftree%20beside")
+    checks[f"with it the folder goes with everything in it ({status} {text!r}), the one beside it stays"] = \
+        status == 200 and "tree" not in names and [e["name"] for e in json.loads(beside)] == ["x.bin"]
+    status, _ = request("DELETE", "/api/file?path=%2FE&recursive=yes")
+    checks[f"a drive is not deleted with it either (403: {status})"] = status == 403
     status, text = request("DELETE", "/api/file?path=%2FE")
     said = b"Cannot delete /E (a top-level folder)" if fs == "exFAT" else b"Cannot delete E:\\ (a drive)"
     checks[f"a drive is not deleted (403: {status} {text!r})"] = status == 403 and text == said
@@ -1486,9 +1528,7 @@ def udf_checks(mon):
         time.sleep(0.25)
     vob, ifo = mkudf.TREE["VIDEO_TS"]["VTS_01_1.VOB"], mkudf.TREE["VIDEO_TS"]["VIDEO_TS.IFO"]
     names = "".join(mkudf.plain(n) + "|" for n in mkudf.TREE)
-    stage, status = mon.read("filesystems::UdfMountStage"), mon.read("filesystems::UdfMountStatus")
-    print(f"  (UDF mount: stage {stage}, status {status:#x}; "
-          f"names {read_string(mon, 'KiTestUdfDirNames', 64)!r})")
+    print(f"  (names {read_string(mon, 'KiTestUdfDirNames', 64)!r})")
     return {"M8": {
         "UDF mounted on \\Device\\CdRom0 (volume attributes, offset read)": mon.read("KiTestUdfVolumeOk") == 1,
         "UDF: 300 KB file in two long_ad extents": mon.read("KiTestUdfVobLength") == len(vob) and mon.read("KiTestUdfVobSum") == mkxiso.checksum(vob),
@@ -1823,7 +1863,7 @@ def main():
         if a.redirect:
             write_launch_redirect(hdd_copy)
         if a.extensions:
-            write_extensions(hdd_copy, a.extensions, a.title_map)
+            write_extensions(hdd_copy, a.extensions, a.title_map, a.other_build)
         if a.xbl:  # C:\xboxdash.xbe moved to C:\Dashboard\default.xbe, the XBL Dashboard's loader (spec/oxos_internal/19)
             q = Qcow2(hdd_copy)
             dash = FATX(q, "C").read_file("xboxdash.xbe")

@@ -1,3 +1,10 @@
+> [!IMPORTANT]
+> <a href="https://discord.gg/8zApSbvTpZ"><img align="left" width="76" hspace="14" src="docs/discord_oxos_xodk.png" alt="OXOS and XODK"></a>
+>
+> - **[Join the OXOS and XODK Discord server](https://discord.gg/8zApSbvTpZ)**
+> - **One BIOS image for everything:** `bios_vX.Y.Z_256k.bin` (or the 1 MB `bios_vX.Y.Z.bin`) runs on every console from 1.0 to 1.6, in xemu, and as a Kernel From Disk image.
+> - OXOS 0.6.7 or newer already flashed? Use the Boot Manager's UPDATE tab: it installs a new release as Kernel From Disk, no re-flash needed.
+
 # OXOS = Open Xbox Operating System
 
 OXOS is an open-source replacement for the original Xbox's kernel and BIOS. It runs retail games and dashboards in [xemu](https://xemu.app) and on real
@@ -18,7 +25,7 @@ consoles, from a **fully open BIOS image**: no Microsoft code or boot-ROM dump i
 4. Launch `oxos_vX.Y.Z.xbe` from `C:\OXOS\bios` (or copy and launch it from anywhere)
 
 **Updating**
-- **Live Update:** hold **B** while booting for SAFE MODE and use the OXOS Boot Manager's UPDATE tab.
+- **Live Update:** hold **B** while booting for SAFE MODE and use the OXOS Boot Manager's UPDATE tab. Your settings are kept.
 - **By hand:** copy the `OXOS` folder to `C:\`, keeping your own settings where needed, then flash the new BIOS image or launch the new
   `oxos_vX.Y.Z.xbe`.
 
@@ -34,18 +41,24 @@ consoles, from a **fully open BIOS image**: no Microsoft code or boot-ROM dump i
 
 ## Modern controllers
 
-<img width="683" src="docs/controller_support.png" alt="Full controller support in games: PS5 controllers, Xbox Series controllers, original Xbox controllers">
+<img width="100%" src="docs/controller_support.png" alt="Full controller support in games: wired PS5, Xbox Series X/S, Xbox 360 and original Xbox controllers; wireless through a Mayflash Magic-NS 2 adapter: PS5, PS4, PS3, Xbox Series X/S, Switch Pro, Joy-Con, Wii Remote, Wii U Pro and more">
 
 > [!TIP]
 > **Modern controllers are OFF by default**\
 > To turn them on, set **`enabled = yes`** under `[oxos_usb]` in **`C:\OXOS\oxos_extensions.ini`**.
 
-- **Native support + Rumble:** plug a wired **Xbox One / Series** or **PS5 DualSense** straight into any controller port with a simple [Xbox to USB adapter](https://www.amazon.com/Mcbazel-Xbox-Converter-Adapter-Original-Console/dp/B076HHZ41Z). NO Special dongles required!
+- **Native support + Rumble:** plug a wired **Xbox One / Series**, **Xbox 360 / XInput** or **PS5 DualSense** straight into any controller port with a simple [Xbox to USB adapter](https://www.amazon.com/Mcbazel-Xbox-Converter-Adapter-Original-Console/dp/B076HHZ41Z). NO Special dongles required!
+- **Xbox 360 / XInput:** wired Xbox 360 controllers, and any controller or adapter in XInput mode.
+- **Wireless controllers:** plug in a [Mayflash Magic-NS 2](https://www.mayflash.com/product/showproduct.php?id=45) Bluetooth adapter in XInput mode (green LED). Mayflash lists these wireless controllers:
+  - **Xbox:** Series X/S, One (Bluetooth models), Elite Series 2
+  - **PlayStation:** DualSense, DualShock 4, DualShock 3
+  - **Nintendo:** Switch Pro, Joy-Con, Wii Remote, Wii U Pro
 - **Mix and Match:** Use OG Xbox, Xbox Series X/S and PlayStation 5 all at the same time! (i.e. split screen with all three kinds works).
-- **Buttons:** A B X Y (✕ ○ □ △ on a DualSense) as they are; LB / L1 = WHITE, RB / R1 = BLACK; Menu / Options = START, View / Create = BACK.
+- **Buttons:** A B X Y (✕ ○ □ △ on a DualSense) as they are; LB / L1 = WHITE, RB / R1 = BLACK; Menu / Start / Options = START, View / Back / Create = BACK.
 - **Every game:** All Retail and Homebrew games supported.
 - **PS5 DualSense light bar**: Lights up when plugged in; Port1=Green, Port2=Blue, Port3=Red, Port4=White.
-- **NOT supported:** memory units and headsets in original controllers, Xbox 360 pads, and special controllers like wheels, light guns, Steel Battalion's - to use those, disable the feature.
+- **Memory units:** work as before, in a controller or straight in a port.
+- **NOT supported:** headsets in original controllers, Xbox 360 wireless receivers, and special controllers like wheels, light guns, Steel Battalion's - to use those, disable the feature.
 
 ## Kernel From Disk and Live Updates via Internet
 
@@ -73,7 +86,7 @@ Flash OXOS **0.6.7 or newer once**: later releases boot from the hard disk and i
 - **Forks:** If forked OXOS, you can edit `C:\OXOS\oxos_settings.ini` and set `live_update_repo` to point to your own repo
 
 ## OXOS Highlights
-- **Modern controllers:** Xbox One / Series and PS5 pads in every game, natively (Off by default).
+- **Modern controllers:** Xbox One / Series, Xbox 360 / XInput and PS5 pads in every game, natively (Off by default).
 - **[Kernel From Disk (KFD) + Live Update](#kernel-from-disk-and-live-updates-via-internet):** flash once, then install new OXOS releases over the internet.
 - **Every console revision, 1.0 to 1.6, one image:** Conexant, Focus and Xcalibur video encoders, composite to 1080i.
 - **Complete kernel:** every function and variable of the retail kernel, written [clean-room](dmca_compliance.md).
@@ -92,11 +105,14 @@ Flash OXOS **0.6.7 or newer once**: later releases boot from the hard disk and i
 - **In-game shortcuts (IGS):** button combos in any game (`C:\OXOS\extensions\oxos_igs.ini`):
   - **In-game reset:** LT + RT + BACK + BLACK.
   - **[Screenshots](#screenshots):** LThumb + RThumb saves the screen as a PNG in `C:\OXOS\screenshots` (Off by default).
+  - **720p upscaling:** LT + RT + START + WHITE.
   - **Your own combos:** start any XBE.
+- **480p and 720p on HD cables:** 480i games are shown in 480p (`force_480p = no` under `[compatibility]` turns it off), and LT + RT + START + WHITE in a 480p
+  game switches to 720p, 4:3 or 16:9 with a choice of filters, and back; `upscale_480p_to_720p` sets how games start.
 - **Video mode toast:** each title's video mode shows briefly ("Video Mode: 720p"; `show_video_mode = no` under `[toasts]` turns it off).
 - **Toasts where and how you like them:** `toast_location` (`TopLeft`, `TopRight`, `BottomLeft`, `BottomRight`, `TopCenter`, `BottomCenter`) and
   `text_color`, `bg_color`, `border_color` (red,green,blue) under `[toasts]`.
-- **Compatibility settings:** `[compatibility]` in `C:\OXOS\oxos_settings.ini`: reported kernel version, disc at power-on, cut-short XBEs, disk check at power-on, UDMA mode.
+- **Compatibility settings:** `[compatibility]` in `C:\OXOS\oxos_settings.ini`: reported kernel version, disc at power-on, cut-short XBEs, disk check at power-on, 480p and 720p output, UDMA mode.
 - **Saves, System Link, Xbox Live:** compatible with stock consoles and XB Live / Insignia.
 - **Error screens that explain themselves:** what happened and what to try; a kernel crash shows its code for a bug report.
 - **Crash dumps:** a kernel crash saves the console's memory for a bug report, read back to the exact line of code ([how](kernel/README.md#crash-dumps-the-consoles-memory-at-a-crash)).
@@ -248,6 +264,11 @@ reference studied for large disks and the in-game reset, Intel's Pentium III mic
 
 **Thank you, Roasted,** for [OG-AmpJack](https://github.com/Roasted-Codes/OG-AmpJack), the Xbox Series X controller driver for the original Xbox: it
 showed how to start a wired Xbox One / Series pad on the console, and the Series X support of [modern controllers](#modern-controllers) follows it.
+
+**Thank you, CrunchBite,** for [xbox-hd-video-upscaler](https://github.com/CrunchBite/xbox-hd-video-upscaler): it found that the NV2A's unused scaler can show
+480p games in 720p without patching them, and its README documents the registers and their values. OXOS's 720p output builds on that find. The names of the
+scaler's filter bits come from Linux's nouveau driver
+([`nvreg.h`](https://github.com/torvalds/linux/blob/4282ca8931bb8199f569bb2bb46752b22b6b31f4/drivers/gpu/drm/nouveau/dispnv04/nvreg.h#L399-L407)).
 
 ## Legal
 An independent project, not affiliated with or endorsed by Microsoft. "Xbox" is a trademark of Microsoft Corporation. How OXOS was made, and the legal basis for

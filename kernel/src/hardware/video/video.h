@@ -39,6 +39,21 @@ bool IsDisplayModeChanging();
 void MoveSavedDisplay();
 extern volatile UCHAR EncoderAddress;
 extern volatile ULONG ScreenWidth;       // the frame's width as the CRTC scans it out (CR01), from the last mode set; 0 before (video.cpp)
+extern volatile bool ScreenUpscaled;     // a 640x480 frame is shown as 720p by the NV2A's scaler, from the last mode set (video.cpp)
+// Upscale480p's values ([compatibility] upscale_480p_to_720p).
+constexpr ULONG UPSCALE_OFF = 0;
+constexpr ULONG UPSCALE_NORMAL = 1;        // 4:3, side bars, pixels blended
+constexpr ULONG UPSCALE_WIDE_BILINEAR = 2; // the full width, pixels blended
+constexpr ULONG UPSCALE_WIDE_NN = 3;       // the full width, each output pixel the nearest one
+constexpr ULONG UPSCALE_WIDE_SHARP = 4;    // the full width, pixels doubled across and blended down
+constexpr ULONG UPSCALE_NONE = 5;          // SwitchUpscale had nothing to switch to
+extern volatile ULONG Upscale480p;
+// Shows the running title with the next of these values, kept until the power is off (oxos_video_switch_upscale). At PASSIVE_LEVEL.
+ULONG SwitchUpscale();
+extern volatile bool Force480p; // [compatibility] force_480p: titles' 480i modes run as 480p
+extern volatile bool Keep480i;  // but not this title's (oxos_title_patches.ini: force_480p = no)
+// The mode word the hardware runs: the title's, or the one shown in its place.
+ULONG GetOutputMode();
 extern volatile bool ScreenInterlaced;   // the CRTC scans out fields (CR39 not 0xFF: 1080i), from the last mode set (video.cpp)
 extern volatile ULONG EncoderProgrammed; // diagnostics: the last mode word whose encoder registers were written
 extern volatile ULONG EncoderMismatches; // diagnostics: registers that read back differently after that mode set

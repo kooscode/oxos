@@ -34,6 +34,15 @@ constexpr UCHAR AV_ENCODER_CONEXANT = 0x8A, AV_ENCODER_FOCUS = 0xD4, AV_ENCODER_
 // The mode word of the last full mode change (0: none, or the null mode). Its bits 24-27 are the DAC bits of the encoder's output control register.
 XK_PERSIST static ULONG CurrentMode;
 
+// The mode word the hardware runs: CurrentMode, or the 480p or scaled 720p mode shown in its place (ProgressiveModeFor, ScaledModeFor). Kept with CurrentMode.
+XK_PERSIST static ULONG OutputMode;
+// [compatibility] upscale_480p_to_720p, read at the cold boot, then SwitchUpscale's choice: UPSCALE_OFF to UPSCALE_WIDE_SHARP.
+XK_PERSIST volatile ULONG Upscale480p;
+// [compatibility] force_480p, read at the cold boot: titles' 480i modes run as 480p.
+XK_PERSIST volatile bool Force480p;
+// oxos_title_patches.ini has force_480p = no for the running title (the title patcher module sets it at every launch).
+volatile bool Keep480i;
+
 // --- Encoder detection and the AV pack (spec/stock/17 §1.2, spec/stock/12 §4)
 // The video encoder, found by probing the bus at the cold boot (spec/stock/17 §1.2): 0x8A Conexant, 0xD4 Focus, 0xE0 Xcalibur (1.6 consoles), 0 = none found.
 // Kept across quick reboots: a console's encoder does not change, and the tables of the other two are freed before the first title (VideoTablesInUse).
@@ -153,6 +162,43 @@ static ULONG Capabilities() {
     return (flags & 0xFFFF0000) | PackFromSmc(HalBootSMCVideoMode) | (standard & 0xC0FF00);
 }
 
+// The 640x480 progressive mode words that can be scaled: square pixels, and 10:11 pixels (the frame fills 654 of the line's 720 pixels: NV2A row 0x11).
+constexpr ULONG MODE_480P = 0x88070701, MODE_720_480P = 0x88080801, MODE_480P_10_11 = 0x88110F01, MODE_WIDESCREEN = 0x10000000;
+constexpr ULONG AV_PACK_MASK = 0xFF, AV_PACK_HDTV = 4, VIDEO_480P_ALLOWED = 0x80000, VIDEO_720P_ALLOWED = 0x20000;
+
+// With force_480p on (spec/oxos_internal/62 §3): the 480p word for a title's 480i one (525 lines), on an HDTV pack with 480p allowed in the console's video
+// settings. A frame of fields (640x240: the pitch is half a line's, every second line starts half a line off) stays 480i, where only the right lines are sent.
+static ULONG ProgressiveModeFor(ULONG Mode, ULONG Format, ULONG Pitch) {
+    ULONG capabilities = Capabilities(), row = Mode >> 16 & 0xFF;
+    if (!Force480p || Keep480i || Mode >> 30 || (capabilities & AV_PACK_MASK) != AV_PACK_HDTV || !(capabilities & VIDEO_480P_ALLOWED))
+        return Mode;
+    ULONG word = row == 0x01 ? MODE_480P : row == 0x02 ? MODE_720_480P : row == 0x0F ? MODE_480P_10_11 : 0;
+    ULONG pixelBytes = Format == 0x12 || Format == 0x1E ? 4 : 2;
+    return !word || Pitch < 640 * pixelBytes ? Mode : word | (Mode & MODE_WIDESCREEN);
+}
+
+constexpr ULONG SCALED_4_3 = 0x88090902, SCALED_16_9 = 0x880A0902;
+// 0x680880's filter across and down: set, neighbouring pixels are blended; clear, each output pixel is the nearest one (2x across in SCALED_16_9: clean).
+constexpr ULONG SCALER_BILINEAR_X = 0x100, SCALER_BILINEAR_Y = 0x1000, SCALER_BILINEAR = SCALER_BILINEAR_X | SCALER_BILINEAR_Y;
+
+// The filter bits of SCALED_16_9 for Upscale480p's value.
+static ULONG WideFilter() {
+    if (Upscale480p == UPSCALE_WIDE_NN)
+        return 0;
+    return Upscale480p == UPSCALE_WIDE_SHARP ? SCALER_BILINEAR_Y : SCALER_BILINEAR;
+}
+
+// The mode word to program for a progressive one: its own, or with upscale_480p_to_720p on, for 640x480 on an HDTV pack with 720p allowed in the console's
+// video settings, 720p with the NV2A's scaler on (spec/oxos_internal/62 §2; NV2A row 9: 960 pixels between side bars, row 0x0A: the full width, also for a
+// title's widescreen mode). The frame buffer, its pitch and the mode word titles read back stay the title's.
+static ULONG ScaledModeFor(ULONG Mode) {
+    ULONG word = Mode & ~MODE_WIDESCREEN, capabilities = Capabilities();
+    if (Upscale480p == UPSCALE_OFF || (word != MODE_480P && word != MODE_480P_10_11) || (capabilities & AV_PACK_MASK) != AV_PACK_HDTV ||
+        !(capabilities & VIDEO_720P_ALLOWED))
+        return Mode;
+    return Upscale480p == UPSCALE_NORMAL && !(Mode & MODE_WIDESCREEN) ? SCALED_4_3 : SCALED_16_9;
+}
+
 // --- Encoder access. The tables are the encoders' register maps (spec/stock/18 Conexant, 19 Focus, 20 Xcalibur);
 // the driver steps follow spec/stock/17 §5 and the [E] steps of each encoder's spec.
 
@@ -251,7 +297,7 @@ static ULONG ReadXcalibur(UCHAR Register) {
 void SmcSetOutputs(bool Enable) {
     ULONG value = 0x0F; // the DAC bits: a set bit keeps its DAC off
     if (Enable && CurrentMode)
-        value = CurrentMode >> 24 & 0x0F;
+        value = OutputMode >> 24 & 0x0F;
     UCHAR at = 0x04;
     if (EncoderAddress == AV_ENCODER_FOCUS) {
         at = 0xA0;
@@ -393,7 +439,7 @@ constexpr ULONG AV_QUERY_AV_CAPABILITIES = 6, AV_OPTION_BLANK_SCREEN = 9, AV_OPT
 XBAPI void NTAPI AvSendTVEncoderOption(PVOID RegisterBase, ULONG Option, ULONG Param, PULONG Result) {
     auto regs = (volatile UCHAR *)(RegisterBase ? RegisterBase : (PVOID)0xFD000000);
     UCHAR enc = EncoderAddress;
-    ULONG mode = CurrentMode;
+    ULONG mode = CurrentMode ? OutputMode : 0; // the mode the encoder runs
     bool class00 = !(mode & 0xC0000000);
     switch (Option) {
     case AV_QUERY_AV_CAPABILITIES:
@@ -417,7 +463,7 @@ XBAPI void NTAPI AvSendTVEncoderOption(PVOID RegisterBase, ULONG Option, ULONG P
         *Result = enc == AV_ENCODER_FOCUS ? 1 : enc == AV_ENCODER_XCALIBUR ? 2 : 0;
         return;
     case 0x0D: // the current display mode word (titles' D3D derives its frame layout from it)
-        *Result = mode;
+        *Result = CurrentMode;
         return;
     case 0x02: // closed captions on (525-line SD only)
         if (!class00 || !enc)
@@ -517,7 +563,9 @@ XBAPI void NTAPI AvSendTVEncoderOption(PVOID RegisterBase, ULONG Option, ULONG P
         *Result = 0;
         return;
     case 0x13: // widescreen: mode flag 0x10000000 (GPIO 0x80D6 bit 0 on the next mode set) and the WSS/CGMS word
-        CurrentMode = (mode & ~0x10000000u) | (Param ? 0x10000000u : 0);
+        CurrentMode = (CurrentMode & ~MODE_WIDESCREEN) | (Param ? MODE_WIDESCREEN : 0);
+        if (mode >> 30 != 2)
+            OutputMode = CurrentMode; // an SD word is always its own output
         UpdateWss();
         return;
     case 0x0A: // Macrovision commit: Macrovision stays off (spec/oxos_internal/02_display_modes.md §3)
@@ -544,7 +592,7 @@ ULONG GetDisplayState(UCHAR *Cr25Bits) {
 void SetDisplayState(ULONG Mode, UCHAR Cr25Bits) {
     if (!Mode)
         return;
-    CurrentMode = Mode;
+    CurrentMode = OutputMode = Mode;
     Cr25 = Cr25Bits;
     XcRow = XcRowFor(Mode);
 }
@@ -873,6 +921,7 @@ void LoadBootGamma() {
 volatile ULONG SetDisplayModeCalls; // diagnostics: AvSetDisplayMode calls (tests/boot_test.py)
 static volatile LONG DisplayUser;   // who has the display now (LockDisplay): DISPLAY_FREE, DISPLAY_MODE_CHANGE or DISPLAY_PICTURE
 volatile ULONG ScreenWidth;         // the frame's width in pixels as the CRTC scans it out, from the last mode set; 0 before
+volatile bool ScreenUpscaled;       // a 640x480 frame is shown as 720p (ScaledModeFor), from the last mode set
 volatile bool ScreenInterlaced;     // the CRTC scans out fields, from the last mode set
 
 // The frame buffer KeepScreenUntilNextMode was given, until a mode set shows another one.
@@ -890,11 +939,34 @@ static void FreeKeptScreen(ULONG FrameBuffer) {
     }
 }
 
+ULONG GetOutputMode() {
+    return OutputMode;
+}
+
+// A 480i title shown in a progressive mode on the Conexant: with the scaler on, its field output reads the same at every vertical blank, even or odd by the
+// mode set. Video players wait for a field that is not odd before they start, for ever if need be: when three blanks read odd (port 0x80C0 bit 5 low), the
+// polarity of the field (register 0xC6 bit 5, FIELDI) is inverted. Bounded; the screen is still off.
+static void SettleField(volatile UCHAR *regs) {
+    constexpr ULONG FRAME_LINES = 480;
+    auto line = [&] { return *(volatile ULONG *)(regs + 0x600808) & 0x7FF; };
+    for (ULONG raster = 0; raster < 3; raster++) {
+        for (ULONG i = 0; i < 20000 && line() >= FRAME_LINES; i++)
+            KeStallExecutionProcessor(1);
+        for (ULONG i = 0; i < 20000 && line() < FRAME_LINES; i++)
+            KeStallExecutionProcessor(1);
+        if (inb(0x80C0) & 0x20)
+            return;
+    }
+    WriteEncoder(0xC6, FALSE, ReadEncoder(0xC6, FALSE) ^ 0x20);
+}
+
 // The NV2A side of a mode change exactly as spec/stock/22 §2 describes it, with the reference NV2A and CRTC rows of the console's encoder (spec 22 §3.4 / §4
 // Focus, §3.7 / §3.9 Conexant, §3.10 / §3.11 Xcalibur). Every encoder generates the pixel clock and follows the NV2A's syncs (spec 22 §5), so the NV2A raster
 // has to be the reference's to the pixel; OXOS's own derived timing (spec/oxos_internal/02_display_modes.md §1) gave a locked but scrambled picture on a 1.4
 // console. Returns false when the mode word's rows are outside the tables (the caller then uses its own path).
-static bool ReferenceDisplayMode(volatile UCHAR *regs, ULONG Mode, ULONG Format, ULONG Pitch, ULONG FrameBuffer) {
+static bool ReferenceDisplayMode(volatile UCHAR *regs, ULONG TitleMode, ULONG Format, ULONG Pitch, ULONG FrameBuffer) {
+    ULONG progressive = ProgressiveModeFor(TitleMode, Format, Pitch), Mode = ScaledModeFor(progressive);
+    bool scaled = Mode != progressive;
     ULONG nvRow = (Mode >> 16) & 0xFF, crtcRow = (Mode >> 8) & 0xFF;
     const ULONG(*nv)[26] = AvpCxNv;
     const ULONG *nv880 = AvpCxNv880;
@@ -917,7 +989,7 @@ static bool ReferenceDisplayMode(volatile UCHAR *regs, ULONG Mode, ULONG Format,
     UCHAR depth = (Format == 0x10 || Format == 0x1C || Format == 0x11) ? 2 : (Format == 0x12 || Format == 0x1E) ? 3 : 0;
     ULONG p8 = Pitch / 8;
     auto reg32 = [&](ULONG offset) -> volatile ULONG & { return *(volatile ULONG *)(regs + offset); };
-    if (Mode == CurrentMode) { // §2.2: the same mode word as the last full change
+    if (TitleMode == CurrentMode && Mode == OutputMode) { // §2.2: the same mode word as the last full change
         reg32(0x680600) = gc;
         WriteCrtc(regs, 0x1F, 0x57);
         WriteCrtc(regs, 0x13, (UCHAR)p8);
@@ -936,15 +1008,17 @@ static bool ReferenceDisplayMode(volatile UCHAR *regs, ULONG Mode, ULONG Format,
     ULONG v = reg32(0x6806A0);
     for (ULONG i = 0; i < 100000 && ((v ^ (v >> 4)) & 1); i++) // bit 0 equal to bit 4 (bounded)
         v = reg32(0x6806A0);
+    // Deviation (spec/oxos_internal/02_display_modes.md §2c): the new raster (steps 2 to 17) goes in at once, while the old one is near its top and the encoder
+    // still clocks it, and the encoder is set after it. In the reference's order the encoder's reset comes between, and the NV2A's line counter can then be
+    // past the end of a shorter new frame: it stops for good, until another mode is set. Bounded: no raster runs at a cold boot.
+    for (ULONG i = 0; i < 20000 && (reg32(0x600808) & 0x7FF) - 16 > 80; i++)
+        KeStallExecutionProcessor(1);
     WriteCrtc(regs, 0x1F, 0x57);                             // 2: unlock, display off
     WriteCrtc(regs, 0x21, 0xFF);
     WriteCrtc(regs, 0x28, 0x00);
     reg32(0x680880) = 0x21121111;      // 3
-    ULONG errors = EncoderWriteErrors; // 4: encoder reset (Conexant) and rows (specs 18-20)
-    EncoderRows(Mode);
-    RecordModeRows(Mode, errors);
     // 5: GPIOs (with OXOS's HD widescreen line, spec/oxos_internal/02_display_modes.md §2).
-    bool hd = IsHd(Mode) && (crtcRow == 0x0A || crtcRow == 0x0C);
+    bool hd = IsHd(Mode) && (crtcRow == 0x0A || crtcRow == 0x0C || scaled);
     outb(0x80D6, (UCHAR)((((Mode >> 28) & 1) | hd) | 4));
     outb(0x80D8, 4);
     reg32(0x68050C) = reg32(0x68050C) | 0x10020000;        // 6: pixel clock from the encoder, bit 28
@@ -953,6 +1027,27 @@ static bool ReferenceDisplayMode(volatile UCHAR *regs, ULONG Mode, ULONG Format,
     reg32(0x680600) = gc;                                  // 8
     for (ULONG i = 0; i < 26; i++)                         // 9: the NV2A row
         reg32(AvpNvRegs[i]) = nv[nvRow - 1][i];
+    ULONG scaler = nv880[nvRow - 1];
+    if (scaled) {
+        // The encoder runs its 720p row, so the sync comes from the NV2A's 720p row 0x0B: the scaled rows' differs on the Xcalibur (HSYNC 40 pixels early,
+        // the picture that far to the right) and the Focus (VSYNC 2 lines late).
+        static constexpr UCHAR SYNC[] = {9, 10, 16}; // in AvpNvRegs: 0x68080C, 0x680810, 0x68082C (0x680830 is the same)
+        for (UCHAR i : SYNC)
+            reg32(AvpNvRegs[i]) = nv[0x0B - 1][i];
+    }
+    if (scaled && (progressive & ~MODE_WIDESCREEN) == MODE_480P_10_11) {
+        // A 10:11 frame is 10/11 as wide as a square-pixel one: 872 of 960 pixels in 4:3, 1164 of 1280 in 16:9, centred. The horizontal step (source pixels
+        // per output pixel, 4.28 fixed point) is given, not derived from the CRTC's width; rounded down as row 9's is, to end inside the frame.
+        constexpr ULONG LINE = 1280, STEP_4_3 = (640ULL << 28) / 872 & ~0x1FFF, STEP_16_9 = (640ULL << 28) / 1164 & ~0x1FFF, STEP_GIVEN = 0x21101115;
+        bool wide = nvRow == 0x0A;
+        ULONG width = wide ? 1164 : 872, left = (LINE - width) / 2;
+        reg32(0x680898) = wide ? STEP_16_9 : STEP_4_3;
+        reg32(0x680834) = left;
+        reg32(0x680838) = left + width - 1;
+        scaler = STEP_GIVEN;
+    }
+    if (Mode == SCALED_16_9)
+        scaler = (scaler & ~SCALER_BILINEAR) | WideFilter();
     if (Mode & 0x20000000) {                               // 10: SCART: RGB out of the NV2A
         reg32(0x680630) = 0;
         reg32(0x6808C4) = 0;
@@ -989,18 +1084,24 @@ static bool ReferenceDisplayMode(volatile UCHAR *regs, ULONG Mode, ULONG Format,
     }
     reg32(0x6806A0) = ~v & 1;                     // 16
     WriteCrtc(regs, 0x28, (UCHAR)(depth | 0x80)); // 17: pixel format on
+    ULONG errors = EncoderWriteErrors;            // 4: encoder reset (Conexant) and rows (specs 18-20)
+    EncoderRows(Mode);
+    RecordModeRows(Mode, errors);
     for (int r = 0; r < 3; r++) {                 // 18: three vertical retraces (bounded waits)
         for (ULONG i = 0; i < 200000 && (regs[0x6013DA] & 8); i++)
             KeStallExecutionProcessor(1);
         for (ULONG i = 0; i < 200000 && !(regs[0x6013DA] & 8); i++)
             KeStallExecutionProcessor(1);
     }
-    reg32(0x680880) = nv880[nvRow - 1]; // 19
+    reg32(0x680880) = scaler;           // 19
     KeStallExecutionProcessor(1);       // 20: Conexant timing reset + DACs, Xcalibur outputs
     EncoderStart(Mode);                 //     (Focus: its DACs come on with option 9)
     reg32(0x600800) = FrameBuffer;      // 21
-    CurrentMode = Mode;
+    CurrentMode = TitleMode;
+    OutputMode = Mode;
     UpdateWss();
+    if (EncoderAddress == AV_ENCODER_CONEXANT && TitleMode >> 30 == 0 && IsHd(Mode))
+        SettleField(regs);
     return true;
 }
 
@@ -1009,6 +1110,8 @@ static bool ReferenceDisplayMode(volatile UCHAR *regs, ULONG Mode, ULONG Format,
 // whether the CRTC scans out fields: CR39 (the interlace half-line position) is 0xFF in every progressive mode and set only for 1080i (spec/stock/22 §4); SD
 // modes are progressive at the NV2A, the encoder interlaces them.
 static void NoteScreenWidth(volatile UCHAR *regs) {
+    UCHAR nvRow = (UCHAR)(OutputMode >> 16);
+    ScreenUpscaled = nvRow == 0x09 || nvRow == 0x0A;
     regs[0x6013D4] = 0x01;
     ScreenWidth = ((ULONG)regs[0x6013D5] + 1) * 8;
     regs[0x6013D4] = 0x39;
@@ -1032,9 +1135,14 @@ bool IsDisplayModeChanging() {
     return DisplayUser == DISPLAY_MODE_CHANGE;
 }
 
+// The title's last mode set, for SwitchUpscale.
+static ULONG TitleFormat, TitlePitch;
+
 // AvSetDisplayMode's work, with the display locked.
 static ULONG ChangeDisplayMode(volatile UCHAR *regs, ULONG Mode, ULONG Format, ULONG Pitch, ULONG FrameBuffer) {
     SetDisplayModeCalls = SetDisplayModeCalls + 1;
+    TitleFormat = Format;
+    TitlePitch = Pitch;
     if (!Mode)
         Mode = 0x0F010101;
     toasts::NoteDisplayModeSet(Mode); // the title's video is set up: toasts may show, and its mode is named (spec/oxos_internal/36 §3.4)
@@ -1098,7 +1206,7 @@ static ULONG ChangeDisplayMode(volatile UCHAR *regs, ULONG Mode, ULONG Format, U
         regs[0xC03C2] = 0xE3; // misc output: 25 MHz clock, negative syncs
         if (encoder)
             EncoderStart(Mode);
-        CurrentMode = Mode;
+        CurrentMode = OutputMode = Mode;
         UpdateWss();
     }
     *(volatile ULONG *)(regs + 0x680600) = generalControl;
@@ -1119,6 +1227,36 @@ XBAPI ULONG NTAPI AvSetDisplayMode(PVOID RegisterBase, ULONG Step, ULONG Mode, U
     if (locked)
         UnlockDisplay(DISPLAY_MODE_CHANGE);
     return result;
+}
+
+// The next value (off, normal, wide bilinear, wide nn, wide sharp, off ...) that shows this title another way: a widescreen title has no 4:3, a title in
+// 720p of its own nothing. The wide ones are one mode: only the scaler's filter changes, without a mode change.
+ULONG SwitchUpscale() {
+    if (!LockDisplay(DISPLAY_MODE_CHANGE))
+        return UPSCALE_NONE;
+    const auto regs = (volatile UCHAR *)0xFD000000;
+    ULONG mode = CurrentMode, switched = UPSCALE_NONE;
+    ULONG filter = WideFilter();
+    for (ULONG i = 0; i < UPSCALE_NONE && mode; i++) { // the last time round: the value it had
+        Upscale480p = (Upscale480p + 1) % UPSCALE_NONE;
+        ULONG output = ScaledModeFor(ProgressiveModeFor(mode, TitleFormat, TitlePitch));
+        if (Upscale480p == UPSCALE_NORMAL && output == SCALED_16_9)
+            continue; // widescreen: the same as wide bilinear
+        if (output != OutputMode) {
+            ChangeDisplayMode(regs, mode, TitleFormat, TitlePitch, *(volatile ULONG *)(regs + 0x600800));
+            AvSendTVEncoderOption((PVOID)regs, 9, 0, nullptr); // the screen on
+        } else if (output == SCALED_16_9 && WideFilter() != filter) {
+            volatile ULONG &scaler = *(volatile ULONG *)(regs + 0x680880);
+            scaler = (scaler & ~SCALER_BILINEAR) | WideFilter();
+        } else {
+            continue;
+        }
+        switched = Upscale480p;
+        toasts::EndToast(); // it may name the mode before
+        break;
+    }
+    UnlockDisplay(DISPLAY_MODE_CHANGE);
+    return switched;
 }
 
 } // namespace xk::hardware::video

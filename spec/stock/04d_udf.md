@@ -25,7 +25,8 @@ ECMA-167 / OSTA UDF.
    the root directory ICB, a "next extent" is followed) and the scan must end at a terminating descriptor inside the extent.
 7. The root directory is opened (its File Entry read).
 
-## 2. Our implementation (milestone 8, `src/filesystems/udf.cpp`)
+## 2. Our implementation (milestone 8, `kernel/modules/udf.cpp`)
+- A kernel module since 2026-12-30: loaded for a disc XDVDFS does not recognise, there until the title ends (spec/oxos_internal/43 §3).
 - Read-only, like XDVDFS: create/open (no write access, no creation), read (cached and non-cached), query information, directory enumeration
   (FileDirectoryInformation, the search template of spec 04b §2, on-disc order), volume queries ("UDFX").
 - Volume queries (reference 4627 0x8002CBFA, 5838 0x8002D0D0): Attribute = flags 0, 255-character components, name "UDFX" (16 bytes; below 16
@@ -39,7 +40,7 @@ ECMA-167 / OSTA UDF.
 - Times come from the File Entry's modification time; attributes are read-only (+ directory).
 - Not covered by the RE pass (our choices): directory size limit 1 MB, EntryOffset = FID offset as FileIndex.
 - Test: `tests/mkudf.py` builds a UDF 1.02 image; `make test_udf` boots with it and checks a fragmented long_ad file, short_ad, embedded data, a 16-bit name,
-  enumeration order and errors.
+  enumeration order and errors; then a title reads it through the module (`tests/dvd_video_test.py`).
 
 ## Read (reference dispatch 0x8002ce74)
 As XDVDFS (spec 04c §2): dismounted → STATUS_VOLUME_DISMOUNTED; directory → STATUS_INVALID_DEVICE_REQUEST; length 0 → success; at or past the end →

@@ -50,5 +50,5 @@ phase 0).
         (hardware::InitGraphicsEngine, right after this step) loads a default context at a cold boot.
 
 ## 3. Not covered
-- The APU's own engines are not reset: no register-level description is available. Its bus-master bit is cleared, but the rest of `hardware::InitPci` sets it
+- The APU's own engines are not reset at a cold boot. Its bus-master bit is cleared, but the rest of `hardware::InitPci` sets it
   again.

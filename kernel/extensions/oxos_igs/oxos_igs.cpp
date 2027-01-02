@@ -93,12 +93,34 @@ static void RunScreenshot(const SHORTCUT &Shortcut) {
     oxos_toast_enqueue(toast);
 }
 
+static ULONG UpscaleToast; // the last upscale's toast, until it shows; 0: none
+
+// The title shown the next way (its own mode, then the four of upscale_480p_to_720p), at once, and a toast that names it: 4 seconds, as the TV takes up to
+// 3 to show a new mode. Not while the last one's toast still waits to show: the toasts would name modes long gone.
+static void RunUpscale(const SHORTCUT &Shortcut) {
+    static constexpr const char *NAMES[] = {"Video Mode: 480p", "Upscale: 720p (4:3)", "Upscale: 720p (16:9)", "Upscale: 720p (16:9 NN)",
+                                            "Upscale: 720p (16:9 Sharp)"};
+    if (UpscaleToast)
+        return;
+    ULONG shown = oxos_video_switch_upscale();
+    oxos_log("[%s] upscale: %lu.", Shortcut.Name, shown);
+    if (shown >= OXOS_UPSCALE_NONE)
+        return;
+    OXOS_TOAST toast = {NAMES[shown], OXOS_TOAST_BOTTOM_CENTRE, 4, 0};
+    if (NT_SUCCESS(oxos_toast_enqueue(toast)))
+        UpscaleToast = toast.ToastId;
+}
+
 // Shortcut Index fired: the action comes launch_delay seconds after its toast shows (RunPendingShortcut), or after the press without a toast_message;
-// launch_delay = 0: at once, without the toast. A screenshot: at once.
+// launch_delay = 0: at once, without the toast. A screenshot or upscale: at once.
 static void FireShortcut(int Index) {
     const SHORTCUT &shortcut = Shortcuts[Index];
     if (shortcut.Action == SHORTCUT_ACTION::SCREENSHOT) {
         RunScreenshot(shortcut);
+        return;
+    }
+    if (shortcut.Action == SHORTCUT_ACTION::UPSCALE) {
+        RunUpscale(shortcut);
         return;
     }
     const char *title = oxos_title_path();
@@ -143,6 +165,8 @@ static void PadChanged(const OXOS_PAD_STATE &State, void *UserData) {
 
 // One of the extension's toasts changed (the run-loop thread). Hidden before launch_delay is up: the action still waits for it.
 static void ToastChanged(ULONG ToastId, OXOS_TOAST_EVENT Event, void *UserData) {
+    if (ToastId == UpscaleToast)
+        UpscaleToast = 0;
     if (Pending.Shortcut < 0 || ToastId != Pending.ToastId)
         return;
     if (Event == OXOS_TOAST_SHOWN) {

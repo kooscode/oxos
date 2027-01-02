@@ -147,6 +147,12 @@ uint32_t ParseTitlePatches(const char *Text, uint32_t Length, uint32_t TitleId, 
                 for (uint32_t i = 0; i < n; i++)
                     r[sizeof(*h) + i] = (uint8_t)line.Value[i];
             }
+        } else if (IsKey(line, "force_480p")) {
+            // no: the title keeps its 480i modes with [compatibility] force_480p on
+            if (!active || line.ValueLength != 2 || (line.Value[0] | 0x20) != 'n' || (line.Value[1] | 0x20) != 'o')
+                continue;
+            if (uint8_t *r = Reserve(Out, OutSize, &used, 0, &c))
+                *(INI_PATCH_RECORD *)r = {0, 0, 0, INI_PATCH_KEEP_480I, 0};
         } else if (IsKey(line, "match")) {
             // ADDRESS: CURRENT_BYTES: when they are there, the blind patches below it in the section are written
             uint32_t address, n = 0;

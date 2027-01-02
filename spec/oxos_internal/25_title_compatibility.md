@@ -200,3 +200,21 @@ from the 2BL's netboot shut-down or from power-on.
 - **Checked:** the 1.6, FTP server → that title (`SITE LAUNCH`), each from a cold boot: before, 0 of 9 runs got an address (another build of the same test
   title passed 6 of 6: whether it fails depends on the entry the FTP server's driver had reached); with the reset 5 of 5, and 4 of 4 in a chain FTP server →
   title → FTP server; FTP server → FTP server 5 of 5; `test`, `test_extensions`, `test_upload`, `test_controller`, `test_gdb_extension`, `test_memory`.
+
+## 8. The disc check of a title started from the hard disk (2026-12-28)
+Some titles check for an authenticated Xbox disc before anything else: MODE SENSE(10) of page 0x3E through SCSI pass-through (0x4D014), then the security
+sector (spec/stock/04 §3a). When the check fails they return to the dashboard (launch page type 1, no path). Started from a folder on the hard disk with an
+empty tray, the command fails with STATUS_NO_MEDIA_IN_DEVICE or STATUS_UNRECOGNIZED_MEDIA (spec/stock/04c §1), and the title never starts.
+
+| The title was started from | In the drive | Answer to a security command (`IsDvdSecurityCommand`) |
+|---|---|---|
+| the hard disk (loader media 1, not the dashboard) | no disc, or the console has no drive | the emulated reply a disc image gives (spec 16 §2) |
+| the hard disk | a disc | the drive's |
+| a disc, or as the dashboard | anything | the drive's |
+
+- **Only the title's own commands:** the kernel's disc authentication (spec/stock/04 §3a) always gets the drive's answers, so mounting an empty drive fails as
+  before.
+- **The drive is asked first:** a program on the hard disk that authenticates a real disc gets that disc's answers.
+- **Known limit:** with another disc in the tray, the title's check can still fail.
+- **Code:** `kernel/src/titles/title_loader.cpp` (`TitleOnHardDisk`, set at every load), `kernel/src/hardware/ide/dvd_drive.cpp` (`DvdAnswerWithoutDisc`).
+- **Test:** the boot self-test `KiTestDvdDiscCheckOk` (an empty tray and no drive).

@@ -18,6 +18,8 @@ constexpr ULONG MM_SYSTEM_PTE_BASE = 0xD0000000, MM_SYSTEM_PTE_END = 0xF0000000;
 // Kept code (extension images, trainers): 4 MB just below the code segment's limit (0xBFFFFFFF, spec/stock/23 §6.4: system memory at 0xD0000000 cannot run),
 // one page table, emptied at every boot; its pages are movable, as system memory (spec/oxos_internal/34 §8.2).
 constexpr ULONG MM_CODE_WINDOW = 0xBFC00000, MM_CODE_WINDOW_PDE = MM_CODE_WINDOW >> 22;
+// The kernel modules' image, at its link address (spec/oxos_internal/43): a page table of its own, there while the image is mapped; movable pages too.
+constexpr ULONG MM_MODULES_WINDOW = 0xB0000000, MM_MODULES_WINDOW_PDE = MM_MODULES_WINDOW >> 22;
 
 // Win32 protection flags accepted by the Mm APIs (others fail, as in the reference).
 constexpr ULONG PAGE_READONLY = 0x02, PAGE_READWRITE = 0x04, PAGE_NOCACHE = 0x200, PAGE_WRITECOMBINE = 0x400;
@@ -72,9 +74,11 @@ extern ULONG HighestPhysicalPage; // MM_LOW_PAGES - 1, or MM_MAX_PAGES - 1 with 
 // an XBE without the 64 MB limit flag). Nothing to do with 64 MB.
 void AllowUpperMemory();
 // Pages for code kept while a title runs, in MM_CODE_WINDOW: movable (a title's contiguous request moves them away, as the stock kernel's pool pages), never
-// in its way. Null when the window or the memory is full. FreeCodePages gives them back.
+// in its way. Null when the window or the memory is full. FreeCodePages gives them back, and the window's page table with the last of them.
 PVOID AllocateCodePages(ULONG Bytes);
 void FreeCodePages(PVOID Base, ULONG Bytes);
+// The same pages at Base, which nothing uses (the kernel modules at MM_MODULES_WINDOW); false, with nothing taken, when they do not all fit.
+bool MapCodePages(ULONG Base, ULONG Bytes);
 #if XK_DEBUG_SERIAL
 // The pages the kernel keeps that no request can move (present: contiguous or persisted) from the stock kernel's image end (0x61000) to the top of the
 // contiguous memory, Allowed's block left out (the saved display, which titles free): counted and logged just before a title is entered. It must be 0

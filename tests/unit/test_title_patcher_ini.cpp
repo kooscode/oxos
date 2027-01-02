@@ -242,3 +242,20 @@ TEST(Patches, ShippedFileParses) {
         EXPECT_GT(t.Patches, 0u) << std::hex << title;
     }
 }
+
+// force_480p = no in the title's section makes one record without data; in another title's, or with another value, none.
+TEST(TitlePatcherIni, Keep480i) {
+    auto kinds = [](const std::string &text) {
+        alignas(4) uint8_t out[256];
+        INI_PATCH_COUNTS counts;
+        uint32_t used = oxos::ini_file::ParseTitlePatches(text.data(), (uint32_t)text.size(), 0x4D530031, 5, out, sizeof(out), &counts);
+        EXPECT_EQ(counts.Errors, 0u);
+        std::vector<int> found;
+        for (uint32_t at = 0; at < used; at += oxos::ini_file::PatchRecordSize((INI_PATCH_RECORD *)(out + at)))
+            found.push_back(((INI_PATCH_RECORD *)(out + at))->Kind);
+        return found;
+    };
+    EXPECT_EQ(kinds("[4D530031]\nforce_480p = no\n"), std::vector<int>{INI_PATCH_KEEP_480I});
+    EXPECT_TRUE(kinds("[4D530031]\nforce_480p = yes\n").empty());
+    EXPECT_TRUE(kinds("[4D530032]\nforce_480p = no\n").empty());
+}

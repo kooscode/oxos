@@ -25,7 +25,7 @@ XBAPI void NTAPI RtlUnwind(PVOID, PVOID, XK_RECORD *, PVOID);
 XBAPI void NTAPI RtlCaptureContext(XK_CONTEXT *);
 
 volatile ULONG KiTestSehDivideOk, KiTestSehPageFaultOk, KiTestSehRaiseOk, KiTestSehUnwindOk, KiTestSehNestedOk, KiTestSehCaptureOk, KiTestSehGuardOk,
-    KiTestSehDone;
+    KiTestSehRepeatOk, KiTestSehDone;
 
 struct REGISTRATION {
     REGISTRATION *Next;
@@ -150,6 +150,21 @@ static void NTAPI SehControllerThread(PVOID) {
     Head() = outer.Next;
     KiTestSehUnwindOk = reached == 0 && LastCode == 0xC0004321 && unwound;
     KiTestSehNestedOk = UnwindCalls == 1 && (LastFlags & 2);
+
+    // 5a. More caught exceptions in a row than the dispatcher's nesting limit (8). Each handler leaves by RtlUnwind and a jump, as a compiler's __except block
+    // does, so the dispatcher never gets its call back: that must not count as nesting.
+    REGISTRATION catcher = {Head(), (PVOID)UnwindHandler};
+    Head() = &catcher;
+    volatile ULONG caught = 0;
+    for (volatile ULONG i = 0; i < 20; i = i + 1) {
+        LastCode = 0;
+        if (!__builtin_setjmp(JumpBuffer))
+            __asm__ volatile("movl (%0), %%eax" : : "r"(0) : "eax", "memory");
+        else if (LastCode == 0xC0000005 && Head() == &catcher)
+            caught = caught + 1;
+    }
+    Head() = catcher.Next;
+    KiTestSehRepeatOk = caught == 20;
 
     // 5b. RtlUnwind with a target IP in the same function resumes there with Eax = ReturnValue.
     REGISTRATION top = {Head(), (PVOID)InnerSearchHandler};

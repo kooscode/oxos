@@ -158,7 +158,7 @@ typedef struct OXOS_EXTENSION {
     OXOS_CONTEXT **Context;  // where the kernel puts the launch's context before Start: the SDK's oxos_context (§5)
     const char *Name;        // short name, the key of its state page (§6), e.g. "netlog"
     const char *Version;     // the extension's own version, e.g. "1.2.0"
-    ULONG Flags;             // none defined yet: 0
+    ULONG Flags;             // OXOS_RUN_ONCE (§4.3a), or 0
     BOOLEAN (*Start)(void);  // required: before each title; FALSE unloads the extension
     void (*RunLoop)(void);   // optional: again and again while the title runs (§4.3)
     void (*Terminate)(void); // optional: when the title starts another title or the dashboard
@@ -169,7 +169,7 @@ The macro fills `Magic`, `ApiVersion` and `Context`; the extension gives the res
 refuses a descriptor whose `Context` does not point inside the extension's own image.
 
 ### 4.2 Versions
-- `OXOS_API_VERSION` is `major.minor.patch`, encoded `major << 16 | minor << 8 | patch` (1.4.1 is `0x00010401`). The kernel loads an extension whose major
+- `OXOS_API_VERSION` is `major.minor.patch`, encoded `major << 16 | minor << 8 | patch` (1.4.2 is `0x00010402`). The kernel loads an extension whose major
   equals its own and whose version is at most its own and at least `OXOS_API_OLDEST_VERSION` (1.1.0). SDKs through 1.4 stored `major << 16 | minor`
   (1.4 = `0x00010004`); the kernel reads those as `1.x.0`, so 1.1.0 to 1.4.0 extensions still load.
 - Within a major, the API only grows: new functions are added at the end of the context's tables, which carry their own size (§5), and existing ones keep their
@@ -186,6 +186,9 @@ refuses a descriptor whose `Context` does not point inside the extension's own i
   still load; one built with this SDK needs a 1.4.0 kernel.
 - **1.4.1 (2026-12-16):** `OXOS_DEBUG_PORT` gains `SetThreadSwitchHook` (spec 51 §2). 1.1.0 to 1.4.0 extensions still load; one built with this SDK needs a
   1.4.1 kernel.
+- **1.4.2 (2026-12-30):** exports 418-419 `oxos_code_allocate` and `oxos_code_free` (§8.2, §9.1), for `oxos_trainers`' trainer, and 420
+  `oxos_video_switch_upscale`, for `oxos_igs`' `upscale`. 1.1.0 to 1.4.1 extensions
+  still load; one built with this SDK needs a 1.4.2 kernel.
 
 ### 4.3 The order of calls in one launch
 1. The loader reads `oxos_extensions.ini`, loads each enabled extension's image (§8) in order, and fills an `OXOS_CONTEXT` for it (§5).
@@ -207,23 +210,25 @@ refuses a descriptor whose `Context` does not point inside the extension's own i
    it has taken so far. The state page is already in memory and needs no saving; `Terminate` is for closing files and network connections. *Open:* whether
    `Terminate` runs on a full reset or power-off (it does not today).
 
-### 4.3a Run-once extensions (proposal, 2026-11-15)
-*Proposal, not implemented (user, 2026-11-15: "extensions have the ability to run once and exit and free up memory for things like trainers and other
-usecases where extensions have a finite lifespan").* Many extensions only prepare a launch: install a trainer (spec/oxos_internal/37), play a boot video
-(spec/oxos_internal/38), patch a title once it is loaded. Once that is done their code is dead weight for the whole title. A run-once extension says so, and
-the kernel frees it before the title's first instruction.
+### 4.3a Run-once extensions (proposal 2026-11-15, built 2026-12-30)
+User, 2026-11-15: "extensions have the ability to run once and exit and free up memory for things like trainers and other usecases where extensions have a
+finite lifespan". An extension that only prepares the title (`oxos_trainers.xos`, spec/oxos_internal/37) has nothing to do once the title runs. With
+`.Flags = OXOS_RUN_ONCE` in its descriptor the kernel frees its image before the title's first instruction.
 
-- **How an extension asks:** `.Flags = OXOS_RUN_ONCE` in its descriptor (§4.1; `Flags` is defined for this).
-- **Its life in one launch:** `Start()` as for every extension (§4.3 step 2), then its title-loading and title-loaded events (§7.2), then the kernel unloads
-  it, right after the title-loaded event and before the title starts. Its image, context and any pool it did not hand on are freed: the title gets that memory.
-- **What it cannot have:** a `RunLoop`, a `Terminate`, the title-exiting event, or hooks (§7.1): each would call into freed code. The loader refuses such a
-  descriptor, and `oxos_hook` fails for it (logged in `extensions.log`).
-- **What it leaves behind:** memory it keeps for the title (§8.2) stays for the whole title,
-  as XBMC4Gamers' trainer block does; the next launch's memory start-up reclaims it, like everything that is not persisted. Its state page (§6) stays, as for
-  every extension.
-- **Every launch:** it is loaded again before the next title, like every extension; one that should act only once per cold boot keeps that in its state page
-  and returns `FALSE` from `Start` afterwards.
-- **What the title gains:** the extension's image and pool (a few KB to tens of KB each); with only run-once extensions no run-loop thread is started either.
+| | |
+|---|---|
+| Its life in one launch | `Start` as for every extension (§4.3 step 2), its title-loading and title-loaded events (§7.2), then the kernel frees its image. Loaded again at the next launch |
+| Refused | a descriptor with a `RunLoop` or a `Terminate` (`BAD_IMAGE`, §4.5); a hook (§7.1) and every event but title-loading and title-loaded: `STATUS_NOT_SUPPORTED`, so `oxos_hook` and the `oxos_on_` functions return FALSE. Each would call freed code |
+| Freed | the image's pages, and the code window's page table when nothing else is in the window |
+| Kept | its state page (§6), what it allocated (`oxos_code_allocate`, pool), its settings (§3.1), its place in the list of loaded extensions |
+| Its entry in the list (§4.5) | LOADED, with `Base` null and `ImageSize` 0 |
+| Its own duty | no thread, timer, DPC or pointer of its own leads into its image after the title-loaded event |
+| An older kernel | does not know the flag and keeps the extension loaded. The API version is the same |
+
+- **The order:** a run-once extension's descriptor is forgotten when its `Start` returns, before the run loop's thread starts, so that thread never meets one
+  that goes away. After the title-loaded event the kernel modules (`UnloadRunOnceExtensions`, spec/oxos_internal/43) clear its events, its list entry and its
+  image size, then free the pages. gdb's list of libraries (spec/oxos_internal/51) leaves out an extension without an image.
+- **The run loop's thread** runs also when every loaded extension is run-once: it reads the pads and shows the toasts.
 
 ### 4.4 An extension
 The SDK's three examples show the parts one at a time (`sdk/examples`), each named for what it shows, and each logs its start and its end: `example_run_loop` (a
@@ -280,7 +285,7 @@ from it (spec/oxos_internal/51 §3.5). Titles find the exports by ordinal; a sto
 | `Version[24]` | its descriptor's version once its image was mapped (LOADED, and FAILED after the mapping), else empty |
 | `State` | the bits below (low 16) and the extension's own (high 16, its spec) |
 | `Reason`, `Status` | FAILED: why (below); `Status` the read's NTSTATUS for NOT_READ |
-| `Base`, `ImageSize` | LOADED: its image |
+| `Base`, `ImageSize` | LOADED: its image; null and 0 once a run-once extension's is freed (§4.3a) |
 | `StatusText[64]` | API 1.2: the extension's own status line (export 442), else empty; a 1.1 kernel fills 144 bytes and leaves it as the caller had it |
 
 | Bit (low 16: the kernel's) | Value | Set when |
@@ -288,14 +293,14 @@ from it (spec/oxos_internal/51 §3.5). Titles find the exports by ordinal; a sto
 | `OXOS_EXTENSION_INSTALLED` | 0x0001 | its file is in the folder |
 | `OXOS_EXTENSION_LISTED` | 0x0002 | a section of `oxos_extensions.ini` names it |
 | `OXOS_EXTENSION_ENABLED` | 0x0004 | that section says `enabled = yes` |
-| `OXOS_EXTENSION_LOADED` | 0x0008 | it runs for this title (`Start` returned TRUE) |
+| `OXOS_EXTENSION_LOADED` | 0x0008 | it runs for this title, or ran once for it (`Start` returned TRUE) |
 | `OXOS_EXTENSION_FAILED` | 0x0010 | enabled but not loaded: `Reason` |
 | (reserved) | 0x0020-0x8000 | 0 |
 
 | `Reason` (FAILED) | Why (the loader's log line says the same) |
 |---|---|
 | `NOT_READ` (1) | the file could not be read (`Status`, e.g. not found: then INSTALLED is clear too) |
-| `BAD_IMAGE` (2) | not a valid `.xos` image, no `oxos_extension` descriptor, or a damaged one |
+| `BAD_IMAGE` (2) | not a valid `.xos` image, no `oxos_extension` descriptor, a damaged one, or a run-once extension with a `RunLoop` or a `Terminate` (§4.3a) |
 | `NO_MEMORY` (3) | no memory for its image or its state page |
 | `TOO_LARGE` (4) | the loaded images together would pass 512 KB |
 | `API_VERSION` (5) | built for another kernel API version: an SDK newer than the kernel, or one before `OXOS_API_OLDEST_VERSION` (§4.2) |
@@ -518,6 +523,30 @@ keep exactly the memory they had (the parity rule, spec/oxos_internal/18): the l
 created for the first extension). With extensions, titles lose their size, and a title that needs nearly all of its 64 MB can fail to start. The serial log
 reports each extension's image size after its start; *open:* its pool, threads and state page too, and showing it in the File Manager.
 
+What stays while the title runs, and what the loader gives back before it starts (2026-12-27):
+| Memory | Kept | Given back |
+|---|---|---|
+| The image (code window, §8.2) | up to the end of the page its relocation table starts in | the pages after it: the table is the image's last section (the SDK's link order) and is not read again once applied; an image whose table is not last keeps every page |
+| The hooks (§7.1) | a pool block of the registered hooks' size; none when no extension registered one | the table of `XK_EXTENSION_HOOKS_MAX` (256) entries the extensions fill while they start, one page |
+| An extension's settings (§3.1) | a pool block of its settings' count, and their texts | the lists the loader parses them from |
+| The loader's own lists (the list file's text, its parsed sections, the import slots) | nothing | all of it |
+| One page table for the code window, the run loop's 16 KB stack, the state index page and one state page per extension (§6) | all | at a quick reboot |
+
+Measured on a 64 MB console with a title at its menu (free pages, each extension alone against none; `oxos_igs` 1.1.3, `oxos_usb` 1.0.2, `oxos_gdb` 1.2.3):
+`oxos_igs` 13 pages (its image 5), `oxos_usb` 20 (image 10, 2 for its USB buffers), `oxos_gdb` 59 (image 32, 11 more of its own, 8 for its network
+buffers); the three together 78. About 8 of each figure are paid once however many extensions load: the stack (4), the pool blocks (1), the page table (1)
+and the state index page with the first state page (2).
+
+`oxos_trainers` alone (2026-12-30, 64 MB in xemu, test_memory's title: 16 213 pages without extensions):
+| | No trainer on | A trainer on |
+|---|---|---|
+| Before | 16 203 | 16 202 |
+| Run-once (§4.3a), the trainer in its state page (spec/oxos_internal/37 §3a) | 16 207 | 16 207 |
+
+The 6 pages left are the run loop's stack (4), the state index page and its own state page. Next to another extension it costs its state page only: with
+`oxos_igs` on, 16 200 pages, and 16 199 with `oxos_trainers` and a trainer on as well (16 195 before). The SDK's library is compiled with a section per function since
+the same day, so an extension links only the SDK functions it calls: one page less for `oxos_usb` and `oxos_gdb`.
+
 ### 8.3 C++ in an extension (2026-12-03)
 What the compiler calls by itself for C++ and for large functions, found by building a test file with the SDK's flags (user, 2026-12-03: needed, but in the SDK,
 not as kernel exports, so titles pay nothing):
@@ -540,7 +569,7 @@ The stock kernel keeps nothing in either: its image ends below 0x61000, and its 
 | What | Where | Why there |
 |---|---|---|
 | The extensions' images (§8) | the **code window** (`memory::AllocateCodePages`, 0xBFC00000-0xBFFFFFFF, one page table emptied at every boot): single pages, movable | code must run below the code segment's limit (0xBFFFFFFF, spec/stock/23 §6.4), so not system memory (0xD0000000); movable, as the stock kernel's pool |
-| The trainer an extension runs (spec/oxos_internal/37) | inside its own image (a 64 KB buffer in `oxos_trainers.xos`): the code window | its code runs |
+| Code an extension reads from a file (a trainer, spec/oxos_internal/37) | the code window too: `oxos_code_allocate(Bytes)`, `oxos_code_free` (exports 418-419, 2026-12-30) | its code runs. `oxos_trainers` uses it for a trainer too large for its state page. Until then the trainer had a 64 KB buffer in `oxos_trainers.xos`'s image, taken from every title |
 | Their state pages and the index page (§6), persisted | contiguous, **below 64 KB** (under the kernel, as the stock kernel puts the launch data page), else below 0x61000 | persisted pages cannot move; no title claims either range |
 | The toasts' pictures (spec/oxos_internal/36 §6) | contiguous, **below 0x61000** (`OXOS_KEPT_MEMORY_HIGHEST`, 0x00060FFF: the stock kernel's image end): 8 pages reserved at each launch before the title loads, a larger picture from free pages there when it shows; none: no toast | the GPU reads them by physical address, so they cannot move |
 | A dashboard's saved display (spec/stock/28 §9) | contiguous, the lowest free run from 0x61000 | as the stock kernel's, just after its image; titles that claim the range free it first |
@@ -664,8 +693,8 @@ ordinal up to the highest, used or not, and resident: titles read it):
 | 367-382 | the C library | up, into 383-389 |
 | 383-389 | spare | — |
 | 390-399 | the compiler's 64-bit helpers | down, into 389-383 |
-| 400-417 | OXOS's own functions: the disk tools (400-401), files, titles and reset, pads, toasts, debugging, crash dumps (414-415), the title's pause (416), the disk check (417) | up, into 418-437 |
-| 418-437 | spare | — |
+| 400-420 | OXOS's own functions: the disk tools (400-401), files, titles and reset, pads, toasts, debugging, crash dumps (414-415), the title's pause (416), the disk check (417), memory for code (418-419), the upscale switch (420) | up, into 421-437 |
+| 421-437 | spare | — |
 | 438-442 | OXOS's extension functions: the log line, the extension's state and status line, the extension list | up |
 | 443-444 | spare | — |
 | 445 | OXOS's version text, for titles (data) | — |
@@ -686,6 +715,8 @@ ordinal gets an ordinal no earlier release used (v0.6.0-v0.6.4 used 400-444): on
 | 414-415 | `oxos_bug_check_status`, `oxos_file_sectors` (`cdecl`) | for crash dumps: the bug-check screen's last two lines (`user_interface::ShowBugCheckStatus`), an open file's sectors on the disk (`filesystems::GetFileSectors`) |
 | 416 | `oxos_title_pause(Pause)` (`cdecl`, API 1.3.0, 2026-12-07) | `titles::PauseTitle`: the running title's threads suspended (as a launch suspends them, spec 22 §9.3; it returns after 50 ms) or resumed, not the caller's; for `oxos_igs`'s screenshot (spec 48 §3.5). Passive level only. Kernels after 0.6.8: the display lock held from the pause to the resume, so a mode change and the screenshot wait for each other |
 | 417 | `oxos_disk_check(Volume, Options, Report)` (`cdecl`, API 1.4.0, 2026-12-11) | `storage::CheckHardDiskVolume`: the disk check module's check of one hard disk volume, mapped for the call. Passive level only. A later spec has the check itself and the report; apps call it by this ordinal. |
+| 418-419 | `oxos_code_allocate(Bytes)`, `oxos_code_free(Code, Bytes)` (`cdecl`, API 1.4.2, 2026-12-30) | `memory::AllocateCodePages` and `memory::FreeCodePages`: pages in the code window (§8.2) for code an extension reads from a file, as `oxos_trainers` does a trainer; not freed, they go at the title's quick reboot |
+| 420 | `oxos_video_switch_upscale()` (`cdecl`, API 1.4.2, 2027-01-01) | `hardware::video::SwitchUpscale`: the title shown the next way, for `oxos_igs` (spec/oxos_internal/62 §4). Passive level only |
 | 438 | `oxos_extension_log(Context, Text)` (`stdcall`) | `extensions::WriteExtensionLog`: one line of `oxos_log`, `[SECTION] Text`, to where `Context->LogTarget` says: the debug log (`diagnostics::LogLine`) and/or `C:\OXOS\log\extensions.log` (spec/oxos_internal/35); extensions name no file, so they cannot write outside it. The SDK's own: `oxos_kernel.h` leaves it out |
 | 439-441 | `oxos_extension_set_state`, `oxos_extension_count`, `oxos_extension_info` (`cdecl`) | the extension list (§4.5) |
 | 442 | `oxos_extension_set_status(Context, Text)` (`cdecl`, API 1.2) | `extensions::SetExtensionStatus`: the calling extension's status line in its list entry (§4.5) |
@@ -762,6 +793,9 @@ did in their state pages; the test reads those back through `extensions::LoadedE
   and how long each title ran at its end), `example_kernel_hook` (its start line at every launch, in `extensions.log` and on the serial port: `oxos_log`'s
   default; its `NtOpenFile` count and end line at each title's end), `example_title_event` (its state page counts the launches; each title's name, and the one
   before it; with `led_title` naming the test title in another case, its "the LED is orange" line).
+- `run_once.xos`, listed before `slow_loop`: a run-once extension (§4.3a). It tries a hook, a pad event and a title-exiting event, which must all be refused, and
+  counts its title-loading and title-loaded events in its state page. At the last launch its image and `oxos_trainers`' are freed, and no other's.
+- `run_once_loop.xos`: a run-once extension with a `RunLoop`: refused.
 - `slow_loop.xos`, listed last: its first `RunLoop` call after the cold boot takes 600 ms. `C:\OXOS\log\extensions.log` must then hold exactly one line,
   `extension slow_loop delayed extension loop by N ms` with 500 < N < 2000, and the loop must go on calling `RunLoop` in the later launches. The cold boot's
   test title may end before the 600 ms are up, so the line comes either from the call's return or from the end of the title (both paths of §4.3).
