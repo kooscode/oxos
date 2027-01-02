@@ -26,6 +26,7 @@ consoles, from a **fully open BIOS image**: no Microsoft code or boot-ROM dump i
 
 **Updating**
 - **Live Update:** hold **B** while booting for SAFE MODE and use the OXOS Boot Manager's UPDATE tab. Your settings are kept.
+  Updating from v0.6.11 or older resets them once (the old ones are in `C:\oxos_backup.zip`).
 - **By hand:** copy the `OXOS` folder to `C:\`, keeping your own settings where needed, then flash the new BIOS image or launch the new
   `oxos_vX.Y.Z.xbe`.
 
