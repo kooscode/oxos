@@ -39,6 +39,23 @@ consoles, from a **fully open BIOS image**: no Microsoft code or boot-ROM dump i
 
 
 
+## 480p and 720p upscaling
+
+<img width="100%" src="docs/video_480i_480p_720p.jpg" alt="Halo: Combat Evolved in 480i, 480p and 720p">
+
+<p align="center"><em>Halo: Combat Evolved upscaled from 480i → 480p → 720p</em></p>
+
+> [!TIP]
+> **Needs HD (component) cables**\
+> Turn on 480p and 720p in the console's video settings.
+
+- **Force 480p:** Games are shown in 480p where possible (Enabled by default)
+- **Upscale 720p:** Games are upscaled to 720p where possible, even 480i forced to 480p
+- **Aspect Ratios:** Supports 4:3 and various 16:9 options
+- **In-Game-Shortcut:** Use LT + RT + START + WHITE button combo to cycle between modes.
+- **Easy Settings:** Use the Boot Manager app to manage Force 480p and 720p Upscale options.
+- **NOT upscaled:** PAL 576i games stay as they are. The game still renders at its own resolution.
+
 ## Modern controllers
 
 <img width="100%" src="docs/controller_support.png" alt="Full controller support in games: wired PS5, Xbox Series X/S, Xbox 360 and original Xbox controllers; wireless through a Mayflash Magic-NS 2 adapter: PS5, PS4, PS3, Xbox Series X/S, Switch Pro, Joy-Con, Wii Remote, Wii U Pro and more">
@@ -107,8 +124,7 @@ Flash OXOS **0.6.7 or newer once**: later releases boot from the hard disk and i
   - **[Screenshots](#screenshots):** LThumb + RThumb saves the screen as a PNG in `C:\OXOS\screenshots` (Off by default).
   - **720p upscaling:** LT + RT + START + WHITE.
   - **Your own combos:** start any XBE.
-- **480p and 720p on HD cables:** 480i games are shown in 480p (`force_480p = no` under `[compatibility]` turns it off), and LT + RT + START + WHITE in a 480p
-  game switches to 720p, 4:3 or 16:9 with a choice of filters, and back; `upscale_480p_to_720p` sets how games start.
+- **[480p and 720p upscaling](#480p-and-720p-upscaling):** 480i games in 480p, 480p games in 720p.
 - **Video mode toast:** each title's video mode shows briefly ("Video Mode: 720p"; `show_video_mode = no` under `[toasts]` turns it off).
 - **Toasts where and how you like them:** `toast_location` (`TopLeft`, `TopRight`, `BottomLeft`, `BottomRight`, `TopCenter`, `BottomCenter`) and
   `text_color`, `bg_color`, `border_color` (red,green,blue) under `[toasts]`.
