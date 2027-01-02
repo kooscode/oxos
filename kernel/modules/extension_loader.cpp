@@ -299,6 +299,7 @@ void DropRegistrations(ULONG Index) {
             state->Events[kept++] = state->Events[i];
     }
     state->EventCount = kept;
+    state->Traps[Index].Handler = nullptr;
 }
 
 } // namespace
@@ -675,10 +676,11 @@ void LoadListedExtensions() {
     ULONG entriesBytes = XK_EXTENSIONS_MAX * sizeof(INI_EXTENSION_ENTRY);
     auto entries = (INI_EXTENSION_ENTRY *)ExAllocatePoolWithTag(entriesBytes, POOL_TAG);
     auto slots = (IMPORT_SLOTS *)ExAllocatePoolWithTag(sizeof(IMPORT_SLOTS), POOL_TAG);
-    LoadedExtensions = (XK_EXTENSIONS_STATE *)ExAllocatePoolWithTag(sizeof(XK_EXTENSIONS_STATE), POOL_TAG);
+    auto loaded = (XK_EXTENSIONS_STATE *)ExAllocatePoolWithTag(sizeof(XK_EXTENSIONS_STATE), POOL_TAG);
     auto hooks = (XK_EXTENSION_HOOK *)ExAllocatePoolWithTag(XK_EXTENSION_HOOKS_MAX * sizeof(XK_EXTENSION_HOOK), POOL_TAG);
-    if (entries && slots && LoadedExtensions && hooks) {
-        memset(LoadedExtensions, 0, sizeof(XK_EXTENSIONS_STATE));
+    if (entries && slots && loaded && hooks) {
+        memset(loaded, 0, sizeof(XK_EXTENSIONS_STATE));
+        LoadedExtensions = loaded; // only now: a page fault on any thread reads its trap handlers
         LoadedExtensions->Hooks = hooks;
         KeInitializeEvent(&LoadedExtensions->LoopStop, NotificationEvent, FALSE);
         LoadedExtensions->LoopExtension = XK_NO_EXTENSION;
@@ -701,9 +703,8 @@ void LoadListedExtensions() {
         TidyStateIndex();
         LinkChains(slots);
         hooks = KeepRegisteredHooks(hooks);
-    } else if (LoadedExtensions) {
-        ExFreePool(LoadedExtensions);
-        LoadedExtensions = nullptr;
+    } else if (loaded) {
+        ExFreePool(loaded);
     }
     if (hooks)
         ExFreePool(hooks);
@@ -714,8 +715,8 @@ void LoadListedExtensions() {
         ExFreePool(slots);
     XK_EXTENSIONS_STATE *state = LoadedExtensions;
     if (state && !state->Count) {
+        LoadedExtensions = nullptr; // before its memory goes, for the same reason
         ExFreePool(state);
-        LoadedExtensions = nullptr;
         return;
     }
     if (!state)
@@ -743,6 +744,7 @@ void UnloadRunOnceExtensions() {
             if (state->Events[j].Extension == i)
                 state->Events[j].Event = 0;
         }
+        state->Traps[i].Handler = nullptr;
         OXOS_CONTEXT &context = state->Extensions[i].Context;
         for (ULONG j = 0; ExtensionList && j < ExtensionList->Count; j++) {
             OXOS_EXTENSION_INFO &info = ExtensionList->Entries[j];

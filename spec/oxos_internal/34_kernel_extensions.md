@@ -785,7 +785,8 @@ did in their state pages; the test reads those back through `extensions::LoadedE
 
 **Companions:**
 - `chain.xos`, listed after `extension_test`: hooks the same `NtOpenFile` and counts: the title's calls (through extension_test's hook, then this one) and
-  extension_test's own from `RunLoop` (this one only).
+  extension_test's own from `RunLoop` (this one only). Both register a trap handler (export 413, spec/oxos_internal/50 §4.1) for a page of their own taken away:
+  each gets its own page's faults, and chain's still does once extension_test has removed its own.
 - `plain_c.xos`, written in C: counts its starts and loaded titles and reads its setting, so the SDK's header, macros and functions work without C++; checks a
   struct copy, `memset`, `memcmp` and signed and unsigned 64-bit division and remainder at each start, which the compiler turns into calls to the kernel's
   exports 367-370 and 390-399 (§9.1).
@@ -799,8 +800,8 @@ did in their state pages; the test reads those back through `extensions::LoadedE
 - `slow_loop.xos`, listed last: its first `RunLoop` call after the cold boot takes 600 ms. `C:\OXOS\log\extensions.log` must then hold exactly one line,
   `extension slow_loop delayed extension loop by N ms` with 500 < N < 2000, and the loop must go on calling `RunLoop` in the later launches. The cold boot's
   test title may end before the 600 ms are up, so the line comes either from the call's return or from the end of the title (both paths of §4.3).
-- `failload.xos`: hooks `NtOpenFile`, then returns FALSE from its start: unloaded, its hook dropped (a title call through it would run freed memory), its state
-  page freed.
+- `failload.xos`, listed before `chain`, which takes its index: hooks `NtOpenFile` and registers a trap handler, then returns FALSE from its start: unloaded,
+  both dropped (a title call or a page fault through them would run freed memory), its state page freed.
 - `badversion.xos`: built for the next major API version: refused.
 - `oldversion.xos`: built for API 1.0, before the export ordinals moved (§4.2): refused.
 - `disabled.xos` (`enabled = no`), `notenabled.xos` (a copy of `chain.xos`, no `enabled =` line) and `unlisted.xos` (in the folder, not in the list): none loads.

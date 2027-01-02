@@ -1,6 +1,7 @@
 // Test extension for the kernel extension loader (spec/oxos_internal/34 §9.3), run by tests/boot_test.py --extensions: it records in its state page what the
 // kernel did, for the test to read back after quick reboots.
 #include <oxos_sdk.h>
+#include "trap_page.h"
 
 static BOOLEAN ExtensionStart(void);
 static void ExtensionRunLoop(void);
@@ -42,12 +43,14 @@ struct SAVED {
     ULONG DiskCheckOk;        // oxos_disk_check of C: at the first launch (spec/oxos_internal/61): 1 passed, else the first step that failed
     ULONG DiskCheckLost;      // the lost clusters it counted there (the test's own disk writer leaves a deleted file's clusters allocated)
     ULONG CodeOk;             // oxos_code_allocate and oxos_code_free at every Start (spec/oxos_internal/34 §8.2): 1 passed, else the first step that failed
+    ULONG TrapOk;             // its trap handler beside chain's at every launch (spec/oxos_internal/50 §4.1): 1 passed, else the first step that failed
 };
 
 static SAVED *Saved;
 static ULONG ToastId;         // this launch's toast
 static BOOLEAN OwnFileOpened; // this launch's RunLoop opened the extension's own file
 static BOOLEAN Terminated;    // this launch's Terminate has run
+static TRAP_PAGE Trap;        // the page its trap handler answers for
 
 static NTSTATUS NTAPI CountNtOpenFile(PHANDLE File, ACCESS_MASK Access, POBJECT_ATTRIBUTES Name, PIO_STATUS_BLOCK Iosb, ULONG Share, ULONG Options) {
     InterlockedIncrement(&Saved->OpenCalls);
@@ -59,8 +62,24 @@ static void CountLoading(const OXOS_TITLE_LOADING *Title, void *UserData) {
     ++*(ULONG *)UserData;
 }
 
+constexpr ULONG TRAP_VALUE = 0x50415254; // "TRAP", in the page its handler answers for
+
+// Every extension has started, chain with a handler of its own: each got its own faults. Then its handler goes, which must leave chain's (chain checks it in
+// its own title-loaded event, after this one). 1 when all is right, else the first step that is not.
+static ULONG CheckTrapHandler(void) {
+    if (Trap.Declined != 1) // chain's fault in its Start: asked first, and left it
+        return 4;
+    if (Trap.ReadAway() != TRAP_VALUE)
+        return 5;
+    if (oxos_trap_handler(TRAP_PAGE::Handle, nullptr) != (NTSTATUS)0x80000011) // STATUS_DEVICE_BUSY: one each
+        return 6;
+    return oxos_trap_handler(nullptr, nullptr) == STATUS_SUCCESS ? 1 : 7;
+}
+
 static void CountLoaded(const OXOS_TITLE_LOADED *Title, void *UserData) {
     ++*(ULONG *)UserData;
+    if (Saved->TrapOk == 1)
+        Saved->TrapOk = CheckTrapHandler();
     Saved->LastTitleId = Title->TitleId;
 }
 
@@ -241,6 +260,8 @@ static BOOLEAN ExtensionStart(void) {
         Saved->CppOk = CheckCpp();
     if (!Saved->CodeOk || Saved->CodeOk == 1)
         Saved->CodeOk = CheckCodeMemory();
+    if (!Saved->TrapOk || Saved->TrapOk == 1)
+        Saved->TrapOk = Trap.Take(TRAP_VALUE) != STATUS_SUCCESS ? 2 : Trap.ReadAway() != TRAP_VALUE ? 3 : 1;
     Saved->Generation = oxos_launch_number();
     if (oxos_launch_number() != Saved->Launches)
         Saved->GenerationMismatch++;

@@ -22,6 +22,10 @@ void TitleLoading(PCSZ Path, BOOLEAN Dashboard, char *Target, ULONG TargetSize);
 void TitleLoaded();
 // The extension whose image holds Address (its index in LoadedExtensions), or 0xFFFFFFFF: whose call it is (a toast's owner, spec/oxos_internal/36 §5).
 ULONG FindExtensionAt(PVOID Address);
+// Export 413 (oxos_trap_handler, spec/oxos_internal/50 §4.1): the calling extension's trap handler, one each; null removes it, and its end forgets it.
+NTSTATUS SetTrapHandler(BOOLEAN (*Handler)(OXOS_TRAP_FRAME *Frame, void *Context), void *Context);
+// Page faults and debug traps, before the debugger: asks the extensions' handlers in load order; TRUE when one took the trap (the frame resumes).
+BOOLEAN HandleTrap(OXOS_TRAP_FRAME *Frame);
 // The title quick-reboots (HalReturnToFirmware(2)): OXOS_EVENT_TITLE_EXITING, then the run loop's end (up to 500 ms for the RunLoop call in progress) and each extension's Unload (§4.3).
 void TitleExiting();
 
